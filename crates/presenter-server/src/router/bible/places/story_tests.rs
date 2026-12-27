@@ -4,19 +4,16 @@
 
 use std::time::{Duration, Instant};
 
-use axum::body::Body;
-use axum::http::{Request, StatusCode};
-use axum::Router;
+use axum::http::{Method, StatusCode};
 use presenter_core::bible::place_story::{StoryKey, PROMPT_VERSION};
 use serde_json::{json, Value};
-use tower::ServiceExt;
 use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::numbering_tests::{kjv, seb, seed};
 use crate::ai::{AiSettings, AI_SETTINGS_KEY};
 use crate::place_story::{PlaceStories, PlaceStoryConfig, CUT_OFF};
-use crate::router::build_router;
+use crate::router::asked::raw;
 use crate::state::startup_mode::StartupMode;
 use crate::state::AppState;
 
@@ -197,39 +194,11 @@ pub(in crate::router) async fn state(ai: &MockServer, setup: Setup) -> AppState 
     state
 }
 
-/// A request that asks for nothing special: the writing ones carry an empty ask.
-pub(in crate::router) async fn call(app: &Router, method: &str, uri: &str) -> (StatusCode, Value) {
-    send(app, method, uri, json!({})).await
-}
-
-pub(in crate::router) async fn send(
-    app: &Router,
-    method: &str,
-    uri: &str,
-    body: Value,
-) -> (StatusCode, Value) {
-    let request = Request::builder()
-        .method(method)
-        .uri(uri)
-        .header("content-type", "application/json")
-        .body(Body::from(body.to_string()))
-        .expect("request");
-    let response = app.clone().oneshot(request).await.expect("response");
-    let status = response.status();
-    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .expect("body");
-    (
-        status,
-        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-    )
-}
-
 /// Read `uri` until no job runs on it (10 s at most).
-async fn settled(app: &Router, uri: &str) -> Value {
+async fn settled(state: &AppState, uri: &str) -> Value {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        let (status, view) = call(app, "GET", uri).await;
+        let (status, view) = raw(state, Method::GET, uri, None).await;
         assert_eq!(status, StatusCode::OK, "{uri}");
         if view["state"] != "running" && view["updating"] != true {
             return view;
@@ -246,11 +215,11 @@ fn article_uri(id: &str) -> String {
 #[tokio::test]
 async fn the_first_get_is_missing_and_a_post_starts_one_job() {
     let ai = fake_ai(Duration::ZERO).await;
-    let app = build_router(state(&ai, Setup::default()).await);
+    let state = state(&ai, Setup::default()).await;
 
-    let (_, before) = call(&app, "GET", &article_uri(CAPERNAUM)).await;
-    let (status, started) = call(&app, "POST", &article_uri(CAPERNAUM)).await;
-    let ready = settled(&app, &article_uri(CAPERNAUM)).await;
+    let (_, before) = raw(&state, Method::GET, &article_uri(CAPERNAUM), None).await;
+    let (status, started) = raw(&state, Method::POST, &article_uri(CAPERNAUM), None).await;
+    let ready = settled(&state, &article_uri(CAPERNAUM)).await;
 
     assert_eq!(before["state"], "missing");
     assert_eq!(status, StatusCode::OK);
@@ -279,11 +248,10 @@ async fn the_first_get_is_missing_and_a_post_starts_one_job() {
 async fn a_second_post_while_running_joins_it_and_pays_once() {
     let ai = fake_ai(Duration::from_millis(600)).await;
     let state = state(&ai, Setup::default()).await;
-    let app = build_router(state.clone());
 
-    let (_, first) = call(&app, "POST", &article_uri(CAPERNAUM)).await;
-    let (_, second) = call(&app, "POST", &article_uri(CAPERNAUM)).await;
-    settled(&app, &article_uri(CAPERNAUM)).await;
+    let (_, first) = raw(&state, Method::POST, &article_uri(CAPERNAUM), None).await;
+    let (_, second) = raw(&state, Method::POST, &article_uri(CAPERNAUM), None).await;
+    settled(&state, &article_uri(CAPERNAUM)).await;
 
     assert_eq!(first["state"], "running");
     assert_eq!(second["state"], "running", "the second tap joins the job");
@@ -300,15 +268,15 @@ async fn a_second_post_while_running_joins_it_and_pays_once() {
 #[tokio::test]
 async fn update_keeps_the_stored_body_visible_until_ready() {
     let ai = fake_ai(Duration::from_millis(600)).await;
-    let app = build_router(state(&ai, Setup::default()).await);
-    call(&app, "POST", &article_uri(CAPERNAUM)).await;
-    settled(&app, &article_uri(CAPERNAUM)).await;
+    let state = state(&ai, Setup::default()).await;
+    raw(&state, Method::POST, &article_uri(CAPERNAUM), None).await;
+    settled(&state, &article_uri(CAPERNAUM)).await;
 
-    let (_, stored_again) = call(&app, "POST", &article_uri(CAPERNAUM)).await;
+    let (_, stored_again) = raw(&state, Method::POST, &article_uri(CAPERNAUM), None).await;
     let again = json!({ "update": true });
-    let (_, updating) = send(&app, "POST", &article_uri(CAPERNAUM), again).await;
-    let (_, meanwhile) = call(&app, "GET", &article_uri(CAPERNAUM)).await;
-    let done = settled(&app, &article_uri(CAPERNAUM)).await;
+    let (_, updating) = raw(&state, Method::POST, &article_uri(CAPERNAUM), Some(again)).await;
+    let (_, meanwhile) = raw(&state, Method::GET, &article_uri(CAPERNAUM), None).await;
+    let done = settled(&state, &article_uri(CAPERNAUM)).await;
 
     assert_eq!(
         stored_again["state"], "ready",
@@ -325,9 +293,9 @@ async fn update_keeps_the_stored_body_visible_until_ready() {
 #[tokio::test]
 async fn a_failed_update_keeps_the_body_and_says_so() {
     let ai = fake_ai(Duration::ZERO).await;
-    let app = build_router(state(&ai, Setup::default()).await);
-    call(&app, "POST", &article_uri(CAPERNAUM)).await;
-    settled(&app, &article_uri(CAPERNAUM)).await;
+    let state = state(&ai, Setup::default()).await;
+    raw(&state, Method::POST, &article_uri(CAPERNAUM), None).await;
+    settled(&state, &article_uri(CAPERNAUM)).await;
     ai.reset().await;
     Mock::given(method("POST"))
         .respond_with(ResponseTemplate::new(500))
@@ -335,8 +303,8 @@ async fn a_failed_update_keeps_the_body_and_says_so() {
         .await;
 
     let again = json!({ "update": true });
-    send(&app, "POST", &article_uri(CAPERNAUM), again).await;
-    let after = settled(&app, &article_uri(CAPERNAUM)).await;
+    raw(&state, Method::POST, &article_uri(CAPERNAUM), Some(again)).await;
+    let after = settled(&state, &article_uri(CAPERNAUM)).await;
 
     assert_eq!(after["state"], "ready");
     assert_eq!(after["body"]["sections"][0]["heading"], "O mieste");
@@ -370,35 +338,35 @@ async fn an_empty_ai_account_is_named_on_the_sheet_and_in_the_ai_status() {
         .mount(&ai)
         .await;
     mount_answers(&ai, Duration::ZERO).await;
-    let app = build_router(state(&ai, Setup::default()).await);
+    let state = state(&ai, Setup::default()).await;
 
-    call(&app, "POST", &article_uri(CAPERNAUM)).await;
-    let failed = settled(&app, &article_uri(CAPERNAUM)).await;
+    raw(&state, Method::POST, &article_uri(CAPERNAUM), None).await;
+    let failed = settled(&state, &article_uri(CAPERNAUM)).await;
     assert_eq!(failed["state"], "failed");
     let said = failed["error"].as_str().unwrap_or_default();
     assert!(said.contains("došiel kredit"), "{said}");
     assert!(!said.contains("skús znova"), "{said}");
 
     let questions = format!("/bible/study/places/{CAPERNAUM}/questions");
-    send(
-        &app,
-        "POST",
+    raw(
+        &state,
+        Method::POST,
         &questions,
-        json!({ "question": "Kto bol stotník?" }),
+        Some(json!({ "question": "Kto bol stotník?" })),
     )
     .await;
-    let asked = answered(&app, &questions).await;
+    let asked = answered(&state, &questions).await;
     let said = asked["questions"][0]["error"].as_str().unwrap_or_default();
     assert!(said.contains("došiel kredit"), "{asked}");
 
-    let (_, status) = call(&app, "GET", "/ai/status").await;
+    let (_, status) = raw(&state, Method::GET, "/ai/status", None).await;
     assert_eq!(status["connected"], false, "{status}");
 
     // The account was topped up: the next article clears the alarm.
-    call(&app, "POST", &article_uri(CAPERNAUM)).await;
-    let made = settled(&app, &article_uri(CAPERNAUM)).await;
+    raw(&state, Method::POST, &article_uri(CAPERNAUM), None).await;
+    let made = settled(&state, &article_uri(CAPERNAUM)).await;
     assert_eq!(made["state"], "ready", "{made}");
-    let (_, status) = call(&app, "GET", "/ai/status").await;
+    let (_, status) = raw(&state, Method::GET, "/ai/status", None).await;
     assert_eq!(status["connected"], true, "{status}");
 }
 
@@ -409,13 +377,13 @@ async fn the_daily_cap_counts_every_call_and_refuses_with_429() {
         daily_max: 2,
         ..Setup::default()
     };
-    let app = build_router(state(&ai, setup).await);
+    let state = state(&ai, setup).await;
 
-    let (first, _) = call(&app, "POST", &article_uri(CAPERNAUM)).await;
+    let (first, _) = raw(&state, Method::POST, &article_uri(CAPERNAUM), None).await;
     let scene = format!("/bible/study/places/{CAPERNAUM}/scene");
     let matthew = json!({ "book": "MAT", "chapter": 4 });
-    let (second, _) = send(&app, "POST", &scene, matthew).await;
-    let (third, refused) = call(&app, "POST", &article_uri(TYRE)).await;
+    let (second, _) = raw(&state, Method::POST, &scene, Some(matthew)).await;
+    let (third, refused) = raw(&state, Method::POST, &article_uri(TYRE), None).await;
 
     assert_eq!((first, second), (StatusCode::OK, StatusCode::OK));
     assert_eq!(third, StatusCode::TOO_MANY_REQUESTS);
@@ -429,10 +397,10 @@ async fn off_refuses_409_and_reaches_nothing() {
         enabled: false,
         ..Setup::default()
     };
-    let app = build_router(state(&ai, setup).await);
+    let state = state(&ai, setup).await;
 
-    let (_, view) = call(&app, "GET", &article_uri(CAPERNAUM)).await;
-    let (status, refused) = call(&app, "POST", &article_uri(CAPERNAUM)).await;
+    let (_, view) = raw(&state, Method::GET, &article_uri(CAPERNAUM), None).await;
+    let (status, refused) = raw(&state, Method::POST, &article_uri(CAPERNAUM), None).await;
 
     assert_eq!(view["state"], "off");
     assert_eq!(status, StatusCode::CONFLICT);
@@ -447,7 +415,6 @@ async fn off_refuses_409_and_reaches_nothing() {
 async fn a_restart_turns_running_into_failed_with_the_body_kept() {
     let ai = fake_ai(Duration::ZERO).await;
     let state = state(&ai, Setup::default()).await;
-    let app = build_router(state.clone());
     let fresh = StoryKey::Article {
         place_id: TYRE.to_string(),
     };
@@ -464,8 +431,8 @@ async fn a_restart_turns_running_into_failed_with_the_body_kept() {
     repo.begin_place_story(&stored).await.expect("update");
 
     state.close_cut_off_place_stories(StartupMode::Normal).await;
-    let (_, cut) = call(&app, "GET", &article_uri(TYRE)).await;
-    let (_, kept) = call(&app, "GET", &article_uri(CAPERNAUM)).await;
+    let (_, cut) = raw(&state, Method::GET, &article_uri(TYRE), None).await;
+    let (_, kept) = raw(&state, Method::GET, &article_uri(CAPERNAUM), None).await;
 
     assert_eq!(cut["state"], "failed");
     assert_eq!(cut["error"], CUT_OFF);
@@ -480,16 +447,15 @@ async fn the_seb_joel_4_scene_is_the_kjv_joel_3_scene() {
     let state = state(&ai, Setup::default()).await;
     seed(&state, "eng-kjv", "en", kjv()).await;
     seed(&state, "slk-seb", "sk", seb()).await;
-    let app = build_router(state);
     let seb_uri =
         format!("/bible/study/places/{TYRE}/scene?book=JOL&chapter=4&translation=slk-seb");
     let kjv_uri = format!("/bible/study/places/{TYRE}/scene?book=JOL&chapter=3");
 
     let start = format!("/bible/study/places/{TYRE}/scene");
     let joel = json!({ "book": "JOL", "chapter": 4, "translation": "slk-seb" });
-    let (status, _) = send(&app, "POST", &start, joel).await;
-    let from_seb = settled(&app, &seb_uri).await;
-    let (_, from_kjv) = call(&app, "GET", &kjv_uri).await;
+    let (status, _) = raw(&state, Method::POST, &start, Some(joel)).await;
+    let from_seb = settled(&state, &seb_uri).await;
+    let (_, from_kjv) = raw(&state, Method::GET, &kjv_uri, None).await;
 
     assert_eq!(status, StatusCode::OK);
     assert_eq!(from_seb["state"], "ready");
@@ -525,9 +491,9 @@ async fn a_ready_peer_story_is_copied_with_its_model_and_date() {
         peer: Some(peer.uri()),
         ..Setup::default()
     };
-    let app = build_router(state(&ai, setup).await);
+    let state = state(&ai, setup).await;
 
-    let (status, view) = call(&app, "POST", &article_uri(CAPERNAUM)).await;
+    let (status, view) = raw(&state, Method::POST, &article_uri(CAPERNAUM), None).await;
 
     assert_eq!(status, StatusCode::OK);
     assert_eq!(view["state"], "ready");
@@ -558,9 +524,9 @@ async fn a_readable_peer_story_of_another_prompt_version_is_copied() {
             peer: Some(peer.uri()),
             ..Setup::default()
         };
-        let app = build_router(state(&ai, setup).await);
+        let state = state(&ai, setup).await;
 
-        let (_, view) = call(&app, "POST", &article_uri(CAPERNAUM)).await;
+        let (_, view) = raw(&state, Method::POST, &article_uri(CAPERNAUM), None).await;
 
         assert_eq!(view["state"], "ready", "version {version}");
         assert_eq!(view["promptVersion"], version);
@@ -586,10 +552,10 @@ async fn a_peer_story_of_an_unreadable_shape_is_made_here() {
         peer: Some(peer.uri()),
         ..Setup::default()
     };
-    let app = build_router(state(&ai, setup).await);
+    let state = state(&ai, setup).await;
 
-    call(&app, "POST", &article_uri(CAPERNAUM)).await;
-    let ready = settled(&app, &article_uri(CAPERNAUM)).await;
+    raw(&state, Method::POST, &article_uri(CAPERNAUM), None).await;
+    let ready = settled(&state, &article_uri(CAPERNAUM)).await;
 
     assert_eq!(ready["model"], "test/model", "made here, not copied");
     assert_eq!(ai_calls(&ai, "article").await, 1);
@@ -608,10 +574,10 @@ async fn a_down_peer_never_delays_the_local_start_past_its_timeout() {
         peer_timeout: Duration::from_millis(300),
         ..Setup::default()
     };
-    let app = build_router(state(&ai, setup).await);
+    let state = state(&ai, setup).await;
     let started = Instant::now();
 
-    let (status, view) = call(&app, "POST", &article_uri(CAPERNAUM)).await;
+    let (status, view) = raw(&state, Method::POST, &article_uri(CAPERNAUM), None).await;
 
     assert_eq!(status, StatusCode::OK);
     assert!(view["state"] == "running" || view["state"] == "ready");
@@ -625,13 +591,14 @@ async fn a_down_peer_never_delays_the_local_start_past_its_timeout() {
 #[tokio::test]
 async fn an_unknown_place_or_book_is_404() {
     let ai = fake_ai(Duration::ZERO).await;
-    let app = build_router(state(&ai, Setup::default()).await);
+    let state = state(&ai, Setup::default()).await;
 
-    let (place, _) = call(&app, "GET", &article_uri("a000000")).await;
-    let (book, _) = call(
-        &app,
-        "GET",
+    let (place, _) = raw(&state, Method::GET, &article_uri("a000000"), None).await;
+    let (book, _) = raw(
+        &state,
+        Method::GET,
         &format!("/bible/study/places/{CAPERNAUM}/scene?book=XYZ&chapter=1"),
+        None,
     )
     .await;
 
@@ -662,11 +629,10 @@ async fn an_article_links_its_references_in_the_readers_numbering() {
         .finish_place_story(&key, &body.to_string(), "m", PROMPT_VERSION)
         .await
         .expect("finish");
-    let app = build_router(state);
 
-    let (_, plain) = call(&app, "GET", &article_uri(TYRE)).await;
+    let (_, plain) = raw(&state, Method::GET, &article_uri(TYRE), None).await;
     let uri = format!("{}?translation=slk-seb", article_uri(TYRE));
-    let (_, seb) = call(&app, "GET", &uri).await;
+    let (_, seb) = raw(&state, Method::GET, &uri, None).await;
 
     let links = |view: &Value| -> Vec<(String, Value, Value, Value)> {
         view["links"]["sections"][0]
@@ -746,11 +712,11 @@ async fn an_article_links_its_references_in_the_readers_numbering() {
 #[tokio::test]
 async fn the_map_prompt_says_when_the_chapter_happens() {
     let ai = fake_ai(Duration::ZERO).await;
-    let app = build_router(state(&ai, Setup::default()).await);
+    let state = state(&ai, Setup::default()).await;
     let uri = format!("/bible/study/places/{CAPERNAUM}/scene");
     let joshua = json!({ "book": "JOS", "chapter": 9 });
-    send(&app, "POST", &uri, joshua).await;
-    settled(&app, &format!("{uri}?book=JOS&chapter=9")).await;
+    raw(&state, Method::POST, &uri, Some(joshua)).await;
+    settled(&state, &format!("{uri}?book=JOS&chapter=9")).await;
 
     let asked = ai.received_requests().await.expect("requests");
     let told = asked
@@ -759,10 +725,10 @@ async fn the_map_prompt_says_when_the_chapter_happens() {
     assert!(told, "the map is drawn for the year the sheet shows");
 }
 
-async fn answered(app: &Router, uri: &str) -> Value {
+async fn answered(state: &AppState, uri: &str) -> Value {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        let (_, list) = call(app, "GET", uri).await;
+        let (_, list) = raw(state, Method::GET, uri, None).await;
         let running = list["questions"]
             .as_array()
             .is_some_and(|all| all.iter().any(|q| q["state"] == "running"));
@@ -778,19 +744,19 @@ async fn answered(app: &Router, uri: &str) -> Value {
 #[tokio::test]
 async fn a_question_is_answered_and_kept_through_an_update_of_the_article() {
     let ai = fake_ai(Duration::from_millis(600)).await;
-    let app = build_router(state(&ai, Setup::default()).await);
+    let state = state(&ai, Setup::default()).await;
     let uri = format!("/bible/study/places/{CAPERNAUM}/questions");
     let ask = json!({ "question": " Kto bol\nstotník? " });
 
-    let (status, asked) = send(&app, "POST", &uri, ask.clone()).await;
+    let (status, asked) = raw(&state, Method::POST, &uri, Some(ask.clone())).await;
     assert_eq!(status, StatusCode::OK, "{asked}");
     assert_eq!(asked["questions"][0]["state"], "running");
     assert_eq!(asked["questions"][0]["question"], "Kto bol stotník?");
     // A double tap asks once.
-    let (_, twice) = send(&app, "POST", &uri, ask).await;
+    let (_, twice) = raw(&state, Method::POST, &uri, Some(ask)).await;
     assert_eq!(twice["questions"].as_array().map(Vec::len), Some(1));
 
-    let ready = answered(&app, &uri).await;
+    let ready = answered(&state, &uri).await;
     assert_eq!(ready["questions"][0]["state"], "ready");
     assert_eq!(ready["questions"][0]["kept"], false);
     assert_eq!(
@@ -805,24 +771,24 @@ async fn a_question_is_answered_and_kept_through_an_update_of_the_article() {
     assert_eq!(ready["questions"][0]["links"][0]["chapter"], 8);
 
     let one = format!("{uri}/{}", ready["questions"][0]["id"]);
-    let (_, kept) = send(&app, "PUT", &one, json!({ "kept": true })).await;
+    let (_, kept) = raw(&state, Method::PUT, &one, Some(json!({ "kept": true }))).await;
     assert_eq!(kept["questions"][0]["kept"], true);
-    let (refused, _) = call(&app, "DELETE", &one).await;
+    let (refused, _) = raw(&state, Method::DELETE, &one, None).await;
     assert_eq!(refused, StatusCode::NOT_FOUND, "kept: taken out first");
     let again = json!({ "update": true });
-    let (status, _) = send(&app, "POST", &article_uri(CAPERNAUM), again).await;
+    let (status, _) = raw(&state, Method::POST, &article_uri(CAPERNAUM), Some(again)).await;
     assert_eq!(status, StatusCode::OK);
-    let made = settled(&app, &article_uri(CAPERNAUM)).await;
+    let made = settled(&state, &article_uri(CAPERNAUM)).await;
     assert_eq!(made["state"], "ready");
-    let (_, after) = call(&app, "GET", &uri).await;
+    let (_, after) = raw(&state, Method::GET, &uri, None).await;
     assert_eq!(
         after["questions"][0]["kept"], true,
         "remaking the article keeps it"
     );
 
-    let (_, out) = send(&app, "PUT", &one, json!({ "kept": false })).await;
+    let (_, out) = raw(&state, Method::PUT, &one, Some(json!({ "kept": false }))).await;
     assert_eq!(out["questions"][0]["kept"], false);
-    let (_, dropped) = call(&app, "DELETE", &one).await;
+    let (_, dropped) = raw(&state, Method::DELETE, &one, None).await;
     assert_eq!(dropped, json!({ "allowed": true, "questions": [] }));
 }
 
@@ -836,24 +802,36 @@ async fn a_question_is_refused_when_off_over_the_cap_or_empty() {
         enabled: false,
         ..Setup::default()
     };
-    let app = build_router(state(&ai, off).await);
-    let (status, _) = send(&app, "POST", &uri, ask.clone()).await;
+    let off = state(&ai, off).await;
+    let (status, _) = raw(&off, Method::POST, &uri, Some(ask.clone())).await;
     assert_eq!(status, StatusCode::CONFLICT);
-    let (_, list) = call(&app, "GET", &uri).await;
+    let (_, list) = raw(&off, Method::GET, &uri, None).await;
     assert_eq!(list["allowed"], false, "the sheet shows no box");
 
     let capped = Setup {
         daily_max: 1,
         ..Setup::default()
     };
-    let app = build_router(state(&ai, capped).await);
-    let (status, _) = send(&app, "POST", &uri, json!({ "question": " ? " })).await;
+    let capped = state(&ai, capped).await;
+    let (status, _) = raw(
+        &capped,
+        Method::POST,
+        &uri,
+        Some(json!({ "question": " ? " })),
+    )
+    .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    call(&app, "POST", &article_uri(CAPERNAUM)).await;
-    settled(&app, &article_uri(CAPERNAUM)).await;
-    let (status, _) = send(&app, "POST", &uri, ask.clone()).await;
+    raw(&capped, Method::POST, &article_uri(CAPERNAUM), None).await;
+    settled(&capped, &article_uri(CAPERNAUM)).await;
+    let (status, _) = raw(&capped, Method::POST, &uri, Some(ask.clone())).await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "one cap for both");
-    let (status, _) = send(&app, "POST", "/bible/study/places/nowhere/questions", ask).await;
+    let (status, _) = raw(
+        &capped,
+        Method::POST,
+        "/bible/study/places/nowhere/questions",
+        Some(ask),
+    )
+    .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(
         ai_calls(&ai, "article").await,

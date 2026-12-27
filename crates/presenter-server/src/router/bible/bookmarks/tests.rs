@@ -3,10 +3,10 @@
 //! `state/study_bookmarks/tests.rs`.
 
 use crate::access::test_support;
-use crate::router::asked::{request, sent};
+use crate::router::asked::{request, sent, with};
 use crate::state::AppState;
 use axum::extract::ConnectInfo;
-use axum::http::{HeaderValue, Method, StatusCode};
+use axum::http::{Method, StatusCode};
 use presenter_core::bible::BibleIngestionBatch;
 use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
 use serde_json::{json, Value};
@@ -49,11 +49,8 @@ async fn call(
     headers: &[(&'static str, &'static str)],
     lan: bool,
 ) -> (StatusCode, Value) {
-    let mut request = request(method, uri, body.map(|body| body.to_string()));
-    for (name, value) in headers {
-        let value = HeaderValue::from_static(value);
-        request.headers_mut().insert(*name, value);
-    }
+    let request = request(method, uri, body.map(|body| body.to_string()));
+    let mut request = with(request, headers);
     if lan {
         let peer: SocketAddr = "192.0.2.7:40000".parse().expect("peer");
         request.extensions_mut().insert(ConnectInfo(peer));

@@ -1,7 +1,7 @@
 //! For the tests: one request through the whole router. [`asked`] makes one of
 //! the contract, the way a page does: `asked(&state, SelectLayout, (), code)`.
 //! [`raw`] makes any other: a wrong body, a plain address. [`sent`] and
-//! [`respond`] take a ready [`request`], with headers of its own.
+//! [`respond`] take a ready [`request`], also [`with`] headers of its own.
 
 use axum::body::{to_bytes, Body};
 use axum::http::{header, Method, Request, StatusCode};
@@ -64,6 +64,14 @@ pub(crate) fn request(method: Method, uri: &str, body: Option<String>) -> Reques
         None => request.body(Body::empty()),
     }
     .unwrap()
+}
+
+/// The request with these headers too; one it has already is replaced.
+pub(crate) fn with(mut request: Request<Body>, headers: &[(&'static str, &str)]) -> Request<Body> {
+    for (name, value) in headers {
+        request.headers_mut().insert(*name, value.parse().unwrap());
+    }
+    request
 }
 
 /// For a test that reads the headers of the answer, or its [`bytes_of`].

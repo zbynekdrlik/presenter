@@ -4,15 +4,14 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use axum::http::StatusCode;
-use axum::Router;
+use axum::http::{Method, StatusCode};
 use presenter_core::bible::place_story::{translatable, StoryKey};
 use serde_json::{json, Value};
 use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
-use super::story_tests::{call, fake_ai, state, Setup, CAPERNAUM};
-use crate::router::build_router;
+use super::story_tests::{fake_ai, state, Setup, CAPERNAUM};
+use crate::router::asked::raw;
 use crate::state::study_places;
 use crate::state::AppState;
 
@@ -77,10 +76,10 @@ fn uri() -> String {
     format!("/bible/study/places/{CAPERNAUM}/captions")
 }
 
-async fn settled(app: &Router) -> Value {
+async fn settled(state: &AppState) -> Value {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        let (status, view) = call(app, "GET", &uri()).await;
+        let (status, view) = raw(state, Method::GET, &uri(), None).await;
         assert_eq!(status, StatusCode::OK);
         if view["running"] == false {
             return view;
@@ -127,14 +126,13 @@ async fn one_call_translates_every_text_of_the_place_and_is_paid_once() {
     let ai = translating_ai(false, Duration::from_millis(1500)).await;
     let state = state(&ai, Setup::default()).await;
     store_article(&state).await;
-    let app = build_router(state);
 
-    let (_, before) = call(&app, "GET", &uri()).await;
-    let (_, started) = call(&app, "POST", &uri()).await;
+    let (_, before) = raw(&state, Method::GET, &uri(), None).await;
+    let (_, started) = raw(&state, Method::POST, &uri(), None).await;
     // A second tap while the job runs pays nothing.
-    let (_, again) = call(&app, "POST", &uri()).await;
-    let ready = settled(&app).await;
-    let (_, later) = call(&app, "POST", &uri()).await;
+    let (_, again) = raw(&state, Method::POST, &uri(), None).await;
+    let ready = settled(&state).await;
+    let (_, later) = raw(&state, Method::POST, &uri(), None).await;
 
     assert_eq!(before["missing"], true);
     assert_eq!(started["running"], true);
@@ -154,9 +152,9 @@ async fn one_call_translates_every_text_of_the_place_and_is_paid_once() {
 #[tokio::test]
 async fn a_place_without_an_article_gets_its_table_captions() {
     let ai = translating_ai(false, Duration::ZERO).await;
-    let app = build_router(state(&ai, Setup::default()).await);
-    call(&app, "POST", &uri()).await;
-    let ready = settled(&app).await;
+    let state = state(&ai, Setup::default()).await;
+    raw(&state, Method::POST, &uri(), None).await;
+    let ready = settled(&state).await;
     let texts = ready["texts"].as_object().expect("texts");
     assert_eq!(texts.len(), table_texts().len());
     assert!(!texts.is_empty(), "the table has captions for Capernaum");
@@ -167,10 +165,9 @@ async fn an_unanswered_text_is_not_paid_for_again_at_the_next_opening() {
     let ai = translating_ai(true, Duration::ZERO).await;
     let state = state(&ai, Setup::default()).await;
     store_article(&state).await;
-    let app = build_router(state);
-    call(&app, "POST", &uri()).await;
-    let ready = settled(&app).await;
-    let (_, again) = call(&app, "POST", &uri()).await;
+    raw(&state, Method::POST, &uri(), None).await;
+    let ready = settled(&state).await;
+    let (_, again) = raw(&state, Method::POST, &uri(), None).await;
 
     assert_eq!(ready["texts"].get(HEBREW), None);
     assert_eq!(ready["missing"], false);
@@ -185,9 +182,9 @@ async fn a_failed_call_changes_nothing_and_is_no_error() {
         .respond_with(ResponseTemplate::new(500))
         .mount(&ai)
         .await;
-    let app = build_router(state(&ai, Setup::default()).await);
-    let (status, _) = call(&app, "POST", &uri()).await;
-    let after = settled(&app).await;
+    let state = state(&ai, Setup::default()).await;
+    let (status, _) = raw(&state, Method::POST, &uri(), None).await;
+    let after = settled(&state).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         after,
@@ -202,8 +199,8 @@ async fn the_daily_cap_counts_the_call_and_stops_it_without_an_error() {
         daily_max: 0,
         ..Setup::default()
     };
-    let app = build_router(state(&ai, none).await);
-    let (status, view) = call(&app, "POST", &uri()).await;
+    let none = state(&ai, none).await;
+    let (status, view) = raw(&none, Method::POST, &uri(), None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(view["running"], false);
     assert_eq!(view["missing"], false, "the sheet has nothing to wait for");
@@ -213,11 +210,11 @@ async fn the_daily_cap_counts_the_call_and_stops_it_without_an_error() {
         daily_max: 1,
         ..Setup::default()
     };
-    let app = build_router(state(&ai, one).await);
-    call(&app, "POST", &uri()).await;
-    settled(&app).await;
+    let one = state(&ai, one).await;
+    raw(&one, Method::POST, &uri(), None).await;
+    settled(&one).await;
     let article = format!("/bible/study/places/{CAPERNAUM}/article");
-    let (status, _) = call(&app, "POST", &article).await;
+    let (status, _) = raw(&one, Method::POST, &article, None).await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
 }
 
@@ -235,9 +232,8 @@ async fn off_shows_what_is_stored_and_reaches_nothing() {
         .store_text_translations(&BTreeMap::from([(known.clone(), "Známe".into())]), None)
         .await
         .expect("store");
-    let app = build_router(state);
-    let (_, read) = call(&app, "GET", &uri()).await;
-    let (status, started) = call(&app, "POST", &uri()).await;
+    let (_, read) = raw(&state, Method::GET, &uri(), None).await;
+    let (status, started) = raw(&state, Method::POST, &uri(), None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(read["missing"], false);
     assert_eq!(started["texts"][&known], "Známe");
@@ -263,9 +259,8 @@ async fn the_other_halls_translations_are_copied_and_only_the_rest_is_paid() {
     };
     let state = state(&ai, setup).await;
     store_article(&state).await;
-    let app = build_router(state);
-    call(&app, "POST", &uri()).await;
-    let ready = settled(&app).await;
+    raw(&state, Method::POST, &uri(), None).await;
+    let ready = settled(&state).await;
 
     assert_eq!(ready["texts"][theirs], "Z druhej haly");
     assert_eq!(ready["texts"].get("never asked"), None);
@@ -278,7 +273,13 @@ async fn the_other_halls_translations_are_copied_and_only_the_rest_is_paid() {
 #[tokio::test]
 async fn an_unknown_place_is_404() {
     let ai = fake_ai(Duration::ZERO).await;
-    let app = build_router(state(&ai, Setup::default()).await);
-    let (status, _) = call(&app, "GET", "/bible/study/places/a000000/captions").await;
+    let state = state(&ai, Setup::default()).await;
+    let (status, _) = raw(
+        &state,
+        Method::GET,
+        "/bible/study/places/a000000/captions",
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }

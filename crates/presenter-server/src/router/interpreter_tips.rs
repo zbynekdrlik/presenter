@@ -100,16 +100,14 @@ async fn places(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::router::build_router;
+    use crate::router::asked::{bytes_of, request, respond, with};
     use crate::state::interpreter_tips::test_support::{last_tips_event, ManualTipClock};
     use crate::tracing_capture::{quoted, Capture};
-    use axum::body::Body;
-    use axum::http::header::{CONTENT_TYPE, RETRY_AFTER, USER_AGENT};
-    use axum::http::{Method, Request, StatusCode};
+    use axum::http::header::RETRY_AFTER;
+    use axum::http::{Method, StatusCode};
     use presenter_core::interpreter_tips::TipValidationError;
     use serde_json::{json, Value};
     use std::sync::Arc;
-    use tower::ServiceExt;
 
     const IP: &str = "203.0.113.9";
 
@@ -119,30 +117,26 @@ mod tests {
         body: Value,
     }
 
-    async fn send(app: &Router, method: Method, uri: &str, body: Option<Value>, ip: &str) -> Reply {
-        let builder = Request::builder()
-            .method(method)
-            .uri(uri)
-            .header("x-forwarded-for", ip)
-            .header(USER_AGENT, "Mozilla/5.0 (iPhone)");
-        let request = match body {
-            Some(body) => builder
-                .header(CONTENT_TYPE, "application/json")
-                .body(Body::from(body.to_string()))
-                .unwrap(),
-            None => builder.body(Body::empty()).unwrap(),
-        };
-        let response = app.clone().oneshot(request).await.unwrap();
+    async fn send(
+        state: &AppState,
+        method: Method,
+        uri: &str,
+        body: Option<Value>,
+        ip: &str,
+    ) -> Reply {
+        let request = request(method, uri, body.map(|body| body.to_string()));
+        let phone = [
+            ("x-forwarded-for", ip),
+            ("user-agent", "Mozilla/5.0 (iPhone)"),
+        ];
+        let response = respond(state, with(request, &phone)).await;
         let status = response.status();
         let retry_after = response
             .headers()
             .get(RETRY_AFTER)
             .and_then(|value| value.to_str().ok())
             .map(str::to_string);
-        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-            .await
-            .unwrap();
-        let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        let body = serde_json::from_slice(&bytes_of(response).await).unwrap_or(Value::Null);
         Reply {
             status,
             retry_after,
@@ -150,22 +144,21 @@ mod tests {
         }
     }
 
-    async fn post_tip(app: &Router, ip: &str, body: Value) -> Reply {
-        send(app, Method::POST, "/interpreter/tips", Some(body), ip).await
+    async fn post_tip(state: &AppState, ip: &str, body: Value) -> Reply {
+        send(state, Method::POST, "/interpreter/tips", Some(body), ip).await
     }
 
-    async fn get_json(app: &Router, uri: &str) -> Value {
-        let reply = send(app, Method::GET, uri, None, IP).await;
+    async fn get_json(state: &AppState, uri: &str) -> Value {
+        let reply = send(state, Method::GET, uri, None, IP).await;
         assert_eq!(reply.status, StatusCode::OK, "{uri}");
         reply.body
     }
 
-    async fn app_at(local: &str) -> (AppState, Router, Arc<ManualTipClock>) {
+    async fn site_at(local: &str) -> (AppState, Arc<ManualTipClock>) {
         let state = AppState::in_memory().await.unwrap();
         let clock = ManualTipClock::at(local);
         state.set_interpreter_tip_clock(clock.clone());
-        let app = build_router(state.clone());
-        (state, app, clock)
+        (state, clock)
     }
 
     fn tip_ids(list: &Value) -> Vec<i64> {
@@ -182,9 +175,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_pair_a_note_or_both_is_201_with_the_tip() {
-        let (_state, app, _clock) = app_at("2026-10-18T19:42:05+02:00").await;
+        let (state, _clock) = site_at("2026-10-18T19:42:05+02:00").await;
         let pair = post_tip(
-            &app,
+            &state,
             IP,
             json!({"senderName": " Peter ", "sourceTerm": "atonement\t", "targetTerm": "zmierenie"}),
         )
@@ -200,28 +193,28 @@ mod tests {
         assert_eq!(pair.body["duplicate"], json!(false));
         assert!(pair.body.get("senderIp").is_none() && pair.body.get("userAgent").is_none());
         let note = post_tip(
-            &app,
+            &state,
             IP,
             json!({"senderName": "Jana", "note": "hovorí o milosti"}),
         )
         .await;
         assert_eq!(note.status, StatusCode::CREATED);
         let both = post_tip(
-            &app,
+            &state,
             IP,
             json!({"senderName": "Eva", "sourceTerm": "grace", "targetTerm": "milosť", "note": "nie láskavosť"}),
         )
         .await;
         assert_eq!(both.status, StatusCode::CREATED);
         assert_eq!(
-            tip_ids(&get_json(&app, "/interpreter/tips").await["tips"]).len(),
+            tip_ids(&get_json(&state, "/interpreter/tips").await["tips"]).len(),
             3
         );
     }
 
     #[tokio::test]
     async fn invalid_tips_are_422_with_the_slovak_rule() {
-        let (_state, app, _clock) = app_at("2026-10-18T19:00:00+02:00").await;
+        let (state, _clock) = site_at("2026-10-18T19:00:00+02:00").await;
         let long = |n: usize| "ž".repeat(n);
         let cases = [
             (
@@ -255,15 +248,17 @@ mod tests {
             ),
         ];
         for (body, expected) in cases {
-            let reply = post_tip(&app, IP, body.clone()).await;
+            let reply = post_tip(&state, IP, body.clone()).await;
             assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
             assert_eq!(reply.body["message"], json!(expected.to_string()), "{body}");
         }
-        assert!(tip_ids(&get_json(&app, "/interpreter/tips?scope=today").await["tips"]).is_empty());
+        assert!(
+            tip_ids(&get_json(&state, "/interpreter/tips?scope=today").await["tips"]).is_empty()
+        );
         // Eight refusals from "Peter" used no rate slot: five valid tips still pass.
         for n in 0..5 {
             let reply = post_tip(
-                &app,
+                &state,
                 IP,
                 json!({"senderName": "Peter", "note": format!("ok {n}")}),
             )
@@ -274,17 +269,17 @@ mod tests {
 
     #[tokio::test]
     async fn the_sixth_tip_of_one_sender_within_a_minute_is_429_with_retry_after() {
-        let (_state, app, _clock) = app_at("2026-10-18T19:00:00+02:00").await;
+        let (state, _clock) = site_at("2026-10-18T19:00:00+02:00").await;
         for n in 0..5 {
             let reply = post_tip(
-                &app,
+                &state,
                 IP,
                 json!({"senderName": "Peter", "note": format!("tip {n}")}),
             )
             .await;
             assert_eq!(reply.status, StatusCode::CREATED, "tip {n}");
         }
-        let refused = post_tip(&app, IP, json!({"senderName": "Peter", "note": "tip 5"})).await;
+        let refused = post_tip(&state, IP, json!({"senderName": "Peter", "note": "tip 5"})).await;
         assert_eq!(refused.status, StatusCode::TOO_MANY_REQUESTS);
         let secs: u64 = refused
             .retry_after
@@ -299,14 +294,14 @@ mod tests {
             "{message}"
         );
         assert!(message.ends_with(&format!("o {secs} s.")), "{message}");
-        let jana = post_tip(&app, IP, json!({"senderName": "Jana", "note": "tip"})).await;
+        let jana = post_tip(&state, IP, json!({"senderName": "Jana", "note": "tip"})).await;
         assert_eq!(
             jana.status,
             StatusCode::CREATED,
             "another name behind the same IP"
         );
         let elsewhere = post_tip(
-            &app,
+            &state,
             "192.0.2.7",
             json!({"senderName": "Peter", "note": "iný"}),
         )
@@ -316,7 +311,7 @@ mod tests {
             StatusCode::CREATED,
             "the same name from another device"
         );
-        let today = get_json(&app, "/interpreter/tips?scope=today").await;
+        let today = get_json(&state, "/interpreter/tips?scope=today").await;
         assert!(!today["tips"]
             .as_array()
             .unwrap()
@@ -326,15 +321,15 @@ mod tests {
 
     #[tokio::test]
     async fn the_thirty_first_tip_in_a_minute_is_refused_overall() {
-        let (_state, app, _clock) = app_at("2026-10-18T19:00:00+02:00").await;
+        let (state, _clock) = site_at("2026-10-18T19:00:00+02:00").await;
         for sender in 0..6 {
             for n in 0..5 {
                 let body = json!({"senderName": format!("s{sender}"), "note": format!("tip {sender}-{n}")});
-                assert_eq!(post_tip(&app, IP, body).await.status, StatusCode::CREATED);
+                assert_eq!(post_tip(&state, IP, body).await.status, StatusCode::CREATED);
             }
         }
         let refused = post_tip(
-            &app,
+            &state,
             IP,
             json!({"senderName": "s6", "note": "one too many"}),
         )
@@ -348,16 +343,16 @@ mod tests {
 
     #[tokio::test]
     async fn the_same_pair_within_two_minutes_is_200_duplicate_and_no_new_row() {
-        let (_state, app, clock) = app_at("2026-10-18T19:42:00+02:00").await;
+        let (state, clock) = site_at("2026-10-18T19:42:00+02:00").await;
         let first = post_tip(
-            &app,
+            &state,
             IP,
             json!({"senderName": "Peter", "sourceTerm": "atonement", "targetTerm": "zmierenie"}),
         )
         .await;
         assert_eq!(first.status, StatusCode::CREATED);
         let again = post_tip(
-            &app,
+            &state,
             "192.0.2.7",
             json!({"senderName": "Jana", "sourceTerm": " Atonement ", "targetTerm": "ZMIERENIE"}),
         )
@@ -372,28 +367,28 @@ mod tests {
         );
         clock.advance(chrono::Duration::seconds(121));
         let later = post_tip(
-            &app,
+            &state,
             IP,
             json!({"senderName": "Jana", "sourceTerm": "atonement", "targetTerm": "zmierenie"}),
         )
         .await;
         assert_eq!(later.status, StatusCode::CREATED);
         assert_eq!(
-            tip_ids(&get_json(&app, "/interpreter/tips?scope=today").await["tips"]).len(),
+            tip_ids(&get_json(&state, "/interpreter/tips?scope=today").await["tips"]).len(),
             2
         );
     }
 
     #[tokio::test]
     async fn dismiss_is_idempotent_and_restore_brings_the_tip_back() {
-        let (_state, app, clock) = app_at("2026-10-18T19:00:00+02:00").await;
-        let id = post_tip(&app, IP, json!({"senderName": "Peter", "note": "a"}))
+        let (state, clock) = site_at("2026-10-18T19:00:00+02:00").await;
+        let id = post_tip(&state, IP, json!({"senderName": "Peter", "note": "a"}))
             .await
             .body["id"]
             .as_i64()
             .unwrap();
         let first = send(
-            &app,
+            &state,
             Method::POST,
             &format!("/interpreter/tips/{id}/dismiss"),
             None,
@@ -404,7 +399,7 @@ mod tests {
         assert!(first.body["dismissedAt"].is_string());
         clock.advance(chrono::Duration::seconds(30));
         let again = send(
-            &app,
+            &state,
             Method::POST,
             &format!("/interpreter/tips/{id}/dismiss"),
             None,
@@ -413,16 +408,16 @@ mod tests {
         .await;
         assert_eq!(again.status, StatusCode::OK);
         assert_eq!(again.body["dismissedAt"], first.body["dismissedAt"]);
-        assert!(get_json(&app, "/interpreter/tips").await["tips"]
+        assert!(get_json(&state, "/interpreter/tips").await["tips"]
             .as_array()
             .unwrap()
             .is_empty());
-        let today = get_json(&app, "/interpreter/tips?scope=today").await;
+        let today = get_json(&state, "/interpreter/tips?scope=today").await;
         assert_eq!(tip_ids(&today["tips"]), vec![id]);
         assert!(today["tips"][0]["dismissedAt"].is_string());
         assert_eq!(today["activeIds"], json!([]));
         let restored = send(
-            &app,
+            &state,
             Method::POST,
             &format!("/interpreter/tips/{id}/restore"),
             None,
@@ -431,18 +426,18 @@ mod tests {
         .await;
         assert_eq!(restored.status, StatusCode::OK);
         assert_eq!(restored.body["dismissedAt"], Value::Null);
-        let active = get_json(&app, "/interpreter/tips").await;
+        let active = get_json(&state, "/interpreter/tips").await;
         assert_eq!(tip_ids(&active["tips"]), vec![id]);
         assert_eq!(active["activeIds"], json!([id]));
     }
 
     #[tokio::test]
     async fn unknown_ids_are_404() {
-        let (_state, app, _clock) = app_at("2026-10-18T19:00:00+02:00").await;
+        let (state, _clock) = site_at("2026-10-18T19:00:00+02:00").await;
         for id in ["999999", "99999999999"] {
             for action in ["dismiss", "restore"] {
                 let reply = send(
-                    &app,
+                    &state,
                     Method::POST,
                     &format!("/interpreter/tips/{id}/{action}"),
                     None,
@@ -457,14 +452,14 @@ mod tests {
 
     #[tokio::test]
     async fn restoring_a_tip_of_another_day_is_409() {
-        let (_state, app, clock) = app_at("2026-10-18T22:00:00+02:00").await;
-        let id = post_tip(&app, IP, json!({"senderName": "Peter", "note": "a"}))
+        let (state, clock) = site_at("2026-10-18T22:00:00+02:00").await;
+        let id = post_tip(&state, IP, json!({"senderName": "Peter", "note": "a"}))
             .await
             .body["id"]
             .as_i64()
             .unwrap();
         send(
-            &app,
+            &state,
             Method::POST,
             &format!("/interpreter/tips/{id}/dismiss"),
             None,
@@ -473,7 +468,7 @@ mod tests {
         .await;
         clock.advance(chrono::Duration::hours(3));
         let reply = send(
-            &app,
+            &state,
             Method::POST,
             &format!("/interpreter/tips/{id}/restore"),
             None,
@@ -489,9 +484,9 @@ mod tests {
 
     #[tokio::test]
     async fn every_write_publishes_the_full_active_list_newest_first() {
-        let (state, app, _clock) = app_at("2026-10-18T19:00:00+02:00").await;
+        let (state, _clock) = site_at("2026-10-18T19:00:00+02:00").await;
         let mut rx = state.live_hub().subscribe();
-        let a = post_tip(&app, IP, json!({"senderName": "Peter", "note": "a"}))
+        let a = post_tip(&state, IP, json!({"senderName": "Peter", "note": "a"}))
             .await
             .body["id"]
             .as_i64()
@@ -499,7 +494,7 @@ mod tests {
         let (date, tips) = last_tips_event(&mut rx).expect("create publishes");
         assert_eq!(date, "2026-10-18");
         assert_eq!(ids_of(&tips), vec![a]);
-        let b = post_tip(&app, IP, json!({"senderName": "Jana", "note": "b"}))
+        let b = post_tip(&state, IP, json!({"senderName": "Jana", "note": "b"}))
             .await
             .body["id"]
             .as_i64()
@@ -509,7 +504,7 @@ mod tests {
             vec![b, a]
         );
         send(
-            &app,
+            &state,
             Method::POST,
             &format!("/interpreter/tips/{a}/dismiss"),
             None,
@@ -521,7 +516,7 @@ mod tests {
             vec![b]
         );
         send(
-            &app,
+            &state,
             Method::POST,
             &format!("/interpreter/tips/{a}/restore"),
             None,
@@ -533,7 +528,7 @@ mod tests {
             vec![b, a]
         );
         let all = send(
-            &app,
+            &state,
             Method::POST,
             "/interpreter/tips/dismiss-all",
             None,
@@ -543,10 +538,10 @@ mod tests {
         assert_eq!(all.status, StatusCode::OK);
         assert_eq!(all.body, json!({"dismissed": 2}));
         assert!(last_tips_event(&mut rx).expect("dismiss-all").1.is_empty());
-        let c = post_tip(&app, IP, json!({"senderName": "Eva", "note": "c"})).await;
+        let c = post_tip(&state, IP, json!({"senderName": "Eva", "note": "c"})).await;
         assert_eq!(c.status, StatusCode::CREATED);
         assert!(last_tips_event(&mut rx).is_some());
-        let again = post_tip(&app, IP, json!({"senderName": "Marek", "note": "C"})).await;
+        let again = post_tip(&state, IP, json!({"senderName": "Marek", "note": "C"})).await;
         assert_eq!(again.body["duplicate"], json!(true));
         assert!(
             last_tips_event(&mut rx).is_none(),
@@ -557,9 +552,9 @@ mod tests {
     #[tokio::test]
     async fn a_created_tip_logs_one_info_line_with_the_audit_fields() {
         let capture = Capture::install();
-        let (_state, app, _clock) = app_at("2026-10-18T19:00:00+02:00").await;
+        let (state, _clock) = site_at("2026-10-18T19:00:00+02:00").await;
         let reply = post_tip(
-            &app,
+            &state,
             IP,
             json!({"senderName": "Peter", "sourceTerm": "atonement", "targetTerm": "zmierenie"}),
         )

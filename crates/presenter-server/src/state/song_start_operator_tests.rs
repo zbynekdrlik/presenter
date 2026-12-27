@@ -4,11 +4,12 @@
 
 use std::time::Instant;
 
-use axum::{body::Body, http::Request};
+use axum::http::Method;
 use presenter_core::{playlist::PlaylistEntry, playlist::PlaylistEntryKind, StageState};
-use tower::ServiceExt;
+use serde_json::json;
 
 use super::song_start_rig::*;
+use crate::router::asked::raw;
 
 /// A numbered song Presenter does not have becomes AbleSet's active song.
 fn play_foreign_song(rig: &Rig) {
@@ -94,15 +95,9 @@ async fn confirming_the_current_layout_over_http_is_a_choice_too() {
     rig.state.set_stage_layout_code("preach").await.unwrap();
     rig.note(0).await;
     tokio::time::sleep(ms(300)).await;
-    let request = Request::post("/stage/layout")
-        .header("content-type", "application/json")
-        .body(Body::from(r#"{"code":"preach"}"#))
-        .unwrap();
-    let response = crate::router::build_router(rig.state.clone())
-        .oneshot(request)
-        .await
-        .unwrap();
-    assert!(response.status().is_success());
+    let preach = Some(json!({ "code": "preach" }));
+    let (status, _) = raw(&rig.state, Method::POST, "/stage/layout", preach).await;
+    assert!(status.is_success());
     rig.wait_for_slide(0, 0).await;
     tokio::time::sleep(ms(200)).await;
     assert_eq!(rig.state.stage_layout_code().await, "preach");
