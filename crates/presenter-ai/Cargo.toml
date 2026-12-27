@@ -1,0 +1,24 @@
+[package]
+name = "presenter-ai"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+presenter-kit = { path = "../presenter-kit" }
+regex = "1"
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+presenter-kit = { path = "../presenter-kit", features = ["test-helpers"] }
+tokio = { workspace = true, features = ["test-util"] }
+wiremock = "0.6"

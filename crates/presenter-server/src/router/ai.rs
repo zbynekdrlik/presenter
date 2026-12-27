@@ -1,11 +1,12 @@
 use super::client::ClientIp;
 use super::contract::Call;
 use super::AppError;
-use crate::ai::{AiAgentError, AiSettings, AI_SETTINGS};
+use crate::ai::{told_to_operator, AI_SETTINGS};
 use crate::state::AppState;
 use axum::extract::State;
 use axum::response::sse::{Event, Sse};
 use axum::response::IntoResponse;
+use presenter_ai::Health;
 use presenter_api::assistant::{
     self, AiStatus, ChangeAiSettings, ClearConversation, Message, ReadAiSettings, ReadAiStatus,
     ReadConversation, Say, Speaker, Step, ToolAction,
@@ -13,10 +14,12 @@ use presenter_api::assistant::{
 use presenter_persistence::SettingsAuditSource;
 use std::convert::Infallible;
 use std::time::{Duration, SystemTime};
-use tracing::{error, info_span, instrument, Instrument};
+use tracing::{error, info_span, instrument, warn, Instrument};
 
-/// The conversation of the deploy workflows' own check of the AI.
+/// The conversation of the deploy workflows' own check of the AI, and the
+/// purpose its price is kept under.
 const DEPLOY_CHECK_CONVERSATION: &str = "deploy-ai-check";
+const DEPLOY_CHECK: &str = "deploy_check";
 
 /// Pure decision function: given when the AI conversation was last touched
 /// and "now", should it be cleared before appending the new message?
@@ -34,21 +37,6 @@ pub(super) fn should_idle_clear(
     }
 }
 
-/// Translate a `run_agent` failure into the message shown to the operator.
-/// `AiAgentError::ContextBudgetExceeded` already carries a friendly message
-/// (see its `#[error(...)]`); every other failure is forwarded via its
-/// normal `Display` as before. This is the ONE place that used to leak the
-/// provider's raw "prompt is too long" text straight to the browser — the
-/// typed-error downcast (same pattern as `.claude/rules/repository-error-pattern.md`)
-/// ensures that specific case now shows the friendly wording instead (#665).
-pub(super) fn friendly_ai_error_message(e: &anyhow::Error) -> String {
-    match e.downcast_ref::<AiAgentError>() {
-        Some(AiAgentError::OutOfCredit { .. }) => crate::ai::OUT_OF_CREDIT.to_string(),
-        Some(agent_err) => agent_err.to_string(),
-        None => e.to_string(),
-    }
-}
-
 /// SSE streaming chat endpoint. Sends progress events as tools execute,
 /// then a final response event with the assistant's reply.
 #[instrument(skip_all)]
@@ -61,10 +49,9 @@ pub(super) async fn chat(
         return Err(AppError::bad_request_message("message cannot be empty"));
     }
 
-    // The agent loop needs the EFFECTIVE (env-overridden) settings (#761).
-    let mut settings = resolve_effective_settings(&state).await?;
+    let mut ai = state.ai().await?;
     if id.as_str() == DEPLOY_CHECK_CONVERSATION {
-        settings.spend = (settings.spend).map(|log| log.only_for(crate::ai::spend::DEPLOY_CHECK));
+        ai = ai.only_for(DEPLOY_CHECK);
     }
 
     let conversation = state.ai_conversations().get_or_create(&id).await;
@@ -83,14 +70,9 @@ pub(super) async fn chat(
             let (turn, mut messages) = conversation
                 .begin_turn(|last| should_idle_clear(last, SystemTime::now(), window))
                 .await;
-            let result = crate::ai::agent::run_agent(
-                &message,
-                &mut messages,
-                &state_clone,
-                &settings,
-                Some(tx),
-            )
-            .await;
+            let result =
+                crate::ai::agent::run_agent(&message, &mut messages, &state_clone, &ai, Some(tx))
+                    .await;
             turn.finish(messages).await;
             result
         }
@@ -116,14 +98,8 @@ pub(super) async fn chat(
                 yield Ok(event_of("done", &Step::Response { response, actions }));
             }
             Ok(Err(e)) => {
-                // #665: translate through friendly_ai_error_message so a
-                // context-budget refusal shows its friendly wording instead
-                // of a raw provider/internal error string, and log the real
-                // error server-side — before this fix an AI failure reached
-                // only the browser's SSE stream with nothing in journalctl,
-                // which is why the 2026-08-09 outage was undiagnosable.
-                error!(error = %e, "AI chat request failed");
-                let message = friendly_ai_error_message(&e);
+                error!(error = %format!("{e:#}"), "AI chat request failed");
+                let message = told_to_operator(&e);
                 yield Ok(event_of("error", &Step::Error { message }));
             }
             Err(e) => {
@@ -227,7 +203,7 @@ pub(super) async fn get_settings(
     State(state): State<AppState>,
     _: Call<ReadAiSettings>,
 ) -> Result<assistant::AiSettings, AppError> {
-    let settings = get_settings_internal(&state).await?;
+    let settings = state.stored_ai_settings().await?;
     Ok(assistant::AiSettings {
         api_url: settings.api_url,
         api_key_set: settings.api_key.as_ref().is_some_and(|k| !k.is_empty()),
@@ -242,7 +218,7 @@ pub(super) async fn update_settings(
     ClientIp(actor): ClientIp,
     Call { ask, .. }: Call<ChangeAiSettings>,
 ) -> Result<(), AppError> {
-    let mut settings = get_settings_internal(&state).await?;
+    let mut settings = state.stored_ai_settings().await?;
 
     if let Some(url) = ask.api_url {
         settings.api_url = url;
@@ -276,180 +252,34 @@ pub(super) async fn clear_conversation(
     Ok(())
 }
 
-/// Compute AI `connected` status by ANDing TWO signals: TCP-level
-/// connectivity and whether the CONFIGURED `model` is actually present in the
-/// backend's model catalog (#661). (Since #762 removed the bundled CLIProxyAPI
-/// proxy + Claude OAuth, there is no third auth signal — the effective backend
-/// is an OpenAI-compatible API-key endpoint; a metered backend's real
-/// completion outcome is folded in separately by `evaluate_ai_status` via
-/// `apply_last_completion_failure`, #764.)
-///
-/// The connectivity check (`list_models`) pings the backend's `/models`
-/// endpoint — it succeeds whenever the endpoint is reachable and answering,
-/// regardless of whether the configured model id is one it actually serves. A
-/// real incident (2026-08-02 → 2026-08-06) had `connected: true` for four days
-/// with an invalid model id, discovered only when a real chat call 502'd.
-///
-/// `model_valid` is the caller's job to compute FROM the same `/models`
-/// response `connectivity_ok` came from — when connectivity itself failed
-/// (no model list to check against), the caller should pass `true` here so
-/// this function's result still reflects the CONNECTIVITY failure, not a
-/// misleading "model not found".
-///
-/// Extracted as a pure function so the truth-table is unit-testable without
-/// network connectivity.
-pub(super) fn compute_ai_connected(connectivity_ok: bool, model_valid: bool) -> bool {
-    connectivity_ok && model_valid
-}
-
-/// Build the `/ai/status` `error` message (#624, extended #661).
-///
-/// `check_status` used to discard the real underlying error from
-/// `check_connectivity` (removed #661 -- superseded by `list_models`) via
-/// `.is_ok()`, replacing it with a constant "unreachable" string — which is
-/// misleading when the actual failure is an HTTP-level error such as 401
-/// (bad/expired API key) or 500 (backend-side crash). `connectivity_error`
-/// carries that real message (`list_models`'s `anyhow::Error` rendered via
-/// `render_connectivity_error`, see below) so the caller can see WHY the
-/// backend is unreachable, not just that it is.
-///
-/// `model_valid`/`configured_model` (#661): names the exact invalid model id
-/// when connectivity is fine but the configured model isn't in the backend's
-/// catalog — this is the case that used to sit silently `connected: true` for
-/// days. (Since #762 removed the bundled proxy + Claude OAuth, there is no
-/// "Claude not authenticated" branch — the backend is an API-key endpoint.)
-///
-/// Extracted as a pure function so the branch logic is unit-testable without
-/// network connectivity (same rationale as `compute_ai_connected` above).
-pub(super) fn compute_ai_status_error(
-    connected: bool,
-    model_valid: bool,
-    configured_model: &str,
-    connectivity_error: Option<&str>,
-) -> Option<String> {
-    if connected {
-        None
-    } else if !model_valid {
-        Some(format!(
-            "Configured AI model '{configured_model}' is not available in the backend's model catalog — check AI settings"
-        ))
-    } else {
-        Some(match connectivity_error {
-            Some(err) => format!("AI backend unreachable: {err}"),
-            None => "AI backend unreachable".to_string(),
-        })
-    }
-}
-
-/// Render a `list_models` connectivity failure for the `/ai/status` `error` field (#624).
-///
-/// `list_models` wraps the underlying transport failure (DNS, TLS,
-/// timeout, connection refused) in an outer `.context("failed to reach AI
-/// API")`. Rendering it with `.to_string()` shows only that outermost
-/// context and silently drops the real cause — this uses anyhow's
-/// alternate-mode formatting (`{:#}`) to render the full chain instead.
-pub(super) fn render_connectivity_error(e: &anyhow::Error) -> String {
-    format!("{e:#}")
-}
-
 #[instrument(skip_all)]
 pub(super) async fn check_status(
     State(state): State<AppState>,
     _: Call<ReadAiStatus>,
 ) -> Result<AiStatus, AppError> {
-    let (status, _model) = evaluate_ai_status(&state).await?;
-    Ok(status)
+    let status = state.ai().await?.status().await;
+    Ok(AiStatus {
+        connected: status.connected,
+        error: status.error,
+        model_valid: status.model_valid,
+    })
 }
 
-/// Compute the `/ai/status` verdict AND the configured model id, so the
-/// `/ai/status` handler and the `/healthz` `ai` summary (#760) share ONE
-/// computation, never a duplicate. Cost: one `list_models` round trip bounded
-/// by `connectivity_client`'s 3s timeout, so the readiness path (`/healthz`)
-/// can never hang; there is no on-disk cache because an API-key backend (the
-/// #762 OpenRouter direction) has no on-disk freshness signal to read. The
-/// verdict is backend-agnostic — `connected`/`error` never name OAuth state.
-pub(super) async fn evaluate_ai_status(state: &AppState) -> Result<(AiStatus, String), AppError> {
-    // The connectivity/model check runs against the EFFECTIVE settings — the
-    // stored DB row with the `PRESENTER_AI_*` env overrides applied (#761).
-    let settings = resolve_effective_settings(state).await?;
-
-    // #661: list_models (not the old bare check_connectivity) so the SAME
-    // HTTP round trip that proves the backend is reachable also gives us the
-    // catalog to validate the configured model against — one call, two
-    // signals, keeping the 5s-polled status chip's cost unchanged.
-    let models_result = crate::ai::client::list_models(&settings).await;
-    let connectivity_ok = models_result.is_ok();
-    let connectivity_err_msg = models_result.as_ref().err().map(render_connectivity_error);
-    // Permissive default (`true`) when the model list itself couldn't be
-    // fetched — the CONNECTIVITY branch already covers that case, and a
-    // defaulted-false model_valid here would produce a misleading "model
-    // not found" message instead of the real connectivity failure.
-    let model_valid = models_result
-        .as_ref()
-        .map(|models| models.iter().any(|id| id == &settings.model))
-        .unwrap_or(true);
-
-    let connected = compute_ai_connected(connectivity_ok, model_valid);
-
-    let error = compute_ai_status_error(
-        connected,
-        model_valid,
-        &settings.model,
-        connectivity_err_msg.as_deref(),
-    );
-
-    // #764: `list_models` (the probe above) is NOT a liveness proof for a
-    // metered backend — OpenRouter 200s `/models` even with an exhausted
-    // budget / revoked key while completions 403. Fold in the most recent
-    // REAL completion failure (recorded by `run_agent`) so a falsely-green
-    // probe verdict flips to `connected:false`. `/healthz.ai` inherits this
-    // via the shared computation — no second code path.
-    let active_failure = state
-        .ai_call_health()
-        .active_failure(crate::ai::last_error::AI_LAST_FAILURE_WINDOW);
-    let (connected, error) =
-        super::ai_health::apply_last_completion_failure(connected, error, active_failure);
-
-    let model = settings.model.clone();
-    Ok((
-        AiStatus {
-            connected,
-            error,
-            model_valid,
-        },
-        model,
-    ))
-}
-
-/// Read the RAW stored AI settings (or the default, if nothing is stored
-/// yet) — a pure database read that NEVER mutates `api_url`. This is the
-/// function to use for anything that gets PERSISTED (`update_settings`) or
-/// DISPLAYED for editing (`get_settings`); the env-override path lives in
-/// `resolve_effective_settings` and must never leak into a saved/displayed
-/// row (the #679/#683 data-loss class).
-pub(super) async fn get_settings_internal(state: &AppState) -> anyhow::Result<AiSettings> {
-    let stored = state.repository().setting(&AI_SETTINGS).await?;
-    Ok(stored.unwrap_or_else(|| state.ai_config().settings()))
-}
-
-/// Resolve the EFFECTIVE settings for actually reaching the AI provider
-/// (`chat`'s agent loop, `check_status`'s connectivity/model check): the raw
-/// stored settings (DB row or default) with the `PRESENTER_AI_*` env-var
-/// overrides applied on top (#761). Since #762 removed the bundled CLIProxyAPI
-/// proxy, the effective `apiUrl` is simply env → DB → default
-/// (`https://openrouter.ai/api/v1`) — no proxy substitution.
-///
-/// NEVER use this for a settings value that will be PERSISTED or DISPLAYED
-/// for editing — env must not leak into a saved/displayed row (#679/#683).
-pub(crate) async fn resolve_effective_settings(state: &AppState) -> anyhow::Result<AiSettings> {
-    let mut settings = get_settings_internal(state).await?;
-
-    // #761: `PRESENTER_AI_*` env vars win over the stored DB row for the
-    // EFFECTIVE path. Prod DBs still hold the pre-migration bundled-proxy
-    // `apiUrl`, so the deploy-written `/etc/presenter/ai.env` (the OpenRouter
-    // switch) must take effect without a DB write.
-    state.ai_config().put_over(&mut settings);
-    settings.spend = Some(crate::ai::spend::SpendLog::new(state.repository().clone()));
-
-    Ok(settings)
+/// The AI in `/healthz` (#760). A server started only to try the migrations
+/// asks nobody outside (#771).
+pub(super) async fn health(state: &AppState) -> Health {
+    if state.startup_mode().is_validate() {
+        return Health::unknown();
+    }
+    let looking = state.clone();
+    let look = || async move {
+        match looking.ai().await {
+            Ok(ai) => Some(ai.health().await),
+            Err(err) => {
+                warn!(?err, "/healthz AI status refresh failed");
+                None
+            }
+        }
+    };
+    state.ai_service().health.read(look).await
 }

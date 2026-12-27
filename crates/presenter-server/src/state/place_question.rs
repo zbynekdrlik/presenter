@@ -2,12 +2,12 @@
 //! list, a start (one paid job per question, under the place stories' lock,
 //! daily cap and job limit) and the job itself.
 
+use presenter_ai::Ai;
 use presenter_core::bible::place_story::{PlaceQuestion, QuestionAnswer, StoryStatus};
 use presenter_core::bible::places::PlaceRecord;
 use presenter_persistence::PlaceQuestionRow;
 
 use super::AppState;
-use crate::ai::AiSettings;
 use crate::place_story::question::make_answer;
 use crate::place_story::{StoryRefusal, CUT_OFF};
 
@@ -58,13 +58,9 @@ impl AppState {
         place: &'static PlaceRecord,
         question: String,
         replaces: Option<i32>,
-        settings: Option<AiSettings>,
     ) -> anyhow::Result<()> {
         let stories = self.bible.stories.clone();
-        let settings = match settings {
-            Some(settings) if self.place_stories_enabled() => settings,
-            _ => return Err(StoryRefusal::Off.into()),
-        };
+        let ai = self.stories_ai().await?.ok_or(StoryRefusal::Off)?;
         let deciding = stories.jobs.decide().await;
         let key = live_key(&place.id, &question);
         if stories.jobs.is_live(&key) {
@@ -80,7 +76,7 @@ impl AppState {
         let state = self.clone();
         job.run(async move {
             state
-                .answer_place_question(place, row.id, question, settings)
+                .answer_place_question(place, row.id, question, ai)
                 .await;
         });
         Ok(())
@@ -91,20 +87,15 @@ impl AppState {
         place: &'static PlaceRecord,
         id: i32,
         question: String,
-        settings: AiSettings,
+        ai: Ai,
     ) {
-        let answer = make_answer(&self.bible.stories, &settings, place, &question)
-            .await
-            .inspect_err(|err| {
-                tracing::warn!(target: "presenter::study::places", place = %place.id, id, ?err, "place question failed");
-            });
-        let outcome = self
-            .ai_told(answer)
+        let answer = make_answer(&self.bible.stories, &ai, place, &question).await;
+        let outcome = (answer.map_err(str::to_string))
             .and_then(|answer| serde_json::to_string(&answer).map_err(|err| err.to_string()));
         let end = outcome.as_deref().map_err(String::as_str);
         if let Err(err) = self
             .repository()
-            .end_place_question(id, end, &settings.model)
+            .end_place_question(id, end, ai.model())
             .await
         {
             tracing::error!(target: "presenter::study::places", id, ?err, "place question's end not stored");

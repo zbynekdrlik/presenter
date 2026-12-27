@@ -11,7 +11,7 @@ use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::numbering_tests::{kjv, seb, seed};
-use crate::ai::{AiSettings, AI_SETTINGS};
+use crate::ai::test_support::use_ai_at;
 use crate::config::ServerConfig;
 use crate::place_story::{PlaceStories, CUT_OFF};
 use crate::router::asked::raw;
@@ -167,18 +167,7 @@ impl Default for Setup {
 
 pub(in crate::router) async fn state(ai: &MockServer, setup: Setup) -> AppState {
     let mut state = AppState::in_memory().await.expect("state");
-    let settings = AiSettings {
-        api_url: format!("{}/v1", ai.uri()),
-        api_key: Some("test-key-not-real".into()),
-        model: "test/model".into(),
-        system_prompt_extra: None,
-        spend: None,
-    };
-    state
-        .repository()
-        .store_setting(&AI_SETTINGS, &settings)
-        .await
-        .expect("ai settings");
+    use_ai_at(&state, format!("{}/v1", ai.uri())).await;
     let mut config = ServerConfig::for_tests("").place_stories;
     config.enabled = setup.enabled;
     config.daily_max = setup.daily_max;

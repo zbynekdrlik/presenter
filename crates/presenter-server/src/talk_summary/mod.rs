@@ -1,6 +1,6 @@
 //! The summary of a recorded talk (#1080): a YouTube link → its English
 //! captions (a pinned standalone yt-dlp the deploy installs) → ONE structured
-//! call through the AI backend (`ai::client`) → points, verses and meaning in
+//! call through the AI backend (`presenter-ai`) → points, verses and meaning in
 //! Slovak, stored in `talk_summaries` and read on the Study page.
 //!
 //! A summary runs in its OWN task, one at a time: a two-hour talk takes

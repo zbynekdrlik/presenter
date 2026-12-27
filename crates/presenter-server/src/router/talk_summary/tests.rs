@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::ai::{AiSettings, AI_SETTINGS};
+use crate::ai::test_support::use_ai_at;
 use crate::config::Shared;
 use crate::router::asked::raw;
 use crate::state::AppState;
@@ -100,18 +100,7 @@ async fn state_with(
         .await
         .expect("seed");
     if let Some(ai) = ai {
-        let settings = AiSettings {
-            api_url: format!("{}/v1", ai.uri()),
-            api_key: Some("test-key-not-real".into()),
-            model: "test/model".into(),
-            system_prompt_extra: None,
-            spend: None,
-        };
-        state
-            .repository()
-            .store_setting(&AI_SETTINGS, &settings)
-            .await
-            .expect("ai settings");
+        use_ai_at(&state, format!("{}/v1", ai.uri())).await;
     }
     let ytdlp = fake_ytdlp_lasting(bin, files, 0, "", fake.sleep_s, fake.duration_s);
     let stt_url = fake.stt_url.as_deref();

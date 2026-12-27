@@ -3,6 +3,7 @@
 
 use std::time::{Duration, Instant};
 
+use presenter_ai::Cited;
 use presenter_core::bible::place_story::PROMPT_VERSION;
 use serde_json::json;
 use wiremock::matchers::{method, path, query_param};
@@ -12,7 +13,6 @@ use super::article::{cited_sources, references};
 use super::media::{check_videos, commons_photo, commons_photos, open_licence, plain_text};
 use super::peer::fetch_ready;
 use super::{PlaceStoryConfig, DEFAULT_DAILY_MAX};
-use crate::ai::client::ChatCompletionResponse;
 use crate::config::Shared;
 use crate::state::study_places;
 use presenter_kit::Env;
@@ -296,39 +296,17 @@ async fn an_unreachable_peer_answers_none_within_its_timeout() {
 
 #[test]
 fn the_searchs_citations_become_the_sources() {
-    let response: ChatCompletionResponse = serde_json::from_value(json!({
-        "choices": [{
-            "message": {
-                "role": "assistant",
-                "content": "{}",
-                "annotations": [
-                    { "type": "url_citation", "url_citation": { "url": "https://cmc-terrasanta.org/n/1", "title": "Port" } },
-                    { "type": "url_citation", "url_citation": { "url": "https://www.youtube.com/watch?v=qnBWjCej87o", "title": "Video" } },
-                    { "type": "file", "file": {} }
-                ]
-            },
-            "finish_reason": "stop"
-        }]
-    }))
-    .expect("response");
-
-    let sources = cited_sources(&response);
-
+    let cited = |url: &str, title: &str| Cited {
+        title: title.to_string(),
+        url: url.to_string(),
+    };
+    let sources = cited_sources(vec![
+        cited("https://cmc-terrasanta.org/n/1", "Port"),
+        cited("https://www.youtube.com/watch?v=qnBWjCej87o", "Video"),
+    ]);
     assert_eq!(sources.len(), 1);
     assert_eq!(sources[0].title, "Port");
     assert_eq!(sources[0].site, "cmc-terrasanta.org");
-}
-
-/// `annotations` is on every AI reply's message: `null` must read as none,
-/// never fail the reply (the chat and the talk summaries share the type).
-#[test]
-fn a_null_annotations_field_is_no_citation() {
-    let response: ChatCompletionResponse = serde_json::from_value(json!({
-        "choices": [{ "message": { "role": "assistant", "content": "{}", "annotations": null }, "finish_reason": "stop" }]
-    }))
-    .expect("a null annotations field parses");
-
-    assert!(cited_sources(&response).is_empty());
 }
 
 #[test]

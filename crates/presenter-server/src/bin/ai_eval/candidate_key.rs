@@ -3,12 +3,10 @@
 //!
 //! The original harness targeted a LOCAL, keyless candidate endpoint
 //! (llama.cpp / another local OpenAI-compatible baseline), so `drive`
-//! hard-coded `AiSettings.api_key = None`. #662's OpenRouter rescope
+//! sent no key. #662's OpenRouter rescope
 //! (owner, 2026-09-12) makes the candidate a HOSTED, key-authenticated
 //! endpoint (`https://openrouter.ai/api/v1`), which 401s without a Bearer
-//! token. `ai::client` already sends `Authorization: Bearer <key>` whenever
-//! `AiSettings.api_key` is `Some(non-empty)` — the only gap was `drive`
-//! never populating it. This resolves it from the environment so no key is
+//! token. This resolves it from the environment so no key is
 //! ever passed on the command line (visible to `ps`), committed, or baked
 //! into a trace.
 //!

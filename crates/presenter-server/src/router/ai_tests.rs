@@ -1,21 +1,13 @@
-//! Router-level tests for the `/ai/chat` + `/ai/settings` handlers: settings
-//! audit-trail recording (#661 item 3), the persist-path apiUrl invariant
-//! (an ordinary no-apiUrl save never rewrites a stored value), API-key
-//! redaction in the audit log (#675 review), full anyhow-chain error
-//! rendering (#624), idle-clear of the shared AI conversation (#665), and the
-//! friendly-error-message / budget-exceeded SSE behavior of `POST /ai/chat`
-//! (#665 AC5).
-//!
-//! The backend-agnostic status-computation tests (`compute_ai_connected`,
-//! `compute_ai_status_error`, `get_settings_internal`, the #764 completion
-//! fold, and the #762 payload-shape regression) live in the sibling
-//! `ai_status_tests.rs`; this file keeps the chat/settings-audit/idle-clear
-//! tests.
+//! Router-level tests for `/ai/chat` and `/ai/settings`: the audit of the
+//! settings (#661) without the key (#675), a stored address no save rewrites,
+//! the idle clear (#665) and what the operator reads when a turn fails.
 
-use crate::ai::AiAgentError;
-use crate::router::ai::{friendly_ai_error_message, render_connectivity_error, should_idle_clear};
+use crate::ai::test_support::use_ai_at;
+use crate::ai::{told_to_operator, OUT_OF_CREDIT};
+use crate::router::ai::should_idle_clear;
 use crate::router::asked::{bytes_of, raw, request, respond, sent, with};
 use axum::http::{Method, StatusCode};
+use presenter_ai::{AiError, Provider};
 use std::time::{Duration, SystemTime};
 
 // #661 item 3: `PUT /ai/settings` used to write through the bare
@@ -89,10 +81,10 @@ async fn put_ai_settings_falls_back_to_anonymous_actor_with_no_forwarding_header
 
 // #679 review finding 1: an ORDINARY `PUT /ai/settings` that omits `apiUrl`
 // entirely (exactly the payload the two tests above already send) used to
-// re-persist whatever `get_settings_internal` had returned — which, before
+// re-persist whatever the stored settings had read as — which, before
 // this fix, could already be the SUBSTITUTED live-proxy URL. Drives the
 // REAL `PUT` then `GET` handlers through the full router (not just the
-// pure `get_settings_internal` unit test above) to prove the round-trip
+// pure read of the stored settings) to prove the round-trip
 // itself preserves the literal default `apiUrl`.
 
 #[tokio::test]
@@ -108,7 +100,7 @@ async fn put_ai_settings_with_no_api_url_never_mutates_the_stored_default() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         body.get("apiUrl").and_then(|v| v.as_str()),
-        Some(crate::ai::DEFAULT_AI_API_URL),
+        Some(Provider::DEFAULT_ADDRESS),
         "a PUT that never mentioned apiUrl must leave the stored value at \
          the literal default, not a substituted live-proxy URL: {body:?}"
     );
@@ -131,7 +123,6 @@ async fn put_ai_settings_never_touches_a_stored_custom_api_url() {
         api_key: None,
         model: "llama3".to_string(),
         system_prompt_extra: None,
-        spend: None,
     };
     state
         .repository()
@@ -221,25 +212,6 @@ async fn put_ai_settings_with_a_real_api_key_never_writes_it_into_the_audit_row(
     );
 }
 
-// #624 follow-up: `.to_string()` on an anyhow error only renders the
-// OUTERMOST `.context(...)` layer — `check_connectivity`'s real transport
-// failure (DNS/TLS/timeout/connection-refused) gets silently dropped behind
-// the "failed to reach AI API" wrapper context. `render_connectivity_error`
-// must render the FULL chain so the underlying cause stays visible.
-#[test]
-fn connectivity_error_renders_full_anyhow_chain() {
-    let err = anyhow::anyhow!("connection refused").context("failed to reach AI API");
-    let rendered = render_connectivity_error(&err);
-    assert!(
-        rendered.contains("failed to reach AI API"),
-        "rendered error must keep the outer context: {rendered}"
-    );
-    assert!(
-        rendered.contains("connection refused"),
-        "rendered error must keep the underlying cause, not just the outer context: {rendered}"
-    );
-}
-
 // #665: the shared AI conversation is auto-cleared on the next `chat()` call
 // once it has sat idle past the configured window — `should_idle_clear` is
 // the pure decision function so this is testable without a real clock or a
@@ -286,44 +258,28 @@ fn idle_clear_is_false_exactly_at_the_boundary() {
     );
 }
 
-// #665: `chat()`'s SSE error branch used to leak the provider's raw
-// "prompt is too long" text straight to the operator. `friendly_ai_error_message`
-// is the one place that must show `AiAgentError::ContextBudgetExceeded`'s
-// friendly wording instead — and must find it even under additional
-// `.context(...)` layers, which is what makes it meaningfully different from
-// a bare `.to_string()` (see `.claude/rules/repository-error-pattern.md`).
-
+// #665, #1133: what the operator reads never is the provider's own text for a
+// too long conversation or an empty account, also under an added context.
 #[test]
-fn friendly_ai_error_message_finds_context_budget_exceeded_even_under_added_context() {
-    let err = anyhow::Error::from(AiAgentError::ContextBudgetExceeded)
-        .context("while streaming the AI response");
-    let message = friendly_ai_error_message(&err);
-    assert!(
-        message.contains("Click \"Clear\""),
-        "must show the friendly Click-Clear wording even under added context, got: {message}"
-    );
-    assert_ne!(
-        message,
-        err.to_string(),
-        "must differ from the raw outer-context .to_string(), which would show only \
-         'while streaming the AI response' and hide the friendly wording"
-    );
-}
-
-#[test]
-fn friendly_ai_error_message_forwards_other_errors_via_display() {
-    let err = anyhow::anyhow!("connection refused");
-    assert_eq!(friendly_ai_error_message(&err), "connection refused");
+fn the_operator_is_told_what_can_be_done() {
+    let told = |err: AiError| told_to_operator(&anyhow::Error::from(err).context("while asking"));
+    assert!(told(AiError::TooLong).contains("Click \"Clear\""));
+    let empty = AiError::OutOfCredit {
+        status: reqwest::StatusCode::PAYMENT_REQUIRED,
+        body: "This request requires more credits".to_string(),
+    };
+    assert_eq!(told(empty), OUT_OF_CREDIT);
+    let refused = anyhow::anyhow!("connection refused");
+    assert_eq!(told_to_operator(&refused), "connection refused");
 }
 
 // #665 AC5: `POST /ai/chat` must return the friendly operator-facing error —
 // never the provider's raw "prompt is too long" text — when the budget
 // cannot be met. Drives the REAL HTTP endpoint through the full router
-// (not just the pure `friendly_ai_error_message` function above).
+// (not just the pure `told_to_operator` above).
 
 #[tokio::test]
 async fn post_ai_chat_never_leaks_prompt_is_too_long_when_the_budget_is_exceeded() {
-    use crate::ai::AI_SETTINGS;
     use crate::state::AppState;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -341,18 +297,7 @@ async fn post_ai_chat_never_leaks_prompt_is_too_long_when_the_budget_is_exceeded
         .await;
 
     let state = AppState::in_memory().await.unwrap();
-    let settings = crate::ai::AiSettings {
-        api_url: mock_server.uri(),
-        api_key: None,
-        model: "test-model".to_string(),
-        system_prompt_extra: None,
-        spend: None,
-    };
-    state
-        .repository()
-        .store_setting(&AI_SETTINGS, &settings)
-        .await
-        .unwrap();
+    use_ai_at(&state, mock_server.uri()).await;
 
     let huge_message = "Z".repeat(400_000);
     let chat = serde_json::json!({"message": huge_message, "conversationId": "budget-test-1"});
@@ -406,7 +351,7 @@ async fn drive_idle_clear_scenario(
     age_ago: std::time::Duration,
     reply: &str,
 ) -> Vec<crate::ai::ChatMessage> {
-    use crate::ai::{ChatMessage, AI_SETTINGS};
+    use crate::ai::ChatMessage;
     use crate::state::AppState;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -419,18 +364,7 @@ async fn drive_idle_clear_scenario(
         .await;
 
     let state = AppState::in_memory().await.unwrap();
-    let settings = crate::ai::AiSettings {
-        api_url: mock_server.uri(),
-        api_key: None,
-        model: "test-model".to_string(),
-        system_prompt_extra: None,
-        spend: None,
-    };
-    state
-        .repository()
-        .store_setting(&AI_SETTINGS, &settings)
-        .await
-        .unwrap();
+    use_ai_at(&state, mock_server.uri()).await;
 
     let id = presenter_api::assistant::ConversationId::parse(IDLE_TEST_CONVERSATION).unwrap();
     let conversation = state.ai_conversations().get_or_create(&id).await;
@@ -493,42 +427,4 @@ async fn post_ai_chat_does_not_clear_a_conversation_that_is_still_fresh() {
             .any(|m| m.content.as_deref() == Some("RECENT MESSAGE FROM JUST NOW")),
         "a conversation that is still within the idle window must NOT be cleared: {conversation:?}"
     );
-}
-
-// #1133: the three ways OpenRouter says that nothing more can be paid.
-#[tokio::test]
-async fn a_refusal_for_money_says_so_and_another_403_does_not() {
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
-    for (status, body, money) in [
-        (402, "This request requires more credits", true),
-        (403, "Workspace daily budget of $1.00 exceeded", true),
-        (403, "Key limit exceeded (daily limit)", true),
-        (403, "This model is not available in your region", false),
-    ] {
-        let mock_server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/chat/completions"))
-            .respond_with(ResponseTemplate::new(status).set_body_string(body))
-            .mount(&mock_server)
-            .await;
-        let settings = crate::ai::AiSettings {
-            api_url: mock_server.uri(),
-            api_key: None,
-            model: "test-model".to_string(),
-            system_prompt_extra: None,
-            spend: None,
-        };
-        let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
-        let err = crate::ai::client::call_chat_completions(&messages, None, &settings, 100)
-            .await
-            .expect_err("a refusal is an error");
-        let said = friendly_ai_error_message(&err);
-        assert_eq!(
-            said.contains("došiel kredit"),
-            money,
-            "{status} {body}: {said}"
-        );
-        assert!(format!("{err:#}").contains(body), "the log keeps the words");
-    }
 }

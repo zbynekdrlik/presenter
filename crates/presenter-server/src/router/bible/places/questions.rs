@@ -12,7 +12,7 @@ use tracing::instrument;
 use super::super::super::contract::{Call, Serve};
 use super::super::super::AppError;
 use super::links::text_links;
-use super::story::{ai_settings, numbering, place, refusal};
+use super::story::{numbering, place, refusal};
 use crate::state::AppState;
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -65,9 +65,8 @@ async fn ask(
             "Otázka má mať {MIN_QUESTION} až {MAX_QUESTION} znakov."
         ))
     })?;
-    let settings = ai_settings(&state).await?;
     state
-        .ask_about_place(place, question, ask.replaces, settings)
+        .ask_about_place(place, question, ask.replaces)
         .await
         .map_err(refusal)?;
     listed(&state, &at, ask.translation.as_deref()).await

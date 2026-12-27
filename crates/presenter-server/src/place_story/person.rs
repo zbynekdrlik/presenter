@@ -2,6 +2,7 @@
 //! no web search. Whom it is about comes from our table (relatives and
 //! references); no Bible text is sent.
 
+use presenter_ai::{Ai, Answer};
 use presenter_core::bible::people::{FatherIs, PersonRecord};
 use presenter_core::bible::place_story::{
     parse_person, person_messages, person_schema, PersonBrief, PersonStory,
@@ -9,18 +10,13 @@ use presenter_core::bible::place_story::{
 
 use super::article::english_references;
 use super::PlaceStories;
-use crate::ai::client::{call_structured, CallLimits};
-use crate::ai::AiSettings;
+use crate::ai::question::{ask, Words};
 use crate::state::study_people;
 
-/// Why there is no text, in the words the sheet shows.
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum PersonFailure {
-    #[error("AI text o osobe zlyhal — skús znova.")]
-    Model(#[source] anyhow::Error),
-    #[error("AI nevrátila použiteľný text — skús znova.")]
-    Answer(String),
-}
+const WORDS: Words = Words {
+    failed: "AI text o osobe zlyhal — skús znova.",
+    unusable: "AI nevrátila použiteľný text — skús znova.",
+};
 
 /// At most this many children go into the prompt.
 const MAX_CHILDREN: usize = 6;
@@ -51,33 +47,13 @@ pub(crate) fn brief(person: &PersonRecord) -> PersonBrief {
 
 pub(crate) async fn make_person(
     stories: &PlaceStories,
-    settings: &AiSettings,
+    ai: &Ai,
     person: &PersonRecord,
-) -> Result<PersonStory, PersonFailure> {
+) -> Result<PersonStory, &'static str> {
     let messages = person_messages(&brief(person));
-    let limits = CallLimits {
-        max_tokens: stories.config.max_tokens,
-        timeout: stories.config.model_timeout,
-    };
-    let started = std::time::Instant::now();
-    let response = call_structured(&messages, settings, person_schema(), limits)
+    let question = stories.config.question(&messages, person_schema());
+    let read = |answer: Answer| parse_person(&answer.text);
+    ask(ai, question, read)
         .await
-        .map_err(PersonFailure::Model)?;
-    let usage = response.usage.as_ref();
-    tracing::info!(
-        target: "presenter::study::places",
-        person = %person.id,
-        model = %settings.model,
-        ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-        prompt_tokens = usage.and_then(|u| u.prompt_tokens),
-        completion_tokens = usage.and_then(|u| u.completion_tokens),
-        cost_usd = usage.and_then(|u| u.cost),
-        "person text answered"
-    );
-    let text = response
-        .choices
-        .first()
-        .and_then(|choice| choice.message.content.as_deref())
-        .ok_or_else(|| PersonFailure::Answer("no content".into()))?;
-    parse_person(text).map_err(|err| PersonFailure::Answer(err.to_string()))
+        .map_err(|none| none.told(&WORDS))
 }

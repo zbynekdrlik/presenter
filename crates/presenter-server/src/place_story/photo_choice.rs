@@ -5,14 +5,14 @@
 use axum::http::header::CONTENT_TYPE;
 use base64::Engine;
 use futures_util::stream::{self, StreamExt};
+use presenter_ai::{Ai, Answer};
 use presenter_core::bible::place_story::{
     parse_photo_choice, photo_choice_messages, photo_choice_schema, ArticlePhoto,
 };
 
 use super::media::{MAX_PHOTOS, READ_TIMEOUT};
 use super::PlaceStories;
-use crate::ai::client::{call_structured, CallLimits};
-use crate::ai::AiSettings;
+use crate::ai::question::ask;
 
 /// Previews read at once.
 const READ_AT_ONCE: usize = 4;
@@ -24,7 +24,7 @@ const TRIES: usize = 2;
 /// Those of `photos` the AI finds fit to show, the best first.
 pub(crate) async fn choose_photos(
     stories: &PlaceStories,
-    settings: &AiSettings,
+    ai: &Ai,
     names: (&str, &str),
     photos: Vec<ArticlePhoto>,
 ) -> Vec<ArticlePhoto> {
@@ -45,41 +45,20 @@ pub(crate) async fn choose_photos(
         .map(|(photo, picture)| (photo.caption.as_str(), picture.clone()))
         .collect();
     let messages = photo_choice_messages(names, &given);
-    for attempt in 1..=TRIES {
-        match ask(stories, settings, &messages, seen.len()).await {
-            Ok(chosen) => {
-                tracing::info!(target: "presenter::study::places", thing = names.1, seen = seen.len(), chosen = chosen.len(), "thing photos chosen");
-                return chosen
-                    .into_iter()
-                    .filter_map(|at| seen.get(at).map(|(photo, _)| photo.clone()))
-                    .take(MAX_PHOTOS)
-                    .collect();
-            }
-            Err(err) => {
-                tracing::warn!(target: "presenter::study::places", thing = names.1, attempt, error = %err, "thing photos could not be checked");
-            }
-        }
+    for _ in 0..TRIES {
+        let question = stories.config.question(&messages, photo_choice_schema());
+        let read = |answer: Answer| parse_photo_choice(&answer.text, seen.len());
+        let Ok(chosen) = ask(ai, question, read).await else {
+            continue;
+        };
+        tracing::info!(target: "presenter::study::places", thing = names.1, seen = seen.len(), chosen = chosen.len(), "thing photos chosen");
+        return chosen
+            .into_iter()
+            .filter_map(|at| seen.get(at).map(|(photo, _)| photo.clone()))
+            .take(MAX_PHOTOS)
+            .collect();
     }
     Vec::new()
-}
-
-async fn ask(
-    stories: &PlaceStories,
-    settings: &AiSettings,
-    messages: &[serde_json::Value],
-    count: usize,
-) -> anyhow::Result<Vec<usize>> {
-    let limits = CallLimits {
-        max_tokens: stories.config.max_tokens,
-        timeout: stories.config.model_timeout,
-    };
-    let response = call_structured(messages, settings, photo_choice_schema(), limits).await?;
-    let answer = response
-        .choices
-        .first()
-        .and_then(|choice| choice.message.content.as_deref())
-        .ok_or_else(|| anyhow::anyhow!("no content"))?;
-    Ok(parse_photo_choice(answer, count)?)
 }
 
 /// A photo's small preview as a `data:` URL; `None` when it cannot be read.
