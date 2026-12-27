@@ -4,16 +4,17 @@
 
 use crate::drive::DriveClient;
 use crate::playback::SyncTrigger;
-use crate::router::build_router;
+use crate::router::asked::{asked, bytes_of, raw, request, respond};
 use crate::state::AppState;
-use axum::body::Body;
-use axum::http::{header, Request, StatusCode};
+use axum::http::{header, Method, StatusCode};
+use presenter_api::stream::files::{Folder, ReadPlayback};
 use presenter_core::stream::{ContentTransition, Frame, ImageFit, SceneKind, StreamElementProps};
 use presenter_core::PlaybackPlaylist;
-use tower::ServiceExt;
+use serde_json::json;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+const REFRESH: &str = "/stream/api/playback/refresh";
 const FOLDER_ID: &str = "1SynthRootFolderZZZZZZZZZZZZZZZZ9";
 const PHOTO: &str = "1SynthPhotoAAAAAAAAAAAAAAAAAAAA1";
 const CLIP: &str = "1SynthClipCCCCCCCCCCCCCCCCCCCCCC3";
@@ -110,27 +111,19 @@ async fn seed_element(state: &AppState, slug: &str, link: &str) {
 }
 
 async fn get(state: &AppState, uri: &str, range: Option<&str>) -> axum::response::Response {
-    let mut request = Request::builder().method("GET").uri(uri);
+    let mut request = request(Method::GET, uri, None);
     if let Some(range) = range {
-        request = request.header(header::RANGE, range);
+        let range = range.parse().unwrap();
+        request.headers_mut().insert(header::RANGE, range);
     }
-    build_router(state.clone())
-        .oneshot(request.body(Body::empty()).expect("request"))
-        .await
-        .expect("response")
-}
-
-async fn body_bytes(response: axum::response::Response) -> Vec<u8> {
-    axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .expect("body")
-        .to_vec()
+    respond(state, request).await
 }
 
 async fn playlist(state: &AppState, link: &str) -> PlaybackPlaylist {
-    let response = get(state, &format!("/stream/api/playback?url={link}"), None).await;
-    assert_eq!(response.status(), StatusCode::OK);
-    serde_json::from_slice(&body_bytes(response).await).expect("playlist json")
+    let folder = Folder {
+        url: link.to_string(),
+    };
+    asked(state, ReadPlayback, (), folder).await.unwrap()
 }
 
 fn header_of(response: &axum::response::Response, name: header::HeaderName) -> String {
@@ -175,14 +168,14 @@ async fn a_pass_mirrors_the_folder_and_the_routes_serve_it() {
     assert_eq!(header_of(&whole, header::CONTENT_TYPE), "video/mp4");
     assert_eq!(header_of(&whole, header::ACCEPT_RANGES), "bytes");
     assert_eq!(header_of(&whole, header::CONTENT_LENGTH), "20");
-    assert_eq!(body_bytes(whole).await, CLIP_BYTES);
+    assert_eq!(bytes_of(whole).await, CLIP_BYTES);
 
     // One range.
     let part = get(&state, &clip_url, Some("bytes=2-5")).await;
     assert_eq!(part.status(), StatusCode::PARTIAL_CONTENT);
     assert_eq!(header_of(&part, header::CONTENT_RANGE), "bytes 2-5/20");
     assert_eq!(header_of(&part, header::CONTENT_LENGTH), "4");
-    assert_eq!(body_bytes(part).await, b"2345");
+    assert_eq!(bytes_of(part).await, b"2345");
 
     // A range past the end.
     let past = get(&state, &clip_url, Some("bytes=40-")).await;
@@ -192,7 +185,7 @@ async fn a_pass_mirrors_the_folder_and_the_routes_serve_it() {
     // The photo is served with its listing MIME type.
     let photo = get(&state, &list.items[0].url, None).await;
     assert_eq!(header_of(&photo, header::CONTENT_TYPE), "image/png");
-    assert_eq!(body_bytes(photo).await, b"png-photo-bytes");
+    assert_eq!(bytes_of(photo).await, b"png-photo-bytes");
 }
 
 #[tokio::test]
@@ -261,22 +254,20 @@ async fn a_file_that_left_the_folder_is_still_served_for_a_while() {
     // An output whose playlist is up to 60 s old still gets the photo.
     let response = get(&state, &photo_url, None).await;
     assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(body_bytes(response).await, b"png-photo-bytes");
+    assert_eq!(bytes_of(response).await, b"png-photo-bytes");
 }
 
 #[tokio::test]
 async fn a_link_that_is_not_a_drive_folder_is_refused() {
     let drive = MockServer::start().await;
     let (state, _dir) = test_state(&drive).await;
-    let response = get(
-        &state,
-        "/stream/api/playback?url=https://example.com/x",
-        None,
-    )
-    .await;
-    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
-    let body = String::from_utf8(body_bytes(response).await).expect("utf8");
-    assert!(body.contains("Google Drive"), "{body}");
+    let folder = Folder {
+        url: "https://example.com/x".to_string(),
+    };
+    let refused = asked(&state, ReadPlayback, (), folder).await;
+    let (status, words) = refused.unwrap_err();
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(words.contains("Google Drive"), "{words}");
 }
 
 #[tokio::test]
@@ -286,20 +277,9 @@ async fn a_refresh_shows_syncing_until_the_pass_ran() {
     let (state, _dir) = test_state(&drive).await;
 
     // No element names the folder yet: the refresh still syncs the editor's link.
-    let response = build_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/stream/api/playback/refresh")
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(
-                    serde_json::json!({ "url": folder_link() }).to_string(),
-                ))
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::ACCEPTED);
+    let folder = Some(json!({ "url": folder_link() }));
+    let (status, _) = raw(&state, Method::POST, REFRESH, folder).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
     assert!(playlist(&state, &folder_link()).await.syncing);
 
     // (The worker is not running in tests — run its pass by hand.)
@@ -308,26 +288,6 @@ async fn a_refresh_shows_syncing_until_the_pass_ran() {
     let list = playlist(&state, &folder_link()).await;
     assert!(!list.syncing);
     assert_eq!(list.items.len(), 2);
-}
-
-/// A JSON request through the real router.
-async fn send_json(
-    state: &AppState,
-    method: &str,
-    uri: &str,
-    body: serde_json::Value,
-) -> axum::response::Response {
-    build_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .method(method)
-                .uri(uri)
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(body.to_string()))
-                .expect("request"),
-        )
-        .await
-        .expect("response")
 }
 
 #[tokio::test]
@@ -344,33 +304,31 @@ async fn a_playback_element_is_created_and_patched_through_the_stream_api() {
         .expect("scene");
 
     // The element body is the flattened props enum (tag `kind`, snake_case).
-    let created = send_json(
+    let (status, element) = raw(
         &state,
-        "POST",
+        Method::POST,
         &format!("/stream/api/scenes/{}/elements", scene.id),
-        serde_json::json!({
+        Some(json!({
             "kind": "playback",
             "source_url": folder_link(),
             "fit": "cover",
             "frame": { "xPct": 5, "yPct": 5, "wPct": 40, "hPct": 40 },
             "opacity": 0.9
-        }),
+        })),
     )
     .await;
-    assert_eq!(created.status(), StatusCode::OK);
-    let element: serde_json::Value =
-        serde_json::from_slice(&body_bytes(created).await).expect("element json");
+    assert_eq!(status, StatusCode::OK);
     assert_eq!(element["props"]["kind"], "playback");
     // Omitted fields take their defaults.
     assert_eq!(element["props"]["image_seconds"], 5);
     assert_eq!(element["props"]["muted"], true);
     let id = element["id"].as_i64().expect("element id");
 
-    let patched = send_json(
+    let (status, _) = raw(
         &state,
-        "PATCH",
+        Method::PATCH,
         &format!("/stream/api/elements/{id}"),
-        serde_json::json!({
+        Some(json!({
             "kind": "playback",
             "source_url": folder_link(),
             "fit": "contain",
@@ -379,10 +337,10 @@ async fn a_playback_element_is_created_and_patched_through_the_stream_api() {
             "image_seconds": 12,
             "muted": false,
             "content_transition": { "mode": "fade_through", "duration_ms": 600 }
-        }),
+        })),
     )
     .await;
-    assert_eq!(patched.status(), StatusCode::OK);
+    assert_eq!(status, StatusCode::OK);
     let def = state
         .repository()
         .load_output_def("t843-api")
@@ -404,20 +362,20 @@ async fn a_playback_element_is_created_and_patched_through_the_stream_api() {
     }
 
     // A link that is not a Drive folder: 422 from core validation.
-    let refused = send_json(
+    let (status, _) = raw(
         &state,
-        "PATCH",
+        Method::PATCH,
         &format!("/stream/api/elements/{id}"),
-        serde_json::json!({
+        Some(json!({
             "kind": "playback",
             "source_url": "https://example.com/photos",
             "fit": "contain",
             "frame": { "xPct": 5, "yPct": 5, "wPct": 40, "hPct": 40 },
             "opacity": 1.0
-        }),
+        })),
     )
     .await;
-    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 #[tokio::test]
@@ -427,18 +385,8 @@ async fn a_bare_refresh_post_marks_every_referenced_folder() {
     let (state, _dir) = test_state(&drive).await;
     seed_element(&state, "t843-bare", &folder_link()).await;
 
-    let response = build_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/stream/api/playback/refresh")
-                .body(Body::empty())
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-
-    assert_eq!(response.status(), StatusCode::ACCEPTED);
+    let (status, _) = raw(&state, Method::POST, REFRESH, None).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
     assert!(playlist(&state, &folder_link()).await.syncing);
 }
 
@@ -495,7 +443,7 @@ async fn an_unused_mirror_is_removed_after_its_grace_period() {
         let dir = root.join(id);
         std::fs::create_dir_all(&dir).expect("mkdir");
         let synced = chrono::Utc::now() - chrono::Duration::hours(synced_hours_ago);
-        let manifest = serde_json::json!({ "folderId": id, "items": [], "syncedAt": synced });
+        let manifest = json!({ "folderId": id, "items": [], "syncedAt": synced });
         std::fs::write(dir.join("manifest.json"), manifest.to_string()).expect("manifest");
         dir
     };

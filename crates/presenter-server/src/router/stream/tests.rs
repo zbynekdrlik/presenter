@@ -1,44 +1,11 @@
-//! Full-router integration tests for the stream-graphics REST API (#707),
-//! driving `build_router(AppState::in_memory())` via `tower::oneshot` — the
-//! same harness the rest of `router/tests.rs` uses. Each test operates on its
-//! OWN uniquely-slugged output (or asserts only existence on the seeded
-//! `stream` output) so it is independent of the in-memory DB by construction.
+//! The stream-graphics REST API (#707) through the whole router. Each test operates on its OWN uniquely-slugged
+//! output (or asserts only existence on the seeded `stream` output) so it is
+//! independent of the in-memory DB by construction.
 
-use crate::router::build_router;
+use crate::router::asked::raw;
 use crate::state::AppState;
-use axum::body::Body;
-use axum::http::{Method, Request, StatusCode};
-use axum::Router;
+use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};
-use tower::ServiceExt;
-
-/// Send one request; return `(status, json_body)` (Null body when empty).
-pub(super) async fn req(
-    app: &Router,
-    method: Method,
-    uri: &str,
-    body: Option<Value>,
-) -> (StatusCode, Value) {
-    let builder = Request::builder().method(method).uri(uri);
-    let request = match body {
-        Some(b) => builder
-            .header(axum::http::header::CONTENT_TYPE, "application/json")
-            .body(Body::from(b.to_string()))
-            .unwrap(),
-        None => builder.body(Body::empty()).unwrap(),
-    };
-    let resp = app.clone().oneshot(request).await.unwrap();
-    let status = resp.status();
-    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
-        .await
-        .unwrap();
-    let value = if bytes.is_empty() {
-        Value::Null
-    } else {
-        serde_json::from_slice(&bytes).unwrap_or(Value::Null)
-    };
-    (status, value)
-}
 
 fn text_style() -> Value {
     json!({
@@ -74,24 +41,24 @@ fn color_props() -> Value {
     json!({"kind": "color", "color": "#112233", "opacity": 0.5, "frame": frame()})
 }
 
-/// Create a fresh, uniquely-slugged output; return the app + the slug.
-async fn app_with_output(slug: &str) -> Router {
-    let app = build_router(AppState::in_memory().await.unwrap());
-    let (status, _) = req(
-        &app,
+/// A server with a fresh, uniquely-slugged output.
+async fn with_output(slug: &str) -> AppState {
+    let state = AppState::in_memory().await.unwrap();
+    let (status, _) = raw(
+        &state,
         Method::POST,
         "/stream/api/outputs",
         Some(json!({"slug": slug, "name": "Test"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "create output {slug}");
-    app
+    state
 }
 
 #[tokio::test]
 async fn def_of_seeded_output_returns_200() {
-    let app = build_router(AppState::in_memory().await.unwrap());
-    let (status, def) = req(&app, Method::GET, "/stream/api/outputs/stream/def", None).await;
+    let state = AppState::in_memory().await.unwrap();
+    let (status, def) = raw(&state, Method::GET, "/stream/api/outputs/stream/def", None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(def["slug"], json!("stream"));
     assert!(def["scenes"].is_array(), "def carries a scenes array");
@@ -100,8 +67,8 @@ async fn def_of_seeded_output_returns_200() {
 
 #[tokio::test]
 async fn outputs_list_includes_seeded_stream() {
-    let app = build_router(AppState::in_memory().await.unwrap());
-    let (status, list) = req(&app, Method::GET, "/stream/api/outputs", None).await;
+    let state = AppState::in_memory().await.unwrap();
+    let (status, list) = raw(&state, Method::GET, "/stream/api/outputs", None).await;
     assert_eq!(status, StatusCode::OK);
     let slugs: Vec<&str> = list
         .as_array()
@@ -124,8 +91,8 @@ async fn outputs_list_includes_seeded_stream() {
 async fn timer_output_seeded_with_active_countdown() {
     // #785: the seed migration ran via AppState::in_memory()'s Migrator, so the
     // `timer` output serves an active base scene with the styled countdown.
-    let app = build_router(AppState::in_memory().await.unwrap());
-    let (status, def) = req(&app, Method::GET, "/stream/api/outputs/timer/def", None).await;
+    let state = AppState::in_memory().await.unwrap();
+    let (status, def) = raw(&state, Method::GET, "/stream/api/outputs/timer/def", None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(def["slug"], json!("timer"));
     let scenes = def["scenes"].as_array().unwrap();
@@ -150,9 +117,9 @@ async fn timer_output_seeded_with_active_countdown() {
 
 #[tokio::test]
 async fn countdown_letter_spacing_and_box_create_paths() {
-    let app = app_with_output("t-ls").await;
-    let (_, base) = req(
-        &app,
+    let state = with_output("t-ls").await;
+    let (_, base) = raw(
+        &state,
         Method::POST,
         "/stream/api/outputs/t-ls/scenes",
         Some(json!({"name": "Base", "kind": "base"})),
@@ -170,8 +137,8 @@ async fn countdown_letter_spacing_and_box_create_paths() {
         },
         "box": {"color": "#0f172a", "opacity": 0.6, "paddingPct": 2.0, "radiusPct": 1.5}
     });
-    let (status, _) = req(
-        &app,
+    let (status, _) = raw(
+        &state,
         Method::POST,
         &format!("/stream/api/scenes/{base_id}/elements"),
         Some(good),
@@ -192,8 +159,8 @@ async fn countdown_letter_spacing_and_box_create_paths() {
             "weight": 700, "align": "center", "lineHeight": 1.2, "letterSpacingEm": 5.0
         }
     });
-    let (status, _) = req(
-        &app,
+    let (status, _) = raw(
+        &state,
         Method::POST,
         &format!("/stream/api/scenes/{base_id}/elements"),
         Some(bad),
@@ -208,9 +175,9 @@ async fn countdown_letter_spacing_and_box_create_paths() {
 
 #[tokio::test]
 async fn create_output_then_patch_renames() {
-    let app = app_with_output("t-patch").await;
-    let (status, summary) = req(
-        &app,
+    let state = with_output("t-patch").await;
+    let (status, summary) = raw(
+        &state,
         Method::PATCH,
         "/stream/api/outputs/t-patch",
         Some(json!({"name": "Renamed", "defaultTransitionMs": 600})),
@@ -223,11 +190,11 @@ async fn create_output_then_patch_renames() {
 
 #[tokio::test]
 async fn patch_output_sets_kind_transitions() {
-    let app = app_with_output("t-kindtrans").await;
+    let state = with_output("t-kindtrans").await;
 
     // Set base = 0 (cut) + overlay = 800 via the output PATCH.
-    let (status, summary) = req(
-        &app,
+    let (status, summary) = raw(
+        &state,
         Method::PATCH,
         "/stream/api/outputs/t-kindtrans",
         Some(json!({"baseTransitionMs": 0, "overlayTransitionMs": 800})),
@@ -238,8 +205,8 @@ async fn patch_output_sets_kind_transitions() {
     assert_eq!(summary["overlayTransitionMs"], json!(800));
 
     // The def carries them (the output page reads this).
-    let (_, def) = req(
-        &app,
+    let (_, def) = raw(
+        &state,
         Method::GET,
         "/stream/api/outputs/t-kindtrans/def",
         None,
@@ -249,8 +216,8 @@ async fn patch_output_sets_kind_transitions() {
     assert_eq!(def["overlayTransitionMs"], json!(800));
 
     // Explicit null clears base back to inherit; overlay (absent) untouched.
-    let (status, summary) = req(
-        &app,
+    let (status, summary) = raw(
+        &state,
         Method::PATCH,
         "/stream/api/outputs/t-kindtrans",
         Some(json!({"baseTransitionMs": null})),
@@ -264,8 +231,8 @@ async fn patch_output_sets_kind_transitions() {
     assert_eq!(summary["overlayTransitionMs"], json!(800));
 
     // Out-of-range kind transition (>10000) → 422.
-    let (status, _) = req(
-        &app,
+    let (status, _) = raw(
+        &state,
         Method::PATCH,
         "/stream/api/outputs/t-kindtrans",
         Some(json!({"overlayTransitionMs": 20000})),
@@ -276,18 +243,18 @@ async fn patch_output_sets_kind_transitions() {
 
 #[tokio::test]
 async fn full_scene_and_element_flow_with_def_ordering() {
-    let app = app_with_output("t-flow").await;
+    let state = with_output("t-flow").await;
 
     // Overlay created FIRST, base SECOND — the def must still order base first.
-    let (_, overlay) = req(
-        &app,
+    let (_, overlay) = raw(
+        &state,
         Method::POST,
         "/stream/api/outputs/t-flow/scenes",
         Some(json!({"name": "Overlay", "kind": "overlay"})),
     )
     .await;
-    let (_, base) = req(
-        &app,
+    let (_, base) = raw(
+        &state,
         Method::POST,
         "/stream/api/outputs/t-flow/scenes",
         Some(json!({"name": "Base", "kind": "base"})),
@@ -303,8 +270,8 @@ async fn full_scene_and_element_flow_with_def_ordering() {
         lyrics_props(),
         verse_props(),
     ] {
-        let (status, _) = req(
-            &app,
+        let (status, _) = raw(
+            &state,
             Method::POST,
             &format!("/stream/api/scenes/{base_id}/elements"),
             Some(props),
@@ -313,7 +280,7 @@ async fn full_scene_and_element_flow_with_def_ordering() {
         assert_eq!(status, StatusCode::OK, "create element");
     }
 
-    let (status, def) = req(&app, Method::GET, "/stream/api/outputs/t-flow/def", None).await;
+    let (status, def) = raw(&state, Method::GET, "/stream/api/outputs/t-flow/def", None).await;
     assert_eq!(status, StatusCode::OK);
     let scenes = def["scenes"].as_array().unwrap();
     assert_eq!(scenes.len(), 2);
@@ -336,16 +303,16 @@ async fn full_scene_and_element_flow_with_def_ordering() {
 
 #[tokio::test]
 async fn reorder_scenes_reflected_in_def() {
-    let app = app_with_output("t-reorder").await;
-    let (_, a) = req(
-        &app,
+    let state = with_output("t-reorder").await;
+    let (_, a) = raw(
+        &state,
         Method::POST,
         "/stream/api/outputs/t-reorder/scenes",
         Some(json!({"name": "A", "kind": "base"})),
     )
     .await;
-    let (_, b) = req(
-        &app,
+    let (_, b) = raw(
+        &state,
         Method::POST,
         "/stream/api/outputs/t-reorder/scenes",
         Some(json!({"name": "B", "kind": "base"})),
@@ -354,8 +321,8 @@ async fn reorder_scenes_reflected_in_def() {
     let (a_id, b_id) = (a["id"].as_i64().unwrap(), b["id"].as_i64().unwrap());
 
     // Reverse the order (full set required by the repository).
-    let (status, _) = req(
-        &app,
+    let (status, _) = raw(
+        &state,
         Method::PUT,
         "/stream/api/outputs/t-reorder/scenes/order",
         Some(json!({"ids": [b_id, a_id]})),
@@ -363,7 +330,13 @@ async fn reorder_scenes_reflected_in_def() {
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
 
-    let (_, def) = req(&app, Method::GET, "/stream/api/outputs/t-reorder/def", None).await;
+    let (_, def) = raw(
+        &state,
+        Method::GET,
+        "/stream/api/outputs/t-reorder/def",
+        None,
+    )
+    .await;
     let ids: Vec<i64> = def["scenes"]
         .as_array()
         .unwrap()
@@ -375,9 +348,9 @@ async fn reorder_scenes_reflected_in_def() {
 
 #[tokio::test]
 async fn reorder_elements_reflected_in_def() {
-    let app = app_with_output("t-elreorder").await;
-    let (_, scene) = req(
-        &app,
+    let state = with_output("t-elreorder").await;
+    let (_, scene) = raw(
+        &state,
         Method::POST,
         "/stream/api/outputs/t-elreorder/scenes",
         Some(json!({"name": "Base", "kind": "base"})),
@@ -386,8 +359,8 @@ async fn reorder_elements_reflected_in_def() {
     let scene_id = scene["id"].as_i64().unwrap();
     let mut ids = Vec::new();
     for props in [image_props(), countdown_props(), image_props()] {
-        let (_, el) = req(
-            &app,
+        let (_, el) = raw(
+            &state,
             Method::POST,
             &format!("/stream/api/scenes/{scene_id}/elements"),
             Some(props),
@@ -397,16 +370,16 @@ async fn reorder_elements_reflected_in_def() {
     }
     // Reverse (full set required).
     let reversed: Vec<i64> = ids.iter().rev().copied().collect();
-    let (status, _) = req(
-        &app,
+    let (status, _) = raw(
+        &state,
         Method::PUT,
         &format!("/stream/api/scenes/{scene_id}/elements/order"),
         Some(json!({ "ids": reversed })),
     )
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    let (_, def) = req(
-        &app,
+    let (_, def) = raw(
+        &state,
         Method::GET,
         "/stream/api/outputs/t-elreorder/def",
         None,
@@ -421,8 +394,8 @@ async fn reorder_elements_reflected_in_def() {
     assert_eq!(got, reversed, "def reflects the new element z-order");
 
     // A partial set is 422 (the editor must resend the full set).
-    let (status, _) = req(
-        &app,
+    let (status, _) = raw(
+        &state,
         Method::PUT,
         &format!("/stream/api/scenes/{scene_id}/elements/order"),
         Some(json!({ "ids": [ids[0]] })),
@@ -433,17 +406,17 @@ async fn reorder_elements_reflected_in_def() {
 
 #[tokio::test]
 async fn patch_element_out_of_range_is_422_with_message() {
-    let app = app_with_output("t-el422").await;
-    let (_, scene) = req(
-        &app,
+    let state = with_output("t-el422").await;
+    let (_, scene) = raw(
+        &state,
         Method::POST,
         "/stream/api/outputs/t-el422/scenes",
         Some(json!({"name": "Base", "kind": "base"})),
     )
     .await;
     let scene_id = scene["id"].as_i64().unwrap();
-    let (_, el) = req(
-        &app,
+    let (_, el) = raw(
+        &state,
         Method::POST,
         &format!("/stream/api/scenes/{scene_id}/elements"),
         Some(image_props()),
@@ -456,8 +429,8 @@ async fn patch_element_out_of_range_is_422_with_message() {
     // the wide bound (STREAM_FRAME_POS_MAX = 300).
     let mut bad = image_props();
     bad["frame"]["xPct"] = json!(5000.0);
-    let (status, body) = req(
-        &app,
+    let (status, body) = raw(
+        &state,
         Method::PATCH,
         &format!("/stream/api/elements/{el_id}"),
         Some(bad),
@@ -472,9 +445,9 @@ async fn patch_element_out_of_range_is_422_with_message() {
 
 #[tokio::test]
 async fn create_and_patch_color_element() {
-    let app = app_with_output("t-color").await;
-    let (_, scene) = req(
-        &app,
+    let state = with_output("t-color").await;
+    let (_, scene) = raw(
+        &state,
         Method::POST,
         "/stream/api/outputs/t-color/scenes",
         Some(json!({"name": "Base", "kind": "base"})),
@@ -483,8 +456,8 @@ async fn create_and_patch_color_element() {
     let scene_id = scene["id"].as_i64().unwrap();
 
     // Create a color element (raw props body, flattened — no {"props":..} wrap).
-    let (s_create, el) = req(
-        &app,
+    let (s_create, el) = raw(
+        &state,
         Method::POST,
         &format!("/stream/api/scenes/{scene_id}/elements"),
         Some(color_props()),
@@ -494,15 +467,15 @@ async fn create_and_patch_color_element() {
     let el_id = el["id"].as_i64().unwrap();
 
     // Def read reflects the stored color props.
-    let (_, def) = req(&app, Method::GET, "/stream/api/outputs/t-color/def", None).await;
+    let (_, def) = raw(&state, Method::GET, "/stream/api/outputs/t-color/def", None).await;
     let stored = &def["scenes"][0]["elements"][0]["props"];
     assert_eq!(stored["kind"], json!("color"));
     assert_eq!(stored["color"], json!("#112233"));
     assert_eq!(stored["opacity"], json!(0.5));
 
     // Valid PATCH updates color + opacity.
-    let (s_patch, patched) = req(
-        &app,
+    let (s_patch, patched) = raw(
+        &state,
         Method::PATCH,
         &format!("/stream/api/elements/{el_id}"),
         Some(json!({"kind": "color", "color": "#aabbcc", "opacity": 0.25, "frame": frame()})),
@@ -512,8 +485,8 @@ async fn create_and_patch_color_element() {
     assert_eq!(patched["props"]["color"], json!("#aabbcc"));
 
     // Out-of-range opacity (>1) → core validate_props rejects → 422 with message.
-    let (s_bad, body) = req(
-        &app,
+    let (s_bad, body) = raw(
+        &state,
         Method::PATCH,
         &format!("/stream/api/elements/{el_id}"),
         Some(json!({"kind": "color", "color": "#aabbcc", "opacity": 1.5, "frame": frame()})),
@@ -528,16 +501,16 @@ async fn create_and_patch_color_element() {
 
 #[tokio::test]
 async fn activation_flow_reflected_in_def_read() {
-    let app = app_with_output("t-activate").await;
-    let (_, base) = req(
-        &app,
+    let state = with_output("t-activate").await;
+    let (_, base) = raw(
+        &state,
         Method::POST,
         "/stream/api/outputs/t-activate/scenes",
         Some(json!({"name": "Base", "kind": "base"})),
     )
     .await;
-    let (_, overlay) = req(
-        &app,
+    let (_, overlay) = raw(
+        &state,
         Method::POST,
         "/stream/api/outputs/t-activate/scenes",
         Some(json!({"name": "Overlay", "kind": "overlay"})),
@@ -547,8 +520,8 @@ async fn activation_flow_reflected_in_def_read() {
     let overlay_id = overlay["id"].as_i64().unwrap();
 
     // Set base + overlay on.
-    let (s1, show) = req(
-        &app,
+    let (s1, show) = raw(
+        &state,
         Method::PUT,
         "/stream/api/outputs/t-activate/active-scene",
         Some(json!({"sceneId": base_id})),
@@ -556,8 +529,8 @@ async fn activation_flow_reflected_in_def_read() {
     .await;
     assert_eq!(s1, StatusCode::OK);
     assert_eq!(show["activeSceneId"], json!(base_id));
-    let (s2, _) = req(
-        &app,
+    let (s2, _) = raw(
+        &state,
         Method::PUT,
         &format!("/stream/api/outputs/t-activate/overlays/{overlay_id}"),
         Some(json!({"active": true})),
@@ -566,8 +539,8 @@ async fn activation_flow_reflected_in_def_read() {
     assert_eq!(s2, StatusCode::OK);
 
     // A def read reflects both.
-    let (_, def) = req(
-        &app,
+    let (_, def) = raw(
+        &state,
         Method::GET,
         "/stream/api/outputs/t-activate/def",
         None,
@@ -584,8 +557,8 @@ async fn activation_flow_reflected_in_def_read() {
     assert!(overlay_active, "overlay is_active in the def");
 
     // Clear resets both.
-    let (s3, cleared) = req(
-        &app,
+    let (s3, cleared) = raw(
+        &state,
         Method::POST,
         "/stream/api/outputs/t-activate/clear",
         None,
@@ -593,8 +566,8 @@ async fn activation_flow_reflected_in_def_read() {
     .await;
     assert_eq!(s3, StatusCode::OK);
     assert_eq!(cleared["activeSceneId"], Value::Null);
-    let (_, def2) = req(
-        &app,
+    let (_, def2) = raw(
+        &state,
         Method::GET,
         "/stream/api/outputs/t-activate/def",
         None,
@@ -605,9 +578,9 @@ async fn activation_flow_reflected_in_def_read() {
 
 #[tokio::test]
 async fn unknown_slug_def_is_404() {
-    let app = build_router(AppState::in_memory().await.unwrap());
-    let (status, _) = req(
-        &app,
+    let state = AppState::in_memory().await.unwrap();
+    let (status, _) = raw(
+        &state,
         Method::GET,
         "/stream/api/outputs/does-not-exist/def",
         None,
@@ -618,9 +591,9 @@ async fn unknown_slug_def_is_404() {
 
 #[tokio::test]
 async fn duplicate_scene_name_is_409() {
-    let app = app_with_output("t-dup").await;
-    let (s1, _) = req(
-        &app,
+    let state = with_output("t-dup").await;
+    let (s1, _) = raw(
+        &state,
         Method::POST,
         "/stream/api/outputs/t-dup/scenes",
         Some(json!({"name": "Base", "kind": "base"})),
@@ -628,8 +601,8 @@ async fn duplicate_scene_name_is_409() {
     .await;
     assert_eq!(s1, StatusCode::OK);
     // Case-insensitive duplicate.
-    let (s2, _) = req(
-        &app,
+    let (s2, _) = raw(
+        &state,
         Method::POST,
         "/stream/api/outputs/t-dup/scenes",
         Some(json!({"name": "base", "kind": "overlay"})),
@@ -640,9 +613,9 @@ async fn duplicate_scene_name_is_409() {
 
 #[tokio::test]
 async fn duplicate_output_slug_is_409() {
-    let app = app_with_output("t-dupout").await;
-    let (status, _) = req(
-        &app,
+    let state = with_output("t-dupout").await;
+    let (status, _) = raw(
+        &state,
         Method::POST,
         "/stream/api/outputs",
         Some(json!({"slug": "t-dupout", "name": "Again"})),
@@ -653,9 +626,9 @@ async fn duplicate_output_slug_is_409() {
 
 #[tokio::test]
 async fn invalid_element_props_is_422() {
-    let app = app_with_output("t-badprops").await;
-    let (_, base) = req(
-        &app,
+    let state = with_output("t-badprops").await;
+    let (_, base) = raw(
+        &state,
         Method::POST,
         "/stream/api/outputs/t-badprops/scenes",
         Some(json!({"name": "Base", "kind": "base"})),
@@ -665,8 +638,8 @@ async fn invalid_element_props_is_422() {
     // opacity 5.0 is out of the 0..=1 range -> core validation -> Invalid -> 422.
     let bad = json!({"kind": "image", "asset_id": 1, "fit": "cover",
                      "frame": frame(), "opacity": 5.0});
-    let (status, _) = req(
-        &app,
+    let (status, _) = raw(
+        &state,
         Method::POST,
         &format!("/stream/api/scenes/{base_id}/elements"),
         Some(bad),
@@ -677,9 +650,9 @@ async fn invalid_element_props_is_422() {
 
 #[tokio::test]
 async fn wrong_kind_activation_is_422() {
-    let app = app_with_output("t-wrongkind").await;
-    let (_, overlay) = req(
-        &app,
+    let state = with_output("t-wrongkind").await;
+    let (_, overlay) = raw(
+        &state,
         Method::POST,
         "/stream/api/outputs/t-wrongkind/scenes",
         Some(json!({"name": "Overlay", "kind": "overlay"})),
@@ -687,8 +660,8 @@ async fn wrong_kind_activation_is_422() {
     .await;
     let overlay_id = overlay["id"].as_i64().unwrap();
     // Activating an overlay AS the base scene is semantically invalid -> 422.
-    let (status, _) = req(
-        &app,
+    let (status, _) = raw(
+        &state,
         Method::PUT,
         "/stream/api/outputs/t-wrongkind/active-scene",
         Some(json!({"sceneId": overlay_id})),
@@ -699,9 +672,9 @@ async fn wrong_kind_activation_is_422() {
 
 #[tokio::test]
 async fn element_on_unknown_scene_is_404() {
-    let app = build_router(AppState::in_memory().await.unwrap());
-    let (status, _) = req(
-        &app,
+    let state = AppState::in_memory().await.unwrap();
+    let (status, _) = raw(
+        &state,
         Method::POST,
         "/stream/api/scenes/999999/elements",
         Some(image_props()),
@@ -712,24 +685,24 @@ async fn element_on_unknown_scene_is_404() {
 
 #[tokio::test]
 async fn scene_delete_then_gone_from_def() {
-    let app = app_with_output("t-del").await;
-    let (_, scene) = req(
-        &app,
+    let state = with_output("t-del").await;
+    let (_, scene) = raw(
+        &state,
         Method::POST,
         "/stream/api/outputs/t-del/scenes",
         Some(json!({"name": "Base", "kind": "base"})),
     )
     .await;
     let scene_id = scene["id"].as_i64().unwrap();
-    let (status, _) = req(
-        &app,
+    let (status, _) = raw(
+        &state,
         Method::DELETE,
         &format!("/stream/api/scenes/{scene_id}"),
         None,
     )
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    let (_, def) = req(&app, Method::GET, "/stream/api/outputs/t-del/def", None).await;
+    let (_, def) = raw(&state, Method::GET, "/stream/api/outputs/t-del/def", None).await;
     assert!(
         def["scenes"].as_array().unwrap().is_empty(),
         "scene removed from def"
@@ -758,9 +731,9 @@ fn lower_third_props() -> Value {
 
 #[tokio::test]
 async fn lower_third_element_round_trips_through_def() {
-    let app = app_with_output("t-lt-el").await;
-    let (status, scene) = req(
-        &app,
+    let state = with_output("t-lt-el").await;
+    let (status, scene) = raw(
+        &state,
         Method::POST,
         "/stream/api/outputs/t-lt-el/scenes",
         Some(json!({"name": "Base", "kind": "base"})),
@@ -768,8 +741,8 @@ async fn lower_third_element_round_trips_through_def() {
     .await;
     assert_eq!(status, StatusCode::OK);
     let scene_id = scene["id"].as_i64().unwrap();
-    let (status, el) = req(
-        &app,
+    let (status, el) = raw(
+        &state,
         Method::POST,
         &format!("/stream/api/scenes/{scene_id}/elements"),
         Some(lower_third_props()),
@@ -782,9 +755,9 @@ async fn lower_third_element_round_trips_through_def() {
 
 #[tokio::test]
 async fn nameplate_list_crud_and_reorder() {
-    let app = app_with_output("t-np").await;
-    let (status, a) = req(
-        &app,
+    let state = with_output("t-np").await;
+    let (status, a) = raw(
+        &state,
         Method::POST,
         "/stream/api/outputs/t-np/nameplates",
         Some(json!({"primaryText": "Ján Novák", "secondaryText": "pastor"})),
@@ -795,8 +768,8 @@ async fn nameplate_list_crud_and_reorder() {
     assert_eq!(a["primaryText"], json!("Ján Novák"));
     assert_eq!(a["kind"], json!("person"));
 
-    let (_, b) = req(
-        &app,
+    let (_, b) = raw(
+        &state,
         Method::POST,
         "/stream/api/outputs/t-np/nameplates",
         Some(json!({"primaryText": "Eva Malá"})),
@@ -805,8 +778,8 @@ async fn nameplate_list_crud_and_reorder() {
     let b_id = b["id"].as_i64().unwrap();
 
     // Update.
-    let (status, updated) = req(
-        &app,
+    let (status, updated) = raw(
+        &state,
         Method::PATCH,
         &format!("/stream/api/nameplates/{a_id}"),
         Some(json!({"primaryText": "Ján Nový", "secondaryText": "kazateľ"})),
@@ -816,16 +789,16 @@ async fn nameplate_list_crud_and_reorder() {
     assert_eq!(updated["primaryText"], json!("Ján Nový"));
 
     // Reorder (full set, swapped).
-    let (status, _) = req(
-        &app,
+    let (status, _) = raw(
+        &state,
         Method::PUT,
         "/stream/api/outputs/t-np/nameplates/order",
         Some(json!({"ids": [b_id, a_id]})),
     )
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    let (_, list) = req(
-        &app,
+    let (_, list) = raw(
+        &state,
         Method::GET,
         "/stream/api/outputs/t-np/nameplates",
         None,
@@ -840,16 +813,16 @@ async fn nameplate_list_crud_and_reorder() {
     assert_eq!(ids, vec![b_id, a_id]);
 
     // Delete.
-    let (status, _) = req(
-        &app,
+    let (status, _) = raw(
+        &state,
         Method::DELETE,
         &format!("/stream/api/nameplates/{a_id}"),
         None,
     )
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    let (_, list) = req(
-        &app,
+    let (_, list) = raw(
+        &state,
         Method::GET,
         "/stream/api/outputs/t-np/nameplates",
         None,
@@ -860,9 +833,9 @@ async fn nameplate_list_crud_and_reorder() {
 
 #[tokio::test]
 async fn nameplate_blank_primary_is_422() {
-    let app = app_with_output("t-np-blank").await;
-    let (status, _) = req(
-        &app,
+    let state = with_output("t-np-blank").await;
+    let (status, _) = raw(
+        &state,
         Method::POST,
         "/stream/api/outputs/t-np-blank/nameplates",
         Some(json!({"primaryText": "   "})),
@@ -873,9 +846,9 @@ async fn nameplate_blank_primary_is_422() {
 
 #[tokio::test]
 async fn nameplate_show_person_then_hide() {
-    let app = app_with_output("t-np-show").await;
-    let (_, plate) = req(
-        &app,
+    let state = with_output("t-np-show").await;
+    let (_, plate) = raw(
+        &state,
         Method::POST,
         "/stream/api/outputs/t-np-show/nameplates",
         Some(json!({"primaryText": "Ján", "secondaryText": "pastor"})),
@@ -884,8 +857,8 @@ async fn nameplate_show_person_then_hide() {
     let id = plate["id"].as_i64().unwrap();
 
     // Show.
-    let (status, active) = req(
-        &app,
+    let (status, active) = raw(
+        &state,
         Method::PUT,
         "/stream/api/outputs/t-np-show/nameplates/active",
         Some(json!({"source": "person", "id": id})),
@@ -897,8 +870,8 @@ async fn nameplate_show_person_then_hide() {
     assert_eq!(active["secondary"], json!("pastor"));
 
     // Cold read.
-    let (status, cold) = req(
-        &app,
+    let (status, cold) = raw(
+        &state,
         Method::GET,
         "/stream/api/outputs/t-np-show/nameplates/active",
         None,
@@ -908,8 +881,8 @@ async fn nameplate_show_person_then_hide() {
     assert_eq!(cold["nameplateId"], json!(id));
 
     // Hide.
-    let (status, hidden) = req(
-        &app,
+    let (status, hidden) = raw(
+        &state,
         Method::PUT,
         "/stream/api/outputs/t-np-show/nameplates/active",
         Some(json!({"source": null})),
@@ -921,9 +894,9 @@ async fn nameplate_show_person_then_hide() {
 
 #[tokio::test]
 async fn nameplate_show_song_with_no_live_song_is_409() {
-    let app = app_with_output("t-np-song").await;
-    let (status, _) = req(
-        &app,
+    let state = with_output("t-np-song").await;
+    let (status, _) = raw(
+        &state,
         Method::PUT,
         "/stream/api/outputs/t-np-song/nameplates/active",
         Some(json!({"source": "song"})),
@@ -934,9 +907,9 @@ async fn nameplate_show_song_with_no_live_song_is_409() {
 
 #[tokio::test]
 async fn nameplate_show_person_without_id_is_422() {
-    let app = app_with_output("t-np-noid").await;
-    let (status, _) = req(
-        &app,
+    let state = with_output("t-np-noid").await;
+    let (status, _) = raw(
+        &state,
         Method::PUT,
         "/stream/api/outputs/t-np-noid/nameplates/active",
         Some(json!({"source": "person"})),

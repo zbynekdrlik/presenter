@@ -1,13 +1,11 @@
 //! The stage layout a slide switches to (#515): given, read, taken back, refused.
 
-use axum::body::{to_bytes, Body};
-use axum::http::{header, Method, Request, StatusCode};
+use axum::http::{Method, StatusCode};
 use presenter_core::{Presentation, SlideId};
 use sea_orm::ConnectionTrait;
 use serde_json::{json, Value};
-use tower::ServiceExt;
 
-use crate::router::build_router;
+use crate::router::asked::raw;
 use crate::state::{seed_sample_library, AppState};
 
 async fn a_song() -> (AppState, Presentation) {
@@ -17,33 +15,17 @@ async fn a_song() -> (AppState, Presentation) {
     (state, song)
 }
 
-async fn send(state: &AppState, method: Method, uri: &str, ask: Value) -> (StatusCode, Value) {
-    let request = Request::builder()
-        .method(method)
-        .uri(uri)
-        .header(header::CONTENT_TYPE, "application/json")
-        .body(Body::from(ask.to_string()))
-        .unwrap();
-    let response = build_router(state.clone()).oneshot(request).await.unwrap();
-    let status = response.status();
-    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-    (
-        status,
-        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-    )
-}
-
 async fn give(state: &AppState, song: impl ToString, slide: SlideId, layout: Value) -> StatusCode {
     let song = song.to_string();
     let uri = format!("/presentations/{song}/slides/{slide}/stage-layout");
     let ask = json!({ "layoutCode": layout });
-    send(state, Method::PUT, &uri, ask).await.0
+    raw(state, Method::PUT, &uri, Some(ask)).await.0
 }
 
 async fn given(state: &AppState, song: impl ToString) -> (StatusCode, Value) {
     let song = song.to_string();
     let uri = format!("/presentations/{song}/slide-stage-layouts");
-    send(state, Method::GET, &uri, Value::Null).await
+    raw(state, Method::GET, &uri, None).await
 }
 
 #[tokio::test]

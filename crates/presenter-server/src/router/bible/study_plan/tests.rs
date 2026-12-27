@@ -1,17 +1,13 @@
 //! #1067: the reading plan over HTTP, bound to what the box has installed.
 
-use crate::router::build_router;
+use crate::router::asked::raw;
 use crate::state::AppState;
-use axum::body::Body;
-use axum::http::{Request, StatusCode};
-use axum::Router;
+use axum::http::{Method, StatusCode};
 use presenter_core::bible::BibleIngestionBatch;
 use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
-use serde_json::Value;
-use tower::ServiceExt;
 
 /// A box with `slk-mil` holding Luke 1 (80 verses) only: no SEB installed.
-async fn app() -> Router {
+async fn state() -> AppState {
     let state = AppState::in_memory().await.expect("state");
     let translation = BibleTranslation::new("slk-mil", "MIL", "sk");
     let passages = (1..=80)
@@ -27,27 +23,18 @@ async fn app() -> Router {
         .replace_bible_translation_passages(&batch)
         .await
         .expect("seed");
-    build_router(state)
-}
-
-async fn get(app: Router, uri: &str) -> (StatusCode, Value) {
-    let response = app
-        .oneshot(Request::get(uri).body(Body::empty()).expect("request"))
-        .await
-        .expect("response");
-    let status = response.status();
-    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .expect("body");
-    (
-        status,
-        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-    )
+    state
 }
 
 #[tokio::test]
 async fn the_plan_binds_what_the_box_has_and_keeps_the_rest_unbound() {
-    let (status, plan) = get(app().await, "/bible/study/plans/evanjelia-chronologicky").await;
+    let (status, plan) = raw(
+        &state().await,
+        Method::GET,
+        "/bible/study/plans/evanjelia-chronologicky",
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(plan["translation"], "slk-mil");
     assert_eq!(plan["days"].as_array().map(Vec::len), Some(59));
@@ -67,6 +54,6 @@ async fn the_plan_binds_what_the_box_has_and_keeps_the_rest_unbound() {
 
 #[tokio::test]
 async fn an_unknown_plan_is_404() {
-    let (status, _) = get(app().await, "/bible/study/plans/nic").await;
+    let (status, _) = raw(&state().await, Method::GET, "/bible/study/plans/nic", None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }

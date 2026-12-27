@@ -3,18 +3,15 @@
 //! `state/study_bookmarks/tests.rs`.
 
 use crate::access::test_support;
-use crate::router::build_router;
+use crate::router::asked::{request, sent};
 use crate::state::AppState;
-use axum::body::Body;
 use axum::extract::ConnectInfo;
-use axum::http::{Request, StatusCode};
-use axum::Router;
+use axum::http::{HeaderValue, Method, StatusCode};
 use presenter_core::bible::BibleIngestionBatch;
 use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
 use serde_json::{json, Value};
 use std::net::SocketAddr;
 use std::sync::LazyLock;
-use tower::ServiceExt;
 
 /// A verified Access login of the preacher (#915: the e-mail header alone counts for nothing).
 static TOKEN: LazyLock<String> = LazyLock::new(|| test_support::token("Preacher@Example.org"));
@@ -23,7 +20,7 @@ fn email() -> (&'static str, &'static str) {
     ("cf-access-jwt-assertion", TOKEN.as_str())
 }
 
-async fn app() -> Router {
+async fn state() -> AppState {
     let mut state = AppState::in_memory().await.expect("state");
     state.set_access_identity(test_support::identity());
     let seb = BibleTranslation::new("slk-seb", "Slovenský ekumenický preklad", "sk");
@@ -40,50 +37,44 @@ async fn app() -> Router {
         .replace_bible_translation_passages(&batch)
         .await
         .expect("seed");
-    build_router(state)
+    state
 }
 
 /// A request from the tunnel (no peer) or, with `lan`, from a LAN peer.
 async fn call(
-    app: &Router,
-    method: &str,
+    state: &AppState,
+    method: Method,
     uri: &str,
     body: Option<Value>,
-    headers: &[(&str, &str)],
+    headers: &[(&'static str, &'static str)],
     lan: bool,
 ) -> (StatusCode, Value) {
-    let mut builder = Request::builder().method(method).uri(uri);
+    let mut request = request(method, uri, body.map(|body| body.to_string()));
     for (name, value) in headers {
-        builder = builder.header(*name, *value);
+        let value = HeaderValue::from_static(value);
+        request.headers_mut().insert(*name, value);
     }
-    let mut request = match body {
-        Some(json) => builder
-            .header("content-type", "application/json")
-            .body(Body::from(json.to_string())),
-        None => builder.body(Body::empty()),
-    }
-    .expect("request");
     if lan {
         let peer: SocketAddr = "192.0.2.7:40000".parse().expect("peer");
         request.extensions_mut().insert(ConnectInfo(peer));
     }
-    let response = app.clone().oneshot(request).await.expect("response");
-    let status = response.status();
-    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .expect("body");
-    (
-        status,
-        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-    )
+    sent(state, request).await
 }
 
 fn heb(verse: u16) -> Value {
     json!({ "name": "Kázeň", "translation": "slk-seb", "bookCode": "HEB", "chapter": 11, "verse": verse })
 }
 
-async fn list(app: &Router, headers: &[(&str, &str)], lan: bool) -> Value {
-    let (status, list) = call(app, "GET", "/bible/study/bookmarks", None, headers, lan).await;
+async fn list(state: &AppState, headers: &[(&'static str, &'static str)], lan: bool) -> Value {
+    let (status, list) = call(
+        state,
+        Method::GET,
+        "/bible/study/bookmarks",
+        None,
+        headers,
+        lan,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{list}");
     list
 }
@@ -98,10 +89,10 @@ fn verses(list: &Value) -> Vec<i64> {
 
 #[tokio::test]
 async fn save_list_edit_extend_and_delete_answer_camel_case_newest_first() {
-    let app = app().await;
+    let state = state().await;
     let (status, made) = call(
-        &app,
-        "POST",
+        &state,
+        Method::POST,
         "/bible/study/bookmarks",
         Some(heb(4)),
         &[email()],
@@ -122,8 +113,8 @@ async fn save_list_edit_extend_and_delete_answer_camel_case_newest_first() {
     let mut ids = vec![made["id"].as_i64().expect("id")];
     for verse in [1, 2] {
         let (_, row) = call(
-            &app,
-            "POST",
+            &state,
+            Method::POST,
             "/bible/study/bookmarks",
             Some(heb(verse)),
             &[email()],
@@ -132,15 +123,15 @@ async fn save_list_edit_extend_and_delete_answer_camel_case_newest_first() {
         .await;
         ids.push(row["id"].as_i64().expect("id"));
     }
-    let shown = list(&app, &[email()], false).await;
+    let shown = list(&state, &[email()], false).await;
     assert_eq!(verses(&shown), [2, 1, 4]);
     assert_eq!(shown[2]["text"], "verš 4");
     assert_eq!(shown[2]["id"], made["id"]);
 
     // The reader's own text (#1110), then one more verse after the place.
     let (status, _) = call(
-        &app,
-        "PUT",
+        &state,
+        Method::PUT,
         "/bible/study/bookmarks/text",
         Some(json!({ "id": ids[2], "text": "môj #text#" })),
         &[email()],
@@ -148,15 +139,15 @@ async fn save_list_edit_extend_and_delete_answer_camel_case_newest_first() {
     )
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    let shown = list(&app, &[email()], false).await;
+    let shown = list(&state, &[email()], false).await;
     assert_eq!(shown[0]["edited"], "môj #text#");
     assert_eq!(shown[0]["text"], "verš 2");
     assert_eq!(shown[0]["textTranslation"], "slk-seb");
     assert_eq!(shown[0]["verseBefore"], 1);
     assert_eq!(shown[0]["verseAfter"], 3);
     let (status, grown) = call(
-        &app,
-        "POST",
+        &state,
+        Method::POST,
         "/bible/study/bookmarks/extend",
         Some(json!({ "id": ids[2], "side": "after" })),
         &[email()],
@@ -170,8 +161,8 @@ async fn save_list_edit_extend_and_delete_answer_camel_case_newest_first() {
 
     // Delete two at once: each with its old index, ascending.
     let (status, deleted) = call(
-        &app,
-        "POST",
+        &state,
+        Method::POST,
         "/bible/study/bookmarks/delete",
         Some(json!({ "ids": [ids[1], ids[0]] })),
         &[email()],
@@ -183,10 +174,10 @@ async fn save_list_edit_extend_and_delete_answer_camel_case_newest_first() {
     assert_eq!(deleted[0]["bookmark"]["verse"], 1);
     assert_eq!(deleted[1]["index"], 2);
     assert_eq!(deleted[1]["bookmark"]["verse"], 4);
-    assert_eq!(verses(&list(&app, &[email()], false).await), [2]);
+    assert_eq!(verses(&list(&state, &[email()], false).await), [2]);
     let (status, _) = call(
-        &app,
-        "POST",
+        &state,
+        Method::POST,
         "/bible/study/bookmarks/delete",
         Some(json!({ "ids": [ids[0]] })),
         &[email()],
@@ -196,8 +187,8 @@ async fn save_list_edit_extend_and_delete_answer_camel_case_newest_first() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     // The rename / move route is gone (#951).
     let (status, _) = call(
-        &app,
-        "PATCH",
+        &state,
+        Method::PATCH,
         &format!("/bible/study/bookmarks/{}", ids[2]),
         Some(json!({ "name": "x" })),
         &[email()],
@@ -212,10 +203,10 @@ async fn save_list_edit_extend_and_delete_answer_camel_case_newest_first() {
 
 #[tokio::test]
 async fn the_lan_has_its_own_shared_list_and_cannot_reach_a_tunnel_list() {
-    let app = app().await;
+    let state = state().await;
     let (_, mine) = call(
-        &app,
-        "POST",
+        &state,
+        Method::POST,
         "/bible/study/bookmarks",
         Some(heb(1)),
         &[email()],
@@ -223,11 +214,11 @@ async fn the_lan_has_its_own_shared_list_and_cannot_reach_a_tunnel_list() {
     )
     .await;
     // The LAN may send the header itself: it is not trusted from a LAN peer.
-    assert_eq!(list(&app, &[email()], true).await, json!([]));
+    assert_eq!(list(&state, &[email()], true).await, json!([]));
     let ids = json!({ "ids": [mine["id"]] });
     let (status, _) = call(
-        &app,
-        "POST",
+        &state,
+        Method::POST,
         "/bible/study/bookmarks/delete",
         Some(ids),
         &[],
@@ -236,8 +227,8 @@ async fn the_lan_has_its_own_shared_list_and_cannot_reach_a_tunnel_list() {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _) = call(
-        &app,
-        "PUT",
+        &state,
+        Method::PUT,
         "/bible/study/bookmarks/text",
         Some(json!({ "id": mine["id"], "text": "cudzie" })),
         &[],
@@ -246,8 +237,8 @@ async fn the_lan_has_its_own_shared_list_and_cannot_reach_a_tunnel_list() {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, shared) = call(
-        &app,
-        "POST",
+        &state,
+        Method::POST,
         "/bible/study/bookmarks",
         Some(heb(2)),
         &[],
@@ -255,17 +246,17 @@ async fn the_lan_has_its_own_shared_list_and_cannot_reach_a_tunnel_list() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    let lan = list(&app, &[], true).await;
+    let lan = list(&state, &[], true).await;
     assert_eq!(lan[0]["id"], shared["id"]);
     assert_eq!(lan.as_array().map(Vec::len), Some(1));
-    let tunnel = list(&app, &[email()], false).await;
+    let tunnel = list(&state, &[email()], false).await;
     assert_eq!(tunnel[0]["id"], mine["id"]);
     assert_eq!(tunnel.as_array().map(Vec::len), Some(1));
 }
 
 #[tokio::test]
 async fn a_refusal_is_422_with_the_slovak_sentence() {
-    let app = app().await;
+    let state = state().await;
     let cases = [
         (
             json!({ "name": " ", "translation": "slk-seb", "bookCode": "HEB", "chapter": 11, "verse": 1 }),
@@ -282,8 +273,8 @@ async fn a_refusal_is_422_with_the_slovak_sentence() {
     ];
     for (body, message) in cases {
         let (status, answer) = call(
-            &app,
-            "POST",
+            &state,
+            Method::POST,
             "/bible/study/bookmarks",
             Some(body),
             &[],
@@ -294,8 +285,8 @@ async fn a_refusal_is_422_with_the_slovak_sentence() {
         assert_eq!(answer["message"], message);
     }
     let (status, answer) = call(
-        &app,
-        "POST",
+        &state,
+        Method::POST,
         "/bible/study/bookmarks/delete",
         Some(json!({ "ids": [] })),
         &[],
@@ -312,11 +303,11 @@ async fn a_refusal_is_422_with_the_slovak_sentence() {
 /// bookmarks; the default folder (no `folder`) keeps the rest.
 #[tokio::test]
 async fn folders_hold_their_own_list_and_a_delete_takes_it_whole() {
-    let app = app().await;
+    let state = state().await;
     let folders = "/bible/study/bookmark-folders";
     let (status, viera) = call(
-        &app,
-        "POST",
+        &state,
+        Method::POST,
         folders,
         Some(json!({ "name": " Viera " })),
         &[email()],
@@ -331,8 +322,8 @@ async fn folders_hold_their_own_list_and_a_delete_takes_it_whole() {
     let mut in_folder = heb(2);
     in_folder["folder"] = json!(id);
     let (status, made) = call(
-        &app,
-        "POST",
+        &state,
+        Method::POST,
         "/bible/study/bookmarks",
         Some(in_folder),
         &[email()],
@@ -341,8 +332,8 @@ async fn folders_hold_their_own_list_and_a_delete_takes_it_whole() {
     .await;
     assert_eq!(status, StatusCode::OK, "{made}");
     let (status, _) = call(
-        &app,
-        "POST",
+        &state,
+        Method::POST,
         "/bible/study/bookmarks",
         Some(heb(3)),
         &[email()],
@@ -350,10 +341,10 @@ async fn folders_hold_their_own_list_and_a_delete_takes_it_whole() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(verses(&list(&app, &[email()], false).await), [3]);
+    assert_eq!(verses(&list(&state, &[email()], false).await), [3]);
     let (status, shown) = call(
-        &app,
-        "GET",
+        &state,
+        Method::GET,
         &format!("/bible/study/bookmarks?folder={id}"),
         None,
         &[email()],
@@ -365,8 +356,8 @@ async fn folders_hold_their_own_list_and_a_delete_takes_it_whole() {
     assert_eq!(shown[0]["text"], "verš 2");
 
     let (status, renamed) = call(
-        &app,
-        "PUT",
+        &state,
+        Method::PUT,
         &format!("{folders}/{id}"),
         Some(json!({ "name": "Viera a nádej" })),
         &[email()],
@@ -376,7 +367,7 @@ async fn folders_hold_their_own_list_and_a_delete_takes_it_whole() {
     assert_eq!(status, StatusCode::OK, "{renamed}");
     assert_eq!(renamed["name"], "Viera a nádej");
 
-    let (status, listed) = call(&app, "GET", folders, None, &[email()], false).await;
+    let (status, listed) = call(&state, Method::GET, folders, None, &[email()], false).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         listed,
@@ -387,8 +378,8 @@ async fn folders_hold_their_own_list_and_a_delete_takes_it_whole() {
     );
 
     let (status, gone) = call(
-        &app,
-        "POST",
+        &state,
+        Method::POST,
         &format!("{folders}/delete"),
         Some(json!({ "id": id })),
         &[email()],
@@ -397,12 +388,12 @@ async fn folders_hold_their_own_list_and_a_delete_takes_it_whole() {
     .await;
     assert_eq!(status, StatusCode::OK, "{gone}");
     assert_eq!(gone["count"], 1);
-    let (status, listed) = call(&app, "GET", folders, None, &[email()], false).await;
+    let (status, listed) = call(&state, Method::GET, folders, None, &[email()], false).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(listed["folders"], json!([]));
     let (status, _) = call(
-        &app,
-        "GET",
+        &state,
+        Method::GET,
         &format!("/bible/study/bookmarks?folder={id}"),
         None,
         &[email()],
@@ -410,17 +401,17 @@ async fn folders_hold_their_own_list_and_a_delete_takes_it_whole() {
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    assert_eq!(verses(&list(&app, &[email()], false).await), [3]);
+    assert_eq!(verses(&list(&state, &[email()], false).await), [3]);
 }
 
 /// #952: a folder of another reader is 404 for every use; the LAN has its own.
 #[tokio::test]
 async fn another_readers_folder_is_404() {
-    let app = app().await;
+    let state = state().await;
     let folders = "/bible/study/bookmark-folders";
     let (_, mine) = call(
-        &app,
-        "POST",
+        &state,
+        Method::POST,
         folders,
         Some(json!({ "name": "Moje" })),
         &[email()],
@@ -429,37 +420,45 @@ async fn another_readers_folder_is_404() {
     .await;
     let id = mine["id"].as_i64().expect("id");
     // The LAN (nobody) does not see it and cannot touch it.
-    let (status, listed) = call(&app, "GET", folders, None, &[], true).await;
+    let (status, listed) = call(&state, Method::GET, folders, None, &[], true).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(listed["folders"], json!([]));
     let mut into = heb(1);
     into["folder"] = json!(id);
     for (method, uri, body) in [
-        ("GET", format!("/bible/study/bookmarks?folder={id}"), None),
-        ("POST", "/bible/study/bookmarks".to_string(), Some(into)),
         (
-            "PUT",
+            Method::GET,
+            format!("/bible/study/bookmarks?folder={id}"),
+            None,
+        ),
+        (
+            Method::POST,
+            "/bible/study/bookmarks".to_string(),
+            Some(into),
+        ),
+        (
+            Method::PUT,
             "/bible/study/bookmarks/text".to_string(),
             Some(json!({ "id": 1, "folder": id })),
         ),
         (
-            "PUT",
+            Method::PUT,
             format!("{folders}/{id}"),
             Some(json!({ "name": "Cudzie" })),
         ),
         (
-            "POST",
+            Method::POST,
             format!("{folders}/delete"),
             Some(json!({ "id": id })),
         ),
     ] {
-        let (status, answer) = call(&app, method, &uri, body, &[], true).await;
+        let (status, answer) = call(&state, method.clone(), &uri, body, &[], true).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{method} {uri}: {answer}");
     }
     // A folder order that is not the whole list is a stale 409.
     let (status, _) = call(
-        &app,
-        "PUT",
+        &state,
+        Method::PUT,
         &format!("{folders}/order"),
         Some(json!({ "ids": [] })),
         &[email()],
@@ -468,8 +467,8 @@ async fn another_readers_folder_is_404() {
     .await;
     assert_eq!(status, StatusCode::CONFLICT);
     let (status, _) = call(
-        &app,
-        "PUT",
+        &state,
+        Method::PUT,
         &format!("{folders}/order"),
         Some(json!({ "ids": [id] })),
         &[email()],
@@ -477,18 +476,18 @@ async fn another_readers_folder_is_404() {
     )
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    let (_, listed) = call(&app, "GET", folders, None, &[email()], false).await;
+    let (_, listed) = call(&state, Method::GET, folders, None, &[email()], false).await;
     assert_eq!(listed["folders"][0]["name"], "Moje");
 }
 
 /// A folder's name in use (case-blind) is 409, an empty one 422.
 #[tokio::test]
 async fn a_folder_name_in_use_is_409_and_an_empty_one_422() {
-    let app = app().await;
+    let state = state().await;
     let folders = "/bible/study/bookmark-folders";
     let (status, made) = call(
-        &app,
-        "POST",
+        &state,
+        Method::POST,
         folders,
         Some(json!({ "name": "Viera a nádej" })),
         &[email()],
@@ -497,8 +496,8 @@ async fn a_folder_name_in_use_is_409_and_an_empty_one_422() {
     .await;
     assert_eq!(status, StatusCode::OK, "{made}");
     let (status, _) = call(
-        &app,
-        "POST",
+        &state,
+        Method::POST,
         folders,
         Some(json!({ "name": "viera A NÁDEJ" })),
         &[email()],
@@ -507,8 +506,8 @@ async fn a_folder_name_in_use_is_409_and_an_empty_one_422() {
     .await;
     assert_eq!(status, StatusCode::CONFLICT);
     let (status, refusal) = call(
-        &app,
-        "POST",
+        &state,
+        Method::POST,
         folders,
         Some(json!({ "name": "  " })),
         &[email()],

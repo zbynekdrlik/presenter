@@ -1,10 +1,9 @@
 //! #1137: the spending over HTTP, with a fake AI that names its price.
 
 use super::*;
-use crate::router::bible::places::story_tests::{call, fake_ai, state, Setup};
-use crate::router::build_router;
-use axum::http::StatusCode;
-use axum::Router;
+use crate::router::asked::raw;
+use crate::router::bible::places::story_tests::{fake_ai, state, Setup};
+use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};
 use std::time::Instant;
 use wiremock::matchers::{header, method, path, query_param};
@@ -34,18 +33,11 @@ async fn priced_ai() -> MockServer {
     ai
 }
 
-async fn chat(app: &Router, conversation: &str) {
-    use tower::ServiceExt;
-    let body = json!({ "message": "OK?", "conversationId": conversation }).to_string();
-    let request = axum::http::Request::post("/ai/chat")
-        .header("content-type", "application/json")
-        .body(axum::body::Body::from(body))
-        .expect("request");
-    let response = app.clone().oneshot(request).await.expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
-    axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .expect("the whole stream");
+/// Ends when the whole stream was read, so the costs are written down.
+async fn chat(state: &AppState, conversation: &str) {
+    let ask = json!({ "message": "OK?", "conversationId": conversation });
+    let (status, _) = raw(state, Method::POST, "/ai/chat", Some(ask)).await;
+    assert_eq!(status, StatusCode::OK);
 }
 
 fn sums(site: &Value) -> Vec<(String, i64, f64)> {
@@ -63,19 +55,19 @@ fn sums(site: &Value) -> Vec<(String, i64, f64)> {
 #[tokio::test]
 async fn every_paid_call_is_kept_with_its_purpose_and_price() {
     let ai = priced_ai().await;
-    let app = build_router(state(&ai, Setup::default()).await);
-    chat(&app, "the-operator-1").await;
-    chat(&app, "the-operator-1").await;
-    chat(&app, "deploy-ai-check").await;
+    let state = state(&ai, Setup::default()).await;
+    chat(&state, "the-operator-1").await;
+    chat(&state, "the-operator-1").await;
+    chat(&state, "deploy-ai-check").await;
     let article = "/bible/study/things/cedar/article";
-    call(&app, "POST", article).await;
+    raw(&state, Method::POST, article, Some(json!({}))).await;
     let deadline = Instant::now() + Duration::from_secs(10);
-    while call(&app, "GET", article).await.1["state"] == "running" {
+    while raw(&state, Method::GET, article, None).await.1["state"] == "running" {
         assert!(Instant::now() < deadline, "still running");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 
-    let (status, view) = call(&app, "GET", "/ai/spend?own=1").await;
+    let (status, view) = raw(&state, Method::GET, "/ai/spend?own=1", None).await;
     assert_eq!(status, StatusCode::OK, "{view}");
     let rows = sums(&view);
     assert_eq!(rows[0], ("chat".to_string(), 2, 0.04));
@@ -132,7 +124,7 @@ async fn the_other_hall_and_the_development_stand_beside_this_one() {
 async fn the_development_tells_only_what_its_key_cost() {
     let ai = priced_ai().await;
     let state = state(&ai, Setup::default()).await;
-    chat(&build_router(state.clone()), "the-operator-1").await;
+    chat(&state, "the-operator-1").await;
     let config = SpendConfig {
         site: Some(DEVELOPMENT.into()),
         development_url: None,
