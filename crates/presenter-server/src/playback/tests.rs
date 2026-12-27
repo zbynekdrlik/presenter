@@ -15,11 +15,10 @@ use super::manifest::{
 };
 use super::sync::{sync_folder, SyncReport};
 use super::{
-    retry_backoff, should_log_failure, should_prune_unreferenced, should_sync, Budget,
-    PlaybackConfig, SyncTrigger,
+    retry_backoff, should_prune_unreferenced, should_sync, Budget, PlaybackConfig, SyncTrigger,
 };
-use crate::config::Env;
 use crate::drive::{DriveClient, DriveError, RemoteFile};
+use presenter_kit::Env;
 
 const FOLDER_ID: &str = "1SynthRootFolderZZZZZZZZZZZZZZZZ9";
 const PHOTO: &str = "1SynthPhotoAAAAAAAAAAAAAAAAAAAA1";
@@ -643,9 +642,9 @@ async fn the_budget_refuses_a_download_that_would_overfill_the_mirror() {
 
 #[test]
 fn the_retry_backoff_doubles_up_to_six_hours() {
-    let minutes: Vec<i64> = [1, 2, 3, 4, 7, 8, 40]
+    let minutes: Vec<u64> = [1, 2, 3, 4, 7, 8, 40]
         .iter()
-        .map(|streak| retry_backoff(*streak).num_minutes())
+        .map(|streak| retry_backoff(*streak).as_secs() / 60)
         .collect();
     assert_eq!(minutes, [5, 10, 20, 40, 320, 360, 360]);
 }
@@ -863,10 +862,4 @@ fn an_unused_mirror_is_pruned_only_after_the_grace_period() {
         ..Manifest::default()
     };
     assert!(!should_prune_unreferenced(Some(&failed_recently), now));
-}
-
-#[test]
-fn repeated_failures_log_on_powers_of_two() {
-    let logged: Vec<u32> = (0..=9).filter(|n| should_log_failure(*n)).collect();
-    assert_eq!(logged, [1, 2, 4, 8]);
 }

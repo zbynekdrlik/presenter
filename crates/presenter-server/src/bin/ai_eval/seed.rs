@@ -12,8 +12,9 @@ use crate::corpus::{Case, SeedBiblePresentation, SeedLibrary, SeedSlide, Setup};
 use anyhow::Context;
 use presenter_core::slide::{SlideContent, SlideGroup, SlideText};
 use presenter_core::{BiblePresentationSlide, BibleSlideId, Slide};
+use presenter_kit::Env;
 use presenter_server::ai::ChatMessage;
-use presenter_server::config::{Env, ServerConfig};
+use presenter_server::config::ServerConfig;
 use presenter_server::state::AppState;
 
 /// Build the fresh `AppState` for `case`: bible-translation ingestion (when

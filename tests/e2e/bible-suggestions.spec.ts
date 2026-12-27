@@ -1,6 +1,6 @@
 /**
  * #852 C4 v1, spec §7.4: "Návrhy AI" in the verse console. A guest says
- * "Turn with me to John three sixteen." into a real VBAN input; the scripted
+ * "Turn with me to John three sixteen." into a microphone; the scripted
  * fake Soniox (tests/e2e/fake-soniox.ts) transcribes it, the server's detector
  * reads the closed sentence, and a card "Ján 3:16" with the heard words and
  * the mic appears in the console without a reload. A tap only PREVIEWS (no
@@ -14,8 +14,6 @@
  * the speaker, when, and the passage's text; switching off stops it again.
  */
 import { test, expect, type Browser, type Page, type Request } from "@playwright/test";
-import { spawn, type ChildProcess } from "node:child_process";
-import { once } from "node:events";
 import path from "node:path";
 import {
   REPO_ROOT,
@@ -27,18 +25,9 @@ import {
   type ServerHandle,
 } from "./support";
 import { startFakeSoniox, type FakeSoniox } from "./fake-soniox";
+import { TEST_IFACE, fallSilent, speak } from "./test-mics";
 
 const KEY = "e2e-test-key-not-real";
-const GUEST_STREAM = "E2E_GUEST";
-const GUEST = {
-  id: "guest",
-  name: "Hosť (test)",
-  streamName: GUEST_STREAM,
-  senderIp: null,
-  channel: "left",
-  language: "en",
-  role: "guest",
-};
 const FIXTURE = path.join(REPO_ROOT, "tests", "e2e", "fixtures", "listen", "soniox-verse.jsonl");
 
 let serverHandle: ServerHandle | undefined;
@@ -54,11 +43,13 @@ test.beforeAll(async ({}, testInfo) => {
   fake = await startFakeSoniox(FIXTURE);
   process.env.PRESENTER_LISTEN_SONIOX_URL = fake.url;
   process.env.PRESENTER_LISTEN_SONIOX_API_KEY = KEY;
+  process.env.PRESENTER_LISTEN_DANTE_IFACE = TEST_IFACE;
   try {
     serverHandle = await startTestServer(config.port, config.dbUrl, config.oscPort);
   } finally {
     delete process.env.PRESENTER_LISTEN_SONIOX_URL;
     delete process.env.PRESENTER_LISTEN_SONIOX_API_KEY;
+    delete process.env.PRESENTER_LISTEN_DANTE_IFACE;
   }
 });
 
@@ -70,44 +61,6 @@ test.afterAll(async () => {
 
 function url(p: string): string {
   return new URL(p, baseURL).toString();
-}
-
-async function vbanPort(page: Page): Promise<number> {
-  let port = 0;
-  await expect
-    .poll(async () => {
-      const reply = await page.request.get(url("/listen/status"));
-      const localAddr: string = (await reply.json()).socket.localAddr ?? "";
-      port = Number(localAddr.split(":").pop());
-      return port;
-    })
-    .toBeGreaterThan(0);
-  return port;
-}
-
-/** A voiced 1 kHz tone as the guest; `seconds` only bounds a leaked process. */
-function startSender(port: number, seconds: number): ChildProcess {
-  return spawn(
-    "python3",
-    [
-      path.join(REPO_ROOT, "scripts", "dev", "listen", "vban_send.py"),
-      "--to",
-      `127.0.0.1:${port}`,
-      "--stream",
-      GUEST_STREAM,
-      "--seconds",
-      String(seconds),
-      "--amplitude",
-      "0.5",
-    ],
-    { stdio: "inherit" },
-  );
-}
-
-async function stopSender(sender: ChildProcess): Promise<void> {
-  if (sender.exitCode !== null || sender.signalCode !== null) return;
-  sender.kill("SIGTERM");
-  await once(sender, "exit");
 }
 
 async function openConsole(browser: Browser, errors: string[]): Promise<Page> {
@@ -135,8 +88,7 @@ test("a reference the guest says becomes a card; a tap previews and only Zobrazi
       })
     ).ok(),
   ).toBe(true);
-  expect((await request.put(url("/listen/mics"), { data: [GUEST] })).ok()).toBe(true);
-  const setting = { enabled: true, guestMic: "guest", dailyCapMinutes: 30 };
+  const setting = { enabled: true, dailyCapMinutes: 30 };
   expect((await request.put(url("/listen/transcription"), { data: setting })).ok()).toBe(true);
   expect((await request.put(url("/listen/session"), { data: { mode: "on" } })).ok()).toBe(true);
 
@@ -160,7 +112,7 @@ test("a reference the guest says becomes a card; a tap previews and only Zobrazi
     }
   });
 
-  const sender = startSender(await vbanPort(page), 170);
+  await speak(request, baseURL);
   try {
     // The guest speaks, but nobody needs the transcript: no connection.
     await expect
@@ -168,7 +120,7 @@ test("a reference the guest says becomes a card; a tap previews and only Zobrazi
         const t = (await (await request.get(url("/listen/status"))).json()).transcription;
         return t.mics.map((m: { reason: string | null }) => m.reason);
       })
-      .toEqual(["noDemand"]);
+      .toEqual(["noDemand", "noDemand", "noDemand", "noDemand"]);
     // A negative check needs a window: voiced audio connects within ~1 s
     // (lazy connect on the first voiced frame), so 4 s with no connection
     // proves the gate held.
@@ -245,9 +197,9 @@ test("a reference the guest says becomes a card; a tap previews and only Zobrazi
         const t = (await (await request.get(url("/listen/status"))).json()).transcription;
         return t.mics.map((m: { state: string; reason: string | null }) => `${m.state}:${m.reason}`);
       })
-      .toEqual(["off:noDemand"]);
+      .toEqual(["off:noDemand", "off:noDemand", "off:noDemand", "off:noDemand"]);
   } finally {
-    await stopSender(sender);
+    await fallSilent(request, baseURL);
   }
   expect((await request.put(url("/listen/session"), { data: { mode: "auto" } })).ok()).toBe(true);
   await page.context().close();

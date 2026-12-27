@@ -1,72 +1,26 @@
-//! #852 C1a: `listen.mics` ↔ the receiver. Startup only READS it (never in
-//! validate mode); `set_listen_mics` is the only writer. C1b: the recorder's
-//! per-day toggle `listen.recorder` the same way — read at startup, written by
-//! `set_listen_recorder`, cleared when the clock steps back before its day.
-//! C3-7: the transcription rows (`listen_transcription.rs`) are read in the
-//! same startup block; the supervisor starts after them. C3-persist: the
-//! transcript store seeds the hub and starts its writer before the supervisor.
+//! The listening's stored switches ↔ [`presenter_listen::ListenService`]. Startup
+//! only READS them (never in validate mode). C1b: the recorder's per-day toggle
+//! `listen.recorder` is written by `set_listen_recorder` and cleared when the
+//! clock steps back before its day. C3-7: the transcription rows
+//! (`listen_transcription.rs`) are read in the same startup block; the supervisor
+//! starts after them. C3-persist: the transcript store seeds the hub and starts
+//! its writer before the supervisor.
 
 use super::AppState;
-use crate::listen::recorder::RECORDER_TARGET;
-use crate::listen::MIC_TARGET;
+use async_trait::async_trait;
 use chrono::NaiveDate;
-use presenter_core::listen::mics::{
-    validate_mics, MicConfig, DANTE_MIC_ID_PREFIX, LISTEN_MICS_KEY,
-};
+use presenter_core::listen::guest::GuestRefusal;
 use presenter_core::listen::recorder::{RecorderSetting, LISTEN_RECORDER_KEY};
 use presenter_core::listen::status::ListenStatus;
-use presenter_persistence::{SettingsAuditSource, StoredSetting, UnreadableSetting};
-use std::net::SocketAddr;
+use presenter_core::listen::ws::TranscriptSentence;
+use presenter_listen::{GuestStatus, Listener, TranscriptHub, TranscriptRows, RECORDER_TARGET};
+use presenter_persistence::{NewTranscriptSentence, SettingsAuditSource, StoredSetting};
+use std::sync::Arc;
 use tokio::sync::watch;
 
-const MICS: StoredSetting<Vec<MicConfig>> = StoredSetting::json(LISTEN_MICS_KEY);
 const RECORDER: StoredSetting<RecorderSetting> = StoredSetting::json(LISTEN_RECORDER_KEY);
 
 impl AppState {
-    /// The stored list (empty when never saved), without the mics it may
-    /// hold from before #933 (see [`Self::stored_mics`]). Quiet: the Settings
-    /// card polls it.
-    pub(crate) async fn listen_mics(&self) -> anyhow::Result<Vec<MicConfig>> {
-        Ok(self.stored_mics().await?.0)
-    }
-
-    /// The stored list and the ids it holds from before #933 that are left
-    /// out: a Dante mic (the Dante mics are the fixed channels now) and a
-    /// mic with a `dante-` id (theirs). The next save drops them from the row.
-    async fn stored_mics(&self) -> anyhow::Result<(Vec<MicConfig>, Vec<String>)> {
-        let stored = self.repository.setting(&MICS).await?.unwrap_or_default();
-        let (dropped, mics): (Vec<MicConfig>, Vec<MicConfig>) = stored
-            .into_iter()
-            .partition(|mic| mic.is_dante() || mic.id.starts_with(DANTE_MIC_ID_PREFIX));
-        let mics = validate_mics(mics).map_err(|err| UnreadableSetting {
-            key: MICS.key(),
-            reason: err.to_string(),
-        })?;
-        Ok((mics, dropped.into_iter().map(|mic| mic.id).collect()))
-    }
-
-    /// `PUT /listen/mics`: validate (→ `MicsValidationError`, 422), store, apply, audit.
-    pub(crate) async fn set_listen_mics(
-        &self,
-        mics: Vec<MicConfig>,
-        actor: &str,
-    ) -> anyhow::Result<Vec<MicConfig>> {
-        let mics = validate_mics(mics)?;
-        let _save = self.listen.save_guard().await;
-        let by = SettingsAuditSource::HttpSetter;
-        let apply = || self.listen.apply(mics.clone());
-        self.repository
-            .change_setting(&MICS, &mics, by, actor, apply)
-            .await?;
-        tracing::info!(
-            target: MIC_TARGET,
-            mics = mics.len(),
-            actor,
-            "listen mics saved"
-        );
-        Ok(mics)
-    }
-
     /// The stored toggle (off when never saved).
     async fn listen_recorder(&self) -> anyhow::Result<RecorderSetting> {
         Ok(self
@@ -177,10 +131,7 @@ impl AppState {
     }
 
     /// Count a guest in for a language's live translation (#999).
-    pub(crate) fn guest_join(
-        &self,
-        code: &str,
-    ) -> Result<crate::listen::translate::Listener, crate::listen::translate::Refusal> {
+    pub(crate) fn guest_join(&self, code: &str) -> Result<Listener, GuestRefusal> {
         self.listen.guest().join(&self.listen, code)
     }
 
@@ -196,24 +147,30 @@ impl AppState {
     }
 
     /// Whether guests can listen now and which languages run (#999).
-    pub(crate) fn guest_status(&self) -> crate::listen::translate::GuestStatus {
+    pub(crate) fn guest_status(&self) -> GuestStatus {
         self.listen.guest().status(&self.listen)
     }
 
     /// Point the guest translation at a test fake (#999).
     #[cfg(test)]
-    pub(crate) fn set_guest_translate(&self, guest: crate::listen::translate::GuestTranslate) {
+    pub(crate) fn set_guest_translate(&self, guest: presenter_listen::GuestTranslate) {
         self.listen.set_guest(guest);
     }
 
-    /// The listen service (tests publish mics and feed frames through it).
+    /// The listen service (tests feed sound through it).
     #[cfg(test)]
-    pub(crate) fn listen_service(&self) -> &crate::listen::ListenService {
+    pub(crate) fn listen_service(&self) -> &presenter_listen::ListenService {
         &self.listen
     }
 
+    /// Play into a microphone's channel of the test device.
+    #[cfg(any(test, feature = "test-helpers"))]
+    pub(crate) fn play(&self, mic_id: &str, sound: Vec<i16>) -> bool {
+        self.listen.play(mic_id, sound)
+    }
+
     /// The transcript `GET /listen/ws` serves (#852 C3-6).
-    pub(crate) fn listen_transcripts(&self) -> crate::listen::transcript_hub::TranscriptHub {
+    pub(crate) fn listen_transcripts(&self) -> TranscriptHub {
         self.listen.transcripts()
     }
 
@@ -222,31 +179,14 @@ impl AppState {
         self.listen.status()
     }
 
-    /// Load `listen.mics` and the recorder toggle into the receiver and start its
-    /// socket task (once).
+    /// Load the stored switches into the service and start its device and its
+    /// readers (once).
     /// The read and the apply run under the save lock: a save that comes
     /// during startup waits and is applied after it, never overwritten by
     /// this older read (review 1a).
-    pub(crate) async fn start_listen(&self, bind: SocketAddr) -> bool {
+    pub(crate) async fn start_listen(&self) -> bool {
         {
             let _save = self.listen.save_guard().await;
-            match self.stored_mics().await {
-                Ok((mics, dropped)) => {
-                    for id in &dropped {
-                        tracing::warn!(
-                            target: MIC_TARGET,
-                            mic = id.as_str(),
-                            "a stored mic is ignored — the Dante mics are the fixed channels now (#933)"
-                        );
-                    }
-                    self.listen.apply(mics);
-                }
-                Err(err) => tracing::warn!(
-                    target: MIC_TARGET,
-                    error = %err,
-                    "listen.mics cannot be read — no microphone is received until it is saved again"
-                ),
-            }
             match self.listen_recorder().await {
                 Ok(setting) => self.apply_stored_recorder(setting).await,
                 Err(err) => tracing::warn!(
@@ -259,19 +199,13 @@ impl AppState {
         }
         // subscribed before the supervisor exists: its first notice is never missed
         let cleared = self.listen.recorder_cleared();
-        let started = self.listen.start(bind);
+        let started = self.listen.start();
         if started {
             self.spawn_recorder_row_cleaner(cleared);
             // #852 C3-persist: seeded before the supervisor can close a sentence.
-            crate::listen::transcript_store::start(
-                &self.listen,
-                std::sync::Arc::new(self.repository.clone()),
-            )
-            .await;
+            self.listen.keep_transcript(Arc::new(self.clone())).await;
             // #852 C3-7: after the rows above, so it decides on the stored ones.
-            let _first = self
-                .listen
-                .start_transcription(std::sync::Arc::new(self.clone()));
+            let _first = self.listen.start_transcription(Arc::new(self.clone()));
             // #1043: who needs the transcript → `LiveEvent::TranscriptionDemand`.
             self.spawn_demand_publisher();
             // #852 C4: every closed sentence of every mic → verse suggestions.
@@ -286,20 +220,51 @@ impl AppState {
     pub(super) fn spawn_listen_task(&self) {
         let state = self.clone();
         tokio::spawn(async move {
-            state.start_listen(state.listen.vban_addr()).await;
+            state.start_listen().await;
         });
+    }
+}
+
+#[async_trait]
+impl TranscriptRows for AppState {
+    async fn insert(&self, day: NaiveDate, sentences: &[TranscriptSentence]) -> anyhow::Result<()> {
+        let row = |sentence: &TranscriptSentence| NewTranscriptSentence {
+            service_date: day,
+            sentence: sentence.clone(),
+        };
+        let rows: Vec<_> = sentences.iter().map(row).collect();
+        self.repository.insert_listen_transcript(&rows).await?;
+        Ok(())
+    }
+
+    async fn newest_on(
+        &self,
+        day: NaiveDate,
+        limit: u64,
+    ) -> anyhow::Result<Vec<TranscriptSentence>> {
+        self.repository
+            .newest_listen_transcript_on(day, limit)
+            .await
+    }
+
+    async fn max_sentence_id(&self) -> anyhow::Result<Option<u64>> {
+        self.repository.max_listen_transcript_sentence_id().await
+    }
+
+    async fn prune_before(&self, cutoff: NaiveDate) -> anyhow::Result<u64> {
+        self.repository.prune_listen_transcript_before(cutoff).await
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::listen::recorder::RecorderEnv;
-    use crate::tracing_capture::{quoted, Capture};
     use chrono::NaiveDateTime;
-    use presenter_core::listen::status::SocketState;
+    use presenter_core::listen::status::DanteState;
+    use presenter_core::listen::transcription::{TranscriptionSetting, TRANSCRIPTION_KEY};
+    use presenter_kit::capture::{quoted, Capture};
+    use presenter_listen::testing::RecorderEnv;
     use serde_json::json;
-    use std::sync::Arc;
     use std::time::Duration;
 
     /// The recorder's row as its text.
@@ -311,13 +276,13 @@ mod tests {
         let save = state.listen.save_guard().await;
         let starter = {
             let state = state.clone();
-            tokio::spawn(async move { state.start_listen("127.0.0.1:0".parse().unwrap()).await })
+            tokio::spawn(async move { state.start_listen().await })
         };
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert_eq!(
-            state.listen_status().socket.state,
-            SocketState::NotStarted,
-            "start_listen waits for the save lock before it reads listen.mics"
+            state.listen_status().dante.state,
+            DanteState::NotStarted,
+            "start_listen waits for the save lock before it reads the switches"
         );
         drop(save);
         let started = tokio::time::timeout(Duration::from_secs(5), starter)
@@ -325,10 +290,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(started);
-        assert_eq!(
-            state.listen_status().socket.bind_addr.as_deref(),
-            Some("127.0.0.1:0")
-        );
+        assert!(!state.start_listen().await, "once");
     }
 
     fn fixed(at: &'static str) -> RecorderEnv {
@@ -368,7 +330,7 @@ mod tests {
             .store_setting(&RAW_RECORDER, &row.to_string())
             .await
             .unwrap();
-        assert!(same_day.start_listen("127.0.0.1:0".parse().unwrap()).await);
+        assert!(same_day.start_listen().await);
         assert!(
             same_day.listen_status().recorder.enabled,
             "a restart the same day (an auto-deploy mid-sermon) records on"
@@ -382,7 +344,7 @@ mod tests {
             .store_setting(&RAW_RECORDER, &row.to_string())
             .await
             .unwrap();
-        assert!(next_day.start_listen("127.0.0.1:0".parse().unwrap()).await);
+        assert!(next_day.start_listen().await);
         let status = next_day.listen_status().recorder;
         assert!(!status.enabled, "yesterday's switch never records today");
         assert_eq!(status.enabled_for, Some("2026-10-18".parse().unwrap()));
@@ -392,27 +354,24 @@ mod tests {
     async fn the_startup_seeds_the_transcript_from_the_store_and_stores_new_sentences() {
         let state = AppState::in_memory().await.unwrap();
         state.listen.set_recorder_env(fixed("2026-11-22T10:00:00"));
-        let stored = presenter_persistence::NewTranscriptSentence {
-            service_date: "2026-11-22".parse().unwrap(),
-            sentence: presenter_core::listen::ws::TranscriptSentence {
-                id: 12,
-                mic_id: "guest".into(),
-                text: "Grace and peace.".into(),
-                start_ms: 0,
-                end_ms: 900,
-                closed_at: chrono::Utc::now(),
-                language: Some("en".into()),
-                translation: None,
-            },
+        let day = |text: &str| text.parse::<NaiveDate>().unwrap();
+        let sentence = |id| TranscriptSentence {
+            id,
+            mic_id: "guest".into(),
+            text: "Grace and peace.".into(),
+            start_ms: 0,
+            end_ms: 900,
+            closed_at: chrono::Utc::now(),
+            language: Some("en".into()),
+            translation: None,
         };
-        state
-            .repository()
-            .insert_listen_transcript(std::slice::from_ref(&stored))
-            .await
-            .unwrap();
-        assert!(state.start_listen("127.0.0.1:0".parse().unwrap()).await);
+        let (yesterday, today) = (sentence(50), [sentence(7), sentence(8)]);
+        for (on, sentences) in [("2026-11-21", &[yesterday][..]), ("2026-11-22", &today)] {
+            state.insert(day(on), sentences).await.unwrap();
+        }
+        assert!(state.start_listen().await);
         let hub = state.listen_transcripts();
-        assert_eq!(hub.snapshot().sentences, vec![stored.sentence.clone()]);
+        assert_eq!(hub.snapshot().sentences, today, "today's only");
         let closed = presenter_core::listen::transcript::ClosedSentence {
             text: "Amen.".into(),
             start_ms: 1_000,
@@ -421,34 +380,39 @@ mod tests {
             language: None,
             translation: None,
         };
-        assert_eq!(hub.push_sentence("guest", closed), 13);
-        let day = "2026-11-22".parse().unwrap();
-        let mut rows = Vec::new();
+        assert_eq!(
+            hub.push_sentence("guest", closed),
+            51,
+            "after the highest stored id of any day"
+        );
+        let mut ids = Vec::new();
         for _ in 0..200 {
-            rows = state
-                .repository()
-                .newest_listen_transcript_on(day, 10)
-                .await
-                .unwrap();
-            if rows.len() == 2 {
+            let rows = state.newest_on(day("2026-11-22"), 10).await.unwrap();
+            ids = rows.iter().map(|row| row.id).collect();
+            if ids.len() == 3 {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        assert_eq!(rows.iter().map(|s| s.id).collect::<Vec<_>>(), vec![12, 13]);
+        assert_eq!(ids, [7, 8, 51]);
     }
 
     #[tokio::test]
-    async fn a_corrupt_recorder_row_keeps_the_recorder_off() {
+    async fn a_corrupt_recorder_row_keeps_the_recorder_off_and_warns_once() {
+        let capture = Capture::install();
         let state = AppState::in_memory().await.unwrap();
         state
             .repository()
             .store_setting(&RAW_RECORDER, &"not a row".to_string())
             .await
             .unwrap();
-        assert!(state.start_listen("127.0.0.1:0".parse().unwrap()).await);
+        assert!(state.start_listen().await);
         let status = state.listen_status().recorder;
         assert_eq!((status.enabled, status.enabled_for), (false, None));
+        let warned = capture.events_with_message("listen.recorder cannot be read");
+        assert_eq!(warned.len(), 1, "{warned:?}");
+        assert_eq!(warned[0].target, RECORDER_TARGET);
+        assert_eq!(warned[0].level, tracing::Level::WARN);
     }
 
     /// Switched on while the clock was ahead, then NTP corrected it: the stored
@@ -463,7 +427,7 @@ mod tests {
             .store_setting(&RAW_RECORDER, &r#"{"enabledFor":"2026-10-21"}"#.to_string())
             .await
             .unwrap();
-        assert!(state.start_listen("127.0.0.1:0".parse().unwrap()).await);
+        assert!(state.start_listen().await);
         let status = state.listen_status().recorder;
         assert_eq!((status.enabled, status.enabled_for), (false, None));
         assert_eq!(
@@ -501,10 +465,6 @@ mod tests {
         );
     }
 
-    /// One microphone, as the settings card saves it.
-    const GUEST_MIC: &str = r#"[{"id": "guest", "name": "Hosť", "streamName": "GUEST_EN",
-        "senderIp": null, "channel": "left", "language": "en", "role": "guest"}]"#;
-
     async fn stored_recorder(state: &AppState) -> Option<String> {
         state.repository().setting(&RAW_RECORDER).await.unwrap()
     }
@@ -534,42 +494,6 @@ mod tests {
         assert!(!state.listen_status().recorder.enabled);
     }
 
-    #[tokio::test]
-    async fn a_corrupt_recorder_row_warns_once_and_the_mics_still_load() {
-        let capture = Capture::install();
-        let state = AppState::in_memory().await.unwrap();
-        state
-            .repository()
-            .store_setting(&RAW_RECORDER, &"not a row".to_string())
-            .await
-            .unwrap();
-        state
-            .repository()
-            .store_setting(
-                &StoredSetting::text(LISTEN_MICS_KEY),
-                &GUEST_MIC.to_string(),
-            )
-            .await
-            .unwrap();
-        assert!(state.start_listen("127.0.0.1:0".parse().unwrap()).await);
-        let warned = capture.events_with_message("listen.recorder cannot be read");
-        assert_eq!(warned.len(), 1, "{warned:?}");
-        assert_eq!(warned[0].target, RECORDER_TARGET);
-        assert_eq!(warned[0].level, tracing::Level::WARN);
-        let status = state.listen_status();
-        let ids: Vec<&str> = status
-            .mics
-            .iter()
-            .map(|mic| mic.config.id.as_str())
-            .collect();
-        assert_eq!(
-            ids,
-            ["guest"],
-            "a broken recorder row never blocks the mics"
-        );
-        assert!(!status.recorder.enabled);
-    }
-
     /// A failed audit row never fails the save; its WARN names the setting.
     #[tokio::test]
     async fn a_failed_audit_row_is_warned_with_the_name_of_its_setting() {
@@ -580,11 +504,17 @@ mod tests {
             .await
             .unwrap();
         state.set_listen_recorder(true, "test").await.unwrap();
-        let mics = serde_json::from_str(GUEST_MIC).unwrap();
-        state.set_listen_mics(mics, "test").await.unwrap();
+        let setting = TranscriptionSetting::default();
+        state
+            .set_listen_transcription(setting, "test")
+            .await
+            .unwrap();
         let warned = capture.events("presenter::settings");
         let keys: Vec<_> = warned.iter().filter_map(|w| w.field("key")).collect();
-        assert_eq!(keys, [quoted(LISTEN_RECORDER_KEY), quoted(LISTEN_MICS_KEY)]);
+        assert_eq!(
+            keys,
+            [quoted(LISTEN_RECORDER_KEY), quoted(TRANSCRIPTION_KEY)]
+        );
         assert!(warned
             .iter()
             .all(|event| event.level == tracing::Level::WARN));
@@ -611,14 +541,17 @@ mod tests {
         let state = AppState::in_memory().await.unwrap();
         let (env, now) = settable("2026-10-21T08:00:00");
         state.listen.set_recorder_env(env);
-        assert!(state.start_listen("127.0.0.1:0".parse().unwrap()).await);
+        assert!(state.start_listen().await);
         state.set_listen_recorder(true, "test").await.unwrap(); // the clock is 3 days ahead
         assert_eq!(
             stored_recorder(&state).await.as_deref(),
             Some(r#"{"enabledFor":"2026-10-21"}"#)
         );
         *now.lock().unwrap() = "2026-10-18T19:42:05".parse().unwrap(); // NTP corrects it
-        state.listen.apply(Vec::new()); // wakes the supervisor, as its minute tick would
+                                                                       // wakes the supervisor, as its minute tick would
+        state
+            .listen
+            .apply_recorder(Some("2026-10-21".parse().unwrap()));
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         while stored_recorder(&state).await.as_deref() != Some(r#"{"enabledFor":null}"#) {
             assert!(

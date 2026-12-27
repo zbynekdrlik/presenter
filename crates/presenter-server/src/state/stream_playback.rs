@@ -6,6 +6,7 @@
 //! (schema probe, #771) boot never starts it. It owns all writes into
 //! `<stream-assets>/playback/`; the routes only read.
 
+use presenter_kit::worth_a_line;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -20,7 +21,6 @@ use tokio::sync::broadcast::error::RecvError;
 use super::AppState;
 #[cfg(test)]
 use crate::drive::DriveClient;
-use crate::jobs::ticker;
 use crate::live::LiveEvent;
 use crate::playback::manifest::{
     read_manifest, to_playlist, write_manifest, Manifest, ManifestItem,
@@ -29,9 +29,10 @@ use crate::playback::sync::sync_folder;
 #[cfg(test)]
 use crate::playback::PlaybackSync;
 use crate::playback::{
-    should_log_failure, should_prune_unreferenced, should_sync, Budget, SyncTrigger, PLAYBACK_DIR,
-    SYNC_INTERVAL, TRIGGER_DEBOUNCE,
+    should_prune_unreferenced, should_sync, Budget, SyncTrigger, PLAYBACK_DIR, SYNC_INTERVAL,
+    TRIGGER_DEBOUNCE,
 };
+use presenter_kit::ticker;
 
 impl AppState {
     /// `<stream-assets>/playback` — follows `set_stream_assets_dir` in tests.
@@ -203,7 +204,7 @@ impl AppState {
             }
             Err(err) => {
                 let streak = self.playback.record_failure(&folder.id);
-                if should_log_failure(streak) {
+                if worth_a_line(streak) {
                     tracing::warn!(folder = %folder.id, streak, error = %err, "playback: folder sync failed — the last good playlist keeps playing");
                 } else {
                     tracing::debug!(folder = %folder.id, streak, error = %err, "playback: folder sync failed again");

@@ -13,8 +13,8 @@ still unverified. Spec: `docs/design/2026-10-14-sermon-listening-interpreter-ass
 | Model | `stt-rt-v6` (`PRESENTER_LISTEN_SONIOX_MODEL`; `stt-rt-v5` is removed 2026-12-15) |
 | Endpoint | `wss://stt-rt.soniox.com/transcribe-websocket` (`PRESENTER_LISTEN_SONIOX_URL`) |
 | Credential | GitHub secret `LISTEN_SONIOX_API_KEY` → deploy step "Configure listening transcription" → 0600 root-only `<etc dir>/listen.env` → `PRESENTER_LISTEN_SONIOX_API_KEY` (`docs/configuration.md`). Sent only as `Authorization: Bearer` on the upgrade request. |
-| Code | server `listen/soniox/` (wire, machine, connection, session), `listen/asr.rs` (the `StreamingAsr` trait), `listen/transcription/` (supervisor) |
-| What is sent | the guest microphone only (`listen.transcription.guestMic`), 16 kHz mono `pcm_s16le`, only while the switch is on, a session runs and the guest speaks |
+| Code | crate `presenter-listen`: `soniox/` (wire, machine, connection, session), `asr.rs` (the `StreamingAsr` trait), `transcription/` (supervisor) |
+| What is sent | every microphone somebody speaks into, 16 kHz mono `pcm_s16le`, only while the switch is on and someone needs the transcript |
 | Price | $0.12 per streamed hour; the daily cap (Settings, default 240 min) counts connected time |
 | Live gate | a separate job after every SNV, PRBA and PP deploy ("Live gate" below, #852 C7a); it does not prove that the account has a balance |
 
@@ -103,7 +103,7 @@ basis of the 15 s stall rule).
 - **[unverified]** the endpoint-detection setting: off ships; C3-10 measures it on
   (`max_endpoint_delay_ms` 1000–1500) and keeps it only if finals come sooner
   without hurting WER.
-- **[unverified]** end-to-end latency on the Presenter path (Dante/VBAN → chain →
+- **[unverified]** end-to-end latency on the Presenter path (Dante →
   Soniox → `/listen/ws`), target p50 ≤ 0.9 s / p90 ≤ 1.8 s (spec §22.7) — C3-10.
 
 ## Guest live translation — Gemini Live Translate (#999)
@@ -113,7 +113,7 @@ basis of the 15 s stall rule).
 | Provider | Google Gemini Live API (WebSocket `BidiGenerateContent`, v1beta) |
 | Model | `gemini-4-live-translate` (`PRESENTER_LISTEN_GEMINI_MODEL`; a preview id churns) |
 | Credential | GitHub secret `LISTEN_GEMINI_API_KEY` → the same deploy step and `listen.env` → `PRESENTER_LISTEN_GEMINI_API_KEY`. Sent only as `x-goog-api-key` on the upgrade request. |
-| Code | server `listen/translate/`; wire, prices and measurements: `.claude/rules/listen-guest-translate.md` |
+| Code | crate `presenter-listen`: `translate/`; wire, prices and measurements: `.claude/rules/listen-guest-translate.md` |
 | Live gate | the same one, below; it does not prove a balance either |
 
 ## Live gate (#852 C7a)
@@ -138,7 +138,7 @@ it is not known whether a re-run joins that queue, where it could cancel a waiti
 deploy. A new key or model reaches a site only with its next deploy, so in that
 case deploy first.
 
-The server (`listen/providers.rs`) makes one short connection per provider that
+The server (`presenter-listen`, `providers.rs`) makes one short connection per provider that
 has a key, with the same URL, key, model, start message and error classes as
 the sessions, and sends **no audio**:
 

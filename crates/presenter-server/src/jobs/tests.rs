@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use tokio::sync::oneshot;
 
-use super::{every, ticker, ticker_after, JobBoard};
+use super::JobBoard;
 
 #[tokio::test]
 async fn a_key_is_live_until_its_job_ends() {
@@ -84,37 +84,4 @@ async fn one_request_decides_at_a_time() {
     drop(first);
     let third = tokio::time::timeout(Duration::from_secs(5), board.decide()).await;
     assert!(third.is_ok());
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_late_tick_is_not_followed_by_a_burst() {
-    let start = tokio::time::Instant::now();
-    let mut tick = ticker(Duration::from_secs(1));
-    tick.tick().await;
-    assert_eq!(start.elapsed(), Duration::ZERO, "the first one at once");
-    tokio::time::sleep(Duration::from_millis(3_500)).await;
-    tick.tick().await;
-    assert_eq!(start.elapsed().as_millis(), 3_500);
-    tick.tick().await;
-    assert_eq!(start.elapsed().as_millis(), 4_500);
-
-    let start = tokio::time::Instant::now();
-    let mut later = ticker_after(Duration::from_secs(9), Duration::from_secs(1));
-    later.tick().await;
-    assert_eq!(start.elapsed().as_secs(), 9);
-}
-
-#[tokio::test(start_paused = true)]
-async fn work_repeats_and_never_overlaps() {
-    let runs = Arc::new(AtomicUsize::new(0));
-    every(&runs, Duration::from_secs(10), |runs| async move {
-        runs.fetch_add(1, Ordering::SeqCst);
-        tokio::time::sleep(Duration::from_secs(15)).await;
-    });
-    tokio::time::sleep(Duration::from_secs(1)).await;
-    assert_eq!(runs.load(Ordering::SeqCst), 1, "at once");
-    tokio::time::sleep(Duration::from_secs(13)).await;
-    assert_eq!(runs.load(Ordering::SeqCst), 1, "the first one still runs");
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    assert_eq!(runs.load(Ordering::SeqCst), 2);
 }

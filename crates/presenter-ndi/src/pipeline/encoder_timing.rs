@@ -61,6 +61,7 @@
 //! encoder count and bitrate; nothing per consumer (≠ the #373 per-consumer
 //! `do-timestamp` attempt).
 
+use presenter_kit::worth_a_line;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -532,7 +533,7 @@ impl EncoderTiming {
             }
             GuardKind::Reanchored => {
                 let n = self.frames_reanchored.fetch_add(1, Ordering::Relaxed) + 1;
-                if n.is_power_of_two() {
+                if worth_a_line(n) {
                     tracing::warn!(
                         encoder = %self.encoder_factory,
                         source = %self.label,
@@ -547,7 +548,7 @@ impl EncoderTiming {
 
     fn note_unmeasured(&self) {
         let n = self.frames_unmeasured.fetch_add(1, Ordering::Relaxed) + 1;
-        if n.is_power_of_two() {
+        if worth_a_line(n) {
             tracing::warn!(
                 encoder = %self.encoder_factory,
                 source = %self.label,

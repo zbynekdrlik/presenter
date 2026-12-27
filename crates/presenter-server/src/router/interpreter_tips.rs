@@ -102,10 +102,10 @@ mod tests {
     use super::*;
     use crate::router::asked::{bytes_of, request, respond, with};
     use crate::state::interpreter_tips::test_support::{last_tips_event, ManualTipClock};
-    use crate::tracing_capture::{quoted, Capture};
     use axum::http::header::RETRY_AFTER;
     use axum::http::{Method, StatusCode};
     use presenter_core::interpreter_tips::TipValidationError;
+    use presenter_kit::capture::{quoted, Capture};
     use serde_json::{json, Value};
     use std::sync::Arc;
 

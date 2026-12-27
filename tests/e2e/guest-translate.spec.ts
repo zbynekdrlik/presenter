@@ -1,12 +1,11 @@
 import { test, expect, firefox, type Browser, type BrowserContextOptions, type Page } from "@playwright/test";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
-  REPO_ROOT,
   PHONE_390,
   PHONE_LANDSCAPE,
   assertNoHorizontalOverflow,
@@ -18,28 +17,18 @@ import {
   type ServerHandle,
 } from "./support";
 import { startFakeGemini, type FakeGemini } from "./fake-gemini";
+import { TEST_IFACE, fallSilent, speak } from "./test-mics";
 
 // #999 L3 — a guest on a phone opens the root of the guest-only listener
 // (PRESENTER_GUEST_PORT, a second port of the test server), picks English and taps Play: the
 // translated speech plays (the AudioWorklet reports played samples) and the
 // text appears, against a scripted fake Gemini Live (tests/e2e/fake-gemini.ts;
-// Google is never reached). The preacher is a VBAN mic (`guest`) the real
-// sender (scripts/dev/listen/vban_send.py) plays a voiced tone into; the
-// server translates it because PRESENTER_LISTEN_GUEST_MIC names it. The guest
+// Google is never reached). The preacher is a voiced tone
+// in the first microphone; `pulpit` forwards it to the translation. The guest
 // listener serves nothing else; the operator's QR page is on the main port and
 // prints https://<PRESENTER_GUEST_HOST>/.
 
 const KEY = "e2e-test-key-not-real";
-const STREAM = "E2E_PREACHER";
-const PREACHER = {
-  id: "guest",
-  name: "Kazateľ (test)",
-  streamName: STREAM,
-  senderIp: null,
-  channel: "left",
-  language: "off",
-  role: "guest",
-};
 
 const GUEST_HOST = "listen.example.org";
 
@@ -58,7 +47,7 @@ test.beforeAll(async ({}, testInfo) => {
   fake = await startFakeGemini();
   process.env.PRESENTER_LISTEN_GEMINI_URL = fake.url;
   process.env.PRESENTER_LISTEN_GEMINI_API_KEY = KEY;
-  process.env.PRESENTER_LISTEN_GUEST_MIC = PREACHER.id;
+  process.env.PRESENTER_LISTEN_DANTE_IFACE = TEST_IFACE;
   process.env.PRESENTER_GUEST_HOST = GUEST_HOST;
   process.env.PRESENTER_GUEST_PORT = new URL(guestURL).port;
   try {
@@ -66,7 +55,7 @@ test.beforeAll(async ({}, testInfo) => {
   } finally {
     delete process.env.PRESENTER_LISTEN_GEMINI_URL;
     delete process.env.PRESENTER_LISTEN_GEMINI_API_KEY;
-    delete process.env.PRESENTER_LISTEN_GUEST_MIC;
+    delete process.env.PRESENTER_LISTEN_DANTE_IFACE;
     delete process.env.PRESENTER_GUEST_HOST;
     delete process.env.PRESENTER_GUEST_PORT;
   }
@@ -76,10 +65,6 @@ test.afterAll(async () => {
   await stopServer(serverHandle);
   serverHandle = undefined;
   await fake?.stop();
-});
-
-test.beforeEach(async ({ request }) => {
-  expect((await request.put(url("/listen/mics"), { data: [PREACHER] })).ok()).toBe(true);
 });
 
 /** A port nothing listens on right now (the guest listener's). */
@@ -95,19 +80,6 @@ function url(p: string): string {
   return new URL(p, baseURL).toString();
 }
 
-async function vbanPort(page: Page): Promise<number> {
-  let port = 0;
-  await expect
-    .poll(async () => {
-      const reply = await page.request.get(url("/listen/status"));
-      const localAddr: string = (await reply.json()).socket.localAddr ?? "";
-      port = Number(localAddr.split(":").pop());
-      return port;
-    })
-    .toBeGreaterThan(0);
-  return port;
-}
-
 async function openPage(browser: Browser, profile: BrowserContextOptions, route: string, errors: string[]): Promise<Page> {
   const context = await browser.newContext({ ...profile, baseURL });
   const page = await context.newPage();
@@ -115,30 +87,6 @@ async function openPage(browser: Browser, profile: BrowserContextOptions, route:
   await page.goto(route);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   return page;
-}
-
-function startSender(port: number, seconds: number): ChildProcess {
-  return spawn(
-    "python3",
-    [
-      path.join(REPO_ROOT, "scripts", "dev", "listen", "vban_send.py"),
-      "--to",
-      `127.0.0.1:${port}`,
-      "--stream",
-      STREAM,
-      "--seconds",
-      String(seconds),
-      "--amplitude",
-      "0.5",
-    ],
-    { stdio: "inherit" },
-  );
-}
-
-async function stopSender(sender: ChildProcess): Promise<void> {
-  if (sender.exitCode !== null || sender.signalCode !== null) return;
-  sender.kill("SIGTERM");
-  await once(sender, "exit");
 }
 
 async function bodyNumber(page: Page, name: string): Promise<number> {
@@ -166,7 +114,7 @@ test("a guest picks a language on a phone and hears the translation with its tex
   await expect(state).toHaveAttribute("data-state", "waiting");
   expect(fake.audioMessages).toBe(0);
 
-  const sender = startSender(await vbanPort(page), 60);
+  await speak(page.request, baseURL);
   try {
     await expect(state).toHaveAttribute("data-state", "live");
     await expect.poll(() => bodyNumber(page, "data-guest-chunks")).toBeGreaterThan(5);
@@ -199,7 +147,7 @@ test("a guest picks a language on a phone and hears the translation with its tex
     expect(box.scrolls).toBe(true);
     expect(box.atEnd).toBe(true);
   } finally {
-    await stopSender(sender);
+    await fallSilent(page.request, baseURL);
   }
 
   // what Gemini was sent: the key in the header, the language, audio only while voiced
@@ -256,7 +204,7 @@ test("the page shows what the translation costs this device and keeps it over a 
   await expect(lines).toHaveText(`${HOUR_COST} This device's share today: about US$0.00`);
   await expect(lines).toBeVisible();
 
-  const sender = startSender(await vbanPort(page), 90);
+  await speak(page.request, baseURL);
   try {
     await expect.poll(() => deviceCost(page), { timeout: 30_000 }).toBeGreaterThan(0);
     const first = (await deviceCost(page)) ?? 0;
@@ -269,7 +217,7 @@ test("the page shows what the translation costs this device and keeps it over a 
     await assertNoHorizontalOverflow(page);
     await page.screenshot({ path: testInfo.outputPath("guest-cost-390.png") });
   } finally {
-    await stopSender(sender);
+    await fallSilent(page.request, baseURL);
   }
 
   // Stop keeps the amount; a reload shows it before anything is played
@@ -490,14 +438,14 @@ test("the speech really plays through the AudioWorklet (Firefox)", async () => {
     await page.locator('[data-role="guest-play"]').tap();
     const state = page.locator('[data-role="guest-state"]');
     await expect(state).toHaveAttribute("data-state", "waiting");
-    const sender = startSender(await vbanPort(page), 60);
+    await speak(page.request, baseURL);
     try {
       await expect(state).toHaveAttribute("data-state", "live");
       // the worklet played the speech (samples it rendered), not only received it
       await expect.poll(() => bodyNumber(page, "data-guest-played")).toBeGreaterThan(4_800);
       expect(await bodyNumber(page, "data-guest-chunks")).toBeGreaterThan(2);
     } finally {
-      await stopSender(sender);
+      await fallSilent(page.request, baseURL);
     }
     await context.close();
   } finally {
@@ -509,7 +457,7 @@ test("the speech really plays through the AudioWorklet (Firefox)", async () => {
 
 test("the guest listener serves only the guest page; the operator's QR page names it", async ({ browser, request }) => {
   const errors: string[] = [];
-  for (const path of ["ui/operator", "ui/settings", "settings", "listen/status", "listen/mics", "ui/guest-qr"]) {
+  for (const path of ["ui/operator", "ui/settings", "settings", "listen/status", "ui/guest-qr"]) {
     expect((await request.get(guestURL + path)).status(), path).toBe(404);
   }
   expect((await request.get(guestURL + "manifest.json")).ok()).toBe(true);

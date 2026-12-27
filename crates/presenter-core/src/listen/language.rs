@@ -16,7 +16,6 @@ use std::collections::VecDeque;
 
 use serde::{Deserialize, Serialize};
 
-use crate::listen::mics::MicLanguage;
 use crate::listen::transcript::AsrToken;
 
 /// The final word tokens a mic's language is taken over (~20 words: Soniox
@@ -59,26 +58,6 @@ impl SpokenLanguage {
             Self::Foreign => "foreign",
         }
     }
-}
-
-/// The language a mic's configured language promises (`off`: unknown — the
-/// fixed Dante mics, until their transcript shows one).
-pub fn configured_language(language: MicLanguage) -> Option<SpokenLanguage> {
-    match language {
-        MicLanguage::Sk => Some(SpokenLanguage::Slovak),
-        MicLanguage::En => Some(SpokenLanguage::Foreign),
-        MicLanguage::Off => None,
-    }
-}
-
-/// A mic's spoken language (#852 T2): what its transcript shows wins over
-/// its configured language. The ONE rule for `pulpit`'s ranking and the
-/// interpreter's column (#1031).
-pub fn mic_language(
-    detected: Option<SpokenLanguage>,
-    configured: MicLanguage,
-) -> Option<SpokenLanguage> {
-    detected.or(configured_language(configured))
 }
 
 /// The dominant language of `languages` (oldest first): the majority, a tie
@@ -156,28 +135,6 @@ mod tests {
 
     fn many(language: SpokenLanguage, n: usize) -> Vec<SpokenLanguage> {
         vec![language; n]
-    }
-
-    #[test]
-    fn the_transcript_wins_over_the_configured_language() {
-        assert_eq!(
-            mic_language(None, MicLanguage::En),
-            Some(SpokenLanguage::Foreign)
-        );
-        assert_eq!(
-            mic_language(None, MicLanguage::Sk),
-            Some(SpokenLanguage::Slovak)
-        );
-        assert_eq!(mic_language(None, MicLanguage::Off), None, "a Dante mic");
-        assert_eq!(
-            mic_language(Some(SpokenLanguage::Slovak), MicLanguage::En),
-            Some(SpokenLanguage::Slovak),
-            "an `en` mic the interpreter speaks into"
-        );
-        assert_eq!(
-            mic_language(Some(SpokenLanguage::Foreign), MicLanguage::Off),
-            Some(SpokenLanguage::Foreign)
-        );
     }
 
     #[test]

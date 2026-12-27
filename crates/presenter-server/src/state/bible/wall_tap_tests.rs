@@ -4,9 +4,9 @@
 
 use super::*;
 use crate::router::asked::{raw, request, respond, sent};
-use crate::tracing_capture::{quoted, Capture};
 use axum::http::{Method, StatusCode};
 use presenter_core::bible::wall_tap::{TapSource, WallState, TAP_LIFETIME_MS};
+use presenter_kit::capture::{quoted, Capture};
 use serde_json::{json, Value};
 use std::time::Duration;
 use tokio::sync::broadcast::{error::TryRecvError, Receiver};

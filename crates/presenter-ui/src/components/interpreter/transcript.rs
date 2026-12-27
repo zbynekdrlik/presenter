@@ -932,7 +932,7 @@ mod tests {
     fn the_running_session_wins_over_a_replaced_mics_off() {
         let mut sessions = Vec::new();
         apply_session(&mut sessions, session(TranscriptionState::Streaming, None));
-        let mut old = session(TranscriptionState::Off, Some(OffReason::NoGuestMic));
+        let mut old = session(TranscriptionState::Off, Some(OffReason::NoMics));
         old.mic_id = "old".into();
         apply_session(&mut sessions, old);
         assert_eq!(

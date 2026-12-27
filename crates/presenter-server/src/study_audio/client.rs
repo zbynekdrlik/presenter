@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde_json::json;
 use thiserror::Error;
 
-use crate::config::ApiKey;
+use presenter_kit::ApiKey;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const RETRIES: u32 = 3;

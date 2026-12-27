@@ -170,7 +170,7 @@ the parent (`status.clear()` in `ListEditor::discard`) has already queued the br
 attribute effects; they run, read a `Signal::derive` / `Memo` made in the parent's owner,
 and panic: `reactive_graph-0.1.8/src/traits.rs:388:39: Tried to access a reactive value that
 has already been disposed`, then `RuntimeError: unreachable` and `RefCell already borrowed`.
-One panic per stale reader (the mic form's VBAN branch: stream, sender IP, channel = 3).
+One panic per stale reader (seen in the microphone form, gone since #1142).
 Direct (non-nested) children never hit it: the parent's rebuild drops them at once.
 
 Rule: inside a nested branch (and in its `when`), read only values that outlive the parent —

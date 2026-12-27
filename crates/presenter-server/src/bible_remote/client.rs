@@ -24,7 +24,7 @@ use super::books::nlt_book_abbreviation;
 use super::cache::{ChunkCache, ChunkKey};
 use super::parse::{parse_verses, NltVerse};
 use super::RemoteBibleError;
-use crate::config::Env;
+use presenter_kit::Env;
 
 /// Tyndale's NLT API.
 const DEFAULT_API_URL: &str = "https://api.nlt.to";

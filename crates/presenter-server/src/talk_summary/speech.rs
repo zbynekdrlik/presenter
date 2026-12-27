@@ -21,7 +21,8 @@ use serde::Deserialize;
 use serde_json::json;
 use tokio::io::AsyncReadExt;
 
-use crate::config::{ApiKey, Env, Shared};
+use crate::config::Shared;
+use presenter_kit::{ApiKey, Env};
 
 pub(crate) const DEFAULT_API_URL: &str = "https://api.soniox.com";
 pub(crate) const DEFAULT_MODEL: &str = "stt-async-v6";

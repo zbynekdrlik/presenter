@@ -877,7 +877,7 @@ jobs:
           # ONLY the guest surface; the main port's root stays the normal home (never the page).
           GUEST_PORT="${{ inputs.guest_port }}"
           if [ -n "$GUEST_PORT" ]; then
-            for path in ui/operator ui/settings settings listen/status listen/mics libraries/summary; do
+            for path in ui/operator ui/settings settings listen/status libraries/summary; do
               code=$(curl -s -o /dev/null -w "%{http_code}" "http://localhost:$GUEST_PORT/$path")
               if [ "$code" != "404" ]; then
                 echo "::error::the guest listener :$GUEST_PORT serves /$path (HTTP $code) — it must be 404"

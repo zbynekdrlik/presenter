@@ -389,8 +389,7 @@ mod tests {
         }
         let reasons = [
             (OffReason::Disabled, "disabled"),
-            (OffReason::NoGuestMic, "noGuestMic"),
-            (OffReason::GuestMicMissing, "guestMicMissing"),
+            (OffReason::NoMics, "noMics"),
             (OffReason::NoKey, "noKey"),
             (OffReason::CapReached, "capReached"),
             (OffReason::OverrideOff, "overrideOff"),

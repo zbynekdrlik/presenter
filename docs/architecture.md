@@ -23,7 +23,9 @@ and access from outside need it.
 | `presenter-persistence` | `Repository`: every read and write of the database | core, migration |
 | `presenter-bible` | Reading Bible modules into our form | core |
 | `presenter-importer` | Command-line imports of ProPresenter songs and of Bibles | core, bible, persistence |
-| `presenter-ndi` | NDI in, H.264 out to the TVs over WebRTC (GStreamer). Knows nothing about songs or the database | nothing of ours |
+| `presenter-ndi` | NDI in, H.264 out to the TVs over WebRTC (GStreamer). Knows nothing about songs or the database | kit |
+| `presenter-kit` | What every part that runs by itself needs: settings from the environment, the clock, how a failing thing is tried again and logged | nothing of ours |
+| `presenter-listen` | The four microphones, channels of Presenter's own Dante device: recording, transcription, the guests' translation, the transcript. The server gives it a folder, a key and a place to store | core, kit |
 | `presenter-server` | The process: HTTP, live socket, state, integrations, AI | all of the above |
 | `presenter-ui` | All pages, WebAssembly. Outside the workspace, with its own lock file and build (`scripts/build-ui.sh`) | core, api |
 
@@ -34,8 +36,6 @@ and access from outside need it.
 - `state/` is `AppState`: the operations, the caches and the memory of what is on now.
 - `live.rs` is the hub of live messages; `/live/ws` sends them to the pages.
 - `companion/`, `resolume/`, `osc/`, `ableset/`, `android_stage/` each talk to one thing outside.
-- `listen/` receives the preacher's microphone (Dante; VBAN carries the recordings of the tests), sends it to
-  transcription and translation, and keeps the transcript.
 - `ai/`, `place_story/`, `talk_summary/`, `study_audio/`, `bible_remote/` call paid or remote services.
 - `https/` and `access/` serve the public names directly in the church's network and tell who is reading.
 - `ui/home.rs` is the one page written on the server, the signpost at `/`.

@@ -12,7 +12,7 @@ use super::cache::Usage;
 use super::config::{StudyAudioConfig, ANSWER_WITHIN};
 use super::mp3::silent_frames;
 use super::*;
-use crate::config::ApiKey;
+use presenter_kit::ApiKey;
 
 const VOICE: &str = "Adrian";
 

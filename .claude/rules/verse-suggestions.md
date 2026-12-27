@@ -69,8 +69,8 @@ paths:
   (`state/bible_console_tips.rs`, pure); a tap = a `Picked` with the card's `translationCode` as `main` (like a "Táto bohoslužba" chip,
   `rebase` renames it) — PREVIEW only; only ZOBRAZIŤ sends; auto-show stays OFF. Desktop `order: 6` under
   the bar, before "Táto bohoslužba".
-- **E2E (`bible-suggestions.spec.ts`):** its own server + fake Soniox with `soniox-verse.jsonl`, the real
-  VBAN sender; asserts no `/bible/trigger*` POST before ZOBRAZIŤ and exactly one after, and (#1043) no
+- **E2E (`bible-suggestions.spec.ts`):** its own server + fake Soniox with `soniox-verse.jsonl`, a tone in
+  the first microphone; asserts no `/bible/trigger*` POST before ZOBRAZIŤ and exactly one after, and (#1043) no
   fake connection while the switch is off, the card's speaker / time / text once on, `off:noDemand` after
   switching off.
 - **AI tipy switch (#1043, owner 6.12.2026 "v noci resetovať na vypnuté"):** per operator = per browser

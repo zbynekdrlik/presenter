@@ -209,7 +209,7 @@ async fn a_song_change_clears_the_previous_text_and_never_mixes() {
 
 #[tokio::test]
 async fn a_start_note_right_after_the_song_change_is_shown_at_once() {
-    let capture = crate::tracing_capture::Capture::install();
+    let capture = presenter_kit::capture::Capture::install();
     let rig = Rig::playing_alpha().await;
     let before = Instant::now();
     rig.ableset.set_active(BETA);
@@ -503,9 +503,9 @@ async fn a_background_broadcast_never_brings_back_an_older_slide() {
 
 /// The INFO lines of the song-start log whose message contains `needle`.
 fn logged(
-    capture: &crate::tracing_capture::Capture,
+    capture: &presenter_kit::capture::Capture,
     needle: &str,
-) -> Vec<crate::tracing_capture::Captured> {
+) -> Vec<presenter_kit::capture::Captured> {
     let contains = |message: &str| message.contains(needle);
     capture
         .events("presenter::song_start")
@@ -517,7 +517,7 @@ fn logged(
 
 #[tokio::test]
 async fn the_log_times_the_note_the_change_and_the_correction() {
-    let capture = crate::tracing_capture::Capture::install();
+    let capture = presenter_kit::capture::Capture::install();
     let rig = Rig::playing_alpha().await;
     rig.note(0).await;
     rig.wait_for_slide(0, 0).await;
@@ -543,7 +543,7 @@ async fn the_log_times_the_note_the_change_and_the_correction() {
 
 #[tokio::test]
 async fn a_burst_of_notes_cannot_flood_the_log() {
-    let capture = crate::tracing_capture::Capture::install();
+    let capture = presenter_kit::capture::Capture::install();
     let rig = Rig::playing_alpha().await;
     for round in 0..60 {
         rig.note(1 + round % 3).await;

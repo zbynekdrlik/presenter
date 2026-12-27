@@ -6,7 +6,6 @@ use crate::router::asked::{raw, request, sent};
 use crate::state::interpreter_tips::TipOrigin;
 use axum::http::{HeaderValue, Method, StatusCode};
 use presenter_core::interpreter_tips::NewTipRequest;
-use presenter_core::listen::mics::MicConfig;
 use presenter_persistence::{NewSermon, SermonWrite, SettingsAuditEntry};
 use serde_json::{json, Value};
 
@@ -15,14 +14,6 @@ async fn send(state: &AppState, method: Method, uri: &str, body: Value) -> (Stat
     let sender = HeaderValue::from_static("203.0.113.9");
     request.headers_mut().insert("x-forwarded-for", sender);
     sent(state, request).await
-}
-
-fn guest_mic() -> Vec<MicConfig> {
-    serde_json::from_value(
-        json!([{"id": "guest", "name": "Hosť", "streamName": "GUEST_EN",
-        "senderIp": null, "channel": "left", "language": "en", "role": "guest"}]),
-    )
-    .unwrap()
 }
 
 async fn audit(state: &AppState, key: &str) -> Vec<SettingsAuditEntry> {
@@ -36,31 +27,21 @@ async fn audit(state: &AppState, key: &str) -> Vec<SettingsAuditEntry> {
 #[tokio::test]
 async fn put_transcription_validates_and_audits() {
     let state = AppState::in_memory().await.unwrap();
-    state.listen.apply(guest_mic());
     let uri = "/listen/transcription";
     let (status, body) = send(
         &state,
         Method::PUT,
         uri,
-        json!({"enabled": true, "guestMic": "guest", "dailyCapMinutes": 5}),
+        json!({"enabled": true, "dailyCapMinutes": 5}),
     )
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(body.to_string().contains("10 až 600 minút"), "{body}");
-    let (status, body) = send(
-        &state,
-        Method::PUT,
-        uri,
-        json!({"enabled": true, "guestMic": "nobody"}),
-    )
-    .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(body.to_string().contains("nobody"), "{body}");
     assert!(
         audit(&state, TRANSCRIPTION_KEY).await.is_empty(),
         "a refusal stores nothing"
     );
-    let row = json!({"enabled": true, "guestMic": "guest", "dailyCapMinutes": 120});
+    let row = json!({"enabled": true, "dailyCapMinutes": 120});
     let (status, body) = send(&state, Method::PUT, uri, row.clone()).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["setting"], row);
@@ -77,12 +58,6 @@ async fn put_transcription_validates_and_audits() {
     assert_eq!(rows[0].actor, "203.0.113.9");
     assert_eq!(rows[0].source, SettingsAuditSource::HttpSetter);
     assert_eq!(rows[0].after_json, row);
-    // The chosen mic goes missing: the switch can still go off (spec gap 7).
-    state.listen.apply(Vec::new());
-    let off = json!({"enabled": false, "guestMic": "guest", "dailyCapMinutes": 120});
-    let (status, _) = send(&state, Method::PUT, uri, off).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(audit(&state, TRANSCRIPTION_KEY).await.len(), 2);
 }
 
 #[tokio::test]
@@ -147,7 +122,7 @@ async fn status_reports_key_state_without_the_key() {
 #[tokio::test]
 async fn the_provider_check_answers_on_the_main_port_by_post_only() {
     let state = AppState::in_memory().await.unwrap();
-    let (checks, connects) = crate::listen::providers::tests::refused_checks();
+    let (checks, connects) = presenter_listen::testing::refused_checks();
     state.listen.set_providers(checks);
     let uri = "/listen/providers/check";
     let refused = |model: &str| json!({"result": "rejected", "model": model, "error": "the provider refused the upgrade with HTTP 401"});
@@ -182,7 +157,7 @@ async fn the_provider_check_sends_the_context_a_session_would_get() {
         user_agent: None,
     };
     let _created = state.create_interpreter_tip(&tip, origin).await.unwrap();
-    let (checks, start_message) = crate::listen::providers::tests::accepted_checks();
+    let (checks, start_message) = presenter_listen::testing::accepted_checks();
     state.listen.set_providers(checks);
     let uri = "/listen/providers/check";
     let (status, body) = send(&state, Method::POST, uri, Value::Null).await;

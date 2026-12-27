@@ -1,6 +1,4 @@
 import { test, expect, type Browser, type BrowserContextOptions, type Page } from "@playwright/test";
-import { spawn, type ChildProcess } from "node:child_process";
-import { once } from "node:events";
 import path from "node:path";
 import {
   REPO_ROOT,
@@ -16,15 +14,15 @@ import {
   type ServerHandle,
 } from "./support";
 import { startFakeSoniox, type FakeSoniox } from "./fake-soniox";
+import { MIC, MICS, TEST_IFACE, fallSilent, speak } from "./test-mics";
 
 // #852 C3-9 — the guest's live English transcript, end to end, against a
 // scripted fake Soniox (tests/e2e/fake-soniox.ts; the real service is never
 // reached). The test server dials the fake through PRESENTER_LISTEN_SONIOX_URL
 // with the key `e2e-test-key-not-real`. A real browser switches the paid
-// transcription on in Settings → Počúvanie → "Prepis mikrofónov" (switch, guest mic
-// select, daily cap; the status endpoint reflects it), presses "Spustiť teraz",
-// and the real VBAN sender (scripts/dev/listen/vban_send.py) plays a voiced tone
-// as the guest: on /ui/interpreter (tablet, touch) the live tail shows the
+// transcription on in Settings → Počúvanie → "Prepis mikrofónov" (switch, daily
+// cap; the status endpoint reflects it), presses "Spustiť teraz", and a voiced
+// tone plays into the first microphone as the guest: on /ui/interpreter (tablet, touch) the live tail shows the
 // fixture's words and the closed sentence appears; the fake saw the Bearer key,
 // the measured config and NO `api_key`. An outage of the fake shows the C-S7
 // banner within 3 s and the words come back after it; scrolling the column up
@@ -33,20 +31,12 @@ import { startFakeSoniox, type FakeSoniox } from "./fake-soniox";
 // settings-listen.spec.ts (its server has no key).
 
 const KEY = "e2e-test-key-not-real";
-const GUEST_STREAM = "E2E_GUEST";
-const GUEST = {
-  id: "guest",
-  name: "Hosť (test)",
-  streamName: GUEST_STREAM,
-  senderIp: null,
-  channel: "left",
-  language: "en",
-  role: "guest",
-};
 const FIXTURE = path.join(REPO_ROOT, "tests", "e2e", "fixtures", "listen", "soniox-basic.jsonl");
 const FIRST_SENTENCE = "Turn with me to the book of James.";
 const OUTAGE_BANNER = "Služba prepisu nedostupná — skúšam znova";
 
+// Every test has a server and a fake of its own: which language a microphone
+// speaks is remembered for the whole day, and they all speak into the same one.
 let serverHandle: ServerHandle | undefined;
 let baseURL: string;
 let fake: FakeSoniox;
@@ -54,32 +44,33 @@ let fake: FakeSoniox;
 test.describe.configure({ timeout: 180_000 });
 
 test.beforeAll(async ({}, testInfo) => {
+  await refreshDevData(deriveTestConfig(testInfo).dbUrl);
+});
+
+test.beforeEach(async ({ request }, testInfo) => {
   const config = deriveTestConfig(testInfo);
   baseURL = config.baseURL;
-  await refreshDevData(config.dbUrl);
   fake = await startFakeSoniox(FIXTURE);
   process.env.PRESENTER_LISTEN_SONIOX_URL = fake.url;
   process.env.PRESENTER_LISTEN_SONIOX_API_KEY = KEY;
+  process.env.PRESENTER_LISTEN_DANTE_IFACE = TEST_IFACE;
   try {
     serverHandle = await startTestServer(config.port, config.dbUrl, config.oscPort);
   } finally {
     delete process.env.PRESENTER_LISTEN_SONIOX_URL;
     delete process.env.PRESENTER_LISTEN_SONIOX_API_KEY;
+    delete process.env.PRESENTER_LISTEN_DANTE_IFACE;
   }
+  // the database is the file's: what the test before stored goes back
+  expect((await request.put(url("/listen/session"), { data: { mode: "auto" } })).ok()).toBe(true);
+  const off = { enabled: false, dailyCapMinutes: 240 };
+  expect((await request.put(url("/listen/transcription"), { data: off })).ok()).toBe(true);
 });
 
-test.afterAll(async () => {
+test.afterEach(async () => {
   await stopServer(serverHandle);
   serverHandle = undefined;
   await fake?.stop();
-});
-
-test.beforeEach(async ({ request }) => {
-  fake.tag = () => "en";
-  expect((await request.put(url("/listen/session"), { data: { mode: "auto" } })).ok()).toBe(true);
-  const off = { enabled: false, guestMic: null, dailyCapMinutes: 240 };
-  expect((await request.put(url("/listen/transcription"), { data: off })).ok()).toBe(true);
-  expect((await request.put(url("/listen/mics"), { data: [GUEST] })).ok()).toBe(true);
 });
 
 function url(p: string): string {
@@ -89,7 +80,7 @@ function url(p: string): string {
 type Transcription = {
   keyConfigured: boolean;
   model: string;
-  setting: { enabled: boolean; guestMic: string | null; dailyCapMinutes: number };
+  setting: { enabled: boolean; dailyCapMinutes: number };
   mode: string;
   mics: {
     micId: string;
@@ -106,20 +97,6 @@ async function transcription(page: Page): Promise<Transcription> {
   return (await reply.json()).transcription;
 }
 
-/** The VBAN socket's port, once it is bound (the mic list was just saved). */
-async function vbanPort(page: Page): Promise<number> {
-  let port = 0;
-  await expect
-    .poll(async () => {
-      const reply = await page.request.get(url("/listen/status"));
-      const localAddr: string = (await reply.json()).socket.localAddr ?? "";
-      port = Number(localAddr.split(":").pop());
-      return port;
-    })
-    .toBeGreaterThan(0);
-  return port;
-}
-
 async function openPage(
   browser: Browser,
   profile: BrowserContextOptions,
@@ -132,31 +109,6 @@ async function openPage(
   await page.goto(route);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   return page;
-}
-
-/** A voiced 1 kHz tone as the guest; `seconds` only bounds a leaked process. */
-function startSender(port: number, seconds: number, stream: string = GUEST_STREAM): ChildProcess {
-  return spawn(
-    "python3",
-    [
-      path.join(REPO_ROOT, "scripts", "dev", "listen", "vban_send.py"),
-      "--to",
-      `127.0.0.1:${port}`,
-      "--stream",
-      stream,
-      "--seconds",
-      String(seconds),
-      "--amplitude",
-      "0.5",
-    ],
-    { stdio: "inherit" },
-  );
-}
-
-async function stopSender(sender: ChildProcess): Promise<void> {
-  if (sender.exitCode !== null || sender.signalCode !== null) return;
-  sender.kill("SIGTERM");
-  await once(sender, "exit");
 }
 
 test("the owner switches the guest transcription on in Settings", async ({ browser }) => {
@@ -174,14 +126,11 @@ test("the owner switches the guest transcription on in Settings", async ({ brows
 
   await toggle.check();
   await expect.poll(async () => (await transcription(page)).setting.enabled).toBe(true);
-  await section.locator('[data-role="listen-guest-mic"]').selectOption({ label: "Hosť (test)" });
-  await expect.poll(async () => (await transcription(page)).setting.guestMic).toBe("guest");
   const cap = section.locator('[data-role="listen-transcription-cap"]');
   await cap.fill("30");
   await cap.press("Enter");
   await expect.poll(async () => (await transcription(page)).setting).toEqual({
     enabled: true,
-    guestMic: "guest",
     dailyCapMinutes: 30,
   });
   const status = await transcription(page);
@@ -198,7 +147,7 @@ test("the owner switches the guest transcription on in Settings", async ({ brows
   // it connects on the first voiced frame; the three choices show today's mode
   const interpreter = await openPage(browser, TABLET_1180, "/ui/interpreter", errors);
   await expect(state).toHaveAttribute("data-state", "armed");
-  await expect.poll(async () => (await transcription(page)).mics.map((m) => m.state)).toEqual(["armed"]);
+  await expect.poll(async () => (await transcription(page)).mics.map((m) => m.state)).toEqual(MICS.map(() => "armed"));
   await expect(line).toContainText("/ 30 min dnes");
   const auto = section.locator('[data-role="listen-session-auto"]');
   await expect(auto).toHaveAttribute("aria-pressed", "true");
@@ -236,7 +185,7 @@ test("the owner switches the guest transcription on in Settings", async ({ brows
 
 test("the interpreter reads the guest live, through an outage, and can look back", async ({ browser }) => {
   const errors: string[] = [];
-  const setting = { enabled: true, guestMic: "guest", dailyCapMinutes: 30 };
+  const setting = { enabled: true, dailyCapMinutes: 30 };
   const owner = await openPage(browser, { viewport: { width: 1400, height: 900 } }, "/ui/settings", errors);
   const switchedOff = { ...setting, enabled: false };
   expect((await owner.request.put(url("/listen/transcription"), { data: switchedOff })).ok()).toBe(true);
@@ -249,14 +198,14 @@ test("the interpreter reads the guest live, through an outage, and can look back
   // tips keep the whole page
   await expect
     .poll(async () => (await transcription(owner)).mics.map((m) => m.state))
-    .toEqual(["armed"]);
+    .toEqual(MICS.map(() => "armed"));
   await expect(grid).toHaveAttribute("data-transcript", "absent");
 
   await owner.locator('[data-role="listen-session-on"]').click();
   await expect.poll(async () => (await transcription(owner)).mode).toBe("on");
   const column = tablet.locator('[data-role="transcript"]');
   const sentences = column.locator('[data-role="transcript-sentence"]');
-  const sender = startSender(await vbanPort(owner), 170);
+  await speak(owner.request, baseURL);
   try {
     // the live words first, then the closed sentence
     await expect(column.locator('[data-role="transcript-tail"] [data-partial]')).not.toBeEmpty();
@@ -330,7 +279,7 @@ test("the interpreter reads the guest live, through an outage, and can look back
     await assertNoHorizontalOverflow(phone);
     await phone.context().close();
   } finally {
-    await stopSender(sender);
+    await fallSilent(owner.request, baseURL);
   }
   await owner.locator('[data-role="listen-session-off"]').click();
   await expect.poll(async () => (await transcription(owner)).mode).toBe("off");
@@ -351,13 +300,13 @@ test("the interpreter pauses, scales the text, never sees the wall and shows the
 }) => {
   const errors: string[] = [];
   const owner = await openPage(browser, { viewport: { width: 1400, height: 900 } }, "/ui/settings", errors);
-  const setting = { enabled: true, guestMic: "guest", dailyCapMinutes: 30 };
+  const setting = { enabled: true, dailyCapMinutes: 30 };
   expect((await owner.request.put(url("/listen/transcription"), { data: setting })).ok()).toBe(true);
   expect((await owner.request.put(url("/listen/session"), { data: { mode: "on" } })).ok()).toBe(true);
   const tablet = await openPage(browser, TABLET_1180, "/ui/interpreter", errors);
   const column = tablet.locator('[data-role="transcript"]');
   const sentences = column.locator('[data-role="transcript-sentence"]');
-  const sender = startSender(await vbanPort(owner), 170);
+  await speak(owner.request, baseURL);
   try {
     await expect.poll(async () => sentences.count(), { timeout: 40_000 }).toBeGreaterThan(3);
 
@@ -457,7 +406,7 @@ test("the interpreter pauses, scales the text, never sees the wall and shows the
 
     expect((await owner.request.post(url("/bible/clear"), { data: {} })).ok()).toBe(true);
   } finally {
-    await stopSender(sender);
+    await fallSilent(owner.request, baseURL);
   }
   expect((await owner.request.put(url("/listen/session"), { data: { mode: "off" } })).ok()).toBe(true);
   await owner.context().close();
@@ -499,50 +448,38 @@ async function hubSentenceIds(page: Page, mic: string): Promise<number[]> {
 // speaker speaks a foreign language — the mic decides, never a sentence's own
 // tag. Soniox tags some of the Slovak interpreter's words `en` (here: every
 // capitalised word, so each sentence STARTS `en`); those sentences reach the
-// hub but never the column. The mic is configured `en` (the interpreter took
-// the guest's handheld), so "slovak" can only come from its transcript. Once
+// hub but never the column. Once
 // the same mic is known to speak a foreign language, its text — the earlier
 // sentences too — shows.
 test("the interpreter's column shows only a mic that speaks a foreign language", async ({
   browser,
 }) => {
   const errors: string[] = [];
-  const stream = "E2E_INTERP";
-  const interpreter = {
-    id: "interp",
-    name: "Tlmočník (test)",
-    streamName: stream,
-    senderIp: null,
-    channel: "left",
-    language: "en",
-    role: "interpreter",
-  };
   const owner = await openPage(browser, { viewport: { width: 1400, height: 900 } }, "/ui/settings", errors);
-  expect((await owner.request.put(url("/listen/mics"), { data: [interpreter] })).ok()).toBe(true);
   fake.tag = (text) => (/^\s*[A-Z]/.test(text) ? "en" : "sk");
-  const setting = { enabled: true, guestMic: "interp", dailyCapMinutes: 30 };
+  const setting = { enabled: true, dailyCapMinutes: 30 };
   expect((await owner.request.put(url("/listen/transcription"), { data: setting })).ok()).toBe(true);
   expect((await owner.request.put(url("/listen/session"), { data: { mode: "on" } })).ok()).toBe(true);
   const tablet = await openPage(browser, TABLET_1180, "/ui/interpreter", errors);
   const grid = tablet.locator('[data-role="interpreter-grid"]');
   const sentences = tablet.locator('[data-role="transcript"] [data-role="transcript-sentence"]');
   const spoken = async () =>
-    (await transcription(owner)).mics.find((m) => m.micId === "interp")?.spokenLanguage ?? null;
-  const sender = startSender(await vbanPort(owner), 170, stream);
+    (await transcription(owner)).mics.find((m) => m.micId === MIC)?.spokenLanguage ?? null;
+  await speak(owner.request, baseURL);
   try {
-    // its transcript makes the `en` mic Slovak, and the sentences go on
+    // its transcript makes the mic Slovak, and the sentences go on
     await expect.poll(spoken, { timeout: 40_000 }).toBe("slovak");
     await expect
-      .poll(async () => (await hubSentenceIds(tablet, "interp")).length, { timeout: 40_000 })
+      .poll(async () => (await hubSentenceIds(tablet, MIC)).length, { timeout: 40_000 })
       .toBeGreaterThan(2);
-    const hidden = await hubSentenceIds(tablet, "interp");
+    const hidden = await hubSentenceIds(tablet, MIC);
     // the sentences start with an `en`-tagged word, the mic is Slovak: none shows
     await expect(sentences).toHaveCount(0);
     await expect(grid).toHaveAttribute("data-transcript", "absent");
     // still none while more of them arrive
     const seen = hidden.length;
     await expect
-      .poll(async () => (await hubSentenceIds(tablet, "interp")).length, { timeout: 20_000 })
+      .poll(async () => (await hubSentenceIds(tablet, MIC)).length, { timeout: 20_000 })
       .toBeGreaterThan(seen);
     await expect(sentences).toHaveCount(0);
 
@@ -555,7 +492,7 @@ test("the interpreter's column shows only a mic that speaks a foreign language",
     const earliest = tablet.locator(`[data-role="transcript-sentence"][data-id="${hidden[0]}"]`);
     await expect(earliest).toHaveCount(1);
   } finally {
-    await stopSender(sender);
+    await fallSilent(owner.request, baseURL);
   }
   expect((await owner.request.put(url("/listen/session"), { data: { mode: "off" } })).ok()).toBe(true);
   await owner.context().close();
@@ -604,25 +541,14 @@ async function hubSentences(page: Page, mic: string): Promise<{ id: number; text
 test("once the guest's mic is chosen, its Slovak-tagged sentences stay hidden", async ({ browser }) => {
   test.setTimeout(300_000);
   const errors: string[] = [];
-  const stream = "E2E_VISITOR";
-  const visitor = {
-    id: "visitor",
-    name: "Hosť kazateľ (test)",
-    streamName: stream,
-    senderIp: null,
-    channel: "left",
-    language: "en",
-    role: "guest",
-  };
   const owner = await openPage(browser, { viewport: { width: 1400, height: 900 } }, "/ui/settings", errors);
-  expect((await owner.request.put(url("/listen/mics"), { data: [visitor] })).ok()).toBe(true);
-  const setting = { enabled: true, guestMic: "visitor", dailyCapMinutes: 30 };
+  const setting = { enabled: true, dailyCapMinutes: 30 };
   expect((await owner.request.put(url("/listen/transcription"), { data: setting })).ok()).toBe(true);
   expect((await owner.request.put(url("/listen/session"), { data: { mode: "on" } })).ok()).toBe(true);
   const tablet = await openPage(browser, TABLET_1180, "/ui/interpreter", errors);
   const sentences = tablet.locator('[data-role="transcript"] [data-role="transcript-sentence"]');
-  const chosen = async () => (await transcription(owner)).mics.find((m) => m.micId === "visitor")?.guest ?? null;
-  const sender = startSender(await vbanPort(owner), 280, stream);
+  const chosen = async () => (await transcription(owner)).mics.find((m) => m.micId === MIC)?.guest ?? null;
+  await speak(owner.request, baseURL);
   try {
     // English all along: shown at once by the per-mic rule, not yet chosen
     await expect(sentences.filter({ hasText: FIRST_SENTENCE }).first()).toBeVisible({ timeout: 40_000 });
@@ -633,7 +559,7 @@ test("once the guest's mic is chosen, its Slovak-tagged sentences stay hidden", 
     // the interpreter now bleeds into it: "He wrote to the twelve tribes." is Slovak
     fake.tag = (text) => (/^\s*(He|wrote|twelve|tribes)\b/.test(text) ? "sk" : "en");
     const bleed = async () =>
-      (await hubSentences(tablet, "visitor")).filter((s) => s.language === "sk").map((s) => s.id);
+      (await hubSentences(tablet, MIC)).filter((s) => s.language === "sk").map((s) => s.id);
     await expect.poll(async () => (await bleed()).length, { timeout: 30_000 }).toBeGreaterThan(1);
     const after = Math.max(...(await bleed()));
     // the guest's own sentences go on showing, newer than the bleed
@@ -652,7 +578,7 @@ test("once the guest's mic is chosen, its Slovak-tagged sentences stay hidden", 
     // the bleed never turned the mic Slovak: it stays the guest's
     expect(await chosen()).toBe(true);
   } finally {
-    await stopSender(sender);
+    await fallSilent(owner.request, baseURL);
   }
   expect((await owner.request.put(url("/listen/session"), { data: { mode: "off" } })).ok()).toBe(true);
   await owner.context().close();
@@ -660,7 +586,7 @@ test("once the guest's mic is chosen, its Slovak-tagged sentences stay hidden", 
   expect(errors).toEqual([]);
 });
 
-// #1031 round 3 (DEV VBAN replay 15.12.2026, ROZHODNUTÉ option A): before a
+// #1031 round 3 (replay on dev 15.12.2026, ROZHODNUTÉ option A): before a
 // guest mic is chosen (or after the choice let go) the interpreter's Slovak
 // heard on the guest's foreign-speaking handheld must not reach the column —
 // neither as a closed Slovak-tagged sentence nor appended to the guest's
@@ -669,20 +595,9 @@ test("once the guest's mic is chosen, its Slovak-tagged sentences stay hidden", 
 // you.", a Slovak-tagged sentence.
 test("without a chosen guest no Slovak word reaches the column or its tail", async ({ browser }) => {
   const errors: string[] = [];
-  const stream = "E2E_BLEED";
-  const handheld = {
-    id: "bleed",
-    name: "Hosť bez voľby (test)",
-    streamName: stream,
-    senderIp: null,
-    channel: "left",
-    language: "en",
-    role: "guest",
-  };
   const owner = await openPage(browser, { viewport: { width: 1400, height: 900 } }, "/ui/settings", errors);
-  expect((await owner.request.put(url("/listen/mics"), { data: [handheld] })).ok()).toBe(true);
   fake.tag = (text) => (/^\s*Grace\b/.test(text) ? "sk" : "en");
-  const setting = { enabled: true, guestMic: "bleed", dailyCapMinutes: 30 };
+  const setting = { enabled: true, dailyCapMinutes: 30 };
   expect((await owner.request.put(url("/listen/transcription"), { data: setting })).ok()).toBe(true);
   expect((await owner.request.put(url("/listen/session"), { data: { mode: "on" } })).ok()).toBe(true);
   const tablet = await openPage(browser, TABLET_1180, "/ui/interpreter", errors);
@@ -697,9 +612,9 @@ test("without a chosen guest no Slovak word reaches the column or its tail", asy
     }).observe(document.body, { subtree: true, childList: true, characterData: true });
   });
   const sentences = tablet.locator('[data-role="transcript"] [data-role="transcript-sentence"]');
-  const chosen = async () => (await transcription(owner)).mics.find((m) => m.micId === "bleed")?.guest ?? null;
+  const chosen = async () => (await transcription(owner)).mics.find((m) => m.micId === MIC)?.guest ?? null;
   const tailTexts = () => tablet.evaluate(() => (window as unknown as { __tailTexts: string[] }).__tailTexts);
-  const sender = startSender(await vbanPort(owner), 90, stream);
+  await speak(owner.request, baseURL);
   try {
     // the guest's English shows by the per-mic rule, no guest chosen yet
     await expect(sentences.filter({ hasText: "He wrote to the twelve tribes." }).first()).toBeVisible({
@@ -710,7 +625,7 @@ test("without a chosen guest no Slovak word reaches the column or its tail", asy
     await expect
       .poll(
         async () =>
-          (await hubSentences(tablet, "bleed")).filter((s) => s.language === "sk" && s.text.startsWith("Grace"))
+          (await hubSentences(tablet, MIC)).filter((s) => s.language === "sk" && s.text.startsWith("Grace"))
             .length,
         { timeout: 30_000 },
       )
@@ -723,7 +638,7 @@ test("without a chosen guest no Slovak word reaches the column or its tail", asy
     // all of it under the no-guest rule (the choice needs ~60 s of settled streaming)
     expect(await chosen()).toBe(false);
   } finally {
-    await stopSender(sender);
+    await fallSilent(owner.request, baseURL);
   }
   expect((await owner.request.put(url("/listen/session"), { data: { mode: "off" } })).ok()).toBe(true);
   await owner.context().close();

@@ -1,16 +1,14 @@
 use super::*;
-use crate::listen::mics::fixed_dante_mics;
 use serde_json::json;
 
 fn day(d: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(2026, 11, d).unwrap()
 }
 
-/// The switch on, the first Dante mic chosen, 240 min.
+/// The switch on, 240 min.
 fn enabled() -> TranscriptionSetting {
     TranscriptionSetting {
         enabled: true,
-        guest_mic: Some("dante-mic-1".into()),
         daily_cap_minutes: DEFAULT_DAILY_CAP_MINUTES,
     }
 }
@@ -23,11 +21,11 @@ fn over(d: u32, mode: SessionMode, extra_minutes: u32) -> SessionOverride {
     }
 }
 
-/// Everything allowed: published mics, key, under the cap.
-fn inputs<'a>(setting: &'a TranscriptionSetting, published: &'a [MicConfig]) -> StartInputs<'a> {
+/// Everything allowed: microphones, a key, under the cap.
+fn inputs(setting: &TranscriptionSetting) -> StartInputs<'_> {
     StartInputs {
         setting,
-        published,
+        mics: true,
         key: true,
         today: day(15),
         over: None,
@@ -41,7 +39,6 @@ fn absent_rows_mean_off() {
     let setting: TranscriptionSetting = serde_json::from_value(json!({})).unwrap();
     assert_eq!(setting, TranscriptionSetting::default());
     assert!(!setting.enabled, "absent = the paid switch off");
-    assert_eq!(setting.guest_mic, None);
     assert_eq!(setting.daily_cap_minutes, 240);
     let session: SessionOverride =
         serde_json::from_value(json!({"day": "2026-11-15", "mode": "on"})).unwrap();
@@ -53,8 +50,12 @@ fn absent_rows_mean_off() {
     assert_eq!(status.mode, SessionMode::Auto);
     assert_eq!(
         serde_json::to_value(enabled()).unwrap(),
-        json!({"enabled": true, "guestMic": "dante-mic-1", "dailyCapMinutes": 240})
+        json!({"enabled": true, "dailyCapMinutes": 240})
     );
+    let older: TranscriptionSetting =
+        serde_json::from_value(json!({"enabled": true, "guestMic": null, "dailyCapMinutes": 240}))
+            .unwrap();
+    assert_eq!(older, enabled(), "a row stored before 1.4.2 still reads");
     let mut row = UsageRow {
         day: day(15),
         mics: BTreeMap::new(),
@@ -77,50 +78,34 @@ fn absent_rows_mean_off() {
 }
 
 #[test]
-fn the_decision_checks_switch_mic_key_cap_then_override_in_that_order() {
-    let published = fixed_dante_mics();
+fn the_decision_checks_switch_mics_key_cap_then_override_in_that_order() {
     let all_on = enabled();
-    let all_four: Vec<String> = published.iter().map(|m| m.id.clone()).collect();
-    assert_eq!(start_decision(&inputs(&all_on, &published)), Ok(all_four));
+    assert_eq!(start_decision(&inputs(&all_on)), Ok(()));
 
     // Each case breaks one condition AND every later one: the earliest wins.
     let off_today = over(15, SessionMode::Off, 0);
-    let mut later_broken = inputs(&all_on, &[]);
-    later_broken.key = false;
-    later_broken.over = Some(&off_today);
-    later_broken.connected_ms_today = u64::MAX;
-
-    let switch_off = TranscriptionSetting {
+    let switched_off = TranscriptionSetting {
         enabled: false,
-        guest_mic: None,
         ..enabled()
     };
     let case = StartInputs {
-        setting: &switch_off,
-        ..later_broken
+        setting: &switched_off,
+        mics: false,
+        key: false,
+        today: day(15),
+        over: Some(&off_today),
+        connected_ms_today: u64::MAX,
+        needed: false,
     };
     assert_eq!(start_decision(&case), Err(OffReason::Disabled));
 
-    let no_mic = TranscriptionSetting {
-        guest_mic: None,
-        ..enabled()
-    };
     let case = StartInputs {
-        setting: &no_mic,
-        ..later_broken
+        setting: &all_on,
+        ..case
     };
-    assert_eq!(start_decision(&case), Err(OffReason::NoGuestMic));
+    assert_eq!(start_decision(&case), Err(OffReason::NoMics));
 
-    assert_eq!(
-        start_decision(&later_broken),
-        Err(OffReason::GuestMicMissing),
-        "no handheld, and the chosen mic is not published"
-    );
-
-    let case = StartInputs {
-        published: &published,
-        ..later_broken
-    };
+    let case = StartInputs { mics: true, ..case };
     assert_eq!(start_decision(&case), Err(OffReason::NoKey));
 
     let case = StartInputs { key: true, ..case };
@@ -133,19 +118,25 @@ fn the_decision_checks_switch_mic_key_cap_then_override_in_that_order() {
     assert_eq!(start_decision(&case), Err(OffReason::OverrideOff));
 
     let case = StartInputs { over: None, ..case };
-    assert!(
-        start_decision(&case).is_ok(),
+    assert_eq!(start_decision(&case), Err(OffReason::NoDemand));
+
+    let case = StartInputs {
+        needed: true,
+        ..case
+    };
+    assert_eq!(
+        start_decision(&case),
+        Ok(()),
         "automatic runs at every service — no Kázeň layout gate (#852 T1)"
     );
 }
 
 #[test]
 fn nobody_needing_the_transcript_stops_it_last_and_also_for_on() {
-    let published = fixed_dante_mics();
     let all_on = enabled();
     let unwanted = StartInputs {
         needed: false,
-        ..inputs(&all_on, &published)
+        ..inputs(&all_on)
     };
     assert_eq!(start_decision(&unwanted), Err(OffReason::NoDemand));
     let on_today = over(15, SessionMode::On, 60);
@@ -181,51 +172,9 @@ fn nobody_needing_the_transcript_stops_it_last_and_also_for_on() {
 }
 
 #[test]
-fn every_handheld_and_the_guest_mic_are_transcribed() {
-    let mut published = fixed_dante_mics();
-    let mut vban = published[0].clone();
-    vban.id = "guest".into();
-    vban.transport = crate::listen::mics::MicTransport::Vban;
-    vban.dante = None;
-    published.push(vban);
-    let dante_guest = enabled();
-    assert_eq!(
-        transcribed_mics(&dante_guest, &published),
-        vec!["dante-mic-1", "dante-mic-2", "dante-mic-3", "dante-mic-4"],
-        "a Dante guest mic is not listed twice"
-    );
-    let vban_guest = TranscriptionSetting {
-        guest_mic: Some("guest".into()),
-        ..enabled()
-    };
-    assert_eq!(
-        transcribed_mics(&vban_guest, &published),
-        vec![
-            "dante-mic-1",
-            "dante-mic-2",
-            "dante-mic-3",
-            "dante-mic-4",
-            "guest"
-        ]
-    );
-    let vban_only: Vec<MicConfig> = published[4..].to_vec();
-    assert_eq!(transcribed_mics(&vban_guest, &vban_only), vec!["guest"]);
-    let missing = TranscriptionSetting {
-        guest_mic: Some("nobody".into()),
-        ..enabled()
-    };
-    assert_eq!(
-        transcribed_mics(&missing, &published[..2]),
-        vec!["dante-mic-1", "dante-mic-2"],
-        "a missing guest mic never stops the handhelds"
-    );
-}
-
-#[test]
 fn the_cap_is_reached_at_exactly_the_cap() {
-    let published = fixed_dante_mics();
     let setting = enabled();
-    let mut i = inputs(&setting, &published);
+    let mut i = inputs(&setting);
     i.connected_ms_today = 240 * 60_000 - 1;
     assert!(start_decision(&i).is_ok());
     i.connected_ms_today = 240 * 60_000;
@@ -234,10 +183,9 @@ fn the_cap_is_reached_at_exactly_the_cap() {
 
 #[test]
 fn an_override_from_yesterday_is_ignored() {
-    let published = fixed_dante_mics();
     let setting = enabled();
     let yesterday_off = over(14, SessionMode::Off, 60);
-    let mut i = inputs(&setting, &published);
+    let mut i = inputs(&setting);
     i.over = Some(&yesterday_off);
     assert!(
         start_decision(&i).is_ok(),
@@ -253,7 +201,6 @@ fn an_override_from_yesterday_is_ignored() {
 
 #[test]
 fn on_and_auto_both_run_and_off_stops() {
-    let published = fixed_dante_mics();
     let setting = enabled();
     for (mode, runs) in [
         (SessionMode::On, true),
@@ -261,7 +208,7 @@ fn on_and_auto_both_run_and_off_stops() {
         (SessionMode::Off, false),
     ] {
         let today = over(15, mode, 0);
-        let mut i = inputs(&setting, &published);
+        let mut i = inputs(&setting);
         i.over = Some(&today);
         assert_eq!(start_decision(&i).is_ok(), runs, "{mode:?}");
     }
@@ -307,31 +254,7 @@ fn cost_is_twelve_cents_per_connected_hour() {
 }
 
 #[test]
-fn validation_refuses_an_unknown_mic_and_a_cap_outside_ten_to_six_hundred() {
-    let published = fixed_dante_mics();
-    assert_eq!(validate_transcription(&enabled(), &published), Ok(()));
-    let none = TranscriptionSetting {
-        guest_mic: None,
-        ..enabled()
-    };
-    assert_eq!(
-        validate_transcription(&none, &[]),
-        Ok(()),
-        "no guest mic is allowed"
-    );
-    let unknown = TranscriptionSetting {
-        guest_mic: Some("guest".into()),
-        ..enabled()
-    };
-    let err = validate_transcription(&unknown, &published).unwrap_err();
-    assert_eq!(
-        err,
-        TranscriptionValidationError::UnknownMic("guest".into())
-    );
-    assert_eq!(
-        err.to_string(),
-        "Mikrofón hosťa „guest“ nie je v zozname mikrofónov."
-    );
+fn a_cap_outside_ten_to_six_hundred_minutes_is_refused() {
     for (cap, ok) in [
         (9, false),
         (10, true),
@@ -343,70 +266,26 @@ fn validation_refuses_an_unknown_mic_and_a_cap_outside_ten_to_six_hundred() {
             daily_cap_minutes: cap,
             ..enabled()
         };
-        let result = validate_transcription(&setting, &published);
-        assert_eq!(result.is_ok(), ok, "cap {cap}");
-        if !ok {
-            assert_eq!(
-                result,
-                Err(TranscriptionValidationError::CapOutOfRange(cap))
-            );
-        }
+        let expected = if ok { Ok(()) } else { Err(CapOutOfRange(cap)) };
+        assert_eq!(validate_transcription(&setting), expected, "cap {cap}");
     }
+    assert_eq!(
+        CapOutOfRange(5).to_string(),
+        "Denný limit prepisu môže byť 10 až 600 minút (zadané 5)."
+    );
 }
 
 #[test]
-fn a_stored_guest_mic_that_went_missing_still_lets_the_row_change() {
-    let stored = enabled(); // dante-mic-1, now not published (no Dante interface)
-    let switch_off = TranscriptionSetting {
-        enabled: false,
-        daily_cap_minutes: 120,
-        ..enabled()
-    };
-    assert_eq!(
-        validate_transcription_change(&switch_off, Some(&stored), &[]),
-        Ok(()),
-        "the switch can go off and the cap change while the mic is missing"
-    );
-    assert_eq!(
-        validate_transcription(&switch_off, &[]),
-        Err(TranscriptionValidationError::UnknownMic(
-            "dante-mic-1".into()
-        )),
-        "a new row must name a published mic"
-    );
-    let other = TranscriptionSetting {
-        guest_mic: Some("dante-mic-2".into()),
-        ..enabled()
-    };
-    assert_eq!(
-        validate_transcription_change(&other, Some(&stored), &[]),
-        Err(TranscriptionValidationError::UnknownMic(
-            "dante-mic-2".into()
-        )),
-        "a newly chosen mic must be published"
-    );
-    let bad_cap = TranscriptionSetting {
-        daily_cap_minutes: 5,
-        ..enabled()
-    };
-    assert_eq!(
-        validate_transcription_change(&bad_cap, Some(&stored), &[]),
-        Err(TranscriptionValidationError::CapOutOfRange(5))
-    );
+fn a_stored_choice_without_a_mode_is_automatic() {
     let session: SessionOverride = serde_json::from_value(json!({"day": "2026-11-15"})).unwrap();
-    assert_eq!(
-        session.mode,
-        SessionMode::Auto,
-        "a row without a mode is auto"
-    );
+    assert_eq!(session.mode, SessionMode::Auto);
 }
 
 #[test]
 fn every_off_reason_has_its_own_slovak_line() {
     let all = [
         OffReason::Disabled,
-        OffReason::NoGuestMic,
-        OffReason::GuestMicMissing,
+        OffReason::NoMics,
         OffReason::NoKey,
         OffReason::CapReached,
         OffReason::OverrideOff,

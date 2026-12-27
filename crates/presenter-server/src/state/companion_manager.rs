@@ -24,7 +24,7 @@ use presenter_persistence::Repository;
 use super::companion::{
     CompanionServerManager, Switch, COMPANION_ENABLED, COMPANION_PORT, DEFAULT_COMPANION_PORT,
 };
-use crate::config::Env;
+use presenter_kit::Env;
 
 /// What the environment says. Both overrides go into the stored settings.
 pub(crate) struct CompanionConfig {

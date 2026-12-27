@@ -27,9 +27,9 @@ use std::net::SocketAddr;
 use tower::ServiceExt;
 
 use super::{bible, integrations, study_pwa, tablet_pwa, talk_summary, ui_usage, wasm_ui};
-use crate::config::Env;
-use crate::listen::translate::config::bare_host;
+use crate::config::bare_host;
 use crate::state::AppState;
+use presenter_kit::Env;
 
 const STUDY_HOST_VAR: &str = "PRESENTER_STUDY_HOST";
 

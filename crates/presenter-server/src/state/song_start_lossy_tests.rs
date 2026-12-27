@@ -341,7 +341,7 @@ async fn the_status_warns_only_while_slides_run_under_an_unconfirmed_song() {
 /// One INFO line says what was corrected, and when its note came.
 #[tokio::test]
 async fn the_log_names_a_correction_in_the_middle_of_a_song() {
-    let capture = crate::tracing_capture::Capture::install();
+    let capture = presenter_kit::capture::Capture::install();
     let rig = Rig::playing_alpha().await;
     Outage::Silent.begin(&rig, BETA);
     play_blind(&rig, 0, 2).await;

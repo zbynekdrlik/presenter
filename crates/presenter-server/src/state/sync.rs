@@ -1,7 +1,7 @@
 //! #555 song-sync engine: a symmetric pull loop against the peer instance, plus a
 //! debounced nudge after local mutations. Reuses the AbleSet-tracker background-task
 //! shape (interval + oneshot shutdown). Applied rows carry the PEER timestamp → no echo.
-use crate::jobs::ticker;
+use presenter_kit::ticker;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};

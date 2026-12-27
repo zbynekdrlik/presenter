@@ -1,3 +1,4 @@
+use presenter_kit::worth_a_line;
 use std::collections::HashMap;
 
 use presenter_api::devices::cameras::{CameraStatus, VideoSourceState};
@@ -11,10 +12,10 @@ use presenter_ndi::manager::SilentStreak;
 use presenter_ndi::PipelineStartError;
 
 use super::AppState;
-use crate::failure_streak::FailureStreak;
 use crate::resolume::ResolumeConnectionSnapshot;
 use crate::state::video_source_status;
 use crate::state::video_source_status::Discovery;
+use presenter_kit::FailureStreak;
 
 /// Reads of an NDI network the finder has not seen: the Settings page and
 /// dcontroller poll them (#1143).
@@ -174,7 +175,7 @@ fn log_silent_activation(source: &VideoSource, attempt: u32, addresses: SilentAd
              reach the address it advertises (#925)"
         );
     }
-    if presenter_ndi::manager::should_log_silent_attempt(attempt) {
+    if worth_a_line(attempt) {
         tracing::info!(
             source_id = %source.id,
             ndi_name = %source.ndi_name,
@@ -2190,7 +2191,7 @@ mod tests {
     // the ticker reports a reconnect only when the repair left the source streaming.
     mod silent_streak_logs {
         use super::*;
-        use crate::tracing_capture::{Capture, Captured};
+        use presenter_kit::capture::{Capture, Captured};
 
         const SILENT_LINE: &str = "broadcaster silent (#448)";
         const RECONNECT_LINE: &str = "NDI auto-reconnect: re-activated the source's pipeline";

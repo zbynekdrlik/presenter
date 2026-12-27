@@ -23,15 +23,17 @@ pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;
 
+use presenter_kit::worth_a_line;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use axum::http::HeaderMap;
 
-use crate::config::{Env, Shared};
+use crate::config::Shared;
 pub(crate) use device_cookie::{CookieState, DeviceClaims, DeviceKey};
 pub(crate) use jwt::{JwtConfig, JwtVerifier, KeyTiming};
+use presenter_kit::Env;
 
 const LOG_TARGET: &str = "presenter::access";
 const JWT_HEADER: &str = "cf-access-jwt-assertion";
@@ -241,7 +243,7 @@ impl AccessIdentity {
             }
             Err(err) => {
                 let streak = self.refused_tokens.fetch_add(1, Ordering::Relaxed) + 1;
-                if crate::listen::should_log_event(streak) {
+                if worth_a_line(streak) {
                     tracing::warn!(target: LOG_TARGET, reason = %err, streak, "Access token refused");
                 } else {
                     tracing::debug!(target: LOG_TARGET, reason = %err, streak, "Access token refused");

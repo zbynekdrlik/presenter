@@ -20,7 +20,8 @@
 //! [`StructureCache`] type (its own copy). INFO `presenter::listen::places`
 //! per place settled; the open sentence's guesses are DEBUG.
 
-use crate::jobs::ticker;
+use presenter_kit::ticker;
+use presenter_kit::worth_a_line;
 use std::time::Duration;
 
 use presenter_core::listen::detect::{named_translation, Detection, Detector, HeardSentence};
@@ -184,7 +185,7 @@ impl AppState {
                     Ok(()) => return,
                     Err(err) => {
                         restarts = restarts.saturating_add(1);
-                        if restarts.is_power_of_two() {
+                        if worth_a_line(restarts) {
                             tracing::warn!(target: TARGET, error = %err, restarts,
                                 "guest places stopped unexpectedly — starting them again");
                         }

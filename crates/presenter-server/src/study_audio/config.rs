@@ -23,8 +23,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use crate::config::{ApiKey, Env, Shared};
+use crate::config::Shared;
 use crate::state::stream_assets::dir_next_to_db;
+use presenter_kit::{ApiKey, Env};
 
 pub(crate) const DEFAULT_API_URL: &str = "https://tts-rt.soniox.com";
 pub(crate) const DEFAULT_MODEL: &str = "tts-rt-v2";

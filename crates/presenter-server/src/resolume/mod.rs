@@ -50,10 +50,10 @@ mod types;
 mod untagged_clip_tests;
 mod untagged_clips;
 
-use crate::jobs::ticker;
 use anyhow::anyhow;
 use futures_util::future::join_all;
 use presenter_core::{BibleSlideOutput, ResolumeHost, ResolumeHostId};
+use presenter_kit::ticker;
 use presenter_persistence::{Repository, ResolumePushAuditEntry};
 use reqwest::Client;
 use std::future::Future;

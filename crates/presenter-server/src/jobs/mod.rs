@@ -1,9 +1,4 @@
-//! Work that runs beside the requests: a paid job somebody asked for
-//! ([`JobBoard`]) and what repeats by the clock ([`ticker`]).
-
-mod ticker;
-
-pub(crate) use ticker::{every, ticker, ticker_after};
+//! Paid work that runs beside the requests ([`JobBoard`]).
 
 use std::collections::HashMap;
 use std::future::Future;

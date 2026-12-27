@@ -26,9 +26,9 @@ use tracing::{info, instrument, warn};
 use uuid::Uuid;
 
 use super::{AppError, VERSION};
-use crate::failure_streak::FailureStreak;
 use crate::state::{AppState, VideoSourceStatusEntry};
 use presenter_core::{wants_video, AndroidStageDisplay, ResolumeHost};
+use presenter_kit::FailureStreak;
 
 mod displays;
 mod links;
