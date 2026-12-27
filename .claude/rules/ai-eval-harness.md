@@ -328,8 +328,8 @@ Everything OpenRouter-specific lives in `bin/ai_eval/**` — the SHARED client (
 
 - **Bearer key comes from the env, resolved in `bin/ai_eval/candidate_key.rs`.** `drive` used to
   hard-code `AiSettings.api_key = None` (keyless local endpoint). Now it reads `OPENROUTER_API_KEY`
-  (precedence) then `PRESENTER_AI_API_KEY`, trims (the `~/.secrets/openrouter-api-key` file has a
-  trailing newline), treats empty/whitespace as unset. `ai::client` already sends
+  (precedence) then `PRESENTER_AI_API_KEY`, trims (the key file `~/.secrets/openrouter-presenter-dev`, the
+  development's own key since #1137, has a trailing newline), treats empty/whitespace as unset. `ai::client` already sends
   `Authorization: Bearer <key>` when `api_key` is `Some(non-empty)`. The base-URL join
   (`{api_url}/chat/completions`, trailing slash trimmed) and a `/`-containing model id
   (`google/gemini-3.8-flash`) need NO special handling — the model is a plain JSON string field.
