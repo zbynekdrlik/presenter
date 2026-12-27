@@ -7,13 +7,18 @@ and a test that changes the environment changes it for the tests beside it too.
 
 ``EXCEPTIONS`` names the reads that cannot go through it. One that is no longer
 used is a problem as well, so the list never allows more than the code needs.
+
+Every variable the server names stands in ``docs/configuration.md``: the person
+who sets up a site has only that page.
 """
 
 import pathlib
 import re
 import sys
 
-SERVER = pathlib.Path(__file__).resolve().parents[2] / "crates/presenter-server/src"
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+SERVER = ROOT / "crates/presenter-server/src"
+PAGE = "docs/configuration.md"
 READER = "config/env.rs"
 
 BEFORE_THE_LOG = "the log takes it from the environment, so it is set before anything else"
@@ -29,6 +34,14 @@ EXCEPTIONS = {
     ("recordings/text.rs", "RECORD"): "the person who runs the tests asks for new recordings",
 }
 
+# No setting of a running server -> why.
+NOT_SETTINGS = {
+    "PRESENTER_BUILD_CHANNEL": "the build puts it into the binary",
+    "PRESENTER_PANIC_POLICY_CHILD": "a test tells its own child process",
+    "PRESENTER_RECORD": "the person who runs the tests asks for new recordings",
+}
+
+NAME = re.compile(r'"(PRESENTER_[A-Z0-9_]+|DANTE_SUBNET)"')
 COMMENT = re.compile(r"^[ \t]*//.*$", re.MULTILINE)
 FUNCTIONS = r"(?:vars?|vars?_os|set_var|remove_var)\b"
 READ = re.compile(
@@ -61,13 +74,28 @@ def problems(files: dict) -> list:
     return found
 
 
+def undocumented(files: dict, page: str) -> list:
+    """One line per variable the server names and the page does not."""
+    named = {}
+    for path, text in sorted(files.items()):
+        for name in NAME.findall(COMMENT.sub("", text)):
+            named.setdefault(name, path)
+    known = set(re.findall(r"`(\w+)`", page)) | NOT_SETTINGS.keys()
+    return [
+        f"{path}: {name} is not described in {PAGE}"
+        for name, path in sorted(named.items())
+        if name not in known
+    ]
+
+
 def main() -> int:
     files = {
         path.relative_to(SERVER).as_posix(): path.read_text(encoding="utf-8")
         for path in SERVER.rglob("*.rs")
     }
+    missing = undocumented(files, (ROOT / PAGE).read_text(encoding="utf-8"))
     found = problems(files)
-    for line in found:
+    for line in found + missing:
         print(f"ERROR: {line}", file=sys.stderr)
     if found:
         print(
@@ -75,6 +103,7 @@ def main() -> int:
             "config/mod.rs); a test makes its own with `Env::of(&[(name, value)])`.",
             file=sys.stderr,
         )
+    if found or missing:
         return 1
     print(f"OK: only {READER} and {len(EXCEPTIONS)} named exceptions read the environment")
     return 0

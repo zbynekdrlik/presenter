@@ -6,7 +6,7 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 
-from check_env_reads import problems  # noqa: E402
+from check_env_reads import problems, undocumented  # noqa: E402
 
 # Every named exception in use, and the one reader.
 ALLOWED = {
@@ -80,6 +80,29 @@ class EnvReadsTests(unittest.TestCase):
             with_file("panic_policy.rs", ""),
             ["panic_policy.rs: the exception for VAR is no longer used, remove it"],
         )
+
+
+class DocumentedTests(unittest.TestCase):
+    def test_a_variable_the_page_does_not_describe_is_named_once(self):
+        files = {
+            "ai/config.rs": 'env.text("PRESENTER_NEW"); env.text("PRESENTER_OLD")',
+            "ai/tests.rs": 'Env::of(&[("PRESENTER_NEW", "1")])',
+        }
+        self.assertEqual(
+            undocumented(files, "| `PRESENTER_OLD` | unset | known |"),
+            ["ai/config.rs: PRESENTER_NEW is not described in docs/configuration.md"],
+        )
+
+    def test_a_longer_name_does_not_describe_a_shorter_one(self):
+        files = {"osc.rs": 'env.text("PRESENTER_OSC")'}
+        self.assertEqual(len(undocumented(files, "`PRESENTER_OSC_PORT`")), 1)
+
+    def test_comments_and_what_is_no_setting_need_no_description(self):
+        files = {
+            "router.rs": 'option_env!("PRESENTER_BUILD_CHANNEL")',
+            "ndi.rs": '// "PRESENTER_GONE" was read here',
+        }
+        self.assertEqual(undocumented(files, ""), [])
 
 
 if __name__ == "__main__":
