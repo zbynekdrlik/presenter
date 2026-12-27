@@ -10,6 +10,8 @@ use std::future::Future;
 use gloo_net::http::{Method as HttpMethod, RequestBuilder, Response};
 use presenter_api::{address, Endpoint, Method, OneFile};
 use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen_futures::JsFuture;
+use web_sys::ReadableStreamDefaultReader;
 
 use super::limited::send_limited;
 use super::{error_message_of, js_error, start_keepalive, status_with_refusal, ApiError};
@@ -49,6 +51,10 @@ pub async fn call<E: Endpoint>(request: E, at: E::At, ask: E::Ask) -> Result<E::
 /// The part of [`call`] that is the same for every request, once in the page:
 /// what depends on `E` is in the page as many times as there are requests.
 async fn exchange(sent: Outgoing) -> Result<String, ApiError> {
+    answer(respond(sent).await?).await
+}
+
+async fn respond(sent: Outgoing) -> Result<Response, ApiError> {
     let request = RequestBuilder::new(&sent.address).method(sent.method);
     let request = match sent.body {
         Some(body) => request
@@ -57,7 +63,35 @@ async fn exchange(sent: Outgoing) -> Result<String, ApiError> {
         None => request.build(),
     };
     let response = request.map_err(ApiError::Serialize)?.send().await;
-    answer(response.map_err(ApiError::Network)?).await
+    response.map_err(ApiError::Network)
+}
+
+/// A request whose answer comes in pieces (`text/event-stream`), each handed
+/// over as it arrives. Ends with the answer.
+pub async fn stream<E: Endpoint>(
+    request: E,
+    at: E::At,
+    ask: E::Ask,
+    mut piece: impl FnMut(&[u8]),
+) -> Result<(), ApiError> {
+    let response = respond(outgoing(request, &at, &ask)?).await?;
+    if !response.ok() {
+        return Err(status_with_refusal(response).await);
+    }
+    let Some(body) = response.body() else {
+        return Ok(());
+    };
+    let reader = body
+        .get_reader()
+        .unchecked_into::<ReadableStreamDefaultReader>();
+    loop {
+        let read = JsFuture::from(reader.read()).await.map_err(js_error)?;
+        let of = |field: &str| js_sys::Reflect::get(&read, &field.into()).map_err(js_error);
+        if of("done")?.is_truthy() {
+            return Ok(());
+        }
+        piece(&of("value")?.unchecked_into::<js_sys::Uint8Array>().to_vec());
+    }
 }
 
 /// A request that sends one file. The browser writes the header of the form,
@@ -118,7 +152,7 @@ fn started(sent: Outgoing) -> Result<js_sys::Promise, ApiError> {
 }
 
 async fn finished(started: js_sys::Promise) -> Result<String, ApiError> {
-    let value = wasm_bindgen_futures::JsFuture::from(started).await;
+    let value = JsFuture::from(started).await;
     let response = value.map_err(js_error)?.dyn_into::<web_sys::Response>();
     answer(Response::from(response.map_err(js_error)?)).await
 }

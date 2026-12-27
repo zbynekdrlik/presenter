@@ -1,69 +1,17 @@
-pub mod ai;
 pub mod call;
 pub mod limited;
 pub mod study;
 
 use gloo_net::http::{Request, Response};
-use serde::de::DeserializeOwned;
 use wasm_bindgen::{JsCast, JsValue};
-
-fn api_url(path: &str) -> String {
-    path.to_string()
-}
-
-pub async fn get_json<T: DeserializeOwned>(path: &str) -> Result<T, ApiError> {
-    let response = Request::get(&api_url(path))
-        .send()
-        .await
-        .map_err(ApiError::Network)?;
-    if !response.ok() {
-        return Err(ApiError::Status(response.status(), response.status_text()));
-    }
-    response.json().await.map_err(ApiError::Deserialize)
-}
 
 /// The body of a 2xx answer as text.
 pub async fn get_text(path: &str) -> Result<String, ApiError> {
-    let response = Request::get(&api_url(path))
-        .send()
-        .await
-        .map_err(ApiError::Network)?;
+    let response = Request::get(path).send().await.map_err(ApiError::Network)?;
     if !response.ok() {
         return Err(ApiError::Status(response.status(), response.status_text()));
     }
     response.text().await.map_err(ApiError::Network)
-}
-
-pub async fn post_json<B: serde::Serialize, T: DeserializeOwned>(
-    path: &str,
-    body: &B,
-) -> Result<T, ApiError> {
-    let response = Request::post(&api_url(path))
-        .json(body)
-        .map_err(ApiError::Serialize)?
-        .send()
-        .await
-        .map_err(ApiError::Network)?;
-    if !response.ok() {
-        return Err(ApiError::Status(response.status(), response.status_text()));
-    }
-    response.json().await.map_err(ApiError::Deserialize)
-}
-
-pub async fn put_json<B: serde::Serialize, T: DeserializeOwned>(
-    path: &str,
-    body: &B,
-) -> Result<T, ApiError> {
-    let response = Request::put(&api_url(path))
-        .json(body)
-        .map_err(ApiError::Serialize)?
-        .send()
-        .await
-        .map_err(ApiError::Network)?;
-    if !response.ok() {
-        return Err(ApiError::Status(response.status(), response.status_text()));
-    }
-    response.json().await.map_err(ApiError::Deserialize)
 }
 
 /// A request that outlives the page (`call::send`, #871). Chrome cancels a plain
@@ -112,43 +60,6 @@ fn js_error(value: JsValue) -> ApiError {
         .or_else(|| value.as_string())
         .unwrap_or_else(|| "fetch failed".to_string());
     ApiError::Network(gloo_net::Error::GlooError(text))
-}
-
-pub async fn put_no_content<B: serde::Serialize>(path: &str, body: &B) -> Result<(), ApiError> {
-    let response = Request::put(&api_url(path))
-        .json(body)
-        .map_err(ApiError::Serialize)?
-        .send()
-        .await
-        .map_err(ApiError::Network)?;
-    if !response.ok() {
-        return Err(ApiError::Status(response.status(), response.status_text()));
-    }
-    Ok(())
-}
-
-pub async fn delete(path: &str) -> Result<(), ApiError> {
-    let response = Request::delete(&api_url(path))
-        .send()
-        .await
-        .map_err(ApiError::Network)?;
-    if !response.ok() {
-        return Err(ApiError::Status(response.status(), response.status_text()));
-    }
-    Ok(())
-}
-
-pub async fn post_no_content<B: serde::Serialize>(path: &str, body: &B) -> Result<(), ApiError> {
-    let response = Request::post(&api_url(path))
-        .json(body)
-        .map_err(ApiError::Serialize)?
-        .send()
-        .await
-        .map_err(ApiError::Network)?;
-    if !response.ok() {
-        return Err(ApiError::Status(response.status(), response.status_text()));
-    }
-    Ok(())
 }
 
 /// A body that is the server's own JSON error becomes [`ApiError::Refused`]: its

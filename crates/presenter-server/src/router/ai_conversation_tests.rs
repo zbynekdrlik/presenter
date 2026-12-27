@@ -190,7 +190,7 @@ async fn concurrent_turns_of_one_conversation_both_keep_their_messages() {
 }
 
 #[tokio::test]
-async fn a_request_without_a_valid_conversation_id_is_refused_with_422() {
+async fn a_request_without_a_valid_conversation_id_is_refused() {
     let (state, mock) = state_with_backend("hotovo", Duration::ZERO).await;
 
     assert_eq!(
@@ -213,10 +213,7 @@ async fn a_request_without_a_valid_conversation_id_is_refused_with_422() {
         .await,
         StatusCode::UNPROCESSABLE_ENTITY
     );
-    assert_eq!(
-        user_messages(&state, "").await.0,
-        StatusCode::UNPROCESSABLE_ENTITY
-    );
+    assert_eq!(user_messages(&state, "").await.0, StatusCode::BAD_REQUEST);
     assert_eq!(
         post_clear(&state, serde_json::json!({})).await,
         StatusCode::UNPROCESSABLE_ENTITY

@@ -6,6 +6,7 @@
 //! field changes it for both sides at once, and the recorded answers
 //! (`presenter-server/src/recordings/answers/`) show the change.
 
+pub mod assistant;
 pub mod bible;
 pub mod devices;
 mod endpoint;

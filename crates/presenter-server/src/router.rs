@@ -41,9 +41,14 @@ use axum::{
     Extension, Json, Router,
 };
 use contract::Serve;
+use presenter_api::assistant::{
+    ChangeAiSettings, ClearConversation, ReadAiSettings, ReadAiStatus, ReadConversation, ReadSpend,
+    Say,
+};
 use presenter_api::devices::buttons::{ReadButtons, SetButtons};
 use presenter_api::pages::ReadNetwork;
 use presenter_api::picture::{ReadClock, ReportConnection, ReportPicture};
+use presenter_api::Endpoint;
 use std::net::SocketAddr;
 use tracing::instrument;
 
@@ -144,15 +149,13 @@ pub fn build_router(state: AppState) -> Router {
         .route("/live/ws", get(live_websocket))
         .serve(ReadButtons, features::buttons)
         .serve(SetButtons, features::set_buttons)
-        .route("/ai/chat", post(ai::chat))
-        .route(
-            "/ai/settings",
-            get(ai::get_settings).put(ai::update_settings),
-        )
-        .route("/ai/conversation", get(ai::get_conversation))
-        .route("/ai/clear", post(ai::clear_conversation))
-        .route("/ai/status", get(ai::check_status))
-        .route("/ai/spend", get(ai_spend::read_spend))
+        .route(Say::PATH, post(ai::chat))
+        .serve(ReadConversation, ai::get_conversation)
+        .serve(ClearConversation, ai::clear_conversation)
+        .serve(ReadAiSettings, ai::get_settings)
+        .serve(ChangeAiSettings, ai::update_settings)
+        .serve(ReadAiStatus, ai::check_status)
+        .route(ReadSpend::PATH, get(ai_spend::read_spend))
         .serve(ReadNetwork, network_mode::network)
         // Everything the study page asks for (#1114: also served alone, at its own address).
         .merge(study_site::study_routes())

@@ -22,6 +22,7 @@ WIRE = re.compile(r"derive\([^)]*\b(?:Serialize|Deserialize)\b")
 STAYS = {
     f"{ROUTER}/{name}.rs"
     for name in (
+        "ai_spend",  # `?own=1`, what another server asks
         "bible/study_audio",  # the address of a sound file the player loads itself
         "integrations/audit",  # read by a person who looks for a cause
         "integrations/ndi",  # the cameras on the network, read by the same person
@@ -38,13 +39,7 @@ WAITING = {
     *(
         f"{ROUTER}/{name}.rs"
         for name in """
-        ai ai_spend listen_guest
-        """.split()
-    ),
-    *(
-        f"{PAGES}/{name}.rs"
-        for name in """
-        ai
+        listen_guest
         """.split()
     ),
 }

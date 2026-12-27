@@ -592,7 +592,7 @@ async fn drive_idle_clear_scenario(
         .await
         .unwrap();
 
-    let id = crate::ai::conversations::ConversationId::parse(IDLE_TEST_CONVERSATION).unwrap();
+    let id = presenter_api::assistant::ConversationId::parse(IDLE_TEST_CONVERSATION).unwrap();
     let conversation = state.ai_conversations().get_or_create(&id).await;
     let stale = ChatMessage {
         role: "user".to_string(),

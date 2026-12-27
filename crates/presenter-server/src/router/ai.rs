@@ -1,47 +1,19 @@
 use super::client::ClientIp;
+use super::contract::Call;
 use super::AppError;
-use crate::ai::agent::ProgressEvent;
-use crate::ai::conversations::ConversationId;
-use crate::ai::{AiAgentError, AiSettings, ToolAction, AI_SETTINGS_KEY};
+use crate::ai::{AiAgentError, AiSettings, AI_SETTINGS_KEY};
 use crate::state::AppState;
-use axum::extract::{Query, State};
-use axum::http::StatusCode;
+use axum::extract::State;
 use axum::response::sse::{Event, Sse};
 use axum::response::IntoResponse;
-use axum::Json;
+use presenter_api::assistant::{
+    self, AiStatus, ChangeAiSettings, ClearConversation, Message, ReadAiSettings, ReadAiStatus,
+    ReadConversation, Say, Speaker, Step, ToolAction,
+};
 use presenter_persistence::SettingsAuditSource;
-use serde::{Deserialize, Serialize};
 use std::convert::Infallible;
 use std::time::{Duration, SystemTime};
 use tracing::{error, info_span, instrument, warn, Instrument};
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct ChatRequest {
-    pub message: String,
-    /// The browser's own conversation (#1076); required.
-    #[serde(default)]
-    pub conversation_id: Option<String>,
-}
-
-/// The conversation a `/ai/conversation` read or a `/ai/clear` names (#1076).
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct ConversationRef {
-    #[serde(default)]
-    pub conversation_id: Option<String>,
-}
-
-/// The request's conversation id, or 422: there is no shared conversation to
-/// fall back to (#1076 — a shared one let two people steer each other's
-/// presentations).
-fn required_conversation_id(raw: Option<&str>) -> Result<ConversationId, AppError> {
-    raw.and_then(ConversationId::parse).ok_or_else(|| {
-        AppError::unprocessable(
-            "conversationId is required: 8-64 characters of A-Z, a-z, 0-9, '-' or '_'",
-        )
-    })
-}
 
 /// The conversation of the deploy workflows' own check of the AI.
 const DEPLOY_CHECK_CONVERSATION: &str = "deploy-ai-check";
@@ -112,28 +84,26 @@ pub(super) fn friendly_ai_error_message(e: &anyhow::Error) -> String {
 #[instrument(skip_all)]
 pub(super) async fn chat(
     State(state): State<AppState>,
-    Json(payload): Json<ChatRequest>,
+    Call { ask: said, .. }: Call<Say>,
 ) -> Result<impl IntoResponse, AppError> {
-    if payload.message.trim().is_empty() {
+    let (message, id) = (said.message, said.conversation_id);
+    if message.trim().is_empty() {
         return Err(AppError::bad_request_message("message cannot be empty"));
     }
 
-    let id = required_conversation_id(payload.conversation_id.as_deref())?;
-
     // The agent loop needs the EFFECTIVE (env-overridden) settings (#761).
     let mut settings = resolve_effective_settings(&state).await?;
-    if payload.conversation_id.as_deref() == Some(DEPLOY_CHECK_CONVERSATION) {
+    if id.as_str() == DEPLOY_CHECK_CONVERSATION {
         settings.spend = (settings.spend).map(|log| log.only_for(crate::ai::spend::DEPLOY_CHECK));
     }
 
     let conversation = state.ai_conversations().get_or_create(&id).await;
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<ProgressEvent>();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Step>();
 
     // Spawn the agent loop in a background task. The span puts the
     // conversation id's prefix on every agent log line (#1076).
     let span = info_span!("ai_chat", conversation = id.prefix());
     let state_clone = state.clone();
-    let message = payload.message.clone();
     let agent_handle = tokio::spawn(
         async move {
             // #1076: one turn at a time per conversation — a second turn
@@ -161,8 +131,7 @@ pub(super) async fn chat(
     let stream = async_stream::stream! {
         // Yield progress events as they arrive
         while let Some(event) = rx.recv().await {
-            let json = serde_json::to_string(&event).unwrap_or_default();
-            yield Ok::<_, Infallible>(Event::default().event("progress").data(json));
+            yield Ok::<_, Infallible>(event_of("progress", &event));
         }
 
         // Agent is done — get the final result
@@ -174,12 +143,7 @@ pub(super) async fn chat(
             // the current consumer (crates/presenter-server/src/bin/ai_eval/drive.rs).
             // The JSON sent to the browser below is unaffected either way.
             Ok(Ok((response, actions, _turn_metadata, _usage))) => {
-                let done = serde_json::json!({
-                    "type": "response",
-                    "response": response,
-                    "actions": actions,
-                });
-                yield Ok(Event::default().event("done").data(done.to_string()));
+                yield Ok(event_of("done", &Step::Response { response, actions }));
             }
             Ok(Err(e)) => {
                 // #665: translate through friendly_ai_error_message so a
@@ -190,13 +154,11 @@ pub(super) async fn chat(
                 // which is why the 2026-08-09 outage was undiagnosable.
                 error!(error = %e, "AI chat request failed");
                 let message = friendly_ai_error_message(&e);
-                let err = serde_json::json!({"type": "error", "message": message});
-                yield Ok(Event::default().event("error").data(err.to_string()));
+                yield Ok(event_of("error", &Step::Error { message }));
             }
             Err(e) => {
                 error!(error = %e, "AI chat request task panicked or was cancelled");
-                let err = serde_json::json!({"type": "error", "message": e.to_string()});
-                yield Ok(Event::default().event("error").data(err.to_string()));
+                yield Ok(event_of("error", &Step::Error { message: e.to_string() }));
             }
         }
     };
@@ -204,30 +166,21 @@ pub(super) async fn chat(
     Ok(Sse::new(stream))
 }
 
+fn event_of(name: &str, step: &Step) -> Event {
+    let json = serde_json::to_string(step).unwrap_or_default();
+    Event::default().event(name).data(json)
+}
+
 // ── Conversation history ──
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct ConversationMessage {
-    pub role: String,
-    pub content: String,
-    pub actions: Vec<ToolAction>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct ConversationResponse {
-    pub messages: Vec<ConversationMessage>,
-}
 
 /// Return the current conversation as display-ready messages.
 /// Filters out internal tool messages, only returns user + assistant.
 #[instrument(skip_all)]
 pub(super) async fn get_conversation(
     State(state): State<AppState>,
-    Query(query): Query<ConversationRef>,
-) -> Result<Json<ConversationResponse>, AppError> {
-    let id = required_conversation_id(query.conversation_id.as_deref())?;
+    call: Call<ReadConversation>,
+) -> Result<assistant::Conversation, AppError> {
+    let id = call.ask.conversation_id;
     // A conversation the server does not have (new browser, evicted, cleared)
     // reads as empty. The committed messages never wait for a running turn.
     let messages = match state.ai_conversations().get(&id).await {
@@ -242,8 +195,8 @@ pub(super) async fn get_conversation(
     for msg in &messages {
         match msg.role.as_str() {
             "user" => {
-                display_messages.push(ConversationMessage {
-                    role: "user".to_string(),
+                display_messages.push(Message {
+                    role: Speaker::User,
                     content: msg.content.clone().unwrap_or_default(),
                     actions: Vec::new(),
                 });
@@ -256,8 +209,8 @@ pub(super) async fn get_conversation(
                     continue;
                 }
                 // Text response from assistant — include accumulated actions
-                display_messages.push(ConversationMessage {
-                    role: "assistant".to_string(),
+                display_messages.push(Message {
+                    role: Speaker::Assistant,
                     content: msg.content.clone().unwrap_or_default(),
                     actions: std::mem::take(&mut pending_actions),
                 });
@@ -294,40 +247,23 @@ pub(super) async fn get_conversation(
         }
     }
 
-    Ok(Json(ConversationResponse {
+    Ok(assistant::Conversation {
         messages: display_messages,
-    }))
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct SettingsResponse {
-    pub api_url: String,
-    pub api_key_set: bool,
-    pub model: String,
-    pub system_prompt_extra: Option<String>,
+    })
 }
 
 #[instrument(skip_all)]
 pub(super) async fn get_settings(
     State(state): State<AppState>,
-) -> Result<Json<SettingsResponse>, AppError> {
+    _: Call<ReadAiSettings>,
+) -> Result<assistant::AiSettings, AppError> {
     let settings = get_settings_internal(&state).await?;
-    Ok(Json(SettingsResponse {
+    Ok(assistant::AiSettings {
         api_url: settings.api_url,
         api_key_set: settings.api_key.as_ref().is_some_and(|k| !k.is_empty()),
         model: settings.model,
         system_prompt_extra: settings.system_prompt_extra,
-    }))
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct UpdateSettingsRequest {
-    pub api_url: Option<String>,
-    pub api_key: Option<String>,
-    pub model: Option<String>,
-    pub system_prompt_extra: Option<String>,
+    })
 }
 
 /// The generic `app_settings` table's actual name — used as the audit
@@ -343,8 +279,8 @@ const AI_SETTINGS_AUDIT_TABLE: &str = "app_settings";
 /// equally to the AI provider API key: the
 /// audit trail's whole point is a forensic "who changed what, when", not a
 /// second place a credential could leak from. Only WHETHER a key is set is
-/// preserved — the same signal `GET /ai/settings`'s `SettingsResponse`
-/// already exposes as `api_key_set`, never the raw value.
+/// preserved — the same signal `GET /ai/settings`
+/// already exposes as `apiKeySet`, never the raw value.
 fn redact_settings_for_audit(settings: &AiSettings) -> serde_json::Value {
     serde_json::json!({
         "apiUrl": settings.api_url,
@@ -358,22 +294,22 @@ fn redact_settings_for_audit(settings: &AiSettings) -> serde_json::Value {
 pub(super) async fn update_settings(
     State(state): State<AppState>,
     ClientIp(actor): ClientIp,
-    Json(payload): Json<UpdateSettingsRequest>,
-) -> Result<StatusCode, AppError> {
+    Call { ask, .. }: Call<ChangeAiSettings>,
+) -> Result<(), AppError> {
     let mut settings = get_settings_internal(&state).await?;
     let before_json = redact_settings_for_audit(&settings);
 
-    if let Some(url) = payload.api_url {
+    if let Some(url) = ask.api_url {
         settings.api_url = url;
     }
-    if let Some(key) = payload.api_key {
+    if let Some(key) = ask.api_key {
         settings.api_key = if key.is_empty() { None } else { Some(key) };
     }
-    if let Some(model) = payload.model {
+    if let Some(model) = ask.model {
         settings.model = model;
     }
-    if payload.system_prompt_extra.is_some() {
-        settings.system_prompt_extra = payload.system_prompt_extra;
+    if ask.system_prompt_extra.is_some() {
+        settings.system_prompt_extra = ask.system_prompt_extra;
     }
 
     let json = serde_json::to_string(&settings).map_err(|e| anyhow::anyhow!(e))?;
@@ -416,39 +352,17 @@ pub(super) async fn update_settings(
         );
     }
 
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }
 
 #[instrument(skip_all)]
 pub(super) async fn clear_conversation(
     State(state): State<AppState>,
-    body: axum::body::Bytes,
-) -> Result<StatusCode, AppError> {
-    // Read the body ourselves: a missing body / content type is the same
-    // "no conversationId" 422 as `{}`, never axum's 415.
-    let payload: ConversationRef = serde_json::from_slice(&body).unwrap_or(ConversationRef {
-        conversation_id: None,
-    });
-    let id = required_conversation_id(payload.conversation_id.as_deref())?;
+    call: Call<ClearConversation>,
+) -> Result<(), AppError> {
+    let id = call.ask.conversation_id;
     state.ai_conversations().clear(&id).await;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct StatusResponse {
-    pub connected: bool,
-    pub error: Option<String>,
-    /// Whether the CONFIGURED `model` is present in the backend's own catalog
-    /// (#661), surfaced as its OWN field (#675 review finding 2) — a caller
-    /// that ANDs it into `connected` (like the deploy workflows used to)
-    /// cannot tell "the model is misconfigured" apart from a transient
-    /// connectivity blip, even though only the former is a regression a
-    /// CODE/CONFIG change could have caused. Permissive default `true` when
-    /// the catalog itself couldn't be fetched — see `check_status` below — so
-    /// a caller gating on this field alone never mistakes "couldn't check"
-    /// for "checked and invalid".
-    pub model_valid: bool,
+    Ok(())
 }
 
 /// Compute AI `connected` status by ANDing TWO signals: TCP-level
@@ -530,9 +444,10 @@ pub(super) fn render_connectivity_error(e: &anyhow::Error) -> String {
 #[instrument(skip_all)]
 pub(super) async fn check_status(
     State(state): State<AppState>,
-) -> Result<Json<StatusResponse>, AppError> {
+    _: Call<ReadAiStatus>,
+) -> Result<AiStatus, AppError> {
     let (status, _model) = evaluate_ai_status(&state).await?;
-    Ok(Json(status))
+    Ok(status)
 }
 
 /// Compute the `/ai/status` verdict AND the configured model id, so the
@@ -542,9 +457,7 @@ pub(super) async fn check_status(
 /// can never hang; there is no on-disk cache because an API-key backend (the
 /// #762 OpenRouter direction) has no on-disk freshness signal to read. The
 /// verdict is backend-agnostic — `connected`/`error` never name OAuth state.
-pub(super) async fn evaluate_ai_status(
-    state: &AppState,
-) -> Result<(StatusResponse, String), AppError> {
+pub(super) async fn evaluate_ai_status(state: &AppState) -> Result<(AiStatus, String), AppError> {
     // The connectivity/model check runs against the EFFECTIVE settings — the
     // stored DB row with the `PRESENTER_AI_*` env overrides applied (#761).
     let settings = resolve_effective_settings(state).await?;
@@ -588,7 +501,7 @@ pub(super) async fn evaluate_ai_status(
 
     let model = settings.model.clone();
     Ok((
-        StatusResponse {
+        AiStatus {
             connected,
             error,
             model_valid,

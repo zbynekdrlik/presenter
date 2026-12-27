@@ -67,6 +67,19 @@ async fn devices_in_the_settings() {
     on.post(cameras, json!({ "ndiName": "HALL (Camera 2)" }))
         .await;
     on.get(&format!("{cameras}/status")).await;
+
+    // The reports of a television; no camera plays here.
+    on.get("/ndi/time").await;
+    let picture = json!({ "sourceId": NOBODY, "fps": 50, "clockRttMs": null });
+    for report in [picture, json!({})] {
+        on.post("/ndi/client-stats", report).await;
+    }
+    let connection = json!({ "presentedFps": 50, "maxPresentGapMs": 21, "framesDecoded": 250,
+        "framesLive": true });
+    for report in [connection, json!({})] {
+        on.post(&format!("/ndi/sessions/{NOBODY}/client-stats"), report)
+            .await;
+    }
     on.finish();
 }
 
@@ -121,6 +134,7 @@ async fn values_in_the_settings() {
     }
     on.get("/settings/features").await;
     on.get("/api/network-mode").await;
+    on.get("/healthz").await;
 
     let row = |page: &str, count: i64| json!({ "page": page, "shell": "phone", "role": "clear-slide", "count": count });
     for rows in [
@@ -160,7 +174,10 @@ async fn ai() {
         .await;
     on.post("/ai/clear", json!({})).await;
     on.post("/ai/clear", Value::Null).await;
-    on.post("/ai/chat", json!({ "message": " " })).await;
+    for said in [" ", "Hello"] {
+        let said = json!({ "message": said, "conversationId": "a-conversation" });
+        on.post("/ai/chat", said).await;
+    }
     on.post("/ai/chat", json!({ "message": "Hello" })).await;
     on.post("/ai/chat", json!({})).await;
     on.get("/ai/spend").await;

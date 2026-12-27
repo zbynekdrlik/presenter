@@ -241,6 +241,17 @@ impl Serve for Router<AppState> {
     }
 }
 
+/// For the few routes that are not [`Serve::serve`]d, because what they answer
+/// is no JSON (a stream).
+impl<E: Endpoint> FromRequest<AppState> for Call<E> {
+    type Rejection = AppError;
+
+    async fn from_request(request: Request, state: &AppState) -> Result<Self, AppError> {
+        let (head, body) = request.into_parts();
+        Self::read(head, body, state).await
+    }
+}
+
 /// A request that does not have the contract's form is refused in its words too.
 macro_rules! refused {
     ($($rejection:ty),*) => {$(
