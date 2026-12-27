@@ -7,9 +7,9 @@ use leptos::prelude::*;
 use presenter_api::bible::console::ReadPreferences;
 use presenter_api::bible::sermons::{RemakeSlides, Seen, SermonSlide};
 
-use super::sermon_state::{run_write, Editor};
+use super::sermon_state::{run_write, Editor, ANSWER_WITHIN_MS};
 use super::sheet::Sheet;
-use crate::api::call::call;
+use crate::api::call::{call, call_within};
 use crate::state::bible::slide_char_count;
 use crate::state::sermon_edit::SaveState;
 
@@ -86,7 +86,12 @@ fn SecondaryMissing(e: Editor) -> impl IntoView {
     let remake = move |_| {
         leptos::task::spawn_local(async move {
             run_write(e, move |id, expected_revision| {
-                call(RemakeSlides, id, Seen { expected_revision })
+                call_within(
+                    RemakeSlides,
+                    id,
+                    Seen { expected_revision },
+                    ANSWER_WITHIN_MS,
+                )
             })
             .await;
         });

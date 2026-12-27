@@ -7,8 +7,8 @@ use presenter_api::bible::sermons::{AddPassage, NewPassage, SermonPassage};
 use super::add_to_sermon::{begin_add, set_active};
 use super::nav;
 use super::scroll::ScrollPlan;
-use super::sermon_state::{run_write, Editor, WriteEnd};
-use crate::api::call::call;
+use super::sermon_state::{run_write, Editor, WriteEnd, ANSWER_WITHIN_MS};
+use crate::api::call::call_within;
 use crate::state::study::{suggest, StudyRoute};
 
 /// `+ Pridať verš`: a reference is added here, words go to the text search,
@@ -60,7 +60,7 @@ fn add_from_field(e: Editor, text: RwSignal<String>) {
                     expected_revision,
                     passage,
                 };
-                call(AddPassage, id, added)
+                call_within(AddPassage, id, added, ANSWER_WITHIN_MS)
             })
             .await;
             e.s.adding.set_value(None);

@@ -16,7 +16,7 @@ use presenter_api::bible::sermons::{ReadSermon, Sermon, SermonText, WriteSermon}
 use presenter_core::BiblePresentationId;
 
 use super::{end_undo_toast, sermon_error, Study, Undo};
-use crate::api::call::{call, send};
+use crate::api::call::{call, call_within, send};
 use crate::api::ApiError;
 use crate::state::sermon_edit::{SaveState, SermonDraft, TextChange};
 use crate::state::study::StudyRoute;
@@ -24,6 +24,9 @@ use crate::state::study::StudyRoute;
 /// The bookmarks' pause: a shorter one would write after every word.
 const SAVE_AFTER_MS: u32 = 800;
 const WAIT_STEP_MS: u32 = 50;
+/// An answer that never comes must not hold the preacher's words back; the
+/// server itself may ask the NLT for up to 10 s.
+pub(super) const ANSWER_WITHIN_MS: u32 = 20_000;
 
 pub(super) const SAVE_FIRST: &str = "Najprv sa musí uložiť úprava";
 pub(super) const CHANGED: &str = "Kázeň sa medzitým zmenila — skús znova";
@@ -157,6 +160,12 @@ impl Editor {
         self.timer.with_value(Option::is_none) && self.text.with_untracked(|text| text != sent)
     }
 
+    /// "Ukladá sa…" with no write on its way and no timer to send one.
+    fn is_waiting_for_nothing(self) -> bool {
+        let is_idle = !self.busy.get_value() && self.timer.with_value(Option::is_none);
+        is_idle && self.save.get_untracked() == SaveState::Saving
+    }
+
     fn revision(self) -> i64 {
         self.detail
             .with_untracked(|detail| detail.as_ref().map_or(0, |held| held.revision))
@@ -259,8 +268,9 @@ fn flush(e: Editor) {
             Ok(()) => flush(e),
             // The sermon is gone: `reload` says so.
             Err(err) if err.is_not_found() => reload(e),
-            // Another text by now, and its timer found this one on its way.
-            Err(_) if e.is_written_since(&sent) => flush(e),
+            // Another text by now, and its timer found this one on its way; or
+            // a read said meanwhile that the server has it.
+            Err(_) if e.is_written_since(&sent) || !e.is_unsaved() => flush(e),
             Err(err) => {
                 let message = sermon_error(&err);
                 e.save.set(SaveState::Error);
@@ -290,7 +300,7 @@ async fn store_text(e: Editor, text: String) -> Result<(), ApiError> {
     };
     let answer = match send(WriteSermon, e.id, written).await {
         Err(err) if err.is_conflict() => {
-            let fresh = call(ReadSermon, e.id, ()).await?;
+            let fresh = call_within(ReadSermon, e.id, (), ANSWER_WITHIN_MS).await?;
             // Not newer (a restored backup): asked again it would conflict
             // without end.
             if fresh.revision <= expected_revision {
@@ -374,7 +384,7 @@ where
 
 pub(super) fn reload(e: Editor) {
     leptos::task::spawn_local(async move {
-        match call(ReadSermon, e.id, ()).await {
+        match call_within(ReadSermon, e.id, (), ANSWER_WITHIN_MS).await {
             Ok(detail) => {
                 e.apply(detail);
                 e.loaded.set(Loaded::Ready);
@@ -392,8 +402,12 @@ pub(super) fn reload(e: Editor) {
             }
             // A sermon on screen stays: only a first load has nothing to show.
             Err(err) => {
+                let message = sermon_error(&err);
                 if e.detail.with_untracked(Option::is_none) {
-                    e.loaded.set(Loaded::Failed(sermon_error(&err)));
+                    e.loaded.set(Loaded::Failed(message));
+                } else if e.is_waiting_for_nothing() {
+                    e.save.set(SaveState::Error);
+                    e.problem.set(Some(message));
                 }
             }
         }

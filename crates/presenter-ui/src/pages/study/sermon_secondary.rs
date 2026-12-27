@@ -7,8 +7,8 @@
 use leptos::prelude::*;
 use presenter_api::bible::sermons::{EditSermon, SermonEdit};
 
-use super::sermon_state::{run_write, Editor};
-use crate::api::call::call;
+use super::sermon_state::{run_write, Editor, ANSWER_WITHIN_MS};
+use crate::api::call::call_within;
 
 /// The `<select>` value of "žiadny".
 const NONE: &str = "";
@@ -34,7 +34,7 @@ fn pick(e: Editor, value: String) {
                 service_date: None,
                 secondary_translation: Some(wanted),
             };
-            call(EditSermon, id, edit)
+            call_within(EditSermon, id, edit, ANSWER_WITHIN_MS)
         })
         .await;
     });

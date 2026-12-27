@@ -17,7 +17,7 @@ pub enum Id {
 }
 
 impl Id {
-    fn is_new(self) -> bool {
+    pub fn is_new(self) -> bool {
         !matches!(self, Self::Base(_))
     }
 }
@@ -53,6 +53,17 @@ impl Row {
 
     fn has_words(&self) -> bool {
         self.words.as_deref().is_some_and(|words| !words.is_empty())
+    }
+
+    /// Own words that have less than half of the letters of `was` in common with
+    /// them are not those words any more.
+    pub fn is_anew(&self, was: &Self) -> bool {
+        let (Some(now), Some(then)) = (&self.words, &was.words) else {
+            return false;
+        };
+        let shorter = now.chars().count().min(then.chars().count());
+        let is_own = self.place.is_none() && was.place.is_none();
+        is_own && 2 * common_ends(now, then) < shorter
     }
 
     /// The two are in one place, or in one block of the preacher's own words.
@@ -289,10 +300,14 @@ impl Side {
     }
 
     /// What a row says, for finding it again.
-    fn said(&self, id: Id) -> Option<(Option<Source<'_>>, u16, &str)> {
+    pub fn said(&self, id: Id) -> Option<(Option<Source<'_>>, u16, &str)> {
         let row = self.row(id)?;
         let place = row.place.and_then(|place| self.places.get(&place));
         Some((place.map(source), row.verse, row.words.as_deref()?))
+    }
+
+    pub fn all_said(&self) -> impl Iterator<Item = (Option<Source<'_>>, u16, &str)> {
+        self.ids.iter().filter_map(|id| self.said(*id))
     }
 
     fn passage(&self, id: Id) -> Option<(&'static str, u16)> {

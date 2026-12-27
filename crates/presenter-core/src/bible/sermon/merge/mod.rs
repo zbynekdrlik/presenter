@@ -6,7 +6,8 @@
 //! empty lines:
 //!
 //! - What either device wrote anew stays.
-//! - A row one of them deleted goes, unless this device reworded it.
+//! - A row one of them deleted goes, unless this device reworded it or the
+//!   other one wrote something else over it.
 //! - Of a row both reworded, or a place both changed, mine stays.
 //! - The order is the one of the device that moved something, mine first; a
 //!   row only the other one has stands under what it stood under.
@@ -17,7 +18,7 @@
 mod lines;
 mod side;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use self::lines::{joined, Near};
 use self::side::{source, Id, Row, Side};
@@ -33,10 +34,12 @@ pub fn merged(base: &str, mine: &str, theirs: &str) -> String {
     if mine == base {
         return theirs.to_string();
     }
-    if let Some(both) = joined(base, mine, theirs, Near::Apart) {
+    let merge = Merge::new(base, mine, theirs);
+    let both = joined(base, mine, theirs, Near::Apart);
+    if let Some(both) = both.filter(|both| merge.is_meant(both)) {
         return both;
     }
-    let rows = Merge::new(base, mine, theirs).text();
+    let rows = merge.text();
     let both = joined(base, mine, theirs, Near::Touching);
     if let Some(both) = both.filter(|both| is_same(both, &rows)) {
         return both;
@@ -81,6 +84,22 @@ impl Merge {
         Self { base, mine, theirs }
     }
 
+    /// What either device wrote after an empty slide means the same in `both`:
+    /// a number there is a verse of the passage above it, which may be the one
+    /// the other device put in.
+    fn is_meant(&self, both: &str) -> bool {
+        let both = Side::new(both, Id::Base);
+        let said: BTreeSet<_> = both.all_said().collect();
+        [&self.mine, &self.theirs].into_iter().all(|side| {
+            side.ids.windows(2).all(|rows| {
+                let is_after_a_gap = side.row(rows[0]).is_some_and(|row| row.words.is_none());
+                let new = Some(rows[1]).filter(|id| id.is_new() && is_after_a_gap);
+                let new = new.and_then(|id| side.said(id));
+                new.is_none_or(|row| said.contains(&row))
+            })
+        })
+    }
+
     /// A place the other device deleted or gave another translation while this
     /// one wrote in it: it stays as it is here.
     fn is_held(&self, place: Id) -> bool {
@@ -118,7 +137,7 @@ impl Merge {
                     || self.is_after_a_deleted_place(id)
             }
             (Some(_), None) => true,
-            (None, Some(_)) => false,
+            (None, Some(base)) => self.there(id).is_some_and(|row| row.is_anew(base)),
             (None, None) => self.there(id).is_some(),
         }
     }
@@ -307,7 +326,8 @@ impl Merge {
 }
 
 /// Where the row `at` of `other` goes in `order`, which has the order of
-/// `first`: under what it stands under, in its place where it has one.
+/// `first`: under what it stands under, in its place where it has one and was
+/// not written away from it.
 fn spot(order: &[Id], first: &Side, other: &Side, at: usize) -> usize {
     let id = other.ids[at];
     let Some(row) = other.row(id) else {
@@ -316,9 +336,17 @@ fn spot(order: &[Id], first: &Side, other: &Side, at: usize) -> usize {
     let find = |id: &Id| order.iter().position(|held| held == id);
     let in_place = |id: &&Id| row.place.is_some() && other.place_of(**id) == row.place;
     let (above, below) = (&other.ids[..at], &other.ids[at + 1..]);
+    let has_words = |id: &&Id| other.row(**id).is_some_and(|row| row.words.is_some());
+    let is_beside = above
+        .iter()
+        .rev()
+        .find(has_words)
+        .is_some_and(|id| in_place(&id));
     let mut near = above.iter().rev().filter(in_place);
-    let mut under = near.find_map(find);
+    let is_away = !is_beside && near.clone().next().is_some();
+    let mut under = near.find_map(find).filter(|_| !is_away);
     if under.is_none() {
+        let in_place = |id: &&Id| !is_away && in_place(id);
         if let Some(over) = below.iter().filter(in_place).find_map(find) {
             return over;
         }
