@@ -4,8 +4,8 @@
 //! slides never disagree.
 
 use presenter_core::bible::running_text::capitals;
-use presenter_core::bible::sermon::{empty_slide_after, Block, Document, Place};
-use presenter_core::matching::{matches, merge_lines};
+use presenter_core::bible::sermon::{empty_slide_after, merged, Block, Document, Place};
+use presenter_core::matching::matches;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SaveState {
@@ -52,6 +52,9 @@ impl SermonDraft {
         self.text.clone()
     }
 
+    /// The server answered: nothing sent is on its way any more.
+    pub fn answered(&mut self) {}
+
     /// The server's text: ours, or one another device wrote. Then what both
     /// wrote stays, line by line; of one line this page's. `true` = another
     /// device's words came into unsaved ones.
@@ -65,10 +68,10 @@ impl SermonDraft {
             Some(sent) if distance(&sent, theirs) < distance(&self.stored, theirs) => sent,
             _ => std::mem::take(&mut self.stored),
         };
-        let merged = self.text != base && theirs != base;
-        self.text = merge_lines(&base, &self.text, theirs);
+        let both = self.text != base && theirs != base;
+        self.text = merged(&base, &self.text, theirs);
         self.stored = theirs.to_string();
-        merged
+        both
     }
 }
 
@@ -89,7 +92,7 @@ pub struct TextChange {
 impl TextChange {
     /// `now` without the change; what was written since stays.
     pub fn undone(&self, now: &str) -> String {
-        merge_lines(&self.after, &self.before, now)
+        merged(&self.after, &self.before, now)
     }
 }
 
@@ -284,6 +287,43 @@ mod tests {
         assert!(held.follow("a\ntheirs"));
         assert_eq!(held.text(), "a\ntheirs\nb");
         assert!(held.is_unsaved());
+    }
+
+    #[test]
+    fn every_text_sent_without_an_answer_may_be_the_stored_one() {
+        // The first one was stored, its answer got lost, the second one was
+        // refused because of it.
+        let mut held = draft("a");
+        held.write("a\nb".to_string());
+        held.send();
+        held.write("a\nb\nc".to_string());
+        held.send();
+        assert!(!held.follow("a\nb"));
+        assert_eq!(held.text(), "a\nb\nc");
+        assert!(held.is_unsaved());
+        // Typed back to what was stored before: the server may have it no more.
+        let mut held = draft("a");
+        held.write("a\nb".to_string());
+        held.send();
+        held.write("a".to_string());
+        assert!(held.is_unsaved());
+        held.send();
+        held.follow("a\nb");
+        assert_eq!(held.text(), "a");
+        assert!(held.is_unsaved());
+        held.send();
+        held.follow("a");
+        held.answered();
+        assert!(!held.is_unsaved());
+        // An answer says all that was sent is over.
+        let mut held = draft("a");
+        held.write("a\nb".to_string());
+        held.send();
+        held.write("a".to_string());
+        held.send();
+        held.follow("a");
+        held.answered();
+        assert!(!held.is_unsaved());
     }
 
     #[test]

@@ -121,6 +121,15 @@ test("written, the sermon has the whole window and its slides follow the text", 
   await startEditing(page);
   const whole = (await pane.boundingBox())!;
   expect([whole.x, whole.width]).toEqual([0, 1280]);
+  // The reader's header is under it: nothing lies over the sermon's own row.
+  for (const name of ["sermon-title", "sermon-date", "sermon-save", "sermon-edit", "sermon-done"]) {
+    const box = (await role(page, name).boundingBox())!;
+    const hit = await page.evaluate(
+      ([x, y]) => document.elementFromPoint(x, y)?.closest("[data-role]")?.getAttribute("data-role"),
+      [box.x + box.width / 2, box.y + box.height / 2],
+    );
+    expect(hit).toBe(name);
+  }
   const slides = role(page, "sermon-slides");
   await expect(slides.locator('[data-role="sermon-slide"]')).toHaveCount(1);
   await text(page).press("Control+End");

@@ -324,6 +324,10 @@ fn the_rows_say_what_they_are() {
         ]
     );
     assert_eq!(rows(""), [Row::Blank]);
+    // A space before the number belongs to it.
+    let indented = "Žalm 103:2-3 (SEB)\n2 a\n 3 b";
+    assert_eq!(rows(indented).last(), Some(&Row::Text { number: 2 }));
+    assert_eq!(slides(indented), ["Žalm 2-3|2. a 3. b"]);
 }
 
 /// `text` with an empty slide put after the block of the byte `caret`.

@@ -134,6 +134,65 @@ fn an_empty_row_in_a_slide_parts_it_and_no_text_is_an_empty_slide() {
 }
 
 #[test]
+fn a_number_whose_words_were_deleted_is_no_text() {
+    let two = "Žalm 103:2-5 (SEB)\n2 prvý\n3 druhý\n\n4 tretí";
+    let write = |slide: usize, typed: &str| changed(two, 9, |slides| slides.write(slide, typed));
+    assert_eq!(write(1, "4. "), "Žalm 103:2-5 (SEB)\n2 prvý\n3 druhý\n\n\n");
+    assert_eq!(write(1, "4."), write(1, ""));
+    let one = "Žalm 103:2-5 (SEB)\n2 prvý\n\n4 tretí";
+    assert_eq!(write(0, "2. prvý 3."), one);
+    assert_eq!(write(0, "2. prvý\n\n3."), one);
+    // The words of a verse may end with a number.
+    assert_eq!(
+        write(1, "4. deň 10."),
+        "Žalm 103:2-5 (SEB)\n2 prvý\n3 druhý\n\n4 deň 10."
+    );
+}
+
+/// A verse with fewer words than its translation needs slides shows `…` on
+/// the slides after its last word.
+#[test]
+fn a_slide_with_only_the_translation_is_a_part_of_its_verse() {
+    let document = Document::read("Ján 3:16-17 (SEB)\n16 Amen\n\n17 iný");
+    let shown = document.shown(&[Vec::new()]);
+    let slides = ["16a. Amen", "16b. …", "16c. …", "17. iný"];
+    let read = || SermonSlides::new(document.clone(), &shown, &slides).expect("its own slides");
+    assert_eq!(read().places(), [Some(0); 4]);
+    assert_eq!(read().text(), document.text());
+    let changed = |change: fn(&mut SermonSlides)| {
+        let mut slides = read();
+        change(&mut slides);
+        slides.text()
+    };
+    let text = changed(|slides| slides.write(3, "17. môj"));
+    assert_eq!(text, "Ján 3:16-17 (SEB)\n16 Amen\n\n17 môj");
+    // There are no words of its own to delete or to move.
+    assert_eq!(changed(|slides| slides.remove(1)), document.text());
+    assert_eq!(changed(|slides| slides.order(&[3, 1, 0, 2])), {
+        "Ján 3:16-17 (SEB)\n17 iný\n\n16 Amen"
+    });
+    let text = changed(|slides| slides.insert(Some(2), Document::read("\n\n")));
+    assert_eq!(text, "Ján 3:16-17 (SEB)\n16 Amen\n\n\n17 iný");
+    // Only after the first part, and only of the same verse.
+    let made = |slides: &[&str]| SermonSlides::new(document.clone(), &shown, slides).is_some();
+    assert!(!made(&["16a. Amen", "17b. …", "17. iný"]));
+    assert!(!made(&["16b. …", "16a. Amen", "17. iný"]));
+}
+
+#[test]
+fn a_space_before_a_number_or_in_a_mark_changes_nothing_by_itself() {
+    let text = "Žalm 103:2-5 (SEB)\n2 # tri veci# a\n 3 druhý #iný #";
+    for limit in 1..8 {
+        let (mut slides, texts) = read(text, limit);
+        let same = Document::read(&slides.text());
+        assert_eq!(cut(&same, limit), texts, "{limit}");
+        slides.remove(texts.len() - 1);
+        let left = cut(&Document::read(&slides.text()), limit);
+        assert_eq!(left, texts[..texts.len() - 1], "{limit}");
+    }
+}
+
+#[test]
 fn an_empty_slide_gets_a_text() {
     let text = changed(TEXT, 9, |slides| slides.write(2, "Tri veci"));
     assert!(text.contains("dlhý\n\n—\nTri veci\n\nJakub"), "{text}");

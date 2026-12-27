@@ -65,9 +65,10 @@ test("a sermon's slides are written, parted, moved and deleted here, and its tex
   expect(parted.slides.map((slide) => slide.mainText === "")).toEqual([false, true, false]);
 
   // The text of a slide: stored when the field is left, the place stays known.
+  // The number is the place's: the wall shows it also where it was deleted.
   await inCard(page, 0, "slide-main-edit").fill("Viera je istota");
   await inCard(page, 0, "slide-main-edit").blur();
-  await expect.poll(() => texts(id)).toEqual(["Viera je istota", "", second.mainText.split("\n")[0]]);
+  await expect.poll(() => texts(id)).toEqual(["1. Viera je istota", "", second.mainText.split("\n")[0]]);
   expect((await sermons.read(id)).text).toMatch(/^Hebrejom 11:1 \(SEB\)\nViera je istota\n/);
 
   // Order: the second topic goes first.
@@ -106,7 +107,7 @@ test("what was changed here stays after the next change in the study page, and b
   await expect(role(study, "sermon-gap")).toHaveCount(1);
   await startEditing(study);
   await text(study).press("Control+End");
-  await study.keyboard.type("\n\nZáver");
+  await study.keyboard.type("\n\n—\nZáver");
   await saved(study);
   // It reaches the open cards by itself, with the empty slide still there.
   await expect(cards(page)).toHaveCount(4);
@@ -115,7 +116,7 @@ test("what was changed here stays after the next change in the study page, and b
 
   await inCard(page, 3, "slide-main-edit").fill("Záver a výzva");
   await inCard(page, 3, "slide-main-edit").blur();
-  await expect(text(study)).toHaveValue(/\n\nZáver a výzva$/);
+  await expect(text(study)).toHaveValue(/\n\n—\nZáver a výzva$/);
   expect(errors).toEqual([]);
   await context.close();
 });
@@ -150,6 +151,51 @@ test("on a phone the empty slide is a low band over the whole row", async ({ bro
   await inCard(page, 1, "slide-delete").tap();
   await expect(cards(page)).toHaveCount(2);
   await assertNoHorizontalOverflow(page);
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test("on a computer the empty slide is a low band between the two topics", async ({ browser }) => {
+  const id = await sermons.create("Na počítači", [1, 2, 4], "2031-03-09");
+  await sermons.write(id, (await sermons.read(id)).text.replace("\n\nHebrejom 11:4", "\n\n\n\nHebrejom 11:4"));
+  const { context, page, errors } = await openPrepared(browser, id, 5);
+  const boxes = async () => {
+    const found = [];
+    for (let at = 0; at < 5; at += 1) found.push((await card(page, at).boundingBox())!);
+    return found;
+  };
+  for (const mode of ["live", "edit"] as const) {
+    await setMode(page, mode);
+    await expect(role(page, "slide-main-edit")).toHaveCount(mode === "edit" ? 5 : 0);
+    const [first, second, gap, another, last] = await boxes();
+    expect(second.y).toBe(first.y);
+    for (const band of [gap, another]) {
+      expect(band.height).toBeGreaterThanOrEqual(44);
+      expect(band.height).toBeLessThanOrEqual(60);
+      expect(band.width).toBeGreaterThan(2 * first.width);
+    }
+    // Under each other, none over another.
+    expect(gap.y).toBeGreaterThanOrEqual(Math.max(first.y + first.height, second.y + second.height));
+    expect(another.y).toBeGreaterThanOrEqual(gap.y + gap.height);
+    expect(last.y).toBeGreaterThanOrEqual(another.y + another.height);
+  }
+  // What is written in the band is seen whole.
+  const field = (await inCard(page, 2, "slide-main-edit").boundingBox())!;
+  const [, , band] = await boxes();
+  expect(field.width).toBeGreaterThan(300);
+  expect(field.y).toBeGreaterThanOrEqual(band.y);
+  expect(field.y + field.height).toBeLessThanOrEqual(band.y + band.height);
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test("a presentation deleted elsewhere closes, and nothing asks for it any more", async ({ browser }) => {
+  const id = await sermons.create("Zmazaná inde", [1], "2031-03-09");
+  const { context, page, errors } = await openPrepared(browser, id, 1);
+  await sermons.remove(id);
+  await expect(page.locator(`[data-role="presentation-card"][data-presentation-id="${id}"]`)).toHaveCount(0);
+  await expect(cards(page)).toHaveCount(0);
+  await expect(role(page, "slides-column")).toContainText("Vyber prezentáciu vľavo.");
   expect(errors).toEqual([]);
   await context.close();
 });

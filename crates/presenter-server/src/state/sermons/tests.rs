@@ -1216,6 +1216,85 @@ async fn one_part_of_a_long_verse_is_changed() {
     );
 }
 
+/// A text is stored as its card is left, and the tap that leaves it is often
+/// the next change ("+ Prázdna", ✕): neither may refuse the other.
+#[tokio::test]
+async fn changes_of_a_sermons_slides_made_at_once_are_all_kept() {
+    let state = hebrews().await;
+    let text = format!("{}\n\n{}\n\n—\nTéma", passage(1, 1), passage(2, 3));
+    let first = written(&state, &text).await;
+    let (id, slides) = (first.sermon.id, slides_of(&first));
+
+    let author = preacher();
+    let (shorter, gap, gone) = tokio::join!(
+        write_slide(&state, id, slides[0].id, "1. Viera je zárukou"),
+        state.add_bible_slides(id, Some(slides[0].id), vec![empty_slide()], &author),
+        state.delete_bible_slide(id, slides[2].id),
+    );
+
+    shorter.expect("the text");
+    gap.expect("the empty slide");
+    gone.expect("the deleted slide");
+    let now = detail(&state, id).await;
+    assert_eq!(
+        now.sermon.text,
+        format!(
+            "Hebrejom 11:1 (SEB)\nViera je zárukou\n\n\n{}",
+            passage(2, 3)
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_slide_emptied_before_an_empty_one_is_stored_and_answered() {
+    let state = hebrews().await;
+    let text = format!("{}\n\n{}\n\n\nTéma", passage(1, 1), passage(2, 3));
+    let first = written(&state, &text).await;
+    let (id, slides) = (first.sermon.id, slides_of(&first));
+
+    let emptied = write_slide(&state, id, slides[1].id, "")
+        .await
+        .expect("stored");
+
+    assert!(emptied.main.is_empty());
+    let now = slides_of(&detail(&state, id).await);
+    assert_eq!(
+        references(&now),
+        ["Hebrejom 11:1 (SEB)", "", "", ""],
+        "two empty slides and the topic"
+    );
+}
+
+/// One word left of a verse whose translation needs two slides: the second one
+/// shows `…`, and the sermon can still be changed slide by slide.
+#[tokio::test]
+async fn a_verse_shorter_than_its_translation_can_be_changed() {
+    let state = hebrews().await;
+    set_limit(&state, 60).await;
+    let first = written(&state, "Hebrejom 11:1 (SEB)\nViera\n\n—\nTéma").await;
+    let id = first.sermon.id;
+    let patch = SermonPatch {
+        secondary_translation: Some(Some("eng-kjv".to_string())),
+        ..SermonPatch::default()
+    };
+    let both = state
+        .update_sermon(id, first.sermon.revision, patch, &preacher())
+        .await
+        .expect("second language");
+    let slides = slides_of(&both);
+    let mains: Vec<&str> = slides.iter().map(|slide| slide.main.value()).collect();
+    assert_eq!(mains, ["1a. Viera", "1b. …", "Téma"]);
+
+    write_slide(&state, id, slides[2].id, "Iná téma")
+        .await
+        .expect("another slide is changed");
+
+    assert_eq!(
+        detail(&state, id).await.sermon.text,
+        "Hebrejom 11:1 (SEB)\nViera\n\n—\nIná téma"
+    );
+}
+
 #[tokio::test]
 async fn console_verses_join_a_sermon_as_passages() {
     let state = hebrews().await;

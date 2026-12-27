@@ -11,6 +11,7 @@ mod dates;
 mod document;
 mod label;
 mod marks;
+mod merge;
 mod place;
 mod render;
 mod slides;
@@ -21,6 +22,7 @@ pub use document::{
 };
 pub use label::{item_label, translation_short_code, verse_suffix, VerseMark};
 pub use marks::{text_of_marks, VerseMarks, WordMarks};
+pub use merge::merged;
 pub use place::Place;
 pub use render::{render_place, RenderedBlock, RenderedPlace, RenderedVerse};
 pub use slides::SermonSlides;

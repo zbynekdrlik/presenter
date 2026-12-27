@@ -204,4 +204,29 @@ mod tests {
             .await
             .expect("a second run does nothing");
     }
+    /// The start that could not finish it leaves nothing behind, so the next
+    /// one makes every text.
+    #[tokio::test]
+    async fn an_interrupted_run_is_made_again_whole() {
+        let db = before().await;
+        item(&db, 0, HEB, (1, 2), (TWO, "{}", None)).await;
+        db.execute_unprepared(
+            "CREATE TRIGGER stop BEFORE UPDATE ON bible_sermons \
+             BEGIN SELECT RAISE(ABORT, 'the server was stopped'); END",
+        )
+        .await
+        .expect("trigger");
+        let manager = SchemaManager::new(&db);
+        Migration.up(&manager).await.expect_err("stopped");
+        db.execute_unprepared("DROP TRIGGER stop")
+            .await
+            .expect("no trigger");
+
+        Migration.up(&manager).await.expect("the next start");
+
+        assert_eq!(
+            text_of(&db, "one").await,
+            "Hebrejom 11:1-2 (SEB)\n1 prvý verš tu\n2 druhý verš"
+        );
+    }
 }
