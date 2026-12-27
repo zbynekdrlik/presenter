@@ -54,6 +54,8 @@ pub(super) struct RequestFields {
     pub(super) uri: String,
     pub(super) user_agent: String,
     pub(super) client_ip: String,
+    /// It came over our own HTTPS (#1011), not over port 80 or the tunnel.
+    pub(super) https: bool,
 }
 
 /// The request a response answers. `OnResponse` sees only the response, so
@@ -228,6 +230,10 @@ pub(super) fn request_fields<B>(request: &Request<B>) -> RequestFields {
             .unwrap_or("-")
             .to_string(),
         client_ip: super::integrations::extract_client_ip(request.headers(), peer),
+        https: request
+            .extensions()
+            .get::<crate::https::DirectHttps>()
+            .is_some(),
     }
 }
 
@@ -243,7 +249,8 @@ fn request_span(request: &Request<Body>) -> Span {
         method = %fields.method,
         uri = fields.uri.as_str(),
         user_agent = fields.user_agent.as_str(),
-        client_ip = fields.client_ip.as_str()
+        client_ip = fields.client_ip.as_str(),
+        https = fields.https
     )
 }
 
@@ -318,8 +325,17 @@ mod tests {
                 uri: "/bible/books?translation=slk-seb".to_string(),
                 user_agent: "Mozilla/5.0 (iPhone)".to_string(),
                 client_ip: "192.0.2.7".to_string(),
+                https: false,
             }
         );
+    }
+
+    #[test]
+    fn a_request_over_our_own_https_says_so() {
+        let mut direct = request("/ui/tablet", Some("192.0.2.7:51000"), None);
+        assert!(!request_fields(&direct).https);
+        direct.extensions_mut().insert(crate::https::DirectHttps);
+        assert!(request_fields(&direct).https);
     }
 
     #[test]
@@ -549,6 +565,7 @@ mod tests {
             span.field("client_ip"),
             Some(quoted("203.0.113.9").as_str())
         );
+        assert_eq!(span.field("https"), Some("false"));
     }
 
     #[tokio::test]

@@ -153,7 +153,6 @@ jobs:
       etc_dir: /etc/presenter
       http_port: "80"
       hardware: true
-      library_sync: true
       # #915: Access app da73d2e3 (prsnv.newlevel.media).
       # #1114: then the app of the study's own address (bibliasnv.newlevel.media).
       access_aud: e5f02695d01e3e6122dc20276b49a621c09ed2fd5ef49f8d92197e8f313206b1,654a3b935695be08d21fd061c4a346baab9ad471b8a8ff471f18ac5a3f81900d
@@ -207,8 +206,7 @@ jobs:
       deploy_ssh_key: ${{ secrets.DEPLOY_SSH_KEY }}
 
   # PRBA (#918): hosted on dev1 (tailscale) until PRBA has its own PC. Its data came from a
-  # one-time seed of SNV (scripts/ops/seed_prba_from_snv.sh); afterwards PRBA edits its own,
-  # so no SNV song file reaches it (library_sync: false).
+  # one-time seed of SNV (scripts/ops/seed_prba_from_snv.sh); afterwards PRBA edits its own.
   deploy-prba:
     name: Deploy PRBA
     # #1030: after SNV (one self-hosted runner, SNV first), but a failed SNV
@@ -231,7 +229,6 @@ jobs:
       etc_dir: /etc/presenter-prba
       http_port: "8081"
       hardware: false
-      library_sync: false
       # #915: Access app 106ddefe (prba.newlevel.media).
       access_aud: 56005920a399ec50258c51d17904d5fd59ae5c9d946621f03c93b579a1194b87
 

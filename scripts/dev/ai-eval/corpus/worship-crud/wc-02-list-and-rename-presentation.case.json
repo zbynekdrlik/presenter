@@ -3,7 +3,7 @@
   "slice": "worship-crud",
   "userMessage": "V knižnici SOYER premenuj pieseň \"WONDER\" na \"WONDER (akustická verzia)\".",
   "setup": {
-    "description": "Seeds a real library name from data/libraries/ (SOYER is an actual church-band library directory) with one real song title (WONDER.pro exists on disk) so the model must first resolve the library and presentation by name before renaming — it cannot invent a UUID.",
+    "description": "Seeds a real library name (SOYER is a church-band library) with one real song title so the model must first resolve the library and presentation by name before renaming — it cannot invent a UUID.",
     "seed": {
       "libraries": [
         {

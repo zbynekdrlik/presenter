@@ -367,18 +367,18 @@ mod tests {
 
     #[test]
     fn clean_text_drops_spurious_zero_before_caron() {
-        let sample = "Monaco;\n\nA niet v 0ňom žiadne klamstvá";
+        let sample = "Monaco;\n\nA ticho v 0ňom svieti lampa";
         let cleaned = clean_text(sample.to_string());
-        assert!(cleaned.contains("A niet v ňom"), "cleaned={cleaned}");
+        assert!(cleaned.contains("A ticho v ňom"), "cleaned={cleaned}");
         assert!(!cleaned.contains("0ň"), "cleaned={cleaned}");
     }
 
     #[test]
     fn clean_text_strips_leading_font_headers() {
-        let sample = "Monaco;\n;;;\n*;;;\n\n\nA kto to zmeniť chce musí sa znova narodiť";
+        let sample = "Monaco;\n;;;\n*;;;\n\n\nA kto chce vidieť hory musí vstať pred svitaním";
         let cleaned = clean_text(sample.to_string());
         assert_eq!(
-            cleaned, "A kto to zmeniť chce musí sa znova narodiť",
+            cleaned, "A kto chce vidieť hory musí vstať pred svitaním",
             "cleaned={cleaned}"
         );
     }

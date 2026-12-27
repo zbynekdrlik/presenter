@@ -182,6 +182,23 @@ async function connected(page: Page): Promise<void> {
   });
 }
 
+/** The version is hidden and still takes its place, which is wider for a "2" than
+ * for a "1": the pictures are taken with one and the same. */
+async function onePictureVersion(page: Page): Promise<void> {
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('[data-testid="version"]')].every((label) => label.textContent),
+  );
+  await page.evaluate(() => {
+    for (const label of document.querySelectorAll('[class*="version"], [data-testid="version"]')) {
+      const texts = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+      while (texts.nextNode()) {
+        const text = texts.currentNode;
+        text.nodeValue = (text.nodeValue ?? "").replace(/\d+\.\d+\.\d+/, "1.3.1");
+      }
+    }
+  });
+}
+
 async function picture(browser: Browser, name: string, profile: BrowserContextOptions, { url, ready, act }: Picture): Promise<void> {
   await startsIn(2);
   const page = await open(browser, profile, url);
@@ -191,6 +208,7 @@ async function picture(browser: Browser, name: string, profile: BrowserContextOp
   if (act) await act(page);
   await connected(page);
   await page.evaluate(() => document.fonts.ready);
+  await onePictureVersion(page);
   await page.addStyleTag({ content: HIDDEN });
   await expect(page).toHaveScreenshot(`${name}.png`, {
     animations: "disabled",

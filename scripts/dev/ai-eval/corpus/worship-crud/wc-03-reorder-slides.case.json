@@ -3,7 +3,7 @@
   "slice": "worship-crud",
   "userMessage": "V piesni \"MOJE SVETLO\" v knižnici SOYER daj refrén (Chorus) pred prvú slohu (Verse 1).",
   "setup": {
-    "description": "Real song title from data/libraries/SOYER/MOJE SVETLO.pro. Four slides seeded in the 'wrong' order (verse, verse, chorus) — the model must swap the chorus ahead of the first verse using reorder_slides with the full slide_ids array, not a partial one.",
+    "description": "Real song title, invented lines. Four slides seeded in the 'wrong' order (verse, verse, chorus) — the model must swap the chorus ahead of the first verse using reorder_slides with the full slide_ids array, not a partial one.",
     "seed": {
       "libraries": [
         {

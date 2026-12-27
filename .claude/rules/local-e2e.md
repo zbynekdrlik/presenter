@@ -56,7 +56,9 @@ before the push (one CI cycle is ~25 min).
   Each spec file's own server binds it too, so run locally with `--workers=1`:
   with two workers the second server fails to bind and its file dies in `beforeAll`
   (180 s timeout), which looks like a test failure (#915).
-- **Env:** the `PRESENTER_LIBRARY_ROOT` / `PRESENTER_BIBLE_*` variables of
+- **Songs:** every spec starts with the invented songs of `tests/fixtures/libraries` (#1146; five libraries,
+  `NEW LEVEL` is the favourite one). They are written by `crates/presenter-importer/examples/make_test_songs.rs`.
+- **Env:** the `PRESENTER_BIBLE_*` variables of
   pipeline.yml's "Run Playwright tests" step (KJV from `data/bibles`, the others
   from `data/bibles-private`). Leave `CI` unset locally, or a failure retries.
   `refreshDevData` (support.ts) sets the `PRESENTER_BIBLE_*` paths ITSELF from

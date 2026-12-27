@@ -15,7 +15,8 @@ paths:
 # Request log + Bible show lines (#850 O1)
 
 - **The request log is a `TraceLayer` in `build_router` (`router/request_log.rs`).** One DEBUG span
-  per request (`method`, `uri` = path + query, `user_agent`, `client_ip`) and one DEBUG
+  per request (`method`, `uri` = path + query, `user_agent`, `client_ip`, `https` = over our own
+  listener, #1011) and one DEBUG
   `tower_http::trace::on_response` line (status, latency in ms). No "started processing" line
   (`on_request(())`), no "end of stream" line (`on_eos(())` — a drained body used to add a second
   line per response).

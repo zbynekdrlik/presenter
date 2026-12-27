@@ -2,9 +2,9 @@ name: Deploy site
 
 # #918: the release deploy of ONE Presenter site, called by deploy.yml once per site (SNV, then
 # PRBA) and by release.yml for PP (#1004). The steps are the SNV deploy job as it was,
-# parameterized by the inputs below; a hardware site (SNV, PP: hardware + library_sync true) runs
-# every step. PRBA (no devices, its own data after a one-time seed from SNV) skips the hardware
-# steps and never syncs SNV's song files.
+# parameterized by the inputs below; a hardware site (SNV, PP) runs every step; PRBA (no
+# devices) skips the hardware steps. A site's songs are only in its own database: no deploy brings
+# any (#1146), and a site without its database is refused.
 on:
   workflow_call:
     inputs:
@@ -42,10 +42,6 @@ on:
         required: true
       hardware:
         description: "ADB, NDI, VA-API, the encoder gate, stage-url + sync-peer drop-ins, TURN, NDI self-heal, Companion"
-        type: boolean
-        required: true
-      library_sync:
-        description: "rsync data/libraries from git + the first-deploy ProPresenter import; false = the DB must already be seeded"
         type: boolean
         required: true
       access_aud:
@@ -348,11 +344,10 @@ jobs:
       # together with the binaries (the running service may be serving the
       # old file until then).
 
-      # #918: without the library sync there is no first-deploy import, so the data must come
-      # from the one-time seed. Never start such a site on a fresh, empty database.
-      - name: Require the seeded database
-        if: ${{ !inputs.library_sync }}
-        run: ssh deploy-target "bash -s -- ${{ env.DEPLOY_DIR }}/presenter.db" < scripts/deploy/require_seeded_db.sh
+      # #918, #1146: the site's songs and edits are in its database and nowhere else. A lost one is
+      # restored from its backup by a person; a deploy never starts a site on an empty one.
+      - name: Require the site's database
+        run: ssh deploy-target "bash -s -- ${{ env.DEPLOY_DIR }}/presenter.db" < scripts/deploy/require_site_db.sh
 
       - name: Backup database
         run: |
@@ -363,14 +358,10 @@ jobs:
           # #929: the deploy dir is not the deploy user's — write as root (the swap step hands
           # the copies to the service user); root's umask 022 keeps them readable by the admin login.
           sudo mkdir -p "$BACKUP_DIR"
-          if [ -f "$DB_PATH" ] && [ -s "$DB_PATH" ]; then
-            TIMESTAMP=$(date +%Y%m%d-%H%M%S)
-            sudo cp "$DB_PATH" "${BACKUP_DIR}/presenter-${TIMESTAMP}.db"
-            echo "Database backed up to ${BACKUP_DIR}/presenter-${TIMESTAMP}.db"
-            ls -t "$BACKUP_DIR"/presenter-*.db 2>/dev/null | tail -n +6 | xargs -r sudo rm --
-          else
-            echo "No existing database to back up"
-          fi
+          TIMESTAMP=$(date +%Y%m%d-%H%M%S)
+          sudo cp "$DB_PATH" "${BACKUP_DIR}/presenter-${TIMESTAMP}.db"
+          echo "Database backed up to ${BACKUP_DIR}/presenter-${TIMESTAMP}.db"
+          ls -t "$BACKUP_DIR"/presenter-*.db 2>/dev/null | tail -n +6 | xargs -r sudo rm --
           REMOTE_SCRIPT
 
       - name: Validate database schema
@@ -378,10 +369,6 @@ jobs:
           ssh deploy-target << 'REMOTE_SCRIPT'
           set -e
           DB_PATH="${{ env.DEPLOY_DIR }}/presenter.db"
-          if [ ! -f "$DB_PATH" ] || [ ! -s "$DB_PATH" ]; then
-            echo "No database - will be created on first start"
-            exit 0
-          fi
           echo "Validating schema compatibility with new binary (validate mode)..."
           # #771: probe the STAGED (incoming) binary, NOT the running one. The
           # new binary lives at staging.new/ until the later "Swap staged
@@ -443,35 +430,6 @@ jobs:
             sudo install -d -o ${{ env.SERVICE_USER }} -g ${{ env.SERVICE_USER }} ${{ env.DEPLOY_DIR }}/bibles
             sudo install -m 0644 -o ${{ env.SERVICE_USER }} -g ${{ env.SERVICE_USER }} ${{ env.DEPLOY_DIR }}/staging.new/bibles/* ${{ env.DEPLOY_DIR }}/bibles/
             rm -rf ${{ env.DEPLOY_DIR }}/staging.new/bibles"
-
-      - name: Sync ProPresenter libraries from git
-        if: ${{ inputs.library_sync }}
-        run: |
-          command -v rsync >/dev/null || sudo apt-get update -qq && sudo apt-get install -y -qq rsync
-          ssh deploy-target "sudo install -d -o ${{ env.SERVICE_USER }} -g ${{ env.SERVICE_USER }} ${{ env.DEPLOY_DIR }}/libraries"
-          # #929: written as root on the host, owned by the service user.
-          rsync -avz --delete --rsync-path="sudo rsync" --chown=${{ env.SERVICE_USER }}:${{ env.SERVICE_USER }} -e "ssh -i ~/.ssh/id_deploy" \
-            data/libraries/ \
-            deploy-target:${{ env.DEPLOY_DIR }}/libraries/
-
-      - name: Import ProPresenter (first deploy or schema reset)
-        if: ${{ inputs.library_sync }}
-        run: |
-          ssh deploy-target << 'REMOTE_SCRIPT'
-          set -e
-          DB_PATH="${{ env.DEPLOY_DIR }}/presenter.db"
-          if [ ! -f "$DB_PATH" ] || [ ! -s "$DB_PATH" ]; then
-            echo "Fresh database - running ProPresenter import"
-            # The STAGED tool: ${{ env.DEPLOY_DIR }}/import_propresenter is the previous
-            # release's (absent on a first deploy) until the swap step.
-            # #929: as the service user, so the new database is its own.
-            cd /
-            sudo -u ${{ env.SERVICE_USER }} env PRESENTER_DB_URL=sqlite://${{ env.DEPLOY_DIR }}/presenter.db \
-              ${{ env.DEPLOY_DIR }}/staging.new/import_propresenter --root "${{ env.DEPLOY_DIR }}/libraries"
-          else
-            echo "Existing database found - preserving presentations"
-          fi
-          REMOTE_SCRIPT
 
       - name: Deploy systemd service
         env:
