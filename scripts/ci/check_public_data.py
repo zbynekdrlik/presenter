@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""Keep licence-restricted Bible modules out of this PUBLIC repo (#859).
+"""Keep licence-restricted Bibles and the church's songs out of this PUBLIC repo.
 
 The SEB, Roháček, SEVP and Milosť modules may not be distributed publicly (the
 SEB module itself says "Nešíriť bez povolenia"; the rights of the other three
-are unclear). They live in the PRIVATE repo ``zbynekdrlik/presenter-bibles``;
-every job that needs them checks that repo out with the read-only deploy key
-(secret ``BIBLES_DEPLOY_KEY``) into ``data/bibles-private/`` (gitignored). Only
-public-domain modules stay in ``data/bibles/``. Git history is never rewritten,
-so commits before #859 still hold the four modules; this guard keeps them from
+are unclear, #859), and the songs belong to many authors (#1146). Both live in
+PRIVATE repos (``PRIVATE``); a job that needs one checks it out with its
+read-only deploy key into its gitignored folder. Git history is never
+rewritten, so older commits still hold the files; this guard keeps them from
 coming back.
 
 Invariants:
@@ -15,37 +14,39 @@ Invariants:
 1. Every tracked file under ``data/bibles/`` is on the public-domain allow-list
    (``PUBLIC_MODULES``). Anything else (a ``*.mybible.zip``, a nested copy, a
    stray file) fails: once pushed it stays in the public history for good.
-2. Nothing under ``data/bibles-private/`` is tracked. The path is gitignored;
-   a ``git add -f`` would publish the modules.
-3. Nothing public is built from the private modules. A job that publishes a
+   A song file (``*.pro``) is tracked only among the invented ones of the tests
+   (``INVENTED_SONGS``).
+2. Nothing under a private folder is tracked. The paths are gitignored; a
+   ``git add -f`` would publish the files.
+3. Nothing public is built from the private files. A job that publishes a
    GitHub Release asset (``softprops/action-gh-release``, ``gh release
-   create|upload``) never checks out the private repo and never names
-   ``data/bibles-private`` (the release tarball is a public download), and no
-   ``actions/upload-artifact`` step uploads a path under it (the artifacts of a
+   create|upload``) never checks out a private repo and never names a private
+   folder (the release tarball is a public download), and no
+   ``actions/upload-artifact`` step uploads a path under one (the artifacts of a
    public repo can be downloaded by any GitHub user).
-4. A job that needs the private modules checks the private repo out in an
-   EARLIER step, into ``path: data/bibles-private`` with
-   ``persist-credentials: false`` (the deploy key must not stay in the
-   checkout's git config on the shared self-hosted runner). A job needs them
-   when a step names ``data/bibles-private``, runs the Playwright suite
+4. A job that needs private files checks their repo out in an EARLIER step,
+   into its folder with ``persist-credentials: false`` (the deploy key must not
+   stay in the checkout's git config on the shared self-hosted runner). A job
+   needs the Bibles when a step names ``data/bibles-private``, runs the Playwright suite
    (``playwright test``, ``npm test`` / ``npm run test:playwright*``,
    ``tests/e2e``, ``refresh-dev-data.sh``: ``tests/e2e/support.ts`` reads
    ``data/bibles-private``), or runs ``ingest_bibles`` with a repo-relative
    ``PRESENTER_BIBLE_*`` path. A forgotten checkout fails here instead of as a
    confusing "failed to read bible archive" deep inside an E2E run.
-5. Every private checkout is PINNED: ``ref:`` is a full 40-hex commit of the
-   private repo, and every checkout in every workflow carries the SAME one.
+5. Every checkout of the Bibles is PINNED: ``ref:`` is a full 40-hex commit of
+   the private repo, and every checkout in every workflow carries the SAME one.
    Without a pin, any push to the private repo would reach SNV on the next
    deploy, and redeploying an old release would ship today's modules. Updating
    a module = push to the private repo, then bump the pin in every workflow in
-   one reviewed commit here.
+   one reviewed commit here. The songs are not pinned: only a person starts
+   their import, and wants what was pushed last.
 6. ``PRESENTER_BIBLE_SEB/ROHACEK/SEVP/MILOST`` never point at the old public
    path ``data/bibles/<module>`` (step / job / workflow ``env`` or a
    ``VAR=value`` in a ``run`` script).
 
 Workflows are every ``.github/workflows/*.yml`` and ``*.yaml``.
 
-Usage: check_public_bibles.py [--root DIR]   (default: the current directory)
+Usage: check_public_data.py [--root DIR]   (default: the current directory)
 Exit 0 when clean, 1 on any violation (each printed as a GitHub ::error::).
 """
 
@@ -63,11 +64,11 @@ from typing import Any
 import yaml
 
 PUBLIC_DIR = "data/bibles"
-PRIVATE_DIR = "data/bibles-private"
-PRIVATE_REPO = "zbynekdrlik/presenter-bibles"
 # Public-domain modules that may stay in the public repo, relative to PUBLIC_DIR.
 PUBLIC_MODULES = frozenset({"kjv.usfm.zip"})
-PRIVATE_MARK = "bibles-private"
+# The song files of the tests, every word made up: the generated libraries and
+# one empty song that ProPresenter itself wrote.
+INVENTED_SONGS = ("tests/fixtures/libraries/", "tests/e2e/fixtures/test-import.pro")
 PRIVATE_VARS = (
     "PRESENTER_BIBLE_SEB",
     "PRESENTER_BIBLE_ROHACEK",
@@ -94,6 +95,25 @@ WORKFLOW_GLOBS = ("*.yml", "*.yaml")
 
 
 @dataclass(frozen=True)
+class Private:
+    """A private repo and the gitignored folder every reader expects it in."""
+
+    repo: str
+    folder: str
+    pinned: bool
+    checkout: str
+
+    @property
+    def mark(self) -> str:
+        return self.folder.rsplit("/", 1)[-1]
+
+
+BIBLES = Private("zbynekdrlik/presenter-bibles", "data/bibles-private", True, "Check out the private Bible modules (#859)")
+SONGS = Private("zbynekdrlik/presenter-songs", "data/songs-private", False, "Check out the church's songs (#1146)")
+PRIVATE = (BIBLES, SONGS)
+
+
+@dataclass(frozen=True)
 class Violation:
     file: str
     message: str
@@ -104,7 +124,7 @@ class Violation:
 
 @dataclass(frozen=True)
 class Checkout:
-    """One private-repo checkout step, for the cross-workflow pin check."""
+    """One checkout of the Bibles, for the cross-workflow pin check."""
 
     workflow: str
     job: str
@@ -132,23 +152,32 @@ def public_dir_violations(paths: list[str]) -> list[Violation]:
             continue
         if path[len(prefix):] in PUBLIC_MODULES:
             continue
-        violations.append(Violation(path, f"only public-domain Bible modules may be in this public repo ({', '.join(sorted(PUBLIC_MODULES))}); this file belongs in the private repo {PRIVATE_REPO} (checked out to {PRIVATE_DIR}/), or on the allow-list in scripts/ci/check_public_bibles.py if it is public domain (#859)"))
+        violations.append(Violation(path, f"only public-domain Bible modules may be in this public repo ({', '.join(sorted(PUBLIC_MODULES))}); this file belongs in the private repo {BIBLES.repo} (checked out to {BIBLES.folder}/), or on the allow-list in scripts/ci/check_public_data.py if it is public domain (#859)"))
     return violations
 
 
-def private_dir_violations(paths: list[str]) -> list[Violation]:
-    """Invariant 2: nothing under data/bibles-private/ is tracked."""
-    prefix = PRIVATE_DIR + "/"
+def song_violations(paths: list[str]) -> list[Violation]:
+    """Invariant 1 for the songs: a tracked `.pro` file is an invented one."""
     return [
-        Violation(path, f"{PRIVATE_DIR}/ is the gitignored checkout of the private repo {PRIVATE_REPO}; a tracked file there publishes a licence-restricted module (#859)")
+        Violation(path, f"a song file may not be in this public repo; the church's songs belong in the private repo {SONGS.repo}, and the tests' invented ones are written by crates/presenter-importer/examples/make_test_songs.rs (#1146)")
         for path in paths
-        if path.startswith(prefix)
+        if path.lower().endswith(".pro") and not path.startswith(INVENTED_SONGS)
+    ]
+
+
+def private_dir_violations(paths: list[str]) -> list[Violation]:
+    """Invariant 2: nothing under a private folder is tracked."""
+    return [
+        Violation(path, f"{private.folder}/ is the gitignored checkout of the private repo {private.repo}; a tracked file there publishes it")
+        for path in paths
+        for private in PRIVATE
+        if path.startswith(private.folder + "/")
     ]
 
 
 def _script(step: dict[str, Any]) -> str:
     """The step's `run` script without shell comment lines (a comment may
-    explain the private modules without touching them); backslash
+    explain the private files without touching them); backslash
     continuations are joined so one command is one line."""
     lines = re.sub(r"\\\n", " ", str(step.get("run", ""))).splitlines()
     return "\n".join(line for line in lines if not line.lstrip().startswith("#"))
@@ -175,13 +204,17 @@ def _with(step: dict[str, Any]) -> dict[str, Any]:
     return _mapping(step.get("with"))
 
 
-def _is_private_checkout(step: dict[str, Any]) -> bool:
-    return _uses(step, "actions/checkout") and str(_with(step).get("repository", "")) == PRIVATE_REPO
+def _private_checkout(step: dict[str, Any]) -> Private | None:
+    """The private repo this step checks out, or None."""
+    if not _uses(step, "actions/checkout"):
+        return None
+    repository = str(_with(step).get("repository", ""))
+    return next((private for private in PRIVATE if private.repo == repository), None)
 
 
-def _mentions_private(step: dict[str, Any]) -> bool:
+def _mentioned(step: dict[str, Any]) -> list[Private]:
     text = "\n".join((_script(step), _text(step.get("env")), _text(_with(step))))
-    return PRIVATE_MARK in text
+    return [private for private in PRIVATE if private.mark in text]
 
 
 def _bible_assignments(step: dict[str, Any]) -> list[tuple[str, str]]:
@@ -192,16 +225,17 @@ def _bible_assignments(step: dict[str, Any]) -> list[tuple[str, str]]:
     return pairs
 
 
-def _needs_private(step: dict[str, Any]) -> str | None:
-    """Why this step needs the private modules, or None (invariant 4)."""
-    if _mentions_private(step):
-        return f"reads {PRIVATE_DIR}/"
+def _needs_private(step: dict[str, Any]) -> list[tuple[Private, str]]:
+    """The private repos this step needs, each with the reason (invariant 4)."""
+    needs = [(private, f"reads {private.folder}/") for private in _mentioned(step)]
+    if any(private is BIBLES for private, _ in needs):
+        return needs
     script = _script(step)
     if PLAYWRIGHT_RE.search(script):
-        return f"runs the Playwright suite (tests/e2e/support.ts reads {PRIVATE_DIR}/)"
-    if INGEST_RE.search(script) and any(PUBLIC_DIR in value for _, value in _bible_assignments(step)):
-        return "runs ingest_bibles with a repo-relative PRESENTER_BIBLE_* path"
-    return None
+        needs.append((BIBLES, f"runs the Playwright suite (tests/e2e/support.ts reads {BIBLES.folder}/)"))
+    elif INGEST_RE.search(script) and any(PUBLIC_DIR in value for _, value in _bible_assignments(step)):
+        needs.append((BIBLES, "runs ingest_bibles with a repo-relative PRESENTER_BIBLE_* path"))
+    return needs
 
 
 def _publishes_release(step: dict[str, Any]) -> bool:
@@ -219,7 +253,7 @@ def _old_public_path(name: str, value: str) -> bool:
 def env_path_violations(workflow: str, where: str, env: Any) -> list[Violation]:
     """Invariant 6 for one `env` mapping (workflow or job level)."""
     return [
-        Violation(workflow, f"{where}: {name} points at the old public path {PUBLIC_DIR}/; the module lives in {PRIVATE_DIR}/ since #859")
+        Violation(workflow, f"{where}: {name} points at the old public path {PUBLIC_DIR}/; the module lives in {BIBLES.folder}/ since #859")
         for name, value in _mapping(env).items()
         if _old_public_path(str(name), str(value))
     ]
@@ -228,7 +262,7 @@ def env_path_violations(workflow: str, where: str, env: Any) -> list[Violation]:
 def _pin_violation(workflow: str, job: str, name: str, ref: str) -> Violation | None:
     if PIN_RE.match(ref):
         return None
-    return Violation(workflow, f"[{job}] {name}: pin the private modules with `ref: <40-hex commit of {PRIVATE_REPO}>` (got {ref or 'no ref'}); an unpinned checkout ships whatever was pushed last, to prod too (#859)")
+    return Violation(workflow, f"[{job}] {name}: pin the private modules with `ref: <40-hex commit of {BIBLES.repo}>` (got {ref or 'no ref'}); an unpinned checkout ships whatever was pushed last, to prod too (#859)")
 
 
 def check_job(workflow: str, job: str, spec: dict[str, Any]) -> list[Violation]:
@@ -238,46 +272,51 @@ def check_job(workflow: str, job: str, spec: dict[str, Any]) -> list[Violation]:
 
     if any(_publishes_release(step) for step in steps):
         for index, step in enumerate(steps):
-            if _is_private_checkout(step) or _mentions_private(step):
-                violations.append(Violation(workflow, f"[{job}] {_step_name(step, index)}: this job publishes a GitHub Release asset (a public download) and must never check out {PRIVATE_REPO} or read {PRIVATE_DIR}/ (#859)"))
+            checked_out = _private_checkout(step)
+            for private in [checked_out] if checked_out else _mentioned(step):
+                violations.append(Violation(workflow, f"[{job}] {_step_name(step, index)}: this job publishes a GitHub Release asset (a public download) and must never check out {private.repo} or read {private.folder}/"))
     for index, step in enumerate(steps):
-        if _uses(step, "actions/upload-artifact") and PRIVATE_MARK in _text(_with(step).get("path")):
-            violations.append(Violation(workflow, f"[{job}] {_step_name(step, index)}: uploads {PRIVATE_DIR}/ as a workflow artifact, which any GitHub user can download from a public repo (#859)"))
+        if not _uses(step, "actions/upload-artifact"):
+            continue
+        for private in PRIVATE:
+            if private.mark in _text(_with(step).get("path")):
+                violations.append(Violation(workflow, f"[{job}] {_step_name(step, index)}: uploads {private.folder}/ as a workflow artifact, which any GitHub user can download from a public repo"))
 
-    checkout_at: int | None = None
+    checked_out_before: set[str] = set()
     for index, step in enumerate(steps):
         name = _step_name(step, index)
         for variable, value in _bible_assignments(step):
             if _old_public_path(variable, value):
-                violations.append(Violation(workflow, f"[{job}] {name}: {variable} points at the old public path {PUBLIC_DIR}/; the module lives in {PRIVATE_DIR}/ since #859"))
-        if _is_private_checkout(step):
+                violations.append(Violation(workflow, f"[{job}] {name}: {variable} points at the old public path {PUBLIC_DIR}/; the module lives in {BIBLES.folder}/ since #859"))
+        private = _private_checkout(step)
+        if private is not None:
             options = _with(step)
-            if str(options.get("path", "")).rstrip("/") != PRIVATE_DIR:
-                violations.append(Violation(workflow, f"[{job}] {name}: check {PRIVATE_REPO} out into `path: {PRIVATE_DIR}` (the gitignored path every consumer reads, #859)"))
+            if str(options.get("path", "")).rstrip("/") != private.folder:
+                violations.append(Violation(workflow, f"[{job}] {name}: check {private.repo} out into `path: {private.folder}` (the gitignored path every consumer reads)"))
             if options.get("persist-credentials") is not False:
-                violations.append(Violation(workflow, f"[{job}] {name}: set `persist-credentials: false` so the deploy key does not stay in the checkout's git config on the shared runner (#859)"))
-            pin = _pin_violation(workflow, job, name, str(options.get("ref") or ""))
+                violations.append(Violation(workflow, f"[{job}] {name}: set `persist-credentials: false` so the deploy key does not stay in the checkout's git config on the shared runner"))
+            pin = _pin_violation(workflow, job, name, str(options.get("ref") or "")) if private.pinned else None
             if pin is not None:
                 violations.append(pin)
-            if checkout_at is None:
-                checkout_at = index
+            checked_out_before.add(private.repo)
             continue
-        reason = _needs_private(step)
-        if reason is not None and checkout_at is None:
-            violations.append(Violation(workflow, f"[{job}] {name}: {reason} but no earlier step checks out {PRIVATE_REPO} into it (add the 'Check out the private Bible modules (#859)' step after the main checkout)"))
-    if PRIVATE_MARK in _text(spec.get("env")) and checkout_at is None:
-        violations.append(Violation(workflow, f"[{job}]: its env reads {PRIVATE_DIR}/ but no step checks out {PRIVATE_REPO} (#859)"))
+        for needed, reason in _needs_private(step):
+            if needed.repo not in checked_out_before:
+                violations.append(Violation(workflow, f"[{job}] {name}: {reason} but no earlier step checks out {needed.repo} into it (add the '{needed.checkout}' step after the main checkout)"))
+    for private in PRIVATE:
+        if private.mark in _text(spec.get("env")) and private.repo not in checked_out_before:
+            violations.append(Violation(workflow, f"[{job}]: its env reads {private.folder}/ but no step checks out {private.repo}"))
     return violations
 
 
 def private_checkouts(workflow: str, document: Any) -> list[Checkout]:
-    """Every private-repo checkout step of a workflow, with its `ref`."""
+    """Every checkout of the Bibles in a workflow, with its `ref`."""
     found: list[Checkout] = []
     if not isinstance(document, dict):
         return found
     for job, spec in _mapping(document.get("jobs")).items():
         for index, step in enumerate(_mapping(spec).get("steps") or []):
-            if isinstance(step, dict) and _is_private_checkout(step):
+            if isinstance(step, dict) and _private_checkout(step) is BIBLES:
                 found.append(Checkout(workflow, str(job), _step_name(step, index), str(_with(step).get("ref") or "")))
     return found
 
@@ -288,7 +327,7 @@ def pin_consistency_violations(checkouts: list[Checkout]) -> list[Violation]:
     if len(pins) <= 1:
         return []
     return [
-        Violation(checkout.workflow, f"[{checkout.job}] {checkout.step}: pins {PRIVATE_REPO} at {checkout.ref}, but the workflows use {len(pins)} different pins ({', '.join(pins)}); bump every checkout to the same commit in one commit (#859)")
+        Violation(checkout.workflow, f"[{checkout.job}] {checkout.step}: pins {BIBLES.repo} at {checkout.ref}, but the workflows use {len(pins)} different pins ({', '.join(pins)}); bump every checkout to the same commit in one commit (#859)")
         for checkout in checkouts
         if PIN_RE.match(checkout.ref)
     ]
@@ -313,7 +352,9 @@ def workflow_paths(root: str) -> list[str]:
 
 def check_repository(root: str) -> list[Violation]:
     violations = public_dir_violations(tracked_files(root, PUBLIC_DIR))
-    violations.extend(private_dir_violations(tracked_files(root, PRIVATE_DIR)))
+    violations.extend(song_violations(tracked_files(root, ":(icase)*.pro")))
+    for private in PRIVATE:
+        violations.extend(private_dir_violations(tracked_files(root, private.folder)))
     checkouts: list[Checkout] = []
     for path in workflow_paths(root):
         with open(path, encoding="utf-8") as handle:
@@ -333,9 +374,9 @@ def main(argv: list[str]) -> int:
     for violation in violations:
         print(violation.render())
     if violations:
-        print(f"{len(violations)} public-Bible-module violation(s) (#859)", file=sys.stderr)
+        print(f"{len(violations)} violation(s): files that may not be public", file=sys.stderr)
         return 1
-    print(f"public Bible modules OK: {PUBLIC_DIR}/ holds only {', '.join(sorted(PUBLIC_MODULES))}; {PRIVATE_DIR}/ untracked, pinned and never published")
+    print(f"public data OK: {PUBLIC_DIR}/ holds only {', '.join(sorted(PUBLIC_MODULES))}, no church song is tracked, and nothing private is published")
     return 0
 
 

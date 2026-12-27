@@ -463,19 +463,13 @@ jobs:
           python3 -m unittest discover -s scripts/ci -p 'test_check_deploy_workflows.py' -v
           python3 scripts/ci/check_deploy_workflows.py
 
-      # #859: the SEB / Roháček / SEVP / Milosť modules may not be distributed
-      # publicly; they live in the private repo zbynekdrlik/presenter-bibles,
-      # checked out into the gitignored data/bibles-private/. The checker fails
-      # when anything but a public-domain module (kjv.usfm.zip) is tracked under
-      # data/bibles/, when data/bibles-private/ is tracked, when a release-asset
-      # job or an artifact upload touches the private modules, when a job needs
-      # them (reads the dir, runs Playwright / ingest_bibles) without checking the
-      # private repo out first, or when the checkouts are not all pinned to one SHA.
-      - name: Check public Bible modules (#859)
+      # This repository is public: the licensed Bibles (#859) and the church's
+      # songs (#1146) live in private ones. The script says what it refuses.
+      - name: Check that nothing private is public (#859, #1146)
         run: |
           set -euo pipefail
-          python3 -m unittest discover -s scripts/ci -p 'test_check_public_bibles.py' -v
-          python3 scripts/ci/check_public_bibles.py
+          python3 -m unittest discover -s scripts/ci -p 'test_check_public_data.py' -v
+          python3 scripts/ci/check_public_data.py
 
       # The committed study data matches sources.json, offline (#851 D3a).
       - name: Check study sources (#851)

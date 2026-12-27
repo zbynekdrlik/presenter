@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Self-tests for check_public_bibles.py (#859).
+"""Self-tests for check_public_data.py (#859, #1146).
 
-Run: python3 -m unittest discover -s scripts/ci -p 'test_check_public_bibles.py' -v
+Run: python3 -m unittest discover -s scripts/ci -p 'test_check_public_data.py' -v
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import yaml
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-import check_public_bibles as cpb  # noqa: E402
+import check_public_data as cpb  # noqa: E402
 
 REPO_ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 
@@ -33,6 +33,21 @@ PRIVATE_CHECKOUT = """
           ssh-key: ${{ secrets.BIBLES_DEPLOY_KEY }}
           path: data/bibles-private
           persist-credentials: false
+"""
+
+SONGS_CHECKOUT = """
+      - name: Check out the church's songs (#1146)
+        uses: actions/checkout@v4
+        with:
+          repository: zbynekdrlik/presenter-songs
+          ssh-key: ${{ secrets.SONGS_DEPLOY_KEY }}
+          path: data/songs-private
+          persist-credentials: false
+"""
+
+READS_SONGS = """
+      - name: Copy the songs to the site
+        run: rsync -a data/songs-private/ deploy-target:/opt/presenter/libraries/
 """
 
 READS_PRIVATE = """
@@ -62,7 +77,7 @@ def _violations(steps: str) -> list[cpb.Violation]:
 
 class PublicDirTest(unittest.TestCase):
     def test_only_the_public_domain_kjv_passes(self) -> None:
-        self.assertEqual(cpb.public_dir_violations(["data/bibles/kjv.usfm.zip", "data/libraries/x.pro"]), [])
+        self.assertEqual(cpb.public_dir_violations(["data/bibles/kjv.usfm.zip"]), [])
 
     def test_a_restricted_module_is_flagged(self) -> None:
         for module in ("seb.bbl.mybible.zip", "rohacek.bbl.mybible.zip", "sevp.obohu.mybible.zip", "milost.bbl.mybible.zip"):
@@ -89,6 +104,43 @@ class PrivateDirTest(unittest.TestCase):
 
     def test_nothing_tracked_passes(self) -> None:
         self.assertEqual(cpb.private_dir_violations([]), [])
+
+
+class SongFilesTest(unittest.TestCase):
+    """#1146: the church's songs are in a private repo, the tests have invented ones."""
+
+    def test_a_song_file_is_flagged_wherever_it_lies(self) -> None:
+        for path in ("data/libraries/TYMY/001 Song.pro", "docs/Song.PRO", "tests/e2e/fixtures/other.pro"):
+            with self.subTest(path=path):
+                found = cpb.song_violations([path])
+                self.assertEqual([v.file for v in found], [path])
+                self.assertIn("zbynekdrlik/presenter-songs", found[0].message)
+
+    def test_the_invented_songs_of_the_tests_pass(self) -> None:
+        paths = ["tests/fixtures/libraries/NEW LEVEL/001 Song.pro", "tests/e2e/fixtures/test-import.pro", "crates/x/src/lib.rs"]
+        self.assertEqual(cpb.song_violations(paths), [])
+
+    def test_a_tracked_private_song_is_flagged(self) -> None:
+        self.assertEqual(len(cpb.private_dir_violations(["data/songs-private/TYMY/001 Song.pro"])), 1)
+
+    def test_the_songs_are_read_after_their_own_checkout(self) -> None:
+        self.assertEqual(_violations(SONGS_CHECKOUT + READS_SONGS), [])
+        self.assertEqual(len(_violations(READS_SONGS)), 1)
+        self.assertEqual(len(_violations(PRIVATE_CHECKOUT + READS_SONGS)), 1)
+
+    def test_the_songs_keep_no_key_and_land_in_their_folder(self) -> None:
+        self.assertEqual(len(_violations(SONGS_CHECKOUT.replace("          persist-credentials: false\n", ""))), 1)
+        self.assertEqual(len(_violations(SONGS_CHECKOUT.replace("path: data/songs-private", "path: data/songs"))), 1)
+
+    def test_a_public_release_or_artifact_never_carries_songs(self) -> None:
+        self.assertEqual(len(_violations(SONGS_CHECKOUT + READS_SONGS + RELEASE_UPLOAD)), 2)
+        upload = """
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          path: data/songs-private/
+"""
+        self.assertEqual(len(_violations(SONGS_CHECKOUT + upload)), 1)
 
 
 class TrackedFilesTest(unittest.TestCase):
@@ -288,7 +340,7 @@ class NeedsPrivateTest(unittest.TestCase):
             "npm test",
             "npx playwright test tests/e2e/wasm-bible.spec.ts",
             "node tests/e2e/global-setup.js",
-            "./scripts/dev/refresh-dev-data.sh data/libraries",
+            "./scripts/dev/refresh-dev-data.sh tests/fixtures/libraries",
         ):
             with self.subTest(command=command):
                 found = _violations(self._step(command))
