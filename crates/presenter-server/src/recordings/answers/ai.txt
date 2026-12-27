@@ -1,0 +1,95 @@
+== GET /ai/settings
+< 200
+{
+  "apiKeySet": false,
+  "apiUrl": "https://openrouter.ai/api/v1",
+  "model": "google/gemini-3.8-flash",
+  "systemPromptExtra": null
+}
+
+== PUT /ai/settings
+{"apiKey":"a key","apiUrl":"http://127.0.0.1:9/v1","model":"a model","systemPromptExtra":"Be brief."}
+< 204
+
+== GET /ai/settings
+< 200
+{
+  "apiKeySet": true,
+  "apiUrl": "http://127.0.0.1:9/v1",
+  "model": "a model",
+  "systemPromptExtra": "Be brief."
+}
+
+== PUT /ai/settings
+{"apiKey":""}
+< 204
+
+== PUT /ai/settings
+{"model":7}
+< 422
+"Failed to deserialize the JSON body into the target type: model: invalid type: integer `7`, expected a string at line 1 column 10"
+
+== GET /ai/settings
+< 200
+{
+  "apiKeySet": false,
+  "apiUrl": "http://127.0.0.1:9/v1",
+  "model": "a model",
+  "systemPromptExtra": "Be brief."
+}
+
+== GET /ai/status
+< 200
+{
+  "connected": false,
+  "error": "AI backend unreachable: failed to reach AI API: error sending request for url (http://127.0.0.1:9/v1/models): client error (Connect): tcp connect error: Connection refused (os error 111)",
+  "modelValid": true
+}
+
+== GET /ai/conversation?conversationId=a-conversation
+< 200
+{"messages":[]}
+
+== GET /ai/conversation?conversationId=x
+< 422
+{"message":"conversationId is required: 8-64 characters of A-Z, a-z, 0-9, '-' or '_'"}
+
+== GET /ai/conversation
+< 422
+{"message":"conversationId is required: 8-64 characters of A-Z, a-z, 0-9, '-' or '_'"}
+
+== POST /ai/clear
+{"conversationId":"a-conversation"}
+< 204
+
+== POST /ai/clear
+{}
+< 422
+{"message":"conversationId is required: 8-64 characters of A-Z, a-z, 0-9, '-' or '_'"}
+
+== POST /ai/clear
+< 422
+{"message":"conversationId is required: 8-64 characters of A-Z, a-z, 0-9, '-' or '_'"}
+
+== POST /ai/chat
+{"message":" "}
+< 400
+{"message":"message cannot be empty"}
+
+== POST /ai/chat
+{"message":"Hello"}
+< 422
+{"message":"conversationId is required: 8-64 characters of A-Z, a-z, 0-9, '-' or '_'"}
+
+== POST /ai/chat
+{}
+< 422
+"Failed to deserialize the JSON body into the target type: missing field `message` at line 1 column 2"
+
+== GET /ai/spend
+< 200
+{"development":null,"here":{"keyMonthUsd":null,"rows":[],"site":null},"other":null}
+
+== GET /ai/spend?own=1
+< 200
+{"keyMonthUsd":null,"rows":[],"site":null}

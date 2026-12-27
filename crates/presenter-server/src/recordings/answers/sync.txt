@@ -1,0 +1,151 @@
+== DELETE /presentations/<001 Amazing Grace>
+< 204
+
+== GET /sync/libraries/manifest
+< 200
+[
+  {"deletedAt":null,"name":"Hymns","syncId":"<id 1>","updatedAt":"<time>"},
+  {"deletedAt":null,"name":"Choir","syncId":"<id 2>","updatedAt":"<time>"}
+]
+
+== GET /sync/manifest
+< 200
+[
+  {
+    "deletedAt": "<time>",
+    "libraryName": "Hymns",
+    "librarySyncId": "<id 1>",
+    "name": "001 Amazing Grace",
+    "syncId": "<id 3>",
+    "updatedAt": "<time>"
+  },
+  {
+    "deletedAt": null,
+    "libraryName": "Hymns",
+    "librarySyncId": "<id 1>",
+    "name": "002 Silent Night",
+    "syncId": "<id 4>",
+    "updatedAt": "<time>"
+  },
+  {
+    "deletedAt": null,
+    "libraryName": "Choir",
+    "librarySyncId": "<id 2>",
+    "name": "Joy",
+    "syncId": "<id 5>",
+    "updatedAt": "<time>"
+  }
+]
+
+== GET /sync/presentations/<id 3>
+< 200
+{
+  "deletedAt": "<time>",
+  "libraryName": "Hymns",
+  "librarySyncId": "<id 1>",
+  "name": "001 Amazing Grace",
+  "slides": [
+    {
+      "content": {
+        "group": {"name":"Verse 1"},
+        "main": {"value":"Amazing grace"},
+        "stage": {"value":""},
+        "translation": {"value":"Úžasná milosť"}
+      },
+      "id": "<001 Amazing Grace, slide 1>",
+      "order": 0
+    },
+    {
+      "content": {
+        "group": {"name":"Verse 1"},
+        "main": {"value":"How sweet\nthe sound"},
+        "stage": {"value":""},
+        "translation": {"value":"Aký sladký zvuk"}
+      },
+      "id": "<001 Amazing Grace, slide 2>",
+      "order": 1
+    },
+    {
+      "content": {
+        "group": {"name":"Verse 2"},
+        "main": {"value":"I once was lost"},
+        "stage": {"value":""},
+        "translation": {"value":"Bol som stratený"}
+      },
+      "id": "<001 Amazing Grace, slide 3>",
+      "order": 2
+    }
+  ],
+  "syncId": "<id 3>",
+  "updatedAt": "<time>"
+}
+
+== GET /sync/presentations/<id 4>
+< 200
+{
+  "deletedAt": null,
+  "libraryName": "Hymns",
+  "librarySyncId": "<id 1>",
+  "name": "002 Silent Night",
+  "slides": [
+    {
+      "content": {
+        "group": {"name":"Verse"},
+        "main": {"value":"Silent night"},
+        "stage": {"value":""},
+        "translation": {"value":""}
+      },
+      "id": "<002 Silent Night, slide 1>",
+      "order": 0
+    },
+    {
+      "content": {
+        "group": {"name":"Chorus"},
+        "main": {"value":"Holy night"},
+        "stage": {"value":"Holy night (twice)"},
+        "translation": {"value":""}
+      },
+      "id": "<002 Silent Night, slide 2>",
+      "order": 1
+    }
+  ],
+  "syncId": "<id 4>",
+  "updatedAt": "<time>"
+}
+
+== GET /sync/presentations/<id 5>
+< 200
+{
+  "deletedAt": null,
+  "libraryName": "Choir",
+  "librarySyncId": "<id 2>",
+  "name": "Joy",
+  "slides": [
+    {
+      "content": {"main":{"value":"Joy to the world"},"stage":{"value":""},"translation":{"value":""}},
+      "id": "<Joy, slide 1>",
+      "order": 0
+    }
+  ],
+  "syncId": "<id 5>",
+  "updatedAt": "<time>"
+}
+
+== GET /sync/presentations/<id 6>
+< 404
+{"message":"sync presentation <id 6> not found"}
+
+== GET /integrations/sync/status
+< 200
+{
+  "appliedLastCycle": 0,
+  "enabled": false,
+  "lastCycleErrors": 0,
+  "lastError": null,
+  "lastRun": null,
+  "lastSuccess": null,
+  "peerHealthy": false,
+  "peerUrl": null,
+  "peerVersion": null,
+  "pulledLastCycle": 0
+}

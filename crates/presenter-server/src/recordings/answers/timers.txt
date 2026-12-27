@@ -1,0 +1,157 @@
+== GET /timers/overview
+< 200
+{
+  "countdownToStart": {"secondsRemaining":"<running>","state":"idle","target":"<time>","targetLocal":"<running>"},
+  "preachTimer": {"limitSeconds":null,"secondsElapsed":"<running>","state":"idle"}
+}
+
+== POST /timers/command
+{"command":"set_countdown_target","target":"2099-12-27T09:00:00Z"}
+< 200
+{
+  "countdownToStart": {
+    "secondsRemaining": "<running>",
+    "state": "running",
+    "target": "2099-12-27T09:00:00Z",
+    "targetLocal": "<running>"
+  },
+  "preachTimer": {"limitSeconds":null,"secondsElapsed":"<running>","state":"idle"}
+}
+
+== POST /timers/command
+{"command":"adjust_countdown_target","offset_minutes":-5}
+< 200
+{
+  "countdownToStart": {
+    "secondsRemaining": "<running>",
+    "state": "running",
+    "target": "2099-12-27T08:55:00Z",
+    "targetLocal": "<running>"
+  },
+  "preachTimer": {"limitSeconds":null,"secondsElapsed":"<running>","state":"idle"}
+}
+
+== POST /timers/command
+{"command":"pause_countdown"}
+< 200
+{
+  "countdownToStart": {
+    "secondsRemaining": "<running>",
+    "state": "paused",
+    "target": "2099-12-27T08:55:00Z",
+    "targetLocal": "<running>"
+  },
+  "preachTimer": {"limitSeconds":null,"secondsElapsed":"<running>","state":"idle"}
+}
+
+== POST /timers/command
+{"command":"start_countdown"}
+< 200
+{
+  "countdownToStart": {
+    "secondsRemaining": "<running>",
+    "state": "running",
+    "target": "2099-12-27T08:55:00Z",
+    "targetLocal": "<running>"
+  },
+  "preachTimer": {"limitSeconds":null,"secondsElapsed":"<running>","state":"idle"}
+}
+
+== POST /timers/command
+{"command":"reset_countdown"}
+< 200
+{
+  "countdownToStart": {
+    "secondsRemaining": "<running>",
+    "state": "idle",
+    "target": "2099-12-27T08:55:00Z",
+    "targetLocal": "<running>"
+  },
+  "preachTimer": {"limitSeconds":null,"secondsElapsed":"<running>","state":"idle"}
+}
+
+== POST /timers/command
+{"command":"set_countdown_target_local","hours":9,"minutes":30}
+< 200
+{
+  "countdownToStart": {"secondsRemaining":"<running>","state":"running","target":"<time>","targetLocal":"<running>"},
+  "preachTimer": {"limitSeconds":null,"secondsElapsed":"<running>","state":"idle"}
+}
+
+== POST /timers/command
+{"command":"set_countdown_target_local","hours":25,"minutes":0}
+< 400
+{"message":"invalid timer command: invalid hours/minutes"}
+
+== POST /timers/command
+{"command":"set_countdown_target","target":"<time>"}
+< 400
+{"message":"cannot start countdown without a future target time"}
+
+== POST /timers/command
+{"command":"set_preach_limit","seconds":1800}
+< 200
+{
+  "countdownToStart": {"secondsRemaining":"<running>","state":"running","target":"<time>","targetLocal":"<running>"},
+  "preachTimer": {"limitSeconds":1800,"secondsElapsed":"<running>","state":"idle"}
+}
+
+== POST /timers/command
+{"command":"start_preach"}
+< 200
+{
+  "countdownToStart": {"secondsRemaining":"<running>","state":"running","target":"<time>","targetLocal":"<running>"},
+  "preachTimer": {"limitSeconds":1800,"secondsElapsed":"<running>","state":"running"}
+}
+
+== POST /timers/command
+{"command":"pause_preach"}
+< 200
+{
+  "countdownToStart": {"secondsRemaining":"<running>","state":"running","target":"<time>","targetLocal":"<running>"},
+  "preachTimer": {"limitSeconds":1800,"secondsElapsed":"<running>","state":"paused"}
+}
+
+== POST /timers/command
+{"command":"reset_preach"}
+< 200
+{
+  "countdownToStart": {"secondsRemaining":"<running>","state":"running","target":"<time>","targetLocal":"<running>"},
+  "preachTimer": {"limitSeconds":1800,"secondsElapsed":"<running>","state":"idle"}
+}
+
+== POST /timers/command
+{"command":"clear_preach_limit"}
+< 200
+{
+  "countdownToStart": {"secondsRemaining":"<running>","state":"running","target":"<time>","targetLocal":"<running>"},
+  "preachTimer": {"limitSeconds":null,"secondsElapsed":"<running>","state":"idle"}
+}
+
+== POST /timers/command
+{"command":"set_preach_limit"}
+< 500
+{"message":"missing field `seconds`"}
+
+== POST /timers/command
+{"command":"wrong"}
+< 500
+{
+  "message": "unknown variant `wrong`, expected one of `set_countdown_target`, `set_countdown_target_local`, `adjust_countdown_target`, `start_countdown`, `pause_countdown`, `reset_countdown`, `start_preach`, `pause_preach`, `reset_preach`, `set_preach_limit`, `clear_preach_limit`"
+}
+
+== POST /timers/command
+{}
+< 500
+{"message":"missing field `command`"}
+
+== POST /timers/command
+< 415
+"Expected request with `Content-Type: application/json`"
+
+== GET /timers/overview
+< 200
+{
+  "countdownToStart": {"secondsRemaining":"<running>","state":"running","target":"<time>","targetLocal":"<running>"},
+  "preachTimer": {"limitSeconds":null,"secondsElapsed":"<running>","state":"idle"}
+}
