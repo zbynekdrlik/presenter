@@ -13,10 +13,7 @@
 //! tests.
 
 use crate::ai::AiAgentError;
-use crate::router::ai::{
-    friendly_ai_error_message, parse_idle_clear_minutes, render_connectivity_error,
-    should_idle_clear, DEFAULT_IDLE_CLEAR_MINUTES,
-};
+use crate::router::ai::{friendly_ai_error_message, render_connectivity_error, should_idle_clear};
 use crate::router::asked::{bytes_of, raw, request, respond, sent, with};
 use axum::http::{Method, StatusCode};
 use std::time::{Duration, SystemTime};
@@ -111,7 +108,7 @@ async fn put_ai_settings_with_no_api_url_never_mutates_the_stored_default() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         body.get("apiUrl").and_then(|v| v.as_str()),
-        Some(crate::ai::AiSettings::default().api_url.as_str()),
+        Some(crate::ai::DEFAULT_AI_API_URL),
         "a PUT that never mentioned apiUrl must leave the stored value at \
          the literal default, not a substituted live-proxy URL: {body:?}"
     );
@@ -289,25 +286,6 @@ fn idle_clear_is_false_exactly_at_the_boundary() {
     assert!(
         !should_idle_clear(Some(last_activity), now, Duration::from_secs(1800)),
         "exactly at the idle window boundary must not yet clear"
-    );
-}
-
-#[test]
-fn idle_clear_minutes_env_override_and_default() {
-    // Pure-parser coverage, no env mutation (a mutated env var races
-    // against every other test in this binary that reads the same key —
-    // #665 review finding).
-    assert_eq!(parse_idle_clear_minutes(None), DEFAULT_IDLE_CLEAR_MINUTES);
-    assert_eq!(parse_idle_clear_minutes(Some("5")), 5);
-    // Invalid / zero values fall back to the default rather than disabling
-    // the idle-clear entirely.
-    assert_eq!(
-        parse_idle_clear_minutes(Some("0")),
-        DEFAULT_IDLE_CLEAR_MINUTES
-    );
-    assert_eq!(
-        parse_idle_clear_minutes(Some("not-a-number")),
-        DEFAULT_IDLE_CLEAR_MINUTES
     );
 }
 
@@ -545,7 +523,7 @@ async fn a_refusal_for_money_says_so_and_another_403_does_not() {
             spend: None,
         };
         let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
-        let err = crate::ai::client::call_chat_completions(&messages, None, &settings)
+        let err = crate::ai::client::call_chat_completions(&messages, None, &settings, 100)
             .await
             .expect_err("a refusal is an error");
         let said = friendly_ai_error_message(&err);

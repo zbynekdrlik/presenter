@@ -101,7 +101,7 @@ async fn get_settings_internal_returns_the_default_when_nothing_stored() {
     let settings = get_settings_internal(&state).await.unwrap();
     assert_eq!(
         settings.api_url,
-        crate::ai::AiSettings::default().api_url,
+        crate::ai::DEFAULT_AI_API_URL,
         "with nothing stored yet, api_url must be exactly the literal default"
     );
 }

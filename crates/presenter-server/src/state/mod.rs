@@ -192,6 +192,7 @@ pub struct AppState {
     broadcast_live: Arc<AtomicBool>,
     /// The AI chat's conversations, one per browser (#1076), each with its
     /// own #665 idle clear. `Arc` so every `AppState` clone shares them.
+    ai_config: Arc<crate::ai::config::AiConfig>,
     ai_conversations: Arc<crate::ai::conversations::AiConversations>,
     /// #760: per-`AppState` stale-while-revalidate cache of the `/healthz` AI
     /// verdict, so tab fan-out on the readiness probe never turns into a live
@@ -314,6 +315,7 @@ impl AppState {
             osc_bridge: OscBridge::new(&config.osc),
             ableset_bridge: AbleSetBridge::new(),
             broadcast_live: Arc::new(AtomicBool::new(false)),
+            ai_config: Arc::new(config.ai.clone()),
             ai_conversations: Arc::default(),
             ai_health_cache: Arc::new(crate::ai::health_cache::AiHealthCache::new(
                 crate::ai::health_cache::AI_HEALTH_TTL,
@@ -615,6 +617,10 @@ impl AppState {
     #[cfg(test)]
     pub(crate) async fn companion_server_running(&self) -> bool {
         self.companion.server.is_running().await
+    }
+
+    pub fn ai_config(&self) -> &crate::ai::config::AiConfig {
+        &self.ai_config
     }
 
     /// The AI chat's per-browser conversations (#1076).

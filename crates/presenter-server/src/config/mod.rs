@@ -6,6 +6,7 @@ mod env;
 pub use env::{parse_bool_flag, Env};
 
 use crate::access::AccessConfig;
+use crate::ai::config::AiConfig;
 use crate::android_stage::AndroidStageConfig;
 use crate::bible_remote::NltConfig;
 use crate::https::HttpsConfig;
@@ -53,6 +54,7 @@ pub struct ServerConfig {
     pub(crate) android_stage: AndroidStageConfig,
     pub(crate) playback: PlaybackConfig,
     pub(crate) stream_assets_dir: PathBuf,
+    pub(crate) ai: AiConfig,
 }
 
 /// A paid service's key; its `Debug` never prints it.
@@ -106,6 +108,7 @@ impl ServerConfig {
             android_stage: AndroidStageConfig::read(env),
             playback: PlaybackConfig::read(env),
             stream_assets_dir: stream_assets::dir(env, &shared),
+            ai: AiConfig::read(env),
             shared,
         })
     }

@@ -239,6 +239,7 @@ pub async fn drive_case_constrained(
         &messages,
         None,
         &settings,
+        state.ai_config().max_tokens,
         Some(constrained::bible_presentation_schema()),
         Some(serde_json::json!({ "enable_thinking": false })),
     )
