@@ -7,6 +7,7 @@ members = [
     "crates/presenter-listen",
     "crates/presenter-scripture",
     "crates/presenter-server",
+    "crates/presenter-study",
     "crates/presenter-persistence",
     "crates/presenter-migration",
     "crates/presenter-importer",

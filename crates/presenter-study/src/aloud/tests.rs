@@ -1,0 +1,555 @@
+//! #1051: the read-aloud service against a fake Soniox (wiremock): what is
+//! sent, what is paid, what is cached. Never a real Soniox call.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use serde_json::json;
+use wiremock::matchers::{body_string_contains, header, method, path};
+use wiremock::{Mock, MockServer, Request, ResponseTemplate};
+
+use presenter_api::study::audio::VerseStart;
+use presenter_kit::{ApiKey, Peer};
+
+use super::cache::Usage;
+use super::config::ANSWER_WITHIN;
+use super::mp3::silent_frames;
+use super::recordings::{chapter_key, request_parts, spoken_text};
+use super::*;
+
+const VOICE: &str = "Adrian";
+
+fn config(dir: &Path, url: &str, key: Option<ApiKey>, cap: u64) -> AloudConfig {
+    let mut voices = BTreeMap::new();
+    voices.insert(
+        "sk".to_string(),
+        vec![VOICE.to_string(), "Iris".to_string()],
+    );
+    AloudConfig {
+        key,
+        model: "tts-rt-v2".to_string(),
+        voices,
+        monthly_chars: cap,
+        cache_bytes: 1 << 30,
+        dir: dir.to_path_buf(),
+        api_url: url.to_string(),
+        peer: None,
+        answer_within: ANSWER_WITHIN,
+    }
+}
+
+fn key_credential() -> Option<ApiKey> {
+    Some(ApiKey("test-key-not-real".to_string()))
+}
+
+fn chapter(verses: &[(u16, &str)]) -> ChapterSource {
+    ChapterSource {
+        translation: "slk-seb".to_string(),
+        language: "sk".to_string(),
+        book_code: "GEN".to_string(),
+        chapter: 1,
+        verses: verses
+            .iter()
+            .map(|(verse, text)| VerseText {
+                verse: *verse,
+                text: (*text).to_string(),
+            })
+            .collect(),
+    }
+}
+
+/// A fake answer: as many silent frames as the text has characters, so each
+/// verse has its own known length (24 ms per character).
+fn answer(request: &Request) -> ResponseTemplate {
+    let body: serde_json::Value = serde_json::from_slice(&request.body).unwrap_or_default();
+    let text = body["text"].as_str().unwrap_or_default();
+    ResponseTemplate::new(200)
+        .insert_header("content-type", "audio/mpeg")
+        .set_body_bytes(silent_frames(text.chars().count()))
+}
+
+fn month() -> String {
+    chrono::Local::now().format("%Y-%m").to_string()
+}
+
+fn used(audio: &Recordings) -> u64 {
+    let text = std::fs::read_to_string(audio.cache_dir().join("usage.json")).unwrap_or_default();
+    serde_json::from_str::<Usage>(&text).map_or(0, |usage| usage.characters)
+}
+
+#[tokio::test]
+async fn a_chapter_is_read_verse_by_verse_joined_and_paid_once() {
+    let soniox = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/tts"))
+        .and(header("authorization", "Bearer test-key-not-real"))
+        .and(body_string_contains("\"audio_format\":\"mp3\""))
+        .and(body_string_contains("\"language\":\"sk\""))
+        .and(body_string_contains("\"model\":\"tts-rt-v2\""))
+        .and(body_string_contains("\"voice\":\"Adrian\""))
+        .respond_with(answer)
+        .expect(3)
+        .mount(&soniox)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let audio = Recordings::shared(config(dir.path(), &soniox.uri(), key_credential(), 1_000));
+    let source = chapter(&[(1, "abcde"), (2, "  "), (3, "abcdefghij"), (4, "ab")]);
+
+    let first = audio.chapter(source.clone(), None).await.unwrap();
+    assert!(!first.cached);
+    assert_eq!(first.timing.voice, VOICE);
+    // Verse 2 has no text: it is no request and no entry.
+    let verses: Vec<u16> = first.timing.verses.iter().map(|v| v.verse).collect();
+    assert_eq!(verses, vec![1, 3, 4]);
+    let starts: Vec<f64> = first.timing.verses.iter().map(|v| v.start).collect();
+    assert!((starts[1] - 5.0 * 0.024).abs() < 1e-9, "{starts:?}");
+    assert!((starts[2] - 15.0 * 0.024).abs() < 1e-9, "{starts:?}");
+    assert!((first.timing.duration - 17.0 * 0.024).abs() < 1e-9);
+    assert_eq!(first.timing.characters, 17);
+    assert_eq!(used(&audio), 17);
+
+    let file = audio.recording(&first.key).await.unwrap().unwrap();
+    // The joined frames behind a Xing seek header (#1051 review: VBR-safe seeking).
+    assert_eq!(&file[13..17], b"Xing");
+    assert_eq!(
+        super::mp3::audio_frames(&file).unwrap().bytes,
+        silent_frames(17)
+    );
+
+    // The second ask (another phone) comes from the cache: no request, no cost.
+    let again = audio.chapter(source, None).await.unwrap();
+    assert!(again.cached);
+    assert_eq!(again.key, first.key);
+    assert_eq!(used(&audio), 17);
+}
+
+#[tokio::test]
+async fn two_phones_at_once_pay_one_synthesis() {
+    let soniox = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(answer)
+        .expect(2)
+        .mount(&soniox)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let audio = Recordings::shared(config(dir.path(), &soniox.uri(), key_credential(), 1_000));
+    let source = chapter(&[(1, "abc"), (2, "def")]);
+    let (a, b) = tokio::join!(
+        audio.chapter(source.clone(), None),
+        audio.chapter(source, None)
+    );
+    let (a, b) = (a.unwrap(), b.unwrap());
+    assert_eq!(a.key, b.key);
+    assert!(a.cached != b.cached);
+    assert_eq!(used(&audio), 6);
+}
+
+#[tokio::test]
+async fn the_monthly_cap_refuses_before_any_request() {
+    let soniox = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(answer)
+        .expect(0)
+        .mount(&soniox)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let audio = Recordings::shared(config(dir.path(), &soniox.uri(), key_credential(), 20));
+    std::fs::write(
+        dir.path().join("usage.json"),
+        json!({"month": month(), "characters": 15}).to_string(),
+    )
+    .unwrap();
+    let refused = audio
+        .chapter(chapter(&[(1, "abcdef")]), None)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.why, Why::Spent);
+    let words = "Mesačný limit čítania nahlas je vyčerpaný (15 z 20 znakov)";
+    assert!(refused.words.starts_with(words), "{refused}");
+    // Last month's count does not hold this month back.
+    std::fs::write(
+        dir.path().join("usage.json"),
+        json!({"month": "2000-01", "characters": 15}).to_string(),
+    )
+    .unwrap();
+    assert_eq!(audio.offer().await.used_characters, 0);
+}
+
+#[tokio::test]
+async fn a_failed_verse_fails_the_chapter_but_what_soniox_billed_is_counted() {
+    let soniox = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(body_string_contains("broken"))
+        .respond_with(ResponseTemplate::new(402).set_body_json(json!({
+            "error_code": 402, "error_type": "payment_required",
+            "error_message": "Organization balance exhausted.", "request_id": "r1"
+        })))
+        .mount(&soniox)
+        .await;
+    Mock::given(method("POST"))
+        .respond_with(answer)
+        .mount(&soniox)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let audio = Recordings::shared(config(dir.path(), &soniox.uri(), key_credential(), 1_000));
+    let failed = audio
+        .chapter(chapter(&[(1, "abcd"), (2, "broken"), (3, "xy")]), None)
+        .await
+        .unwrap_err();
+    assert_eq!(failed.why, Why::Provider);
+    let message = &failed.words;
+    assert!(message.contains("HTTP 402"), "{message}");
+    assert!(
+        message.contains("Organization balance exhausted. (payment_required)"),
+        "{message}"
+    );
+    assert!(!message.contains("test-key-not-real"));
+    assert_eq!(used(&audio), 6, "verses 1 and 3 were billed");
+    let stored: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".mp3"))
+        .collect();
+    assert!(stored.is_empty(), "nothing cached from a failed chapter");
+
+    // Asked again once Soniox answers: only the missing verse is paid.
+    soniox.reset().await;
+    Mock::given(method("POST"))
+        .respond_with(answer)
+        .mount(&soniox)
+        .await;
+    let done = audio
+        .chapter(chapter(&[(1, "abcd"), (2, "broken"), (3, "xy")]), None)
+        .await
+        .unwrap();
+    assert_eq!(done.timing.verses.len(), 3);
+    assert_eq!(
+        soniox_calls(&soniox).await,
+        1,
+        "verses 1 and 3 came from their stored parts"
+    );
+    assert_eq!(used(&audio), 12);
+    let parts = std::fs::read_dir(dir.path().join("verses"))
+        .unwrap()
+        .count();
+    assert_eq!(parts, 0, "the parts go once the chapter is stored");
+}
+
+#[tokio::test]
+async fn voices_off_and_unknown_are_refused_without_a_request() {
+    let dir = tempfile::tempdir().unwrap();
+    let off = Recordings::shared(config(dir.path(), "http://127.0.0.1:9", None, 1_000));
+    assert_eq!(
+        off.chapter(chapter(&[(1, "a")]), None).await.unwrap_err(),
+        Refusal::new(Why::Off, "Čítanie nahlas nie je nastavené")
+    );
+    let status = off.offer().await;
+    assert!(!status.enabled);
+    assert_eq!(
+        status.reason.as_deref(),
+        Some("Čítanie nahlas nie je nastavené")
+    );
+    assert!(status.voices.is_empty());
+
+    let on = Recordings::shared(config(
+        dir.path(),
+        "http://127.0.0.1:9",
+        key_credential(),
+        1_000,
+    ));
+    assert_eq!(
+        on.chapter(chapter(&[(1, "a")]), Some("Puck"))
+            .await
+            .unwrap_err(),
+        Refusal::unfit("Tento hlas tu nie je")
+    );
+    let mut english = chapter(&[(1, "a")]);
+    english.language = "de".to_string();
+    assert_eq!(
+        on.chapter(english, None).await.unwrap_err(),
+        Refusal::unfit(NO_VOICE)
+    );
+    assert_eq!(
+        on.chapter(chapter(&[(1, " ")]), None).await.unwrap_err(),
+        Refusal::unfit("Kapitola nemá text na čítanie")
+    );
+    assert!(on.offer().await.enabled);
+}
+
+#[tokio::test]
+async fn another_voice_or_text_is_another_recording() {
+    let source = chapter(&[(1, "abc")]);
+    let verses = source.verses.clone();
+    let base = chapter_key(&source, "tts-rt-v2", VOICE, &verses);
+    assert_eq!(base.len(), 64);
+    assert_ne!(base, chapter_key(&source, "tts-rt-v2", "Iris", &verses));
+    let changed = chapter(&[(1, "abd")]);
+    assert_ne!(
+        base,
+        chapter_key(&changed, "tts-rt-v2", VOICE, &changed.verses)
+    );
+    assert_ne!(base, chapter_key(&source, "tts-rt-v3", VOICE, &verses));
+    assert_eq!(base, chapter_key(&source, "tts-rt-v2", VOICE, &verses));
+}
+
+#[test]
+fn a_long_verse_is_split_at_spaces() {
+    assert_eq!(request_parts("a  bb ccc", 4), vec!["a bb", "ccc"]);
+    assert_eq!(request_parts("one", 100), vec!["one"]);
+    assert!(request_parts("   ", 10).is_empty());
+}
+
+#[tokio::test]
+async fn a_rate_limit_is_asked_again() {
+    let soniox = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(
+            ResponseTemplate::new(429)
+                .insert_header("retry-after", "0")
+                .set_body_json(
+                    json!({"error_type": "rate_limit", "error_message": "Too many requests."}),
+                ),
+        )
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&soniox)
+        .await;
+    Mock::given(method("POST"))
+        .respond_with(answer)
+        .with_priority(2)
+        .mount(&soniox)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let audio = Recordings::shared(config(dir.path(), &soniox.uri(), key_credential(), 1_000));
+    let done = audio.chapter(chapter(&[(1, "abc")]), None).await.unwrap();
+    assert_eq!(done.timing.verses.len(), 1);
+    assert_eq!(soniox.received_requests().await.unwrap().len(), 2);
+}
+
+/// A fake sync peer holding `held` (or nothing): what `timing/<key>` and
+/// `file/<key>.mp3` answer.
+async fn peer_with(held: Option<(String, cache::ChapterTiming, Vec<u8>)>) -> MockServer {
+    let peer = MockServer::start().await;
+    if let Some((key, timing, bytes)) = held {
+        Mock::given(method("GET"))
+            .and(path(format!("/bible/study/audio/timing/{key}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&timing))
+            .mount(&peer)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!("/bible/study/audio/file/{key}.mp3")))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(bytes))
+            .mount(&peer)
+            .await;
+    }
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(404))
+        .with_priority(10)
+        .mount(&peer)
+        .await;
+    peer
+}
+
+async fn soniox_calls(server: &MockServer) -> usize {
+    server.received_requests().await.unwrap().len()
+}
+
+#[tokio::test]
+async fn a_chapter_the_peer_holds_is_copied_and_never_paid() {
+    // The peer synthesised it once (same text, same key).
+    let other = tempfile::tempdir().unwrap();
+    let soniox_there = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(answer)
+        .mount(&soniox_there)
+        .await;
+    let source = chapter(&[(1, "abcde"), (2, "fgh")]);
+    let there = Recordings::shared(config(
+        other.path(),
+        &soniox_there.uri(),
+        key_credential(),
+        1_000,
+    ));
+    let made = there.chapter(source.clone(), None).await.unwrap();
+    let bytes = there.recording(&made.key).await.unwrap().unwrap();
+    let peer = peer_with(Some((made.key.clone(), made.timing.clone(), bytes.clone()))).await;
+
+    let soniox = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(answer)
+        .mount(&soniox)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut here_config = config(dir.path(), &soniox.uri(), key_credential(), 1_000);
+    here_config.peer = Peer::at(&peer.uri());
+    let here = Recordings::shared(here_config);
+    let copied = here.chapter(source.clone(), None).await.unwrap();
+    assert_eq!(copied.key, made.key, "both sites name the chapter alike");
+    assert_eq!(copied.timing, made.timing);
+    assert_eq!(soniox_calls(&soniox).await, 0, "a peer hit pays nothing");
+    assert_eq!(used(&here), 0);
+    assert_eq!(here.recording(&made.key).await.unwrap().unwrap(), bytes);
+    // Played again: from this site's own cache, neither asked.
+    let peer_asks = peer.received_requests().await.unwrap().len();
+    assert!(here.chapter(source, None).await.unwrap().cached);
+    assert_eq!(soniox_calls(&soniox).await, 0);
+    assert_eq!(peer.received_requests().await.unwrap().len(), peer_asks);
+}
+
+#[tokio::test]
+async fn a_chapter_the_peer_lacks_is_synthesised_once() {
+    let peer = peer_with(None).await;
+    let soniox = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(answer)
+        .mount(&soniox)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut with_peer = config(dir.path(), &soniox.uri(), key_credential(), 1_000);
+    with_peer.peer = Peer::at(&peer.uri());
+    let audio = Recordings::shared(with_peer);
+    let source = chapter(&[(1, "abc"), (2, "def")]);
+    assert!(!audio.chapter(source.clone(), None).await.unwrap().cached);
+    assert_eq!(
+        soniox_calls(&soniox).await,
+        2,
+        "one synthesis, a request per verse"
+    );
+    assert!(audio.chapter(source, None).await.unwrap().cached);
+    assert_eq!(
+        soniox_calls(&soniox).await,
+        2,
+        "the second play pays nothing"
+    );
+}
+
+#[tokio::test]
+async fn an_unreachable_or_broken_peer_falls_back_to_synthesis() {
+    let soniox = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(answer)
+        .mount(&soniox)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut dead = config(dir.path(), &soniox.uri(), key_credential(), 1_000);
+    dead.peer = Peer::at("http://127.0.0.1:9");
+    let audio = Recordings::shared(dead);
+    audio.chapter(chapter(&[(1, "abc")]), None).await.unwrap();
+    assert_eq!(soniox_calls(&soniox).await, 1);
+
+    // A peer whose file does not last what its timing says is not trusted.
+    let source = chapter(&[(1, "xyz")]);
+    let key = chapter_key(&source, "tts-rt-v2", VOICE, &source.verses);
+    let lying = cache::ChapterTiming {
+        voice: VOICE.to_string(),
+        duration: 9.0,
+        characters: 3,
+        verses: vec![VerseStart {
+            verse: 1,
+            start: 0.0,
+        }],
+    };
+    let peer = peer_with(Some((key, lying, silent_frames(3)))).await;
+    let other = tempfile::tempdir().unwrap();
+    let mut broken = config(other.path(), &soniox.uri(), key_credential(), 1_000);
+    broken.peer = Peer::at(&peer.uri());
+    let audio = Recordings::shared(broken);
+    let made = audio.chapter(source, None).await.unwrap();
+    assert!((made.timing.duration - 3.0 * 0.024).abs() < 1e-9);
+    assert_eq!(soniox_calls(&soniox).await, 2);
+}
+
+#[tokio::test]
+async fn a_request_dropped_half_way_still_counts_and_stores_what_was_paid() {
+    let soniox = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(move |request: &Request| {
+            answer(request).set_delay(std::time::Duration::from_millis(300))
+        })
+        .mount(&soniox)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let audio = Recordings::shared(config(dir.path(), &soniox.uri(), key_credential(), 1_000));
+    let source = chapter(&[
+        (1, "ab"),
+        (2, "cd"),
+        (3, "ef"),
+        (4, "gh"),
+        (5, "ij"),
+        (6, "kl"),
+    ]);
+    // The phone locks: the request goes away while Soniox is still answering.
+    let dropped = tokio::time::timeout(
+        std::time::Duration::from_millis(100),
+        audio.chapter(source.clone(), None),
+    )
+    .await;
+    assert!(dropped.is_err(), "the request was dropped half way");
+    // The synthesis goes on by itself: counted and stored.
+    let mut tries = 0;
+    while used(&audio) == 0 && tries < 100 {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        tries += 1;
+    }
+    assert_eq!(used(&audio), 12);
+    let again = audio.chapter(source, None).await.unwrap();
+    assert!(again.cached);
+    assert_eq!(soniox_calls(&soniox).await, 6, "paid once");
+}
+
+/// #1067 owner 10.12.2026: Luke 4:17 (MIL) ends "…kde bolo napísané:" and the
+/// voice went on with ~1 s of invented speech after the colon. A verse that
+/// ends open (`:` `;` `,` a dash) is spoken as a finished sentence; the text
+/// on screen is untouched, and a chapter without such a verse keeps its key
+/// (its recording is never paid again).
+#[tokio::test]
+async fn a_verse_ending_open_is_spoken_as_a_finished_sentence() {
+    let soniox = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(answer)
+        .mount(&soniox)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let audio = Recordings::shared(config(dir.path(), &soniox.uri(), key_credential(), 1_000));
+    let source = chapter(&[
+        (1, "kde bolo napísané:"),
+        (2, "Duch Pána je na mne;"),
+        (3, "a povedal,"),
+        (4, "Poďte, už je všetko pripravené."),
+        (5, "Poďte, lebo je už všetko hotové!"),
+        (6, "„Poďte,“"),
+    ]);
+    audio.chapter(source.clone(), None).await.unwrap();
+    // Verses may be asked concurrently: compare the set, not the order.
+    let mut sent: Vec<String> = soniox
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| {
+            let body: serde_json::Value = serde_json::from_slice(&r.body).unwrap_or_default();
+            body["text"].as_str().unwrap_or_default().to_string()
+        })
+        .collect();
+    sent.sort();
+    let mut want = vec![
+        "kde bolo napísané.",
+        "Duch Pána je na mne.",
+        "a povedal.",
+        "Poďte, už je všetko pripravené.",
+        "Poďte, lebo je už všetko hotové!",
+        "„Poďte.“",
+    ];
+    want.sort();
+    assert_eq!(sent, want);
+    assert_eq!(
+        spoken_text("Poďte, už je všetko pripravené."),
+        "Poďte, už je všetko pripravené."
+    );
+    let clean = chapter(&[(1, "abc.")]);
+    let raw = clean.verses.clone();
+    assert_eq!(
+        chapter_key(&clean, "tts-rt-v2", VOICE, &raw),
+        "f576ce3e947667d759dec5823fff4b827feb3179f7f21505d264f5277738c283"
+    );
+}

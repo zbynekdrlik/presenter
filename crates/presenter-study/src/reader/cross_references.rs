@@ -1,0 +1,252 @@
+//! The passages that share a theme with a verse.
+//!
+//! They never call a remote API: a list of ten would spend ten of the NLT's 500
+//! daily requests and fail whole with it, so the NLT reads the KJV's text and
+//! says so. A verse a translation does not have comes from the KJV
+//! (`fallback_translation`): clamping it would show another verse (Joel 2:28 is
+//! 3:1 in the SEB, whose chapter 2 ends at 27). Only the KJV's own gaps
+//! (3 John 15) stay inside the chapter.
+//!
+//! The table numbers like the KJV (#1053): the verse asked and every verse
+//! listed go through the reader's `Numbering`, so SEB Joel 4:8 asks KJV Joel 3:8
+//! and KJV Joel 2:28 shows as SEB Joel 3:1. Only a verse with no exact
+//! counterpart falls back to the KJV.
+
+use presenter_api::study::reading::{CrossReference, CrossReferences, CrossReferencesAsk};
+use presenter_core::bible::{self, canonical_book_by_number, BibleBookCanonical};
+use presenter_scripture::{structure_source, Numbering, KJV};
+
+use super::structure::Structure;
+use super::Reader;
+
+const MAX_CROSS_REFERENCES: usize = 500;
+
+/// `Heb 11:1`, `Heb 11:1-3`, `Heb 11:39-12:2`, `2 Jn 1:13 - 3 Jn 1:2`.
+fn range_label(book: &str, end_book: Option<&str>, start: (u16, u16), end: (u16, u16)) -> String {
+    let (chapter, verse) = start;
+    let (chapter_end, verse_end) = end;
+    if let Some(end_book) = end_book {
+        return format!("{book} {chapter}:{verse} - {end_book} {chapter_end}:{verse_end}");
+    }
+    if start == end {
+        format!("{book} {chapter}:{verse}")
+    } else if chapter == chapter_end {
+        format!("{book} {chapter}:{verse}-{verse_end}")
+    } else {
+        format!("{book} {chapter}:{verse}-{chapter_end}:{verse_end}")
+    }
+}
+
+/// A reference placed in one translation's chapters.
+struct Placed {
+    start: (u16, u16),
+    end: (u16, u16),
+    /// What the label shows: the row's own end when the range leaves the book.
+    label_end: (u16, u16),
+    end_book: Option<u16>,
+}
+
+/// Which start verses a structure accepts.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StartVerse {
+    /// A verse past the chapter's end is another translation's place.
+    Exact,
+    /// The last resort: keep a place inside the chapter.
+    Clamped,
+}
+
+/// Keep a row's range inside the structure's chapters; the end of a range that
+/// leaves the book is the book's last verse. `None`: the structure has no such
+/// place.
+fn place_reference(
+    structure: &Structure,
+    row: &bible::CrossReference,
+    start_verse: StartVerse,
+) -> Option<Placed> {
+    let number = |value: i32| u16::try_from(value).ok();
+    let book = number(row.to_book)?;
+    let chapter = number(row.to_chapter)?;
+    let count = structure.verse_count(book, chapter)?;
+    let verse = number(row.to_verse)?;
+    if verse > count && start_verse == StartVerse::Exact {
+        return None;
+    }
+    let start = (chapter, verse.min(count));
+    let row_end = (number(row.to_chapter_end)?, number(row.to_verse_end)?);
+    let last = structure.last_place(book)?;
+    if row.to_book_end != row.to_book {
+        return Some(Placed {
+            start,
+            end: last,
+            label_end: row_end,
+            end_book: number(row.to_book_end),
+        });
+    }
+    let end = if row_end.0 > last.0 {
+        last
+    } else {
+        let count = structure.verse_count(book, row_end.0).unwrap_or(row_end.1);
+        (row_end.0, row_end.1.min(count))
+    };
+    let end = end.max(start);
+    Some(Placed {
+        start,
+        end,
+        label_end: end,
+        end_book: None,
+    })
+}
+
+/// A KJV-numbered row as the translation numbers it (#1053): KJV Joel 2:28 =
+/// SEB 3:1, KJV Ps 60:1 = SEB 60:1-3 (the title and the verse). `None` when the
+/// start has no exact counterpart (no such chapter, or a verse a join or split
+/// leaves no count to place): the caller reads the KJV then. Only the END is
+/// clamped (in the translation's numbering, so a chapter a moved boundary
+/// shifted is still the right one); with no counterpart at all it keeps the
+/// KJV's numbers, which `place_reference` keeps inside the book.
+fn renumbered(numbering: &Numbering, row: &bible::CrossReference) -> Option<bible::CrossReference> {
+    let number = |value: i32| u16::try_from(value).ok();
+    let code = |book: i32| Some(canonical_book_by_number(number(book)?)?.code);
+    let start = (number(row.to_chapter)?, number(row.to_verse)?);
+    let start = numbering.exact(code(row.to_book)?, start)?;
+    let end = (number(row.to_chapter_end)?, number(row.to_verse_end)?);
+    let end = code(row.to_book_end)
+        .and_then(|book| {
+            numbering
+                .exact(book, end)
+                .or_else(|| numbering.clamped(book, end))
+        })
+        .map_or(end, |found| {
+            (found.chapter, found.verse_end.unwrap_or(found.verse))
+        });
+    Some(bible::CrossReference {
+        to_chapter: i32::from(start.chapter),
+        to_verse: i32::from(start.verse),
+        to_chapter_end: i32::from(end.0),
+        to_verse_end: i32::from(end.1),
+        ..*row
+    })
+}
+
+impl Reader {
+    /// No such translation or book is refused; a verse without references is an
+    /// empty list.
+    pub async fn cross_references(
+        &self,
+        ask: &CrossReferencesAsk,
+    ) -> anyhow::Result<CrossReferences> {
+        let translation = ask.translation.as_str();
+        let limit = ask.limit.unwrap_or(10).clamp(1, MAX_CROSS_REFERENCES);
+        let canon = self.book(translation, &ask.book_code).await?;
+        // The table numbers like the KJV (#1053): ask with the KJV's verse.
+        let numbering = self.scripture.numbering(translation).await?;
+        let (chapter, verse) = numbering
+            .as_deref()
+            .map_or((ask.chapter, ask.verse), |numbering| {
+                numbering.kjv_place(canon.code, (ask.chapter, ask.verse))
+            });
+        let rows = self
+            .repository
+            .bible_cross_references_from(
+                i32::from(canon.number),
+                i32::from(chapter),
+                i32::from(verse),
+            )
+            .await?;
+        let total = rows.len();
+        let reader = structure_source(translation);
+        let own = Structure::new(&self.scripture.chapters(reader).await?);
+        let kjv = Structure::new(&self.scripture.chapters(KJV).await?);
+        let mut items = Vec::with_capacity(limit.min(total));
+        for row in rows.iter().take(limit) {
+            match self
+                .cross_reference(translation, reader, (&own, numbering.as_deref()), &kjv, row)
+                .await?
+            {
+                Some(item) => items.push(item),
+                None => tracing::warn!(?row, "cross-reference outside the KJV — left out"),
+            }
+        }
+        Ok(CrossReferences { total, items })
+    }
+
+    async fn cross_reference(
+        &self,
+        translation: &str,
+        reader: &str,
+        (own, numbering): (&Structure, Option<&Numbering>),
+        kjv: &Structure,
+        row: &bible::CrossReference,
+    ) -> anyhow::Result<Option<CrossReference>> {
+        let Some(book) = u16::try_from(row.to_book)
+            .ok()
+            .and_then(canonical_book_by_number)
+        else {
+            return Ok(None);
+        };
+        // The row in the reader's numbering; none = no exact counterpart there.
+        let own_row = match numbering {
+            Some(numbering) => renumbered(numbering, row),
+            None => Some(*row),
+        };
+        let own_place = own_row.and_then(|row| place_reference(own, &row, StartVerse::Exact));
+        let own_text = match &own_place {
+            Some(place) => self.range_text(reader, book, place).await?,
+            None => String::new(),
+        };
+        let (place, names, text, read_from) = match own_place {
+            Some(place) if !own_text.is_empty() => (place, own, own_text, reader),
+            _ => {
+                let Some(place) = place_reference(kjv, row, StartVerse::Clamped) else {
+                    return Ok(None);
+                };
+                let text = self.range_text(KJV, book, &place).await?;
+                (place, kjv, text, KJV)
+            }
+        };
+        let name = names.name(book.number).unwrap_or(book.english_name);
+        let end_name = place.end_book.map(|number| {
+            names
+                .name(number)
+                .or(canonical_book_by_number(number).map(|end| end.english_name))
+                .unwrap_or_default()
+        });
+        Ok(Some(CrossReference {
+            label: range_label(name, end_name, place.start, place.label_end),
+            book_code: book.code.to_string(),
+            chapter: place.start.0,
+            verse: place.start.1,
+            chapter_end: place.end.0,
+            verse_end: place.end.1,
+            votes: row.votes,
+            text,
+            fallback_translation: (read_from != translation).then(|| read_from.to_string()),
+        }))
+    }
+
+    /// The range's verses joined, across its chapters.
+    async fn range_text(
+        &self,
+        reader: &str,
+        book: BibleBookCanonical,
+        place: &Placed,
+    ) -> anyhow::Result<String> {
+        let mut parts = Vec::new();
+        for chapter in place.start.0..=place.end.0 {
+            let from = if chapter == place.start.0 {
+                place.start.1
+            } else {
+                1
+            };
+            let to = if chapter == place.end.0 {
+                place.end.1
+            } else {
+                u16::MAX
+            };
+            let at = book.verses(chapter, (from, to));
+            let passages = self.scripture.verses(reader, &at).await?;
+            parts.extend(passages.into_iter().map(|passage| passage.text));
+        }
+        Ok(parts.join(" "))
+    }
+}

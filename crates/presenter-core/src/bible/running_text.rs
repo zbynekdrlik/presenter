@@ -171,6 +171,27 @@ pub fn with_verse(text: &str, verses: (u16, u16), side: Side, added: (u16, &str)
     }
 }
 
+/// The longest text a person may write in place of the Bible's: far over the
+/// longest passage, a bound for a broken client only.
+pub const MAX_OWN_TEXT_CHARS: usize = 20_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("Text môže mať najviac {MAX_OWN_TEXT_CHARS} znakov")]
+pub struct OwnTextTooLong;
+
+/// A person's own text of a place as it is stored: Unix line ends; a blank one
+/// is `None` (the Bible's text again).
+pub fn own_text(text: Option<&str>) -> Result<Option<String>, OwnTextTooLong> {
+    let Some(text) = text else {
+        return Ok(None);
+    };
+    if text.chars().count() > MAX_OWN_TEXT_CHARS {
+        return Err(OwnTextTooLong);
+    }
+    let text = text.replace("\r\n", "\n");
+    Ok((!text.trim().is_empty()).then_some(text))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -242,5 +263,17 @@ mod tests {
             "3 tri\n4 štyri\n5 päť"
         );
         assert_eq!(with_verse("  ", (4, 4), Side::After, (5, "päť")), "5 päť");
+    }
+
+    #[test]
+    fn an_own_text_has_unix_line_ends_and_a_blank_one_is_none() {
+        let kept = own_text(Some("môj\r\n\r\n#verš#")).unwrap();
+        assert_eq!(kept.as_deref(), Some("môj\n\n#verš#"));
+        assert_eq!(own_text(Some(" \n ")), Ok(None));
+        assert_eq!(own_text(None), Ok(None));
+        let refused = own_text(Some(&"á".repeat(MAX_OWN_TEXT_CHARS + 1)));
+        let said = refused.unwrap_err().to_string();
+        assert_eq!(said, "Text môže mať najviac 20000 znakov");
+        assert!(own_text(Some(&"á".repeat(MAX_OWN_TEXT_CHARS))).is_ok());
     }
 }

@@ -3126,6 +3126,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "presenter-study"
+version = "1.4.4"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "futures-util",
+ "presenter-ai",
+ "presenter-api",
+ "presenter-core",
+ "presenter-kit",
+ "presenter-persistence",
+ "presenter-scripture",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
+ "tracing",
+ "uuid",
+ "wiremock",
+]
+
+[[package]]
 name = "prettyplease"
 version = "0.1.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
