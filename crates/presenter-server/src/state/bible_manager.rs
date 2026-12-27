@@ -23,6 +23,10 @@ use std::time::Instant;
 
 use super::bible_shown::ShownToday;
 use crate::bible_remote::NltClient;
+use crate::config::ServerConfig;
+use crate::place_story::PlaceStories;
+use crate::study_audio::StudyAudio;
+use crate::talk_summary::TalkSummaries;
 use presenter_core::bible::wall_order::WallOrder;
 use presenter_core::listen::detect::suggestions::SuggestionList;
 use presenter_core::{BibleBroadcast, BibleSlideOutput};
@@ -61,18 +65,16 @@ pub(crate) struct BibleManager {
     /// for a translation over the internet, plain presentations must not.
     pub(crate) sermon_slides_write: Arc<Mutex<()>>,
     /// #1051: the Bible read aloud in the study page (Soniox TTS + its durable cache).
-    pub(crate) study_audio: Arc<crate::study_audio::StudyAudio>,
+    pub(crate) study_audio: Arc<StudyAudio>,
     /// #1080: the summaries of recorded talks (settings + one job at a time).
-    pub(crate) talk: Arc<crate::talk_summary::TalkSummaries>,
+    pub(crate) talk: Arc<TalkSummaries>,
     /// #1089: the place stories of the study reader (settings + jobs).
-    pub(crate) stories: Arc<crate::place_story::PlaceStories>,
+    pub(crate) stories: Arc<PlaceStories>,
 }
 
 impl BibleManager {
     /// Build a fresh manager with empty broadcast/slide-output state.
-    /// Mirrors the previous inline initialisation in
-    /// `AppState::new_with_heartbeat`.
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(config: &ServerConfig) -> Self {
         Self {
             broadcast: Arc::new(RwLock::new(None)),
             slide_output: Arc::new(RwLock::new(None)),
@@ -82,13 +84,13 @@ impl BibleManager {
             started: Instant::now(),
             shown_today: Arc::new(RwLock::new(ShownToday::default())),
             suggestions: Arc::new(std::sync::Mutex::new(SuggestionList::new())),
-            nlt: Arc::new(NltClient::from_env()),
+            nlt: Arc::new(NltClient::new(config.nlt.clone())),
             preferences_write: Arc::new(Mutex::new(())),
             slides_write: Arc::new(Mutex::new(())),
             sermon_slides_write: Arc::new(Mutex::new(())),
-            study_audio: Arc::new(crate::study_audio::StudyAudio::from_env()),
-            talk: Arc::new(crate::talk_summary::TalkSummaries::from_env()),
-            stories: Arc::new(crate::place_story::PlaceStories::from_env()),
+            study_audio: Arc::new(StudyAudio::new(config.study_audio.clone())),
+            talk: Arc::new(TalkSummaries::new(config.talk.clone())),
+            stories: Arc::new(PlaceStories::new(config.place_stories.clone())),
         }
     }
 

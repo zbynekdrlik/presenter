@@ -1,7 +1,6 @@
-use super::agent_guard::{AgentGuard, AgentOutcome};
-use super::context_budget::{
-    context_budget_bytes, enforce_context_budget, estimate_conversation_bytes,
-};
+use super::agent_guard::{AgentGuard, AgentOutcome, MAX_CONSECUTIVE_REJECTIONS};
+use super::client::call_chat_completions;
+use super::context_budget::{enforce_context_budget, estimate_conversation_bytes};
 use super::{AiAgentError, AiSettings, ChatMessage, ToolCallFunction, ToolCallMessage};
 use crate::state::AppState;
 use presenter_api::assistant::{Step, ToolAction};
@@ -602,8 +601,8 @@ async fn execute_tool_calls(
 fn enforce_budget_or_refuse(
     conversation: &mut Vec<ChatMessage>,
     iteration: usize,
+    budget: usize,
 ) -> anyhow::Result<()> {
-    let budget = context_budget_bytes();
     if enforce_context_budget(conversation, budget) {
         info!(
             iteration,
@@ -754,15 +753,14 @@ pub async fn run_agent(
     settings: &AiSettings,
     progress_tx: Option<tokio::sync::mpsc::UnboundedSender<Step>>,
 ) -> RunAgentResult {
-    // Production uses the env-driven per-turn guard (#784). Tests inject a small
-    // budget / threshold via `run_agent_with_guard` for deterministic coverage.
+    // Tests inject a small budget / threshold via `run_agent_with_guard`.
     run_agent_with_guard(
         user_message,
         conversation,
         state,
         settings,
         progress_tx,
-        AgentGuard::from_env(),
+        AgentGuard::new(state.ai_config().turn_budget, MAX_CONSECUTIVE_REJECTIONS),
     )
     .await
 }
@@ -782,6 +780,7 @@ pub(crate) async fn run_agent_with_guard(
 ) -> RunAgentResult {
     let (system_prompt, char_limit) =
         build_system_prompt(state, settings.system_prompt_extra.as_deref()).await;
+    let config = state.ai_config();
     let tools = super::tools::tool_definitions();
     let mut actions = Vec::new();
     let mut turn_metadata = Vec::new();
@@ -793,7 +792,7 @@ pub(crate) async fn run_agent_with_guard(
 
     for iteration in 0..MAX_ITERATIONS {
         // #665: per-iteration size-budget enforcement (the 2026-08-09 outage).
-        enforce_budget_or_refuse(conversation, iteration)?;
+        enforce_budget_or_refuse(conversation, iteration, config.context_budget_bytes)?;
 
         // #784: per-turn wall-clock budget — end with a Slovak message BEFORE
         // the 120 s client timeout that would flip the "AI down" badge.
@@ -807,7 +806,7 @@ pub(crate) async fn run_agent_with_guard(
         info!(iteration, "AI agent loop iteration");
         let response = record_completion_health(
             state,
-            super::client::call_chat_completions(&messages, Some(&tools), settings).await,
+            call_chat_completions(&messages, Some(&tools), settings, config.max_tokens).await,
         )?;
 
         // #687: see `accumulate_call_usage`'s own doc comment.

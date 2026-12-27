@@ -24,7 +24,7 @@ use std::time::Duration;
 use presenter_core::bible::{BibleBookCanonical, BibleBookChapterSummary};
 use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
 
-pub(crate) use client::NltClient;
+pub(crate) use client::{NltClient, NltConfig};
 pub(crate) use parse::NltVerse;
 
 /// Translation code of the New Living Translation.

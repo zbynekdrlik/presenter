@@ -18,36 +18,6 @@ use tracing::{error, info_span, instrument, Instrument};
 /// The conversation of the deploy workflows' own check of the AI.
 const DEPLOY_CHECK_CONVERSATION: &str = "deploy-ai-check";
 
-/// Idle window after which a conversation is auto-cleared on its next
-/// `chat()` call, when `PRESENTER_AI_IDLE_CLEAR_MINUTES` is unset. A
-/// conversation left untouched between services shouldn't silently keep
-/// growing toward its next question (#665; per conversation since #1076).
-pub(super) const DEFAULT_IDLE_CLEAR_MINUTES: u64 = 30;
-
-/// Pure parser for the idle-clear-window env var — takes the raw value
-/// directly rather than reading `std::env` itself, so it is unit-testable
-/// without mutating process-global state (which would race against every
-/// OTHER test in this binary reading the same key; #665 review finding,
-/// same rationale as `context_budget::parse_context_budget_bytes`).
-pub(super) fn parse_idle_clear_minutes(raw: Option<&str>) -> u64 {
-    raw.and_then(|v| v.parse::<u64>().ok())
-        .filter(|&n| n > 0)
-        .unwrap_or(DEFAULT_IDLE_CLEAR_MINUTES)
-}
-
-/// Read the configured idle-clear window: env override, else the
-/// conservative default. `saturating_mul` avoids an overflow panic (debug)
-/// or silent wraparound (release) if an operator sets an absurdly large
-/// minute count.
-pub(super) fn idle_clear_window() -> Duration {
-    let minutes = parse_idle_clear_minutes(
-        std::env::var("PRESENTER_AI_IDLE_CLEAR_MINUTES")
-            .ok()
-            .as_deref(),
-    );
-    Duration::from_secs(minutes.saturating_mul(60))
-}
-
 /// Pure decision function: given when the AI conversation was last touched
 /// and "now", should it be cleared before appending the new message?
 /// Extracted so a test can inject both timestamps directly (#665 AC6)
@@ -109,7 +79,7 @@ pub(super) async fn chat(
             // #1076: one turn at a time per conversation — a second turn
             // waits here, so no turn's messages are lost. #665: a conversation
             // idle past the window is cleared first.
-            let window = idle_clear_window();
+            let window = state_clone.ai_config().idle_clear;
             let (turn, mut messages) = conversation
                 .begin_turn(|last| should_idle_clear(last, SystemTime::now(), window))
                 .await;
@@ -458,7 +428,7 @@ pub(super) async fn evaluate_ai_status(state: &AppState) -> Result<(AiStatus, St
 /// row (the #679/#683 data-loss class).
 pub(super) async fn get_settings_internal(state: &AppState) -> anyhow::Result<AiSettings> {
     let stored = state.repository().setting(&AI_SETTINGS).await?;
-    Ok(stored.unwrap_or_default())
+    Ok(stored.unwrap_or_else(|| state.ai_config().settings()))
 }
 
 /// Resolve the EFFECTIVE settings for actually reaching the AI provider
@@ -477,7 +447,7 @@ pub(crate) async fn resolve_effective_settings(state: &AppState) -> anyhow::Resu
     // EFFECTIVE path. Prod DBs still hold the pre-migration bundled-proxy
     // `apiUrl`, so the deploy-written `/etc/presenter/ai.env` (the OpenRouter
     // switch) must take effect without a DB write.
-    super::ai_env::apply_env_overrides(&mut settings);
+    state.ai_config().put_over(&mut settings);
     settings.spend = Some(crate::ai::spend::SpendLog::new(state.repository().clone()));
 
     Ok(settings)

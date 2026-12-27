@@ -30,6 +30,8 @@ use std::time::Duration;
 
 use tokio::sync::{Mutex, Semaphore};
 
+use crate::config::{Env, Shared};
+
 /// Paid AI calls per local day unless `PRESENTER_STUDY_PLACES_DAILY_MAX` says
 /// otherwise (owner-approved design: 40).
 pub(crate) const DEFAULT_DAILY_MAX: u32 = 40;
@@ -63,45 +65,31 @@ pub(crate) struct PlaceStoryConfig {
 }
 
 impl PlaceStoryConfig {
-    /// The settings from `lookup(name)` (the environment in production).
-    pub(crate) fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Self {
-        let text = |name: &str, default: &str| {
-            lookup(name)
-                .map(|value| value.trim().to_string())
-                .filter(|value| !value.is_empty())
-                .unwrap_or_else(|| default.to_string())
-        };
-        Self {
-            enabled: lookup("PRESENTER_STUDY_PLACES_AI").map(|v| v.trim().to_string())
-                == Some("on".to_string()),
-            daily_max: lookup("PRESENTER_STUDY_PLACES_DAILY_MAX")
-                .and_then(|raw| raw.trim().parse().ok())
+    pub(crate) fn read(env: &Env, shared: &Shared) -> Self {
+        let config = Self {
+            enabled: env.text("PRESENTER_STUDY_PLACES_AI").as_deref() == Some("on"),
+            daily_max: env
+                .parsed("PRESENTER_STUDY_PLACES_DAILY_MAX")
                 .unwrap_or(DEFAULT_DAILY_MAX),
             model_timeout: Duration::from_secs(180),
             max_tokens: 12_000,
             search_results: 6,
             search_uses: 3,
-            oembed_url: text(
+            oembed_url: env.text_or(
                 "PRESENTER_STUDY_PLACES_OEMBED_URL",
                 "https://www.youtube.com/oembed",
             ),
-            wikidata_url: text(
+            wikidata_url: env.text_or(
                 "PRESENTER_STUDY_PLACES_WIKIDATA_URL",
                 "https://www.wikidata.org/w/api.php",
             ),
-            commons_url: text(
+            commons_url: env.text_or(
                 "PRESENTER_STUDY_PLACES_COMMONS_URL",
                 "https://commons.wikimedia.org/w/api.php",
             ),
-            peer_url: lookup("PRESENTER_SYNC_PEER_URL")
-                .map(|url| url.trim().trim_end_matches('/').to_string())
-                .filter(|url| !url.is_empty()),
+            peer_url: shared.sync_peer_url.clone(),
             peer_timeout: Duration::from_secs(5),
-        }
-    }
-
-    pub(crate) fn from_env() -> Self {
-        let config = Self::from_lookup(|name| std::env::var(name).ok());
+        };
         tracing::info!(
             target: "presenter::study::places",
             enabled = config.enabled,
@@ -145,10 +133,6 @@ impl PlaceStories {
             http,
             live: Arc::new(std::sync::Mutex::new(HashMap::new())),
         }
-    }
-
-    pub(crate) fn from_env() -> Self {
-        Self::new(PlaceStoryConfig::from_env())
     }
 
     fn live_set(&self) -> std::sync::MutexGuard<'_, HashMap<String, usize>> {

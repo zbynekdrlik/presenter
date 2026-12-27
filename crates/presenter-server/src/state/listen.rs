@@ -8,7 +8,7 @@
 
 use super::AppState;
 use crate::listen::recorder::RECORDER_TARGET;
-use crate::listen::{vban_bind_addr, MIC_TARGET};
+use crate::listen::MIC_TARGET;
 use chrono::NaiveDate;
 use presenter_core::listen::mics::{
     validate_mics, MicConfig, DANTE_MIC_ID_PREFIX, LISTEN_MICS_KEY,
@@ -284,7 +284,7 @@ impl AppState {
     pub(super) fn spawn_listen_task(&self) {
         let state = self.clone();
         tokio::spawn(async move {
-            state.start_listen(vban_bind_addr()).await;
+            state.start_listen(state.listen.vban_addr()).await;
         });
     }
 }

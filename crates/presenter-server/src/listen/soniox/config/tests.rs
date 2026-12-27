@@ -1,12 +1,10 @@
 use super::*;
-use std::collections::HashMap;
+
+const KEY_VAR: &str = "PRESENTER_LISTEN_SONIOX_API_KEY";
 
 fn env(vars: &[(&str, &str)]) -> SonioxEnv {
-    let map: HashMap<String, String> = vars
-        .iter()
-        .map(|(name, value)| (name.to_string(), value.to_string()))
-        .collect();
-    SonioxEnv::from_vars(|name| map.get(name).cloned())
+    let env = Env::of(vars);
+    SonioxEnv::read(&env, &Shared::read(&env))
 }
 
 #[test]

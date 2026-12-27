@@ -91,8 +91,6 @@ pub(crate) enum ChapterOutcome {
     Preparing,
 }
 
-/// How long an ask waits for a synthesis before it answers "preparing".
-const ANSWER_WITHIN: std::time::Duration = std::time::Duration::from_secs(20);
 /// A failed synthesis is told to EVERY ask within this long (two phones
 /// polling the same chapter both hear it; no ask restarts a failing synthesis
 /// at the poll rate); later the chapter is simply tried again.
@@ -161,8 +159,6 @@ pub(crate) struct StudyAudio {
     synthesis: tokio::sync::Mutex<()>,
     /// The syntheses asks started (#1067).
     jobs: std::sync::Mutex<std::collections::HashMap<String, Job>>,
-    /// How long an ask waits before it answers "preparing".
-    answer_within: std::time::Duration,
 }
 
 impl StudyAudio {
@@ -198,27 +194,7 @@ impl StudyAudio {
             peer,
             synthesis: tokio::sync::Mutex::new(()),
             jobs: std::sync::Mutex::new(std::collections::HashMap::new()),
-            answer_within: ANSWER_WITHIN,
         }
-    }
-
-    /// `PRESENTER_STUDY_TTS_ANSWER_WITHIN_MS` shortens the wait before a
-    /// "preparing" answer (the E2E specs exercise the page's asking again).
-    pub(crate) fn from_env() -> Self {
-        let mut audio = Self::new(StudyAudioConfig::from_env());
-        if let Some(ms) = std::env::var("PRESENTER_STUDY_TTS_ANSWER_WITHIN_MS")
-            .ok()
-            .and_then(|raw| raw.trim().parse::<u64>().ok())
-        {
-            audio.answer_within = std::time::Duration::from_millis(ms);
-        }
-        audio
-    }
-
-    #[cfg(test)]
-    pub(crate) fn with_answer_within(mut self, within: std::time::Duration) -> Self {
-        self.answer_within = within;
-        self
     }
 
     fn month() -> String {
@@ -313,7 +289,7 @@ impl StudyAudio {
             guard.ended = true;
             result
         });
-        match tokio::time::timeout(self.answer_within, &mut task).await {
+        match tokio::time::timeout(self.config.answer_within, &mut task).await {
             // Answered here; `end_job` already left a failure for the other
             // askers (30 s), a success in the cache.
             Ok(joined) => joined

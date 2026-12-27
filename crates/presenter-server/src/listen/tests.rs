@@ -85,10 +85,14 @@ fn bind_retries_back_off_to_a_minute() {
 #[test]
 fn the_bind_address_is_the_env_value_or_the_vban_default() {
     assert_eq!(DEFAULT_VBAN_ADDR.to_string(), "0.0.0.0:6980");
-    assert_eq!(parse_bind_addr(None), DEFAULT_VBAN_ADDR);
-    assert_eq!(parse_bind_addr(Some("  ")), DEFAULT_VBAN_ADDR);
-    assert_eq!(parse_bind_addr(Some(" 127.0.0.1:0 ")), addr("127.0.0.1:0"));
-    assert_eq!(parse_bind_addr(Some("nonsense")), DEFAULT_VBAN_ADDR);
+    let read = |value| {
+        let env = Env::of(&[(VBAN_ADDR_ENV, value)]);
+        ListenConfig::read(&env, &Shared::read(&env)).vban_addr
+    };
+    assert_eq!(read(""), DEFAULT_VBAN_ADDR);
+    assert_eq!(read("  "), DEFAULT_VBAN_ADDR);
+    assert_eq!(read(" 127.0.0.1:0 "), addr("127.0.0.1:0"));
+    assert_eq!(read("nonsense"), DEFAULT_VBAN_ADDR);
 }
 
 #[tokio::test]
@@ -298,7 +302,7 @@ fn a_healthy_socket_restarts_the_backoff_and_a_freed_port_logs_its_bind() {
 
 #[tokio::test]
 async fn a_service_that_was_never_started_reports_not_started() {
-    let service = ListenService::new();
+    let service = ListenService::for_tests();
     service.apply(vec![mic("guest", "GUEST_EN", None)]);
     let status = service.status();
     assert_eq!(status.socket.state, SocketState::NotStarted);
@@ -323,7 +327,7 @@ fn next_packet(encoder: &mut VbanEncoder) -> Vec<u8> {
 }
 
 fn router_for(configs: Vec<MicConfig>) -> (ListenService, MicRouter) {
-    let service = ListenService::new();
+    let service = ListenService::for_tests();
     service.apply(configs.clone());
     let router = MicRouter::new(&service, &configs);
     (service, router)
@@ -489,7 +493,7 @@ async fn a_rename_keeps_the_mic_and_a_new_stream_name_starts_it_fresh() {
 #[tokio::test]
 async fn receive_ends_at_once_when_the_list_was_emptied_before_it_started() {
     // supervise saw a mic, then the list was emptied before the bind finished
-    let service = ListenService::new();
+    let service = ListenService::for_tests();
     let socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let mut config = service.config_receiver();
     let end = tokio::time::timeout(
@@ -503,7 +507,7 @@ async fn receive_ends_at_once_when_the_list_was_emptied_before_it_started() {
 
 #[tokio::test]
 async fn no_mic_binds_no_socket_and_a_saved_mic_binds_one() {
-    let service = ListenService::new();
+    let service = ListenService::for_tests();
     assert!(service.start(addr("127.0.0.1:0")));
     assert!(!service.start(addr("127.0.0.1:0")), "started once");
     let idle = wait_for(&service, "idle", |s| s.socket.state == SocketState::Idle).await;
@@ -524,7 +528,7 @@ async fn no_mic_binds_no_socket_and_a_saved_mic_binds_one() {
 async fn a_taken_port_is_retried_and_reported_until_it_is_free() {
     let holder = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     let taken = holder.local_addr().unwrap();
-    let service = ListenService::new();
+    let service = ListenService::for_tests();
     service.apply(vec![mic("guest", "GUEST_EN", None)]);
     service.start(taken);
     let retrying = wait_for(&service, "retrying", |s| {
@@ -543,7 +547,7 @@ async fn a_taken_port_is_retried_and_reported_until_it_is_free() {
 #[tokio::test]
 async fn a_sender_rotating_20_names_over_udp_logs_log2_lines_and_one_summary() {
     let capture = Capture::install();
-    let service = ListenService::new();
+    let service = ListenService::for_tests();
     service.apply(vec![mic("guest", "GUEST_EN", Some("127.0.0.1"))]);
     service.start(addr("127.0.0.1:0"));
     let bound = wait_for(&service, "bound", |s| s.socket.state == SocketState::Bound).await;
@@ -586,7 +590,7 @@ async fn a_sender_rotating_20_names_over_udp_logs_log2_lines_and_one_summary() {
 /// unassigned-stream INFO lines logged and the packets sent.
 async fn rotating_bursts(burst: usize, rounds: usize) -> (usize, u64) {
     let capture = Capture::install();
-    let service = ListenService::new();
+    let service = ListenService::for_tests();
     service.apply(vec![mic("guest", "GUEST_EN", Some("127.0.0.1"))]);
     service.start(addr("127.0.0.1:0"));
     let bound = wait_for(&service, "bound", |s| s.socket.state == SocketState::Bound).await;
@@ -642,7 +646,7 @@ async fn a_failed_rebind_shows_none_of_the_last_sessions_counters() {
         .unwrap()
         .local_addr()
         .unwrap();
-    let service = ListenService::new();
+    let service = ListenService::for_tests();
     service.apply(vec![mic("guest", "GUEST_EN", Some("127.0.0.1"))]);
     service.start(fixed);
     wait_for(&service, "bound", |s| s.socket.state == SocketState::Bound).await;
@@ -670,7 +674,7 @@ async fn a_failed_rebind_shows_none_of_the_last_sessions_counters() {
 
 #[tokio::test]
 async fn real_udp_packets_reach_the_mic_through_the_socket() {
-    let service = ListenService::new();
+    let service = ListenService::for_tests();
     service.apply(vec![mic("guest", "GUEST_EN", Some("127.0.0.1"))]);
     service.start(addr("127.0.0.1:0"));
     let bound = wait_for(&service, "bound", |s| s.socket.state == SocketState::Bound).await;
@@ -1174,7 +1178,7 @@ async fn rejected_senders_rotating_past_the_kept_count_cannot_warn_on_every_data
 
 #[tokio::test]
 async fn real_udp_packets_come_out_as_16_khz_frames_at_the_tone_level() {
-    let service = ListenService::new();
+    let service = ListenService::for_tests();
     service.apply(vec![mic("guest", "GUEST_EN", Some("127.0.0.1"))]);
     service.start(addr("127.0.0.1:0"));
     let bound = wait_for(&service, "bound", |s| s.socket.state == SocketState::Bound).await;

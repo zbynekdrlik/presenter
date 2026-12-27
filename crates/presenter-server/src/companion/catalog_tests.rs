@@ -30,21 +30,13 @@ pub(super) async fn isolated_state(companion_enabled: bool) -> (AppState, tempfi
         dir.path().join("catalog.db").display()
     );
     let repo = presenter_persistence::Repository::connect(
-        &presenter_persistence::DatabaseSettings::new(url),
+        &presenter_persistence::DatabaseSettings::new(&url),
     )
     .await
     .expect("isolated repository");
-    let state = AppState::new(
-        repo,
-        None,
-        companion_enabled,
-        18_175,
-        crate::resolume::ResolumeRegistry::new().expect("resolume registry"),
-        crate::android_stage::AndroidStageRegistry::new(),
-        crate::osc::OscBridge::new(&crate::config::OscConfig::default()),
-        crate::ableset::AbleSetBridge::new(),
-    );
-    (state, dir)
+    let mut config = crate::config::ServerConfig::for_tests(url);
+    config.companion.enabled_override = Some(companion_enabled);
+    (AppState::new(repo, &config).expect("state"), dir)
 }
 
 /// Seed an output with a base scene "Chvaly" and an overlay scene "Verse".

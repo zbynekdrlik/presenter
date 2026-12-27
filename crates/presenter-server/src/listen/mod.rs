@@ -60,6 +60,7 @@ use presenter_core::listen::status::ListenStatus;
 use tokio::sync::{broadcast, watch};
 use tokio::time::Instant;
 
+use self::dante::DanteEnv;
 use self::health::ListenHealth;
 use self::providers::ProviderChecks;
 use self::recorder::RecorderEnv;
@@ -67,12 +68,14 @@ use self::soniox::config::SonioxEnv;
 use self::soniox::session::SonioxAsr;
 use self::transcript_hub::TranscriptHub;
 use self::transcription::{Transcription, TranscriptionDeps, TranscriptionStore};
+use self::translate::config::GeminiEnv;
 use self::translate::GuestTranslate;
+use crate::config::{Env, Shared};
 
 /// The target of every receiver log line (spec §14 `presenter::listen::mic`).
 pub(crate) const MIC_TARGET: &str = "presenter::listen::mic";
 /// Overrides where the VBAN socket binds (tests / E2E: `127.0.0.1:0`).
-pub(crate) const VBAN_ADDR_ENV: &str = "PRESENTER_LISTEN_VBAN_ADDR";
+const VBAN_ADDR_ENV: &str = "PRESENTER_LISTEN_VBAN_ADDR";
 /// Every interface, the VBAN default port (spec §5.1).
 pub(crate) const DEFAULT_VBAN_ADDR: SocketAddr =
     SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), VBAN_DEFAULT_PORT);
@@ -115,6 +118,8 @@ struct Inner {
     chunks: Mutex<HashMap<String, broadcast::Sender<MicChunk>>>,
     /// Where the recorder writes and what time it is (#852 C1b).
     recorder_env: Mutex<RecorderEnv>,
+    vban_addr: SocketAddr,
+    dante: DanteEnv,
     /// The day the recorder records (`listen.recorder`); `None` = off.
     recorder: watch::Sender<Option<NaiveDate>>,
     /// The day the supervisor switched the recorder off because it lay after
@@ -156,16 +161,43 @@ impl Mics {
     }
 }
 
+/// The settings of the listening.
+pub(crate) struct ListenConfig {
+    /// Where the VBAN socket binds.
+    pub(crate) vban_addr: SocketAddr,
+    pub(crate) soniox: SonioxEnv,
+    pub(crate) guest: GeminiEnv,
+    pub(crate) recorder: RecorderEnv,
+    pub(crate) dante: DanteEnv,
+}
+
+impl ListenConfig {
+    pub(crate) fn read(env: &Env, shared: &Shared) -> Self {
+        Self {
+            vban_addr: env.parsed(VBAN_ADDR_ENV).unwrap_or(DEFAULT_VBAN_ADDR),
+            soniox: SonioxEnv::read(env, shared),
+            guest: GeminiEnv::read(env, shared),
+            recorder: RecorderEnv::read(env, shared),
+            dante: DanteEnv::read(env, shared),
+        }
+    }
+}
+
 impl ListenService {
-    pub(crate) fn new() -> Self {
+    #[cfg(test)]
+    pub(crate) fn for_tests() -> Self {
+        Self::new(&crate::config::ServerConfig::for_tests("sqlite::memory:").listen)
+    }
+
+    pub(crate) fn new(settings: &ListenConfig) -> Self {
         let (config, _) = watch::channel(Arc::new(Vec::new()));
         let (recorder, _) = watch::channel(None);
         let (recorder_cleared, _) = watch::channel(None);
         let (spoken, _) = watch::channel(BTreeMap::new());
         let (guest_mic, _) = watch::channel(None);
-        let soniox = SonioxEnv::from_env();
+        let soniox = settings.soniox.clone();
         let transcription = Transcription::new(&soniox);
-        let guest = GuestTranslate::production();
+        let guest = GuestTranslate::production(settings.guest.clone());
         let providers = ProviderChecks::production(soniox.clone(), guest.env().clone());
         Self {
             inner: Arc::new(Inner {
@@ -176,7 +208,9 @@ impl ListenService {
                 save_lock: tokio::sync::Mutex::new(()),
                 frames: Mutex::new(HashMap::new()),
                 chunks: Mutex::new(HashMap::new()),
-                recorder_env: Mutex::new(RecorderEnv::from_env()),
+                recorder_env: Mutex::new(settings.recorder.clone()),
+                vban_addr: settings.vban_addr,
+                dante: settings.dante.clone(),
                 recorder,
                 recorder_cleared,
                 transcripts: TranscriptHub::new(),
@@ -388,6 +422,11 @@ impl ListenService {
         status
     }
 
+    /// Where the VBAN socket binds: `PRESENTER_LISTEN_VBAN_ADDR`, else 0.0.0.0:6980.
+    pub(crate) fn vban_addr(&self) -> SocketAddr {
+        self.inner.vban_addr
+    }
+
     /// Start the socket task, the Dante device's supervisor (#933: the device
     /// with its four fixed channels whenever the box names a Dante interface),
     /// the `pulpit` selector and the recorder's supervisor once; `false` when they were already
@@ -401,7 +440,7 @@ impl ListenService {
         tokio::spawn(dante::supervise(
             self.clone(),
             Arc::new(dante::DlinkBackend),
-            dante::DanteEnv::from_env(),
+            self.inner.dante.clone(),
         ));
         tokio::spawn(pulpit::supervise(self.clone()));
         tokio::spawn(recorder::supervise(self.clone()));
@@ -503,26 +542,6 @@ impl ListenService {
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = env;
     }
-}
-
-/// Where the VBAN socket binds: `PRESENTER_LISTEN_VBAN_ADDR`, else 0.0.0.0:6980.
-pub(crate) fn vban_bind_addr() -> SocketAddr {
-    parse_bind_addr(std::env::var(VBAN_ADDR_ENV).ok().as_deref())
-}
-
-pub(crate) fn parse_bind_addr(raw: Option<&str>) -> SocketAddr {
-    let Some(value) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
-        return DEFAULT_VBAN_ADDR;
-    };
-    value.parse().unwrap_or_else(|err| {
-        tracing::warn!(
-            target: MIC_TARGET,
-            value,
-            %err,
-            "invalid PRESENTER_LISTEN_VBAN_ADDR — binding 0.0.0.0:6980"
-        );
-        DEFAULT_VBAN_ADDR
-    })
 }
 
 /// The #484 log gate: the 1st event and every power-of-two one.

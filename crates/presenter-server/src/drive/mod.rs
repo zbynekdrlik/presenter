@@ -31,6 +31,8 @@ use presenter_core::DriveFolder;
 use reqwest::header::{CONTENT_LENGTH, CONTENT_TYPE, LAST_MODIFIED};
 use tokio::io::AsyncWriteExt;
 
+use crate::config::Env;
+
 /// Drive's web host (the folder listing).
 const DEFAULT_LIST_URL: &str = "https://drive.google.com";
 /// Drive's download host.
@@ -48,6 +50,7 @@ const CHUNK_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
 /// Where and how the client talks to Drive.
+#[derive(Clone)]
 pub(crate) struct DriveConfig {
     pub(crate) list_base_url: String,
     pub(crate) download_base_url: String,
@@ -59,23 +62,15 @@ pub(crate) struct DriveConfig {
 impl DriveConfig {
     /// `PRESENTER_DRIVE_URL` (default `https://drive.google.com`) and
     /// `PRESENTER_DRIVE_DOWNLOAD_URL` (default `https://drive.usercontent.google.com`).
-    fn from_env() -> Self {
+    pub(crate) fn read(env: &Env) -> Self {
         Self {
-            list_base_url: env_or("PRESENTER_DRIVE_URL", DEFAULT_LIST_URL),
-            download_base_url: env_or("PRESENTER_DRIVE_DOWNLOAD_URL", DEFAULT_DOWNLOAD_URL),
+            list_base_url: env.text_or("PRESENTER_DRIVE_URL", DEFAULT_LIST_URL),
+            download_base_url: env.text_or("PRESENTER_DRIVE_DOWNLOAD_URL", DEFAULT_DOWNLOAD_URL),
             request_timeout: REQUEST_TIMEOUT,
             chunk_idle_timeout: CHUNK_IDLE_TIMEOUT,
             max_file_bytes: MAX_FILE_BYTES,
         }
     }
-}
-
-fn env_or(name: &str, default: &str) -> String {
-    std::env::var(name)
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| default.to_string())
 }
 
 /// A failed Drive request. The text is Slovak: it reaches the operator as the
@@ -140,17 +135,12 @@ pub(crate) struct DriveClient {
 }
 
 impl DriveClient {
-    pub(crate) fn from_env() -> Self {
-        let config = DriveConfig::from_env();
+    pub(crate) fn new(config: DriveConfig) -> Self {
         tracing::info!(
             list_url = %config.list_base_url,
             download_url = %config.download_base_url,
             "playback: Google Drive client configured (keyless)"
         );
-        Self::new(config)
-    }
-
-    pub(crate) fn new(config: DriveConfig) -> Self {
         let http = reqwest::Client::builder()
             .connect_timeout(CONNECT_TIMEOUT)
             .read_timeout(config.chunk_idle_timeout)

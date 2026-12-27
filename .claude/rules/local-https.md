@@ -20,7 +20,7 @@ tunnel. Runbook (activation, checks, ROLLBACK): `docs/cloudflare-tunnel-setup.md
 ## Invariants
 
 - **Opt-in, and port 80 never depends on it.** No `PRESENTER_TLS_NAME` = nothing runs and `/healthz` has
-  no `https` key. `https::spawn` is called after port 80 is bound and only starts tasks; `Https::from_env`
+  no `https` key. `https::spawn` is called after port 80 is bound and only starts tasks; `Https::new`
   is `None` in validate mode (no listener, no client, no file). `/healthz` `status` stays `ok` whatever
   `https.state` is. The status travels as a router `Extension`: nothing of this is in `state/`.
 - **Never redirect port 80, never send HSTS.** Stage displays, Companion and the tunnel use plain HTTP,

@@ -70,24 +70,6 @@ const AI_ATTRIBUTION_TITLE: &str = "Presenter";
 /// at all always carries one (#665).
 pub(crate) const DEFAULT_MAX_TOKENS: u32 = 8192;
 
-/// Pure parser for the max-tokens env var — takes the raw value directly
-/// rather than reading `std::env` itself, so it is unit-testable without
-/// mutating process-global state (which would race against every OTHER
-/// test in this binary reading the same key; #665 review finding, same
-/// rationale as `context_budget::parse_context_budget_bytes`).
-fn parse_max_tokens(raw: Option<&str>) -> u32 {
-    raw.and_then(|v| v.parse::<u32>().ok())
-        .filter(|&n| n > 0)
-        .unwrap_or(DEFAULT_MAX_TOKENS)
-}
-
-/// Read the configured max-tokens response cap: env override, else the
-/// conservative default. Re-read on every call, same rationale as
-/// `context_budget::context_budget_bytes`.
-pub(crate) fn max_tokens() -> u32 {
-    parse_max_tokens(std::env::var("PRESENTER_AI_MAX_TOKENS").ok().as_deref())
-}
-
 /// OpenAI-compatible chat completion request.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -235,14 +217,14 @@ pub struct ModelEntry {
 
 /// Call an OpenAI-compatible chat completions endpoint. Thin wrapper over
 /// [`call_chat_completions_with_options`] with no structured-output
-/// constraint — the ONLY path production `run_agent` uses, kept at its exact
-/// original signature so live requests are byte-identical.
+/// constraint — the ONLY path production `run_agent` uses.
 pub async fn call_chat_completions(
     messages: &[serde_json::Value],
     tools: Option<&[serde_json::Value]>,
     settings: &AiSettings,
+    max_tokens: u32,
 ) -> anyhow::Result<ChatCompletionResponse> {
-    call_chat_completions_with_options(messages, tools, settings, None, None).await
+    call_chat_completions_with_options(messages, tools, settings, max_tokens, None, None).await
 }
 
 /// Call an OpenAI-compatible chat completions endpoint, optionally carrying a
@@ -255,11 +237,12 @@ pub async fn call_chat_completions_with_options(
     messages: &[serde_json::Value],
     tools: Option<&[serde_json::Value]>,
     settings: &AiSettings,
+    max_tokens: u32,
     response_format: Option<serde_json::Value>,
     chat_template_kwargs: Option<serde_json::Value>,
 ) -> anyhow::Result<ChatCompletionResponse> {
     let limits = CallLimits {
-        max_tokens: max_tokens(),
+        max_tokens,
         timeout: std::time::Duration::from_secs(120),
     };
     let extras = (response_format, chat_template_kwargs);
@@ -645,7 +628,7 @@ mod tests {
 
         let settings = test_settings(&mock_server.uri(), "google/gemini-3.8-flash");
         let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
-        let _ = call_chat_completions(&messages, None, &settings)
+        let _ = call_chat_completions(&messages, None, &settings, DEFAULT_MAX_TOKENS)
             .await
             .expect("must succeed");
 
@@ -682,7 +665,7 @@ mod tests {
 
         let settings = test_settings(super::super::DEFAULT_AI_API_URL, "google/gemini-3.8-flash");
         let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
-        let err = call_chat_completions(&messages, None, &settings)
+        let err = call_chat_completions(&messages, None, &settings, DEFAULT_MAX_TOKENS)
             .await
             .expect_err("a keyless request to a remote backend must fail fast");
         assert!(
@@ -714,7 +697,7 @@ mod tests {
 
         let settings = test_settings(&mock_server.uri(), "local-model");
         let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
-        call_chat_completions(&messages, None, &settings)
+        call_chat_completions(&messages, None, &settings, DEFAULT_MAX_TOKENS)
             .await
             .expect("a keyless loopback request must still be sent");
 
@@ -745,7 +728,7 @@ mod tests {
             spend: None,
         };
         let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
-        call_chat_completions(&messages, None, &settings)
+        call_chat_completions(&messages, None, &settings, DEFAULT_MAX_TOKENS)
             .await
             .expect("a keyed request must be sent");
 
@@ -785,17 +768,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn max_tokens_env_override_and_default() {
-        // Pure-parser coverage, no env mutation (a mutated env var races
-        // against every other test in this binary that reads the same key —
-        // #665 review finding).
-        assert_eq!(parse_max_tokens(None), DEFAULT_MAX_TOKENS);
-        assert_eq!(parse_max_tokens(Some("2048")), 2048);
-        assert_eq!(parse_max_tokens(Some("0")), DEFAULT_MAX_TOKENS);
-        assert_eq!(parse_max_tokens(Some("not-a-number")), DEFAULT_MAX_TOKENS);
-    }
-
     // --- #687: the response's `usage` object is captured when the provider
     // returns one, and stays `None` (never a fabricated 0) when it doesn't ---
 
@@ -816,7 +788,7 @@ mod tests {
 
         let settings = test_settings(&mock_server.uri(), "test-model");
         let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
-        let response = call_chat_completions(&messages, None, &settings)
+        let response = call_chat_completions(&messages, None, &settings, DEFAULT_MAX_TOKENS)
             .await
             .expect("must succeed");
 
@@ -844,7 +816,7 @@ mod tests {
 
         let settings = test_settings(&mock_server.uri(), "test-model");
         let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
-        let response = call_chat_completions(&messages, None, &settings)
+        let response = call_chat_completions(&messages, None, &settings, DEFAULT_MAX_TOKENS)
             .await
             .expect("must succeed");
 
@@ -881,6 +853,7 @@ mod tests {
             &messages,
             None,
             &settings,
+            DEFAULT_MAX_TOKENS,
             Some(schema.clone()),
             Some(serde_json::json!({"enable_thinking": false})),
         )
@@ -923,7 +896,7 @@ mod tests {
 
         let settings = test_settings(&mock_server.uri(), "test-model");
         let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
-        let _ = call_chat_completions(&messages, None, &settings)
+        let _ = call_chat_completions(&messages, None, &settings, DEFAULT_MAX_TOKENS)
             .await
             .expect("must succeed");
 
@@ -961,7 +934,7 @@ mod tests {
 
         let settings = test_settings(&mock_server.uri(), "test-model");
         let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
-        let response = call_chat_completions(&messages, None, &settings)
+        let response = call_chat_completions(&messages, None, &settings, DEFAULT_MAX_TOKENS)
             .await
             .expect("must succeed");
 
@@ -1153,12 +1126,19 @@ mod tests {
             "type": "json_schema", "json_schema": { "name": "bible_person", "schema": {} }
         });
 
-        call_chat_completions(&messages, None, &settings)
+        call_chat_completions(&messages, None, &settings, DEFAULT_MAX_TOKENS)
             .await
             .expect("chat");
-        call_chat_completions_with_options(&messages, None, &settings, Some(schema), None)
-            .await
-            .expect("structured");
+        call_chat_completions_with_options(
+            &messages,
+            None,
+            &settings,
+            DEFAULT_MAX_TOKENS,
+            Some(schema),
+            None,
+        )
+        .await
+        .expect("structured");
 
         let lines = lines.lock().unwrap();
         let paid: Vec<&String> = lines.iter().filter(|l| l.contains("spend/model")).collect();
@@ -1192,7 +1172,7 @@ mod tests {
         };
         let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
 
-        let result = call_chat_completions(&messages, None, &settings).await;
+        let result = call_chat_completions(&messages, None, &settings, DEFAULT_MAX_TOKENS).await;
         let err = result.expect_err("a 400 response must propagate as an error");
         // A "prompt is too long"-shaped rejection is translated to the
         // typed ContextBudgetExceeded error (see the belt-and-braces
@@ -1246,7 +1226,7 @@ mod tests {
         };
         let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
 
-        let result = call_chat_completions(&messages, None, &settings).await;
+        let result = call_chat_completions(&messages, None, &settings, DEFAULT_MAX_TOKENS).await;
         let err = result.expect_err("a context-length-shaped 4xx must be an error");
         assert!(
             matches!(
@@ -1277,7 +1257,7 @@ mod tests {
         };
         let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
 
-        let result = call_chat_completions(&messages, None, &settings).await;
+        let result = call_chat_completions(&messages, None, &settings, DEFAULT_MAX_TOKENS).await;
         let err = result.expect_err("an auth failure must still be an error");
         assert!(
             err.downcast_ref::<AiAgentError>().is_none(),
@@ -1301,7 +1281,7 @@ mod tests {
         };
         let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
 
-        let result = call_chat_completions(&messages, None, &settings).await;
+        let result = call_chat_completions(&messages, None, &settings, DEFAULT_MAX_TOKENS).await;
         let err = result.expect_err("an unreachable provider must be an error");
         assert!(
             err.downcast_ref::<AiAgentError>().is_none(),

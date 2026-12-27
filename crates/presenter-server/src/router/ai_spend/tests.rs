@@ -1,6 +1,7 @@
 //! #1137: the spending over HTTP, with a fake AI that names its price.
 
 use super::*;
+use crate::config::Env;
 use crate::router::asked::raw;
 use crate::router::bible::places::story_tests::{fake_ai, state, Setup};
 use axum::http::{Method, StatusCode};
@@ -149,9 +150,10 @@ async fn a_hall_that_does_not_answer_is_left_out() {
 
 #[test]
 fn an_empty_setting_is_no_setting() {
-    let config = SpendConfig::from_lookup(|name| {
-        Some(if name == "PRESENTER_SITE" { "SNV" } else { " " }.to_string())
-    });
+    let config = SpendConfig::read(&Env::of(&[
+        ("PRESENTER_SITE", "SNV"),
+        ("PRESENTER_AI_SPEND_DEV_URL", " "),
+    ]));
     assert_eq!(config.site.as_deref(), Some("SNV"));
     assert_eq!(config.development_url, None);
 }

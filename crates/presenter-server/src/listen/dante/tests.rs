@@ -224,14 +224,17 @@ fn the_rx_flows_take_the_device_slot_ports() {
     assert_eq!(device.rx_port_base, None);
 }
 
+fn read(variables: &[(&str, &str)]) -> DanteEnv {
+    let env = Env::of(variables);
+    DanteEnv::read(&env, &Shared::read(&env))
+}
+
 #[test]
 fn the_env_settings_default_and_place_the_state_file_next_to_the_database() {
-    let env = DanteEnv::parse(
-        Some("  "),
-        None,
-        None,
-        "sqlite:///opt/presenter/presenter.db",
-    );
+    let env = read(&[
+        (IFACE_ENV, "  "),
+        ("PRESENTER_DB_URL", "sqlite:///opt/presenter/presenter.db"),
+    ]);
     assert_eq!(env.interface, None, "blank = no Dante on this box");
     assert_eq!(env.device, "presenter-listen");
     assert_eq!(env.network_rate, 96_000);
@@ -239,7 +242,11 @@ fn the_env_settings_default_and_place_the_state_file_next_to_the_database() {
         env.state_file,
         std::path::Path::new("/opt/presenter/dante-listen.toml")
     );
-    let env = DanteEnv::parse(Some(" enp2s0.70 "), Some("snv-listen"), Some("48000"), "");
+    let env = read(&[
+        (IFACE_ENV, " enp2s0.70 "),
+        (NAME_ENV, "snv-listen"),
+        (RATE_ENV, "48000"),
+    ]);
     assert_eq!(
         (
             env.interface.as_deref(),
@@ -248,10 +255,7 @@ fn the_env_settings_default_and_place_the_state_file_next_to_the_database() {
         ),
         (Some("enp2s0.70"), "snv-listen", 48_000)
     );
-    assert_eq!(
-        DanteEnv::parse(None, None, Some("fast"), "").network_rate,
-        96_000
-    );
+    assert_eq!(read(&[(RATE_ENV, "fast")]).network_rate, 96_000);
 }
 
 // ---- the supervisor, through a fake device -------------------------------
@@ -315,7 +319,7 @@ fn dante(id: &str, name: &str, channel: &str) -> MicConfig {
 }
 
 fn env(interface: Option<&str>) -> DanteEnv {
-    DanteEnv::parse(interface, None, Some("48000"), "")
+    read(&[(IFACE_ENV, interface.unwrap_or("")), (RATE_ENV, "48000")])
 }
 
 fn started(device: &FakeDevice) -> usize {
@@ -371,7 +375,7 @@ fn mic_ids(service: &ListenService) -> Vec<String> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_device_starts_with_its_four_fixed_channels_and_no_saved_mic() {
-    let service = ListenService::new();
+    let service = ListenService::for_tests();
     let device = Arc::new(FakeDevice::default());
     let backend: Arc<dyn DanteBackend> = Arc::new(FakeBackend(Arc::clone(&device)));
     let mut frames = service.subscribe_frames("dante-mic-1");
@@ -478,7 +482,7 @@ async fn the_device_starts_with_its_four_fixed_channels_and_no_saved_mic() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_silent_channel_never_reads_as_receiving() {
-    let service = ListenService::new();
+    let service = ListenService::for_tests();
     let device = Arc::new(FakeDevice::default());
     tokio::spawn(supervise(
         service.clone(),
@@ -503,7 +507,7 @@ async fn a_silent_channel_never_reads_as_receiving() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn without_a_dante_interface_there_is_no_device_and_no_dante_mic() {
-    let service = ListenService::new();
+    let service = ListenService::for_tests();
     let device = Arc::new(FakeDevice::default());
     tokio::spawn(supervise(
         service.clone(),
@@ -527,7 +531,7 @@ async fn without_a_dante_interface_there_is_no_device_and_no_dante_mic() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_refused_start_is_retried_and_shown() {
-    let service = ListenService::new();
+    let service = ListenService::for_tests();
     let device = Arc::new(FakeDevice::default());
     *lock(&device.refuse) = Some("no such interface".into());
     tokio::spawn(supervise(
@@ -560,7 +564,7 @@ async fn a_refused_start_is_retried_and_shown() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_vban_mic_beside_a_dante_mic_keeps_both_counters() {
-    let service = ListenService::new();
+    let service = ListenService::for_tests();
     let device = Arc::new(FakeDevice::default());
     tokio::spawn(supervise(
         service.clone(),
@@ -650,7 +654,7 @@ fn one_mic_id_switching_transport_is_owned_by_one_receiver_at_a_time() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_device_that_ends_by_itself_is_restarted_and_a_new_device_starts_silent() {
-    let service = ListenService::new();
+    let service = ListenService::for_tests();
     let device = Arc::new(FakeDevice::default());
     tokio::spawn(supervise(
         service.clone(),

@@ -1,0 +1,86 @@
+"""Unit tests for check_env_reads.py."""
+
+import pathlib
+import sys
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+
+from check_env_reads import problems  # noqa: E402
+
+# Every named exception in use, and the one reader.
+ALLOWED = {
+    "config/env.rs": "std::env::vars_os().collect()",
+    "main.rs": """
+        if std::env::var_os("RUST_LOG").is_none() {
+            std::env::set_var("RUST_LOG", "info");
+        }
+        let env = Env::of_process();
+    """,
+    "bin/ai_eval/main.rs": 'std::env::var("RUST_LOG"); Env::of_process()',
+    "panic_policy.rs": "std::env::var(VAR).is_ok()",
+    "recordings/text.rs": "std::env::var_os(RECORD).is_some()",
+}
+
+
+def with_file(path: str, text: str) -> list:
+    return problems({**ALLOWED, path: text})
+
+
+class EnvReadsTests(unittest.TestCase):
+    def test_the_reader_and_the_named_exceptions_are_allowed(self):
+        self.assertEqual(problems(ALLOWED), [])
+
+    def test_every_way_to_read_or_change_the_environment_is_refused(self):
+        for text in (
+            'std::env::var("PRESENTER_X")',
+            'env::var_os("PRESENTER_X")',
+            'std::env::var(\n    "PRESENTER_X",\n)',
+            "std::env::vars()",
+            "std::env::vars_os()",
+            'std::env::set_var("PRESENTER_X", "1")',
+            'std::env::remove_var("PRESENTER_X")',
+            "use std::env::var;",
+            "use std::env::{self, var};",
+            "use std::env::*;",
+            "use std::env as process;",
+            "let read = std::env::var;",
+            "Env::of_process()",
+        ):
+            with self.subTest(text):
+                self.assertEqual(len(with_file("ai/mod.rs", text)), 1)
+
+    def test_the_line_is_named_also_after_a_comment(self):
+        text = '\n\n// env::var is not for here\nfn f() {\n    env::var("X");\n}'
+        self.assertEqual(
+            with_file("ai/mod.rs", text),
+            ['ai/mod.rs:5: `env::var("X"` reads the environment'],
+        )
+
+    def test_what_is_no_variable_is_allowed(self):
+        for text in (
+            "std::env::temp_dir()",
+            "std::env::current_exe()",
+            "std::env::args()",
+            'env!("CARGO_PKG_VERSION")',
+            "use std::env::{args, temp_dir};",
+            "/// Never `std::env::set_var` in a test.",
+            'Env::of(&[("PRESENTER_X", "1")])',
+        ):
+            with self.subTest(text):
+                self.assertEqual(with_file("ai/mod.rs", text), [])
+
+    def test_an_exception_is_for_its_file_and_its_variable_only(self):
+        self.assertEqual(len(with_file("ai/mod.rs", 'std::env::var("RUST_LOG")')), 1)
+        more = ALLOWED["main.rs"] + 'std::env::var("PRESENTER_PORT")'
+        self.assertEqual(len(with_file("main.rs", more)), 1)
+
+    def test_an_exception_that_is_not_used_is_named(self):
+        self.assertEqual(
+            with_file("panic_policy.rs", ""),
+            ["panic_policy.rs: the exception for VAR is no longer used, remove it"],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

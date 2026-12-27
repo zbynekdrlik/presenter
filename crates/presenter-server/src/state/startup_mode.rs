@@ -12,11 +12,11 @@
 //!
 //! [`StartupMode::Validate`] is the fix: migrate + open the DB + serve
 //! `/healthz`, but start NO integration or background task. Selected once via
-//! the `PRESENTER_STARTUP_MODE` env var (parsed in `ServerConfig::load`),
+//! the `PRESENTER_STARTUP_MODE` env var (read in `ServerConfig::read`),
 //! threaded through `AppState::from_config`, and gated at the single startup
 //! seam — never sprinkled as per-module `if` checks.
 
-use std::env;
+use crate::config::Env;
 
 /// The environment variable that selects the startup mode.
 pub const STARTUP_MODE_ENV: &str = "PRESENTER_STARTUP_MODE";
@@ -58,9 +58,8 @@ impl StartupMode {
         }
     }
 
-    /// Parse the mode from the process environment (`PRESENTER_STARTUP_MODE`).
-    pub fn from_env() -> Self {
-        Self::parse(env::var(STARTUP_MODE_ENV).ok().as_deref())
+    pub(crate) fn read(env: &Env) -> Self {
+        Self::parse(env.text(STARTUP_MODE_ENV).as_deref())
     }
 
     /// Whether this mode starts integrations and background tasks.
@@ -113,6 +112,13 @@ mod tests {
         // An unrecognised value must fall back to a FULL boot, never a silent
         // integrations-off boot (that would take a real prod deploy off-air).
         assert_eq!(StartupMode::parse(Some("garbage")), StartupMode::Normal);
+    }
+
+    #[test]
+    fn the_mode_comes_from_its_variable() {
+        let env = Env::of(&[("PRESENTER_STARTUP_MODE", "validate")]);
+        assert_eq!(StartupMode::read(&env), StartupMode::Validate);
+        assert_eq!(StartupMode::read(&Env::of(&[])), StartupMode::Normal);
     }
 
     #[test]

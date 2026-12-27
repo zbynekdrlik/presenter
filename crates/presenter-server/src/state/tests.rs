@@ -710,7 +710,7 @@ async fn from_config_against_empty_db_leaves_libraries_empty() {
     let url = format!("sqlite://{}?mode=rwc", tmp.path().display());
 
     let config = crate::config::ServerConfig::for_tests(url);
-    let state = AppState::from_config(config).await.expect("from_config");
+    let state = AppState::from_config(&config).await.expect("from_config");
     let libraries = state.libraries().await.expect("libraries");
     assert!(
         libraries.is_empty(),
@@ -751,7 +751,7 @@ async fn validate_startup_mode_starts_no_integrations_but_serves_healthz() {
     config.companion.port_override = Some(companion_port);
     config.startup_mode = crate::state::StartupMode::Validate;
 
-    let state = AppState::from_config(config)
+    let state = AppState::from_config(&config)
         .await
         .expect("from_config (validate)");
 
@@ -819,7 +819,7 @@ async fn the_normal_boot_starts_the_vban_receiver_idle_without_mics() {
     };
     assert_eq!(
         status.socket.bind_addr,
-        Some(crate::listen::vban_bind_addr().to_string())
+        Some(state.listen.vban_addr().to_string())
     );
     assert_eq!(
         status.socket.local_addr, None,
@@ -853,7 +853,7 @@ async fn validate_startup_mode_never_starts_the_vban_receiver() {
     }
     let mut config = crate::config::ServerConfig::for_tests(url);
     config.startup_mode = crate::state::StartupMode::Validate;
-    let state = AppState::from_config(config)
+    let state = AppState::from_config(&config)
         .await
         .expect("from_config (validate)");
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
@@ -878,7 +878,7 @@ async fn validate_startup_mode_never_checks_the_listening_providers() {
     let url = format!("sqlite://{}?mode=rwc", tmp.path().display());
     let mut config = crate::config::ServerConfig::for_tests(url);
     config.startup_mode = crate::state::StartupMode::Validate;
-    let state = AppState::from_config(config)
+    let state = AppState::from_config(&config)
         .await
         .expect("from_config (validate)");
     let (checks, connects) = crate::listen::providers::tests::refused_checks();
@@ -905,7 +905,7 @@ async fn stage_layout_persists_across_restart() {
 
     // First "boot": set a non-default layout, then drop the state.
     {
-        let state = AppState::from_config(crate::config::ServerConfig::for_tests(url.clone()))
+        let state = AppState::from_config(&crate::config::ServerConfig::for_tests(&url))
             .await
             .expect("from_config (first boot)");
         // Sanity: a fresh DB starts on the default layout.
@@ -922,7 +922,7 @@ async fn stage_layout_persists_across_restart() {
     }
 
     // Second "boot" against the SAME DB file — this is the restart.
-    let restarted = AppState::from_config(crate::config::ServerConfig::for_tests(url))
+    let restarted = AppState::from_config(&crate::config::ServerConfig::for_tests(url))
         .await
         .expect("from_config (restart)");
     assert_eq!(
@@ -943,7 +943,7 @@ async fn stage_layout_load_on_startup_writes_no_audit_rows() {
 
     // First boot: select a layout (this is an intentional change).
     {
-        let state = AppState::from_config(crate::config::ServerConfig::for_tests(url.clone()))
+        let state = AppState::from_config(&crate::config::ServerConfig::for_tests(&url))
             .await
             .expect("from_config (first boot)");
         state
@@ -953,7 +953,7 @@ async fn stage_layout_load_on_startup_writes_no_audit_rows() {
     }
 
     // Second boot — record the audit count, then a third boot must add nothing.
-    let second = AppState::from_config(crate::config::ServerConfig::for_tests(url.clone()))
+    let second = AppState::from_config(&crate::config::ServerConfig::for_tests(&url))
         .await
         .expect("from_config (second boot)");
     let count_after_second = second
@@ -964,7 +964,7 @@ async fn stage_layout_load_on_startup_writes_no_audit_rows() {
         .len();
     drop(second);
 
-    let third = AppState::from_config(crate::config::ServerConfig::for_tests(url))
+    let third = AppState::from_config(&crate::config::ServerConfig::for_tests(url))
         .await
         .expect("from_config (third boot)");
     let count_after_third = third
@@ -1241,34 +1241,13 @@ async fn set_stage_layout_code_rejects_camera_crew() {
 // tests pin the behaviors those methods promise so the gate's mutants die —
 // they exercise the real success paths, not the relocation per se.
 
-/// Build a token-bearing in-memory AppState (the `in_memory()` helper passes
-/// `None` for the token, so it cannot exercise `companion_token`).
-#[cfg(test)]
-async fn in_memory_with_companion_token(token: &str) -> AppState {
-    let repo = presenter_persistence::Repository::connect_in_memory()
-        .await
-        .unwrap();
-    let registry = crate::resolume::ResolumeRegistry::new().unwrap();
-    let android_stage_registry = crate::android_stage::AndroidStageRegistry::new();
-    let osc_bridge = crate::osc::OscBridge::new(&crate::config::OscConfig::default());
-    let ableset_bridge = crate::ableset::AbleSetBridge::new();
-    AppState::new(
-        repo,
-        Some(token.to_string()),
-        false,
-        super::DEFAULT_COMPANION_PORT,
-        registry,
-        android_stage_registry,
-        osc_bridge,
-        ableset_bridge,
-    )
-}
-
 #[tokio::test]
 async fn companion_token_returns_configured_token() {
     // Kills companion_token -> {None, Some(""), Some("xyzzy")}: a state built
     // with a real token must return exactly that token, not a stand-in.
-    let state = in_memory_with_companion_token("super-secret-token").await;
+    let mut config = crate::config::ServerConfig::for_tests("sqlite::memory:");
+    config.companion.token = Some("super-secret-token".to_string());
+    let state = AppState::in_memory_with(&config).await.unwrap();
     assert_eq!(state.companion_token(), Some("super-secret-token"));
 
     // And the default (no-token) state returns None — kills the Some("") /
@@ -1285,7 +1264,10 @@ async fn set_companion_settings_updates_enabled_and_port() {
     // (disabled / DEFAULT_COMPANION_PORT) and the assertions below would fail.
     let state = AppState::in_memory().await.unwrap();
     assert!(!state.companion_enabled(), "fresh state is disabled");
-    assert_eq!(state.companion_port(), super::DEFAULT_COMPANION_PORT);
+    assert_eq!(
+        state.companion_port(),
+        super::companion::DEFAULT_COMPANION_PORT
+    );
 
     // Pick a free ephemeral port so enabling actually binds a real listener
     // (configure_companion_service must run; a no-op stub would not change state).
@@ -1320,11 +1302,14 @@ async fn set_companion_settings_updates_enabled_and_port() {
     // writes both fields, not a fixed value — AND tears the listener down so the
     // port is free again (further proof configure_companion_service ran).
     state
-        .set_companion_settings(false, super::DEFAULT_COMPANION_PORT)
+        .set_companion_settings(false, super::companion::DEFAULT_COMPANION_PORT)
         .await
         .unwrap();
     assert!(!state.companion_enabled());
-    assert_eq!(state.companion_port(), super::DEFAULT_COMPANION_PORT);
+    assert_eq!(
+        state.companion_port(),
+        super::companion::DEFAULT_COMPANION_PORT
+    );
 }
 
 #[tokio::test]

@@ -1,7 +1,6 @@
 //! #915: who a request is — the verified Access token, the remembered device,
 //! or nobody.
 
-use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -502,24 +501,42 @@ async fn a_stand_in_key_never_removes_a_cookie_it_cannot_read() {
 
 #[test]
 fn the_device_key_lives_next_to_the_database_file() {
+    let key_file = |explicit: &str, db_url: &str| {
+        let env = Env::of(&[
+            ("PRESENTER_ACCESS_DEVICE_KEY_FILE", explicit),
+            ("PRESENTER_DB_URL", db_url),
+        ]);
+        AccessConfig::read(&env, &Shared::read(&env)).device_key_file
+    };
     assert_eq!(
-        device_key_location(None, "sqlite:///opt/presenter/presenter.db?mode=rwc"),
+        key_file("", "sqlite:///opt/presenter/presenter.db?mode=rwc"),
         Some(PathBuf::from("/opt/presenter/access-device.key"))
     );
     assert_eq!(
-        device_key_location(None, "sqlite://presenter.db"),
+        key_file("", "sqlite://presenter.db"),
         Some(PathBuf::from("./access-device.key"))
     );
-    assert_eq!(device_key_location(None, "sqlite::memory:"), None);
-    assert_eq!(device_key_location(None, ""), None);
+    assert_eq!(key_file("", "sqlite::memory:"), None);
+    assert_eq!(key_file("", ""), None);
     assert_eq!(
-        device_key_location(Some(OsString::from("/etc/k")), "sqlite::memory:"),
+        key_file("/etc/k", "sqlite::memory:"),
         Some(PathBuf::from("/etc/k"))
     );
-    assert_eq!(
-        device_key_location(Some(OsString::new()), "sqlite:///a/b.db"),
-        Some(PathBuf::from("/a/access-device.key"))
-    );
+}
+
+#[test]
+fn a_site_needs_its_team_and_its_application() {
+    let team = ("PRESENTER_ACCESS_TEAM_DOMAIN", "church.example.org");
+    let aud = ("PRESENTER_ACCESS_AUD", "abc123");
+    let jwt = |variables: &[(&str, &str)]| {
+        let env = Env::of(variables);
+        AccessConfig::read(&env, &Shared::read(&env)).jwt
+    };
+    assert_eq!(jwt(&[]), Err("no team domain"));
+    assert_eq!(jwt(&[team]), Err("no application AUD"));
+    let config = jwt(&[team, aud]).expect("both are set");
+    assert_eq!(config.team_domain(), "church.example.org");
+    assert_eq!(config.audiences(), ["abc123"]);
 }
 
 #[test]

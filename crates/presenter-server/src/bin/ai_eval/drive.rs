@@ -11,6 +11,7 @@ use presenter_server::ai::agent::{build_system_prompt, run_agent};
 use presenter_server::ai::{
     call_chat_completions_with_options, AiSettings, ChatMessage, ToolCallFunction, ToolCallMessage,
 };
+use presenter_server::config::Env;
 use std::time::Instant;
 
 /// Drive one case through the real agent loop and capture its trace. Never
@@ -18,12 +19,17 @@ use std::time::Instant;
 /// failure or a `run_agent` error is captured INSIDE the trace's `error`
 /// field so one bad case can never abort the whole corpus run (the caller
 /// loops over many cases and must keep going).
-pub async fn drive_case(case: &Case, candidate_url: &str, candidate_model: &str) -> Trace {
+pub async fn drive_case(
+    case: &Case,
+    candidate_url: &str,
+    candidate_model: &str,
+    env: &Env,
+) -> Trace {
     let started = Instant::now();
     let mut conversation = prior_turns_to_messages(case.setup.as_ref());
     let prior_turn_count = conversation.len();
 
-    let state = match build_state_for_case(case).await {
+    let state = match build_state_for_case(case, env).await {
         Ok(state) => state,
         Err(e) => {
             return failed_trace(
@@ -58,7 +64,7 @@ pub async fn drive_case(case: &Case, candidate_url: &str, candidate_model: &str)
         // Resolved from the environment (OPENROUTER_API_KEY / PRESENTER_AI_API_KEY),
         // never the command line — see `candidate_key`. `None` for a keyless
         // local endpoint; `ai::client` only sends the Bearer header when Some+nonempty.
-        api_key: candidate_api_key(),
+        api_key: candidate_api_key(env),
         model: candidate_model.to_string(),
         system_prompt_extra: None,
         spend: None,
@@ -173,12 +179,13 @@ pub async fn drive_case_constrained(
     case: &Case,
     candidate_url: &str,
     candidate_model: &str,
+    env: &Env,
 ) -> Trace {
     let started = Instant::now();
     let mut conversation = prior_turns_to_messages(case.setup.as_ref());
     let prior_turn_count = conversation.len();
 
-    let state = match build_state_for_case(case).await {
+    let state = match build_state_for_case(case, env).await {
         Ok(s) => s,
         Err(e) => {
             return failed_trace(
@@ -222,7 +229,7 @@ pub async fn drive_case_constrained(
         // Resolved from the environment (OPENROUTER_API_KEY / PRESENTER_AI_API_KEY),
         // never the command line — see `candidate_key`. `None` for a keyless
         // local endpoint; `ai::client` only sends the Bearer header when Some+nonempty.
-        api_key: candidate_api_key(),
+        api_key: candidate_api_key(env),
         model: candidate_model.to_string(),
         system_prompt_extra: None,
         spend: None,
@@ -232,6 +239,7 @@ pub async fn drive_case_constrained(
         &messages,
         None,
         &settings,
+        state.ai_config().max_tokens,
         Some(constrained::bible_presentation_schema()),
         Some(serde_json::json!({ "enable_thinking": false })),
     )
@@ -699,56 +707,36 @@ mod tests {
         );
     }
 
-    /// A bible-authoring case with no `setup` at all — `build_state_for_case`
-    /// still triggers `refresh_default_bible_translations` purely from
-    /// `case.slice`, so nothing in `setup` needs to exist for seeding to be
-    /// exercised.
-    fn bible_authoring_case_with_no_setup() -> Case {
+    /// A case that cannot be seeded: its one slide is longer than a slide may be.
+    fn case_that_cannot_be_seeded() -> Case {
+        let slide = serde_json::json!({ "main": "a".repeat(4001) });
+        let song = serde_json::json!({ "name": "Song", "slides": [slide] });
+        let library = serde_json::json!({ "name": "Songs", "presentations": [song] });
+        let setup = serde_json::json!({ "seed": { "libraries": [library] } });
         Case {
             id: "red-defect1-seed-failure".to_string(),
-            slice: "bible-authoring".to_string(),
+            slice: "worship-crud".to_string(),
             user_message: "test message".to_string(),
-            setup: None,
+            setup: serde_json::from_value(setup).expect("setup"),
             expected: Expected::default(),
             source_path: PathBuf::new(),
         }
     }
 
-    /// #662 defect 1: a bible-authoring/adversarial case whose seeding
-    /// fails (here: the 5 `PRESENTER_BIBLE_*` env vars unset, so
-    /// `AppState::refresh_default_bible_translations` fails on the very
-    /// first spec — deterministic, no filesystem/network involved) must be
-    /// marked `seedFailed: true` in its trace, distinct from a genuine
+    /// #662 defect 1: a case whose seeding fails must be marked
+    /// `seedFailed: true` in its trace, distinct from a genuine
     /// candidate/model error. Never dials `candidate_url` — seeding fails
     /// before `run_agent` is ever reached, so no network dependency exists
     /// either way.
     #[tokio::test]
     async fn seeding_failure_is_marked_seed_failed_not_a_candidate_error() {
-        // Mutates process-global env state — matches the existing precedent
-        // in presenter-importer/src/bible.rs's own bible-env-var tests. Safe
-        // here specifically because no OTHER test in this binary (ai_eval,
-        // built only under the ai-eval feature) reads or sets these 5 vars,
-        // so there is nothing to race against within this test binary's
-        // process. If a future test in THIS file (or a sibling module of
-        // ai_eval) ever needs one of these vars set, this test would need
-        // its own isolation (e.g. a mutex, or moving env mutation out of
-        // #[tokio::test]'s multi-threaded runtime).
-        for var in [
-            "PRESENTER_BIBLE_KJV",
-            "PRESENTER_BIBLE_SEB",
-            "PRESENTER_BIBLE_ROHACEK",
-            "PRESENTER_BIBLE_SEVP",
-            "PRESENTER_BIBLE_MILOST",
-        ] {
-            std::env::remove_var(var);
-        }
-
-        let case = bible_authoring_case_with_no_setup();
-        let trace = drive_case(&case, "http://candidate.invalid", "unused-model").await;
+        let case = case_that_cannot_be_seeded();
+        let env = Env::of(&[]);
+        let trace = drive_case(&case, "http://candidate.invalid", "unused-model", &env).await;
 
         assert!(
             trace.error.is_some(),
-            "seeding must fail with the bible env vars unset"
+            "seeding must fail on the slide that is too long"
         );
         assert!(
             trace.seed_failed,

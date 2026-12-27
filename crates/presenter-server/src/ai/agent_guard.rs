@@ -17,7 +17,7 @@
 //!
 //! Pure and clock-driven so both the budget check and the consecutive-rejection
 //! counter are unit-testable without the full loop or a real 90 s wait — the
-//! same testability pattern as `context_budget::parse_context_budget_bytes` and
+//! same testability pattern as
 //! `last_error::AiCallHealth::active_failure(window)`.
 
 use std::time::{Duration, Instant};
@@ -41,27 +41,6 @@ pub(crate) enum AgentOutcome {
     /// Stop the turn and show this Slovak message to the operator as the
     /// assistant's final response (NOT an error — the backend is healthy).
     GaveUp { reason: String },
-}
-
-/// Parse `PRESENTER_AI_TURN_BUDGET_SECS`. A missing / non-numeric / zero value
-/// falls back to [`DEFAULT_TURN_BUDGET_SECS`] (a `0` budget would give up before
-/// the first provider call, disabling the agent — never what an operator wants).
-/// Pure (takes the raw string) so it is unit-testable without env mutation.
-pub(crate) fn parse_turn_budget_secs(raw: Option<&str>) -> Duration {
-    let secs = raw
-        .and_then(|s| s.trim().parse::<u64>().ok())
-        .filter(|n| *n > 0)
-        .unwrap_or(DEFAULT_TURN_BUDGET_SECS);
-    Duration::from_secs(secs)
-}
-
-/// The env-driven per-turn budget used in production (`run_agent`).
-pub(crate) fn turn_budget() -> Duration {
-    parse_turn_budget_secs(
-        std::env::var("PRESENTER_AI_TURN_BUDGET_SECS")
-            .ok()
-            .as_deref(),
-    )
 }
 
 /// Slovak give-up message for the wall-clock budget path.
@@ -93,8 +72,7 @@ pub(crate) struct AgentGuard {
 }
 
 impl AgentGuard {
-    /// Explicit budget + threshold — used by tests for a deterministic, fast
-    /// budget without touching env or waiting a real 90 s.
+    /// The clock starts here, so make one for every turn.
     pub(crate) fn new(budget: Duration, max_consecutive: u32) -> Self {
         Self {
             start: Instant::now(),
@@ -103,11 +81,6 @@ impl AgentGuard {
             last_rule: None,
             consecutive: 0,
         }
-    }
-
-    /// Production constructor: env budget + [`MAX_CONSECUTIVE_REJECTIONS`].
-    pub(crate) fn from_env() -> Self {
-        Self::new(turn_budget(), MAX_CONSECUTIVE_REJECTIONS)
     }
 
     /// Called BEFORE each provider call. `GaveUp` once the turn's wall-clock
@@ -157,32 +130,6 @@ impl AgentGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn parse_budget_defaults_when_unset_or_invalid() {
-        assert_eq!(
-            parse_turn_budget_secs(None),
-            Duration::from_secs(DEFAULT_TURN_BUDGET_SECS)
-        );
-        assert_eq!(
-            parse_turn_budget_secs(Some("not-a-number")),
-            Duration::from_secs(DEFAULT_TURN_BUDGET_SECS)
-        );
-        // A zero budget would disable the agent — rejected, falls back.
-        assert_eq!(
-            parse_turn_budget_secs(Some("0")),
-            Duration::from_secs(DEFAULT_TURN_BUDGET_SECS)
-        );
-    }
-
-    #[test]
-    fn parse_budget_accepts_an_explicit_override() {
-        assert_eq!(parse_turn_budget_secs(Some("30")), Duration::from_secs(30));
-        assert_eq!(
-            parse_turn_budget_secs(Some("  45 ")),
-            Duration::from_secs(45)
-        );
-    }
 
     #[test]
     fn budget_not_exceeded_while_time_remains() {

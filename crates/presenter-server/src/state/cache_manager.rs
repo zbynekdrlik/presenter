@@ -42,8 +42,7 @@ pub(crate) struct NumberingEntry {
 }
 
 impl CacheManager {
-    /// Build a fresh, empty cache set. Mirrors the previous inline
-    /// initialisation in `AppState::new_with_heartbeat`.
+    /// Build a fresh, empty cache set.
     pub(crate) fn new() -> Self {
         Self {
             group_color: Arc::new(RwLock::new(HashMap::new())),

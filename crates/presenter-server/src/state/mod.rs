@@ -117,11 +117,7 @@ pub(crate) mod video_source_status;
 
 pub use startup_mode::StartupMode;
 
-// Same cfg as `AppState::in_memory` below (the only user of `OscConfig`
-// here) — widened for #680's `ai-eval` feature the same way.
 use crate::access::AccessIdentity;
-#[cfg(any(test, feature = "ai-eval"))]
-use crate::config::OscConfig;
 use crate::{
     ableset::AbleSetBridge,
     android_stage::AndroidStageRegistry,
@@ -143,7 +139,8 @@ use tracing::instrument;
 
 use bible_manager::BibleManager;
 use cache_manager::CacheManager;
-use companion::{Switch, COMPANION_ENABLED, COMPANION_PORT, DEFAULT_COMPANION_PORT};
+use companion::{Switch, COMPANION_ENABLED, COMPANION_PORT};
+pub(crate) use companion_manager::CompanionConfig;
 use companion_manager::CompanionManager;
 use presentation_lock::PresentationLockRegistry;
 #[cfg(test)]
@@ -195,6 +192,7 @@ pub struct AppState {
     broadcast_live: Arc<AtomicBool>,
     /// The AI chat's conversations, one per browser (#1076), each with its
     /// own #665 idle clear. `Arc` so every `AppState` clone shares them.
+    ai_config: Arc<crate::ai::config::AiConfig>,
     ai_conversations: Arc<crate::ai::conversations::AiConversations>,
     /// #760: per-`AppState` stale-while-revalidate cache of the `/healthz` AI
     /// verdict, so tab fan-out on the readiness probe never turns into a live
@@ -235,9 +233,7 @@ pub struct AppState {
     /// back on air. Its own lock; never held across a repository await.
     nameplates: stream_nameplates::NameplateManager,
     /// Directory holding content-addressed stream-graphics asset files (next to
-    /// `presenter.db`; #708). Resolved once at construction from
-    /// `PRESENTER_STREAM_ASSETS_DIR` / `PRESENTER_DB_URL` / cwd — see
-    /// `state::stream_assets::resolve_dir`.
+    /// `presenter.db`; #708) — see `state::stream_assets::dir`.
     stream_assets_dir: std::path::PathBuf,
     /// #778: cached browser-loadability verdicts of stored fonts (by sha256),
     /// `Arc`-shared by every clone — see `stream_fonts::FontVerdictCache`.
@@ -267,79 +263,9 @@ pub(crate) fn should_auto_restore_ndi(manager_loaded: bool, encoder_available: b
     manager_loaded && encoder_available
 }
 
-/// Resolve the Companion feature-enabled flag and listen port from config
-/// overrides + persisted app settings, persisting any new/changed values
-/// back to the DB. Extracted from `from_config` (#655 F2's subscriber wiring
-/// pushed it over the function-length cap) to keep the constructor under
-/// the cap. Pure motion: takes the two `Copy` override fields rather than
-/// `&CompanionConfig` because `from_config` already partially moves
-/// `config.companion.token` out before this point.
-async fn resolve_companion_settings(
-    repo: &Repository,
-    enabled_override: Option<bool>,
-    port_override: Option<u16>,
-) -> anyhow::Result<(bool, u16)> {
-    let enabled = if let Some(enabled) = enabled_override {
-        repo.store_setting(&COMPANION_ENABLED, &Switch(enabled))
-            .await?;
-        enabled
-    } else {
-        let stored = repo.setting_if_readable(&COMPANION_ENABLED).await?;
-        stored.is_some_and(|switch| switch.0)
-    };
-
-    let stored_port = repo.setting_if_readable(&COMPANION_PORT).await?;
-    let stored_port = stored_port.filter(|port| *port >= 1);
-    let port = port_override.or(stored_port);
-    let port = port.unwrap_or(DEFAULT_COMPANION_PORT);
-    if stored_port != Some(port) {
-        repo.store_setting(&COMPANION_PORT, &port).await?;
-    }
-
-    Ok((enabled, port))
-}
-
 impl AppState {
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub fn new(
-        repository: Repository,
-        companion_token: Option<String>,
-        companion_enabled: bool,
-        companion_port: u16,
-        resolume_registry: ResolumeRegistry,
-        android_stage_registry: AndroidStageRegistry,
-        osc_bridge: OscBridge,
-        ableset_bridge: AbleSetBridge,
-    ) -> Self {
-        let heartbeat_config = StageHeartbeatConfig::default_values();
-        Self::new_with_heartbeat(
-            repository,
-            companion_token,
-            companion_enabled,
-            companion_port,
-            resolume_registry,
-            android_stage_registry,
-            osc_bridge,
-            ableset_bridge,
-            heartbeat_config,
-            Arc::new(None),
-            StartupMode::Normal,
-        )
-    }
-
-    pub fn new_with_heartbeat(
-        repository: Repository,
-        companion_token: Option<String>,
-        companion_enabled: bool,
-        companion_port: u16,
-        resolume_registry: ResolumeRegistry,
-        android_stage_registry: AndroidStageRegistry,
-        osc_bridge: OscBridge,
-        ableset_bridge: AbleSetBridge,
-        heartbeat_config: StageHeartbeatConfig,
-        local_public_ip: Arc<Option<String>>,
-        startup_mode: StartupMode,
-    ) -> Self {
+    pub(crate) fn new(repository: Repository, config: &ServerConfig) -> anyhow::Result<Self> {
+        let android_stage_registry = AndroidStageRegistry::new(&config.android_stage);
         let stage_connections = StageConnections::new();
         // #990: the Android keep-alive reads which displays' pages connect.
         android_stage_registry.attach_stage_connections(stage_connections.clone());
@@ -373,12 +299,12 @@ impl AppState {
         let state = Self {
             repository,
             live_hub: LiveHub::new(),
-            bible: BibleManager::new(),
-            companion: CompanionManager::new(companion_token, companion_enabled, companion_port),
-            resolume_registry,
+            bible: BibleManager::new(config),
+            companion: CompanionManager::new(&config.companion),
+            resolume_registry: ResolumeRegistry::new()?,
             android_stage_registry,
             stage_connections,
-            heartbeat_config,
+            heartbeat_config: config.heartbeat,
             caches: CacheManager::new(),
             stage_layout: Arc::new(RwLock::new(default_layout)),
             stage_text_mode: stage_text_mode::StageTextModeCell::new(),
@@ -386,9 +312,10 @@ impl AppState {
             timers_turn: Arc::new(tokio::sync::Mutex::new(())),
             song_start: song_start::SongStartGate::default(),
             activation_lock: Arc::new(tokio::sync::Mutex::new(())),
-            osc_bridge,
-            ableset_bridge,
+            osc_bridge: OscBridge::new(&config.osc),
+            ableset_bridge: AbleSetBridge::new(),
             broadcast_live: Arc::new(AtomicBool::new(false)),
+            ai_config: Arc::new(config.ai.clone()),
             ai_conversations: Arc::default(),
             ai_health_cache: Arc::new(crate::ai::health_cache::AiHealthCache::new(
                 crate::ai::health_cache::AI_HEALTH_TTL,
@@ -396,73 +323,46 @@ impl AppState {
             ai_call_health: Arc::new(crate::ai::last_error::AiCallHealth::default()),
             ndi_manager,
             api_stage: Arc::new(RwLock::default()),
-            local_public_ip,
-            turn: TurnService::from_env(),
+            local_public_ip: Arc::new(config.local_public_ip.clone()),
+            turn: TurnService::new(config.turn.clone()),
             access_identity: Arc::new(AccessIdentity::unconfigured()),
             sync: sync::SyncCoordinator::new(),
             presentation_locks: PresentationLockRegistry::new(),
             ableset_disabled_warn_shown: Arc::new(AtomicBool::new(false)),
             stream: stream::StreamManager::new(),
             nameplates: stream_nameplates::NameplateManager::new(),
-            stream_assets_dir: stream_assets::resolve_dir(),
+            stream_assets_dir: config.stream_assets_dir.clone(),
             stream_font_verdicts: Arc::new(stream_fonts::FontVerdictCache::default()),
             stream_font_rederive_lock: Arc::new(tokio::sync::Mutex::new(())),
-            playback: crate::playback::PlaybackSync::new(),
+            playback: crate::playback::PlaybackSync::new(&config.playback),
             interpreter_tips: interpreter_tips::InterpreterTipsState::new(),
             interpreter_places: interpreter_places::SharedPlaces::default(),
-            listen: crate::listen::ListenService::new(),
-            startup_mode,
+            listen: crate::listen::ListenService::new(&config.listen),
+            startup_mode: config.startup_mode,
         };
         // #771: heartbeat broadcasting is a background task — skip it in the
         // validate probe boot, which starts nothing beyond the DB + /healthz.
-        if startup_mode.starts_integrations() {
+        if config.startup_mode.starts_integrations() {
             state.spawn_heartbeat_tasks();
         }
-        state
+        Ok(state)
     }
 
     // Background task spawning (heartbeats, trash pruning, timer ticking,
     // WAL checkpointing, NDI auto-reconnect) is in background_tasks.rs.
 
     #[instrument(skip_all)]
-    pub async fn from_config(config: ServerConfig) -> anyhow::Result<Self> {
+    pub async fn from_config(config: &ServerConfig) -> anyhow::Result<Self> {
         let startup_mode = config.startup_mode;
-        let db_url = config.database.url;
-        let repo = Repository::connect(&DatabaseSettings::new(&db_url)).await?;
-        let companion_token = config.companion.token;
+        let db_url = &config.shared.database_url;
+        let repo = Repository::connect(&DatabaseSettings::new(db_url)).await?;
+        let mut state = Self::new(repo, config)?;
+        state
+            .companion
+            .restore(&state.repository, &config.companion)
+            .await?;
 
-        // Resolve the enabled flag + listen port from config overrides and
-        // persisted app settings (persisting anything new). Extracted to
-        // keep from_config under the function-length cap (#655 F2's
-        // subscriber wiring pushed it over 120 lines).
-        let (companion_enabled, companion_port) = resolve_companion_settings(
-            &repo,
-            config.companion.enabled_override,
-            config.companion.port_override,
-        )
-        .await?;
-
-        let registry = ResolumeRegistry::new()?;
-        let android_stage_registry = AndroidStageRegistry::new();
-        let osc_bridge = OscBridge::new(&config.osc);
-        let ableset_bridge = AbleSetBridge::new();
-        let heartbeat_config = config.stage.heartbeat;
-        let local_public_ip = Arc::new(config.network.local_public_ip);
-        let mut state = Self::new_with_heartbeat(
-            repo,
-            companion_token,
-            companion_enabled,
-            companion_port,
-            registry,
-            android_stage_registry,
-            osc_bridge.clone(),
-            ableset_bridge.clone(),
-            heartbeat_config,
-            local_public_ip,
-            startup_mode,
-        );
-
-        state.access_identity = AccessIdentity::for_site(&db_url, startup_mode); // #915
+        state.access_identity = AccessIdentity::for_site(&config.access, startup_mode); // #915
 
         // Pre-load group color cache from database
         let group_colors = state
@@ -511,22 +411,22 @@ impl AppState {
             }
         }
 
-        Self::apply_osc_settings(&state, &osc_bridge).await?;
+        state.apply_osc_settings(config.osc.listen_port).await?;
         state.load_stage_driver().await; // #1010: before AbleSet's first song
-        Self::apply_ableset_settings(&state, &ableset_bridge).await?;
+        state.apply_ableset_settings().await?;
 
         // Settle the stage for AbleSet's new song whenever it changes (#1010).
-        state.spawn_ableset_rebroadcast(&ableset_bridge);
+        state.spawn_ableset_rebroadcast(&state.ableset_bridge);
         // Refresh the AbleSet mismatch report whenever AbleSet's tracked
         // setlist changes, not only on boot/ack (#655 F2).
-        state.spawn_ableset_setlist_change_refresh(&ableset_bridge);
+        state.spawn_ableset_setlist_change_refresh(&state.ableset_bridge);
 
         state
-            .configure_companion_service(companion_enabled, companion_port)
+            .configure_companion_service(state.companion_enabled(), state.companion_port())
             .await?;
         state.backfill_orphaned_playlist_entries_on_boot().await;
         state.spawn_background_tasks();
-        state.maybe_spawn_sync(config.sync.peer_url.clone());
+        state.maybe_spawn_sync(config.shared.sync_peer_url.clone());
         Ok(state)
     }
 
@@ -660,18 +560,12 @@ impl AppState {
 
     // OSC settings application is in osc.rs (Self::apply_osc_settings)
 
-    async fn apply_ableset_settings(
-        state: &Self,
-        ableset_bridge: &AbleSetBridge,
-    ) -> anyhow::Result<()> {
-        let ableset_settings = state.repository.get_ableset_settings().await?;
-        match ableset_bridge
-            .apply_settings(ableset_settings.clone())
-            .await
-        {
+    async fn apply_ableset_settings(&self) -> anyhow::Result<()> {
+        let ableset_settings = self.repository.get_ableset_settings().await?;
+        match self.ableset_bridge.apply_settings(ableset_settings).await {
             Ok(()) => {
-                let snapshot = state.ableset_bridge.status_snapshot().await;
-                if let Err(err) = state.refresh_ableset_cache(&snapshot).await {
+                let snapshot = self.ableset_bridge.status_snapshot().await;
+                if let Err(err) = self.refresh_ableset_cache(&snapshot).await {
                     tracing::warn!(?err, "failed to seed AbleSet cache");
                 }
             }
@@ -680,42 +574,22 @@ impl AppState {
         Ok(())
     }
 
-    // `cfg(any(test, feature = "ai-eval"))`, not bare `cfg(test)`: the #680
-    // `ai_eval` binary (feature `ai-eval`, non-default — see Cargo.toml)
-    // builds a fresh isolated `AppState` per corpus case the exact same way
-    // the existing test suite already proves works, rather than duplicating
-    // this constructor. A default (`cargo build`/`cargo check`, no
-    // `--features ai-eval`) build is unaffected — this widens the SAME cfg
-    // gate the test build already uses, adding one more condition that is
-    // false by default.
+    /// A new state on an in-memory database, for the tests and for `ai_eval`,
+    /// which makes one for every case.
     #[cfg(any(test, feature = "ai-eval"))]
     #[instrument(skip_all)]
-    pub async fn in_memory() -> anyhow::Result<Self> {
-        let repo = Repository::connect_in_memory().await?;
-        let registry = ResolumeRegistry::new()?;
-        let android_stage_registry = AndroidStageRegistry::new();
-        let osc_bridge = OscBridge::new(&OscConfig::default());
-        let ableset_bridge = AbleSetBridge::new();
-        let state = Self::new(
-            repo,
-            None,
-            false,
-            DEFAULT_COMPANION_PORT,
-            registry,
-            android_stage_registry,
-            osc_bridge.clone(),
-            ableset_bridge.clone(),
-        );
+    pub async fn in_memory_with(config: &ServerConfig) -> anyhow::Result<Self> {
+        let state = Self::new(Repository::connect_in_memory().await?, config)?;
         state.ensure_demo_playlist().await?;
         state.sync_android_stage_displays().await?;
-
-        Self::apply_osc_settings(&state, &osc_bridge).await?;
-        Self::apply_ableset_settings(&state, &ableset_bridge).await?;
-
-        state
-            .configure_companion_service(false, DEFAULT_COMPANION_PORT)
-            .await?;
+        state.apply_osc_settings(config.osc.listen_port).await?;
+        state.apply_ableset_settings().await?;
         Ok(state)
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn in_memory() -> anyhow::Result<Self> {
+        Self::in_memory_with(&ServerConfig::for_tests("sqlite::memory:")).await
     }
 
     // OSC methods are in osc.rs
@@ -743,6 +617,10 @@ impl AppState {
     #[cfg(test)]
     pub(crate) async fn companion_server_running(&self) -> bool {
         self.companion.server.is_running().await
+    }
+
+    pub fn ai_config(&self) -> &crate::ai::config::AiConfig {
+        &self.ai_config
     }
 
     /// The AI chat's per-browser conversations (#1076).

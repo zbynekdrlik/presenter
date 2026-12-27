@@ -317,7 +317,7 @@ fn switch_lines_are_limited_per_minute_and_the_rest_summarised() {
 
 #[test]
 fn pulpit_is_a_source_only_while_a_dante_mic_is_published() {
-    let listen = ListenService::new();
+    let listen = ListenService::for_tests();
     assert!(!listen.has_source(PULPIT_MIC_ID));
     listen.set_dante_mics(true);
     assert!(listen.has_source(PULPIT_MIC_ID));
@@ -348,7 +348,7 @@ fn drain(rx: &mut broadcast::Receiver<MicChunk>) -> Vec<MicChunk> {
 #[tokio::test(start_paused = true)]
 async fn a_mic_that_stops_sending_never_stalls_pulpit() {
     let capture = Capture::install();
-    let listen = ListenService::new();
+    let listen = ListenService::for_tests();
     listen.set_dante_mics(true);
     let mut pulpit = listen.subscribe_chunks(PULPIT_MIC_ID);
     let mut frames = listen.subscribe_frames(PULPIT_MIC_ID);
@@ -393,7 +393,7 @@ async fn a_mic_that_stops_sending_never_stalls_pulpit() {
 #[tokio::test(start_paused = true)]
 async fn a_lagging_input_is_skipped_and_warned_about_once_and_never_stalls_pulpit() {
     let capture = Capture::install();
-    let listen = ListenService::new();
+    let listen = ListenService::for_tests();
     listen.set_dante_mics(true);
     let mut pulpit = listen.subscribe_chunks(PULPIT_MIC_ID);
     tokio::spawn(supervise(listen.clone()));
@@ -456,7 +456,7 @@ fn a_transcript_language_wins_over_the_configured_one() {
 #[tokio::test(start_paused = true)]
 async fn the_running_pulpit_ranks_by_the_published_transcript_language() {
     let capture = Capture::install();
-    let listen = ListenService::new();
+    let listen = ListenService::for_tests();
     listen.set_dante_mics(true);
     let mut pulpit = listen.subscribe_chunks(PULPIT_MIC_ID);
     tokio::spawn(supervise(listen.clone()));
@@ -694,7 +694,7 @@ fn the_selector_releases_a_silent_guest_and_ignores_his_mics_pickup() {
 #[tokio::test(start_paused = true)]
 async fn the_running_pulpit_follows_the_published_guest_mic() {
     let capture = Capture::install();
-    let listen = ListenService::new();
+    let listen = ListenService::for_tests();
     listen.set_dante_mics(true);
     let mut pulpit = listen.subscribe_chunks(PULPIT_MIC_ID);
     tokio::spawn(supervise(listen.clone()));

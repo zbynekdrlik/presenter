@@ -16,8 +16,7 @@
 //! also protects a hand-edited remote URL and any future default.
 //!
 //! Pure + parameterized on `AiSettings` — no env, no network — so it is
-//! unit-testable without touching process-global state (same discipline as
-//! `ai_env::apply_settings_overrides`).
+//! unit-testable without touching process-global state.
 
 use super::AiSettings;
 use std::net::IpAddr;
