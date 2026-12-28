@@ -109,7 +109,7 @@ async fn broadcast_live(
     State(state): State<AppState>,
     _: Call<ReadBroadcastLive>,
 ) -> Result<BroadcastLive, AppError> {
-    let enabled = state.broadcast_live();
+    let enabled = state.program().shown().live;
     Ok(BroadcastLive { enabled })
 }
 
@@ -118,7 +118,7 @@ async fn set_broadcast_live(
     State(state): State<AppState>,
     call: Call<SetBroadcastLive>,
 ) -> Result<(), AppError> {
-    state.set_broadcast_live(call.ask.enabled);
+    state.program().set_live(call.ask.enabled);
     Ok(())
 }
 

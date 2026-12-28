@@ -16,6 +16,7 @@ use crate::playing::Reading;
 use crate::shown::{Chosen, Shown, TextsOnStage};
 use crate::song::{draw, OnStage, SongOnStage};
 use crate::start::Start;
+use crate::verse::Wall;
 
 pub(crate) struct Memory {
     pub(crate) stage: OnStage,
@@ -29,6 +30,9 @@ pub(crate) struct Memory {
     pub(crate) timers: TimersState,
     /// Another number when the timers are to be told.
     pub(crate) ticks: u64,
+    pub(crate) wall: Wall,
+    /// The service is broadcast: the pages of the crew show it.
+    pub(crate) live: bool,
 }
 
 /// The built-in layout `code`.
@@ -49,6 +53,8 @@ impl Memory {
             text_mode: StageTextMode::default(),
             timers: TimersState::default(now),
             ticks: 0,
+            wall: Wall::new(),
+            live: false,
         }
     }
 
@@ -61,6 +67,9 @@ impl Memory {
             text_mode: self.text_mode,
             timers: self.timers.clone(),
             ticks: self.ticks,
+            verse: self.wall.verse.clone(),
+            wall: self.wall.state(),
+            live: self.live,
             at,
         }
     }

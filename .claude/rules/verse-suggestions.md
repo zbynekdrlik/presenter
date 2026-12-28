@@ -41,8 +41,9 @@ paths:
 - **The list (core `suggestions.rs`):** a service's HISTORY (#1043): newest first, ≤ 30, a card lives 3 h
   after its passage was LAST heard; an overlapping passage refreshes its card (same id); another mic within 20 s = `high`. A passage
   on the wall today is marked `alreadyShown` (at add time from "Táto bohoslužba" AND the passage on the wall now — a sermon slide is never in that list —, and by
-  `record_shown_verse` → `mark_suggestions_shown` for EVERY show, a sermon slide too: `ShownVerse::of_broadcast`, SNV 29.11 Hosea 4:6), never repeated.
-- **Server (`state/bible_suggestions.rs`):** ONE task from `start_listen` (never validate mode) subscribes
+  `mark_what_is_shown` for every verse on the wall, a sermon slide too, SNV 29.11 Hosea 4:6), never repeated.
+- **Server (`state/bible_suggestions.rs`):** two tasks from `start_listen` (never validate mode). One follows the
+  program and marks the cards; it waits for nothing, so a verse shown for a moment is marked too. The other subscribes
   to the transcript hub (a lag = resubscribe, missed sentences are not detected) and ticks the expiry every
   5 s. Structures cached (`StructureCache`, re-read on a main-translation change or after 10 min; no main
   stored → the first installed `slk-*`). Every detection = one INFO `presenter::listen::suggest` "verse

@@ -177,10 +177,10 @@ bible wall
     wall.now = <running>
     wall.serverId = "<id 1>"
 buttons
-    bible_reference = "Nehemiah 4:1", then "Nehemiah 4:1 (KJV)"
+    bible_reference = "Nehemiah 4:1 (KJV)"
     bible_text = "1. The people had a mind to work 1."
-    bible_translation_code = "eng-kjv", then "KJV"
-    bible_translation_name = "ENG-KJV", then "KJV"
+    bible_translation_code = "KJV"
+    bible_translation_name = "KJV"
     bible_triggered_at = <time>
 verse
     mainReference = "Nehemiah 4:1 (KJV)"
@@ -220,10 +220,8 @@ wall bible-translate-reference
 > POST /bible/trigger {"book":"Nehemiah","bookCode":"NEH","bookNumber":16,"chapter":4,"translation":"eng-kjv","verseStart":2}
 < 200
 buttons
-    bible_reference = "Nehemiah 4:2", then "Nehemiah 4:2 (KJV)"
+    bible_reference = "Nehemiah 4:2 (KJV)"
     bible_text = "2. The people had a mind to work 2."
-    bible_translation_code = "eng-kjv", then "KJV"
-    bible_translation_name = "ENG-KJV", then "KJV"
 verse
     mainReference = "Nehemiah 4:2 (KJV)"
     mainText = "2. The people had a mind to work 2."
@@ -249,10 +247,6 @@ wall bible-translate-reference
 == the same verse again
 > POST /bible/trigger {"book":"Nehemiah","bookCode":"NEH","bookNumber":16,"chapter":4,"translation":"eng-kjv","verseStart":2}
 < 200
-buttons
-    bible_reference = "Nehemiah 4:2", then "Nehemiah 4:2 (KJV)"
-    bible_translation_code = "eng-kjv", then "KJV"
-    bible_translation_name = "ENG-KJV", then "KJV"
 wall bible
     a := "2. The people had a mind to work 2."
     start a
@@ -270,10 +264,8 @@ wall bible-translate-reference
 > POST /bible/trigger {"book":"Nehemiah","bookCode":"NEH","bookNumber":16,"chapter":4,"translation":"eng-kjv","verseEnd":3,"verseStart":2}
 < 200
 buttons
-    bible_reference = "Nehemiah 4:2-3", then "Nehemiah 4:2-3 (KJV)"
+    bible_reference = "Nehemiah 4:2-3 (KJV)"
     bible_text = "2. The people had a mind to work 2. 3. The people had a mind to work 3."
-    bible_translation_code = "eng-kjv", then "KJV"
-    bible_translation_name = "ENG-KJV", then "KJV"
 verse
     mainReference = "Nehemiah 4:2-3 (KJV)"
     mainText = "2. The people had a mind to work 2. 3. The people had a mind to work 3."
@@ -299,10 +291,8 @@ wall bible-translate-reference
 > POST /bible/trigger {"book":"Nehemiah","bookCode":"NEH","bookNumber":16,"chapter":4,"mainText":"A shorter text","translation":"eng-kjv","verseStart":4}
 < 200
 buttons
-    bible_reference = "Nehemiah 4:4", then "Nehemiah 4:4 (KJV)"
+    bible_reference = "Nehemiah 4:4 (KJV)"
     bible_text = "A shorter text"
-    bible_translation_code = "eng-kjv", then "KJV"
-    bible_translation_name = "ENG-KJV", then "KJV"
 verse
     mainReference = "Nehemiah 4:4 (KJV)"
     mainText = "A shorter text"
@@ -333,9 +323,9 @@ wall bible-translate-reference
 > POST /bible/trigger-slide {"book":"Nehemiah","bookCode":"NEH","bookNumber":16,"chapter":4,"mainReference":"Neh 4:1 KJV","mainText":"The first line\nthe second line","secondaryReference":"Neh 4:1 SEB","secondaryText":"Prvý riadok","translationCode":"eng-kjv","verseEnd":1,"verseStart":1}
 < 200
 buttons
-    bible_reference = "Nehemiah 4:1", then "Neh 4:1 KJV"
+    bible_reference = "Neh 4:1 KJV"
     bible_text = "The first line\nthe second line"
-    bible_translation_code = "eng-kjv", then ""
+    bible_translation_code = ""
     bible_translation_name = ""
 verse
     mainReference = "Neh 4:1 KJV"
@@ -366,7 +356,7 @@ wall bible-translate-reference
 > POST /bible/trigger-slide {"mainReference":"Neh 4:2","mainText":"One language"}
 < 200
 buttons
-    bible_reference = " 1:1", then "Neh 4:2"
+    bible_reference = "Neh 4:2"
     bible_text = "One language"
 verse
     mainReference = "Neh 4:2"
@@ -398,7 +388,7 @@ wall bible-translate-reference
 > POST /bible/presentations/<Sermon>/slides/<Sermon, slide 1>/trigger
 < 200
 buttons
-    bible_reference = " 1:1", then "Neh 4:1"
+    bible_reference = "Neh 4:1"
     bible_text = "Point 1 of the sermon"
 verse
     mainReference = "Neh 4:1"
@@ -440,7 +430,7 @@ message to the screens: bible_slides_changed presentation_id "<Sermon>"
 > POST /bible/presentations/<Sermon>/slides/<Sermon, slide 2>/trigger
 < 200
 buttons
-    bible_reference = " 1:1", then "Neh 4:2"
+    bible_reference = "Neh 4:2"
     bible_text = "Point 2 of the sermon"
 verse
     mainReference = "Neh 4:2"
@@ -518,10 +508,10 @@ message to the screens: bible_cleared
 > POST /bible/trigger {"book":"Nehemiah","bookCode":"NEH","bookNumber":16,"chapter":4,"translation":"eng-kjv","verseStart":1}
 < 200
 buttons
-    bible_reference = "Nehemiah 4:1", then "Nehemiah 4:1 (KJV)"
+    bible_reference = "Nehemiah 4:1 (KJV)"
     bible_text = "1. The people had a mind to work 1."
-    bible_translation_code = "eng-kjv", then "KJV"
-    bible_translation_name = "ENG-KJV", then "KJV"
+    bible_translation_code = "KJV"
+    bible_translation_name = "KJV"
     bible_triggered_at = <time>
 verse
     mainReference = "Nehemiah 4:1 (KJV)"
@@ -615,9 +605,6 @@ buttons
     stage_current_main = "Amazing grace"
     stage_current_slide_id = "<001 Amazing Grace, slide 1>"
     stage_current_translation = "Úžasná milosť"
-    stage_layout_code = "camera-crew", then "worship-snv"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
-    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
     stage_next_group = "Verse 1"
     stage_next_main = "How sweet\nthe sound"
     stage_next_slide_id = "<001 Amazing Grace, slide 2>"
@@ -639,9 +626,9 @@ wall translate
 > POST /bible/trigger-slide {"book":"Nehemiah","bookCode":"NEH","bookNumber":16,"chapter":4,"mainReference":"Neh 4:1 KJV","mainText":"The first line\nthe second line","secondaryReference":"Neh 4:1 SEB","secondaryText":"Prvý riadok","translationCode":"eng-kjv","verseEnd":1,"verseStart":1}
 < 200
 buttons
-    bible_reference = "Nehemiah 4:1", then "Neh 4:1 KJV"
+    bible_reference = "Neh 4:1 KJV"
     bible_text = "The first line\nthe second line"
-    bible_translation_code = "eng-kjv", then ""
+    bible_translation_code = ""
     bible_translation_name = ""
 verse
     mainReference = "Neh 4:1 KJV"
@@ -710,9 +697,6 @@ buttons
     stage_current_main = ""
     stage_current_slide_id = ""
     stage_current_translation = ""
-    stage_layout_code = "camera-crew", then "worship-snv"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
-    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
     stage_next_group = ""
     stage_next_main = ""
     stage_next_slide_id = ""

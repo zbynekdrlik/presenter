@@ -22,9 +22,8 @@
 //! `{type:"error"}` reply the plugin logs — never a panic (arch §7).
 //!
 //! Variables (`stream_scene` / `stream_overlays`) are resolved from scene ids to
-//! NAMES via `repository().load_output_def`; because that read is async while
-//! `variables::apply_live_event` is sync, the resolution lives here and is driven
-//! from the companion live-loop (`mod.rs`) — see [`resolve_stream_variables`].
+//! NAMES via `repository().load_output_def`, from `protocol::handle_live_event`
+//! — see [`resolve_stream_variables`].
 
 use super::protocol::CompanionCommand;
 use super::variables::VariableBuilder;
@@ -440,8 +439,7 @@ impl StreamVariables {
 }
 
 /// Resolve a `StreamState` activation (scene ids) into display NAMES for the
-/// `stream_scene` / `stream_overlays` variables. Async (repository def read), so
-/// it runs from the companion live-loop rather than the sync `apply_live_event`.
+/// `stream_scene` / `stream_overlays` variables.
 /// A failed def read (e.g. the output was deleted) degrades to the cleared
 /// placeholders rather than failing the loop.
 pub(super) async fn resolve_stream_variables(

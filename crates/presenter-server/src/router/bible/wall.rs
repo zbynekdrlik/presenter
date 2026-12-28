@@ -18,8 +18,7 @@ use tracing::instrument;
 use super::super::client::ClientIp;
 use super::super::contract::{Call, Reply, Serve};
 use super::super::AppError;
-use crate::state::bible::wall_tap::TappedRequest;
-use crate::state::bible::{BibleSlideReferenceMetadata, BibleTriggerOverrides};
+use crate::state::bible::{BibleSlideReferenceMetadata, BibleTriggerOverrides, TappedRequest};
 use crate::state::bible_show_log::{client_device, BibleShowOrigin, BibleShowSource};
 use crate::state::AppState;
 
@@ -41,7 +40,8 @@ async fn broadcast(
     State(state): State<AppState>,
     _: Call<ReadBroadcast>,
 ) -> Result<Option<BibleBroadcast>, AppError> {
-    Ok(state.active_bible_broadcast().await)
+    let verse = state.program().shown().verse;
+    Ok(verse.map(|verse| verse.broadcast.clone()))
 }
 
 #[instrument(skip(state))]
@@ -49,7 +49,8 @@ async fn shown_slide(
     State(state): State<AppState>,
     _: Call<ReadShownSlide>,
 ) -> Result<Option<BibleSlideOutput>, AppError> {
-    Ok(state.active_bible_slide_output().await)
+    let verse = state.program().shown().verse;
+    Ok(verse.map(|verse| verse.slide.clone()))
 }
 
 #[instrument(skip(state))]
@@ -57,7 +58,7 @@ async fn wall(
     State(state): State<AppState>,
     _: Call<ReadWall>,
 ) -> Result<Reply<WallState>, AppError> {
-    Ok(Reply::of_now(state.bible_wall().await))
+    Ok(Reply::of_now(state.program().wall()))
 }
 
 #[instrument(skip(state))]
@@ -65,7 +66,7 @@ async fn shown_today(
     State(state): State<AppState>,
     _: Call<ReadShownToday>,
 ) -> Result<Vec<ShownVerse>, AppError> {
-    Ok(state.shown_verses_today().await)
+    Ok(state.program().verses_today())
 }
 
 #[instrument(skip(state))]
@@ -128,9 +129,7 @@ async fn show_slide(
         device: client_device(ask.device.as_deref()),
         ..origin(source, client_ip)
     };
-    state
-        .trigger_bible_slide_output(output.clone(), place, origin)
-        .await;
+    state.trigger_bible_slide_output(output.clone(), place, origin);
     Ok(shown(output))
 }
 
@@ -164,14 +163,10 @@ async fn show_prepared_slide(
     let tapped = tapped(ask, client_ip.clone())?;
     let origin = origin(source, client_ip);
     if let Some(tapped) = tapped {
-        let answer = state
-            .show_tapped_slide(output, place, origin, tapped)
-            .await?;
+        let answer = state.show_tapped_slide(output, place, &origin, &tapped);
         return Ok(ShownPrepared::Tapped(answer));
     }
-    state
-        .trigger_bible_slide_output(output.clone(), place, origin)
-        .await;
+    state.trigger_bible_slide_output(output.clone(), place, origin);
     Ok(ShownPrepared::Shown(shown(output)))
 }
 
@@ -182,10 +177,9 @@ async fn clear(
     Call { ask, .. }: Call<ClearWall>,
 ) -> Result<Reply<Option<TapAnswer>>, AppError> {
     if let Some(tapped) = tapped(ask, client_ip)? {
-        let answer = state.clear_tapped_wall(tapped).await?;
-        return Ok(Some(answer).into());
+        return Ok(Some(state.clear_tapped_wall(&tapped)).into());
     }
-    state.clear_bible_broadcast().await;
+    state.program().show_verse(None);
     Ok(Reply::done())
 }
 

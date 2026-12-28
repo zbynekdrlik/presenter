@@ -836,8 +836,8 @@ async fn bible_tools_read_any_form_of_the_book_and_the_short_translation_code() 
         .await
         .unwrap();
     assert!(body.contains("true"), "trigger_bible_verse: {body}");
-    let active = state.active_bible_broadcast().await.unwrap();
-    assert_eq!(active.passage.reference.book, "Hebrejom");
+    let verse = state.program().shown().verse.unwrap();
+    assert_eq!(verse.broadcast.passage.reference.book, "Hebrejom");
 }
 
 /// #904 review: a translation's own stored book name wins over the fuzzy

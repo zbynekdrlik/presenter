@@ -192,10 +192,10 @@ fails. The B2a/B2b reconciliation with the old inputs (`classic_loads`, `console
   button: after the desktop Enter the focus sits on Zobraziť. Pinned by `bible-console.spec.ts`
   (stage POST count unchanged on Biblia, one more on Piesne).
 
-## "Táto bohoslužba" (B2d, `pages/bible_console/shown_today.rs`, server `state/bible_shown.rs`)
+## "Táto bohoslužba" (B2d, `pages/bible_console/shown_today.rs`, `presenter-program/src/today.rs`)
 
 - Server list, in memory, shared by every device: max 20, one entry per passage (code + chapter + verses, so another translation's name is the same entry), a repeat moves up,
-  empty after the local date changes. `show_bible_on_wall` records it BEFORE publishing `BibleSlide`,
+  empty after the local date changes. The program records it before it tells `BibleSlide`,
   because the console reads `GET /bible/shown-today` when `active_bible_slide` changes (so Companion,
   AI and another operator's shows arrive too). No `LiveEvent` carries it.
 - A sermon's slide is never recorded (`BibleShowSource::Sermon`, logged as `prepared`): its text is the

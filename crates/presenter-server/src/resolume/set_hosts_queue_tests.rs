@@ -1,6 +1,6 @@
-//! #1009: a settings save must never hold up a push. Every show and Clear
-//! takes the hosts lock while it holds the wall's order, so a `set_hosts`
-//! that waited for one busy worker with that lock stopped every verse change.
+//! #1009: a settings save must never hold up a push. Every push takes the hosts
+//! lock, so a `set_hosts` that waited for one busy worker with that lock stopped
+//! every change of the wall.
 //!
 //! The host here is the worst case: its queue is full and nobody reads it
 //! until the test does.

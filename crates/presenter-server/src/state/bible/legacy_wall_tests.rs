@@ -94,25 +94,21 @@ async fn legacy_and_slide_walls(
         )
         .await
         .expect("legacy trigger");
-    let output = legacy_state
-        .active_bible_slide_output()
-        .await
-        .expect("the legacy trigger stores the wall output");
+    let verse = legacy_state.program().shown().verse;
+    let output = verse.expect("the verse is on").slide.clone();
     let legacy = wall_pushes(&legacy_wall).await;
 
     let slide_state = seb_main_kjv_secondary().await;
     let slide_wall = wall_for(&slide_state).await;
-    slide_state
-        .trigger_bible_slide_output(
-            output.clone(),
-            BibleSlideReferenceMetadata::default(),
-            BibleShowOrigin {
-                source: crate::state::bible_show_log::BibleShowSource::Api,
-                device: None,
-                client_ip: "-".to_string(),
-            },
-        )
-        .await;
+    slide_state.trigger_bible_slide_output(
+        output.clone(),
+        BibleSlideReferenceMetadata::default(),
+        BibleShowOrigin {
+            source: crate::state::bible_show_log::BibleShowSource::Api,
+            device: None,
+            client_ip: "-".to_string(),
+        },
+    );
     let slide = wall_pushes(&slide_wall).await;
     (output, legacy, slide)
 }

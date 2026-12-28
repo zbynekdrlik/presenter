@@ -203,9 +203,6 @@ buttons
     stage_current_main = "Holy night"
     stage_current_slide_id = "<002 Silent Night, slide 2>"
     stage_current_stage = "Holy night (twice)"
-    stage_layout_code = "camera-crew", then "worship-snv"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
-    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
     stage_presentation_id = "<002 Silent Night>"
     stage_presentation_name = "002 Silent Night"
 wall band-name
@@ -388,8 +385,6 @@ TV api
     timers.preachTimer.state = "idle"
 buttons
     band_name = ""
-    nameplate_song_name = ""
-    nameplate_song_role = ""
     song_name = ""
     stage_current_group = ""
     stage_current_main = ""
@@ -429,8 +424,6 @@ TV ndi-fullscreen
     totalSlides = 2
 buttons
     band_name = "Hymns"
-    nameplate_song_name = "Silent Night"
-    nameplate_song_role = "Hymns"
     song_name = "Silent Night"
     stage_current_group = "Chorus"
     stage_current_main = "Holy night"
@@ -502,9 +495,6 @@ buttons
     stage_current_main = "Silent night"
     stage_current_slide_id = "<002 Silent Night, slide 1>"
     stage_current_stage = ""
-    stage_layout_code = "camera-crew", then "worship-snv"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
-    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
     stage_next_group = "Chorus"
     stage_next_main = "Holy night"
     stage_next_slide_id = "<002 Silent Night, slide 2>"
@@ -560,9 +550,6 @@ buttons
     stage_current_main = "Holy night"
     stage_current_slide_id = "<002 Silent Night, slide 2>"
     stage_current_stage = "Holy night (twice)"
-    stage_layout_code = "camera-crew", then "worship-snv"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
-    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
     stage_next_group = ""
     stage_next_main = ""
     stage_next_slide_id = ""
@@ -596,8 +583,6 @@ TV api
     songName = "Their song"
 buttons
     band_name = ""
-    nameplate_song_name = ""
-    nameplate_song_role = ""
     song_name = "Their song"
     stage_current_group = "Verse 1"
     stage_current_main = "A line from outside"
@@ -661,23 +646,7 @@ TV camera-crew
     totalSlides = 3
     upcomingGroups[0].name = "Verse 2"
 buttons
-    band_name = "Hymns"
     nameplate_song_name = "Amazing Grace"
-    nameplate_song_role = "Hymns"
-    song_name = "Amazing Grace"
-    stage_current_group = "Verse 1"
-    stage_current_main = "Amazing grace"
-    stage_current_slide_id = "<001 Amazing Grace, slide 1>"
-    stage_current_translation = "Úžasná milosť"
-    stage_layout_code = "camera-crew"
-    stage_layout_description = "Group-focused director / camera-crew monitor"
-    stage_layout_name = "CAMERA CREW"
-    stage_next_group = "Verse 1"
-    stage_next_main = "How sweet\nthe sound"
-    stage_next_slide_id = "<001 Amazing Grace, slide 2>"
-    stage_next_translation = "Aký sladký zvuk"
-    stage_presentation_id = "<001 Amazing Grace>"
-    stage_presentation_name = "001 Amazing Grace"
 wall main
     b := "Amazing grace"
     start b
@@ -696,23 +665,8 @@ TV api
     current.translation = (empty)
     songName = (empty)
 buttons
-    band_name = ""
-    nameplate_song_name = ""
-    nameplate_song_role = ""
     song_name = ""
-    stage_current_group = ""
     stage_current_main = ""
-    stage_current_slide_id = ""
-    stage_current_translation = ""
-    stage_layout_code = "api"
-    stage_layout_description = "External API-driven stage display"
-    stage_layout_name = "API"
-    stage_next_group = ""
-    stage_next_main = ""
-    stage_next_slide_id = ""
-    stage_next_translation = ""
-    stage_presentation_id = ""
-    stage_presentation_name = ""
 
 == only the translation of their text
 > PUT /stage/text-mode {"mode":"translation"}
@@ -774,22 +728,6 @@ TV camera-crew
     nextSlideId = (empty)
     upcomingGroups[0].name = "Verse 1"
     upcomingGroups[1].name = "Verse 2"
-buttons
-    band_name = "Hymns"
-    nameplate_song_name = "Amazing Grace"
-    nameplate_song_role = "Hymns"
-    song_name = "Amazing Grace"
-    stage_current_group = ""
-    stage_current_main = ""
-    stage_current_translation = ""
-    stage_layout_code = "camera-crew"
-    stage_layout_description = "Group-focused director / camera-crew monitor"
-    stage_layout_name = "CAMERA CREW"
-    stage_next_group = ""
-    stage_next_main = ""
-    stage_next_translation = ""
-    stage_presentation_id = "<001 Amazing Grace>"
-    stage_presentation_name = "001 Amazing Grace"
 wall main
     a := ""
     start a

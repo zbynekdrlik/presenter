@@ -1,26 +1,21 @@
-//! What the wall shows of the Bible.
+//! A verse is made ready for the wall: its passage, the second language, the
+//! labels. What is on the wall and in which order it changed is the program's.
 
 use super::bible_labels::{legacy_slide_output, TriggerSecondary};
-use super::bible_show_log::{log_bible_show, BibleShowOrigin};
+use super::bible_show_log::{log_bible_show, BibleShowOrigin, BibleShowSource};
 use super::AppState;
-use crate::live::LiveEvent;
-use crate::resolume::BibleUpdate;
 use chrono::Utc;
-use presenter_core::bible::wall_order::WallOrder;
-use presenter_core::bible::wall_tap::{TapSource, WallState};
+use presenter_core::bible::wall_tap::{TapAnswer, TapReport, WallTap};
 use presenter_core::{BibleBroadcast, BibleReference, BibleSlideOutput};
 use presenter_persistence::RepositoryError;
+use presenter_program::{Tapped, Verse};
 
-pub(crate) mod wall_tap;
-
-/// What a wall change does.
-enum WallChange {
-    Show {
-        output: BibleSlideOutput,
-        broadcast: Box<BibleBroadcast>,
-        origin: BibleShowOrigin,
-    },
-    Clear,
+/// A tap with the page's measurement of its previous one.
+#[derive(Debug, Clone)]
+pub(crate) struct TappedRequest {
+    pub(crate) tap: WallTap,
+    pub(crate) previous: Option<TapReport>,
+    pub(crate) client_ip: String,
 }
 
 /// Optional text overrides for triggered Bible slides (when the user edits text in the UI).
@@ -68,10 +63,6 @@ pub struct BibleSlideReferenceMetadata {
 }
 
 impl AppState {
-    pub async fn active_bible_broadcast(&self) -> Option<BibleBroadcast> {
-        self.bible.broadcast.read().await.clone()
-    }
-
     /// The legacy reference trigger (`/bible/trigger`, Companion, the AI
     /// `trigger_bible_verse` tool): reads the passage and the secondary text,
     /// then shows them through the one wall path (#850 A2b) and returns the
@@ -92,9 +83,12 @@ impl AppState {
             .await?;
 
         let broadcast = BibleBroadcast::new(passage, Utc::now());
-        let output = legacy_slide_output(&broadcast, &secondary);
-        self.show_bible_on_wall(output, broadcast.clone(), &origin)
-            .await;
+        let verse = Verse {
+            slide: legacy_slide_output(&broadcast, &secondary),
+            broadcast: broadcast.clone(),
+            cut: false,
+        };
+        self.show_verse(Some(verse), &origin);
         Ok(broadcast)
     }
 
@@ -197,120 +191,102 @@ impl AppState {
         })
     }
 
-    /// Trigger a Bible slide using the single-source-of-truth output.
-    /// This method does NOT fetch from the database - it uses the provided content directly.
-    pub async fn trigger_bible_slide_output(
+    /// A slide with its texts as they are; an empty one takes the verse off.
+    pub fn trigger_bible_slide_output(
         &self,
-        output: BibleSlideOutput,
-        reference_metadata: BibleSlideReferenceMetadata,
+        slide: BibleSlideOutput,
+        place: BibleSlideReferenceMetadata,
         origin: BibleShowOrigin,
     ) {
-        let change = slide_change(output, reference_metadata, origin);
-        let mut order = self.bible.wall_order.lock().await;
-        self.change_wall(&mut order, change, None).await;
+        self.show_verse(verse_of(slide, place, &origin), &origin);
     }
 
-    /// The one wall path of every Bible show (#850 A2b) that is not a tap:
-    /// always applied.
-    async fn show_bible_on_wall(
-        &self,
-        output: BibleSlideOutput,
-        broadcast: BibleBroadcast,
-        origin: &BibleShowOrigin,
-    ) {
-        let change = WallChange::Show {
-            output,
-            broadcast: Box::new(broadcast),
-            origin: origin.clone(),
-        };
-        let mut order = self.bible.wall_order.lock().await;
-        self.change_wall(&mut order, change, None).await;
-    }
-
-    /// Make a wall change; the caller holds the order's lock (#1009). A show
-    /// is logged, stored (`/bible/active-slide` + `/bible/active`), published
-    /// (`Bible` + `BibleSlide`) and sent to Resolume; a Clear likewise
-    /// (`BibleCleared`). `BibleWall` follows with the time of the change.
-    async fn change_wall(
-        &self,
-        order: &mut WallOrder,
-        change: WallChange,
-        source: Option<TapSource>,
-    ) -> WallState {
-        let output = match change {
-            WallChange::Show {
-                output,
-                broadcast,
-                origin,
-            } => {
-                self.store_and_publish_show(&output, *broadcast, &origin)
-                    .await;
-                Some(output)
-            }
-            WallChange::Clear => {
-                *self.bible.broadcast.write().await = None;
-                *self.bible.slide_output.write().await = None;
-                self.live_hub.publish(LiveEvent::BibleCleared);
-                None
-            }
-        };
-        let wall = order.record(source, self.bible.uptime_ms());
-        self.live_hub
-            .publish(LiveEvent::BibleWall { wall: wall.clone() });
-        self.resolume_registry
-            .bible_update(BibleUpdate::from_slide_output(output))
-            .await;
-        wall
-    }
-
-    async fn store_and_publish_show(
-        &self,
-        output: &BibleSlideOutput,
-        broadcast: BibleBroadcast,
-        origin: &BibleShowOrigin,
-    ) {
-        log_bible_show(origin, output);
-        self.record_shown_verse(&broadcast, origin).await;
-        {
-            let mut guard = self.bible.slide_output.write().await;
-            *guard = Some(output.clone());
+    fn show_verse(&self, verse: Option<Verse>, origin: &BibleShowOrigin) {
+        if let Some(verse) = &verse {
+            log_bible_show(origin, &verse.slide);
         }
-        {
-            let mut guard = self.bible.broadcast.write().await;
-            *guard = Some(broadcast.clone());
+        self.program.show_verse(verse);
+    }
+
+    /// The same for a tap: only when it is the newest (#1009).
+    pub(crate) fn show_tapped_slide(
+        &self,
+        slide: BibleSlideOutput,
+        place: BibleSlideReferenceMetadata,
+        origin: &BibleShowOrigin,
+        request: &TappedRequest,
+    ) -> TapAnswer {
+        let shown = slide.clone();
+        let verse = verse_of(slide, place, origin);
+        let is_verse = verse.is_some();
+        let (now, answer) = self.tap(verse, request);
+        if now && is_verse {
+            log_bible_show(origin, &shown);
         }
-        self.live_hub.publish(LiveEvent::Bible { broadcast });
-        self.live_hub.publish(LiveEvent::BibleSlide {
-            output: output.clone(),
-        });
+        answer
     }
 
-    /// Get the current active Bible slide output.
-    /// Used by `/bible/active-slide` endpoint (stage page initial load).
-    pub async fn active_bible_slide_output(&self) -> Option<BibleSlideOutput> {
-        self.bible.slide_output.read().await.clone()
+    pub(crate) fn clear_tapped_wall(&self, request: &TappedRequest) -> TapAnswer {
+        self.tap(None, request).1
     }
 
-    pub async fn clear_bible_broadcast(&self) {
-        let mut order = self.bible.wall_order.lock().await;
-        self.change_wall(&mut order, WallChange::Clear, None).await;
+    /// Whether it changed the wall now, and the answer for the page.
+    fn tap(&self, verse: Option<Verse>, request: &TappedRequest) -> (bool, TapAnswer) {
+        match self.program.tap_verse(verse, &request.tap) {
+            Tapped::Now(answer) => {
+                log_previous_tap(request);
+                (true, answer)
+            }
+            Tapped::Not(answer) => {
+                log_unapplied_tap(request, &answer);
+                (false, answer)
+            }
+        }
     }
 }
 
-/// What a slide does to the wall: an empty one takes the verse off it (#1150).
-fn slide_change(
-    output: BibleSlideOutput,
-    reference_metadata: BibleSlideReferenceMetadata,
-    origin: BibleShowOrigin,
-) -> WallChange {
-    if output.is_empty_slide() {
-        return WallChange::Clear;
-    }
-    WallChange::Show {
-        broadcast: Box::new(slide_broadcast(&output, reference_metadata)),
-        output,
-        origin,
-    }
+/// An empty slide is no verse: it takes the one that is on off the wall (#1150).
+fn verse_of(
+    slide: BibleSlideOutput,
+    place: BibleSlideReferenceMetadata,
+    origin: &BibleShowOrigin,
+) -> Option<Verse> {
+    (!slide.is_empty_slide()).then(|| Verse {
+        broadcast: slide_broadcast(&slide, place),
+        slide,
+        cut: origin.source == BibleShowSource::Sermon,
+    })
+}
+
+/// How long the tablet waited for its previous tap. Logged only with an
+/// APPLIED tap: a retry is never applied twice, so this is one line per tap.
+fn log_previous_tap(request: &TappedRequest) {
+    let Some(previous) = &request.previous else {
+        return;
+    };
+    tracing::info!(
+        target: "presenter::bible::tap",
+        page_id = request.tap.page_id.as_str(),
+        previous_seq = previous.seq,
+        round_trip_ms = previous.round_trip_ms,
+        attempts = previous.attempts,
+        outcome = previous.outcome.as_str(),
+        client_ip = request.client_ip.as_str(),
+        "previous tap"
+    );
+}
+
+/// A refused tap, or a retry of one that is already on the wall: both mean
+/// that a request was late.
+fn log_unapplied_tap(request: &TappedRequest, answer: &TapAnswer) {
+    tracing::info!(
+        target: "presenter::bible::late_tap",
+        page_id = request.tap.page_id.as_str(),
+        seq = request.tap.seq,
+        refusal = ?answer.refusal,
+        client_ip = request.client_ip.as_str(),
+        "tap not applied"
+    );
 }
 
 /// The `/bible/active` broadcast of a slide show, for backwards

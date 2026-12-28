@@ -217,9 +217,6 @@ buttons
     stage_current_main = "Amazing grace"
     stage_current_slide_id = "<001 Amazing Grace, slide 1>"
     stage_current_translation = "Úžasná milosť"
-    stage_layout_code = "camera-crew", then "worship-snv"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
-    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
     stage_next_group = "Verse 1"
     stage_next_main = "How sweet\nthe sound"
     stage_next_slide_id = "<001 Amazing Grace, slide 2>"
@@ -246,9 +243,6 @@ TV worship-snv
     current.main = "Amazing grace!"
 buttons
     stage_current_main = "Amazing grace!"
-    stage_layout_code = "camera-crew", then "worship-snv"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
-    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
 message to the screens: bible_slides_changed presentation_id "<001 Amazing Grace>"
 
 == the text of the next slide
@@ -261,9 +255,6 @@ TV worship-snv
     next.main = "How sweet"
     next.translation = "Úžasná milosť"
 buttons
-    stage_layout_code = "camera-crew", then "worship-snv"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
-    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
     stage_next_main = "How sweet"
     stage_next_translation = "Úžasná milosť"
 message to the screens: bible_slides_changed presentation_id "<001 Amazing Grace>"
@@ -276,10 +267,6 @@ message to the screens: bible_slides_changed presentation_id "<002 Silent Night>
 == the edited slide is chosen again
 > POST /stage/state {"currentSlideId":"<001 Amazing Grace, slide 1>","presentationId":"<001 Amazing Grace>"}
 < 204
-buttons
-    stage_layout_code = "camera-crew", then "worship-snv"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
-    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
 wall main
     b := "Amazing grace!"
     start b
@@ -299,9 +286,6 @@ TV worship-snv
 buttons
     nameplate_song_name = "Grace"
     song_name = "Grace"
-    stage_layout_code = "camera-crew", then "worship-snv"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
-    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
     stage_presentation_name = "001 Grace"
 
 == a new slide after the one that is on
@@ -318,9 +302,6 @@ TV worship-snv
     nextSlideId = "<id 1>"
     totalSlides = 4
 buttons
-    stage_layout_code = "camera-crew", then "worship-snv"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
-    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
     stage_next_main = ""
     stage_next_slide_id = "<id 1>"
     stage_next_translation = ""
@@ -340,9 +321,6 @@ TV worship-snv
     nextSlideId = "<id 2>"
     totalSlides = 5
 buttons
-    stage_layout_code = "camera-crew", then "worship-snv"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
-    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
     stage_next_main = "Amazing grace!"
     stage_next_slide_id = "<id 2>"
     stage_next_translation = "Úžasná milosť"
@@ -370,9 +348,6 @@ TV worship-snv
     nextSlideId = (empty)
     upcomingGroups[0].name = (empty)
 buttons
-    stage_layout_code = "camera-crew", then "worship-snv"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
-    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
     stage_next_group = ""
     stage_next_main = ""
     stage_next_slide_id = ""
@@ -388,10 +363,6 @@ TV camera-crew
 TV worship-snv
     currentPosition = 6
     totalSlides = 6
-buttons
-    stage_layout_code = "camera-crew", then "worship-snv"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
-    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
 message to the screens: bible_slides_changed presentation_id "<001 Amazing Grace>"
 
 == the slide that is on gets its own layout
@@ -423,9 +394,9 @@ TV fulltext
     timers.preachTimer.state = "idle"
     totalSlides = 6
 buttons
-    stage_layout_code = "fulltext", then "camera-crew", then "fulltext"
-    stage_layout_description = "Current slide's stage text auto-scaled across the whole screen", then "Group-focused director / camera-crew monitor", then "Current slide's stage text auto-scaled across the whole screen"
-    stage_layout_name = "FULL TEXT", then "CAMERA CREW", then "FULL TEXT"
+    stage_layout_code = "fulltext"
+    stage_layout_description = "Current slide's stage text auto-scaled across the whole screen"
+    stage_layout_name = "FULL TEXT"
 stage layout
     code = "fulltext"
 wall main
@@ -467,9 +438,6 @@ TV fulltext
 buttons
     stage_current_main = "How sweet"
     stage_current_slide_id = "<001 Amazing Grace, slide 2>"
-    stage_layout_code = "camera-crew", then "fulltext"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Current slide's stage text auto-scaled across the whole screen"
-    stage_layout_name = "CAMERA CREW", then "FULL TEXT"
     stage_next_group = "Verse 1"
     stage_next_slide_id = "<the new slide>"
 wall main
@@ -525,9 +493,6 @@ buttons
     stage_current_main = ""
     stage_current_slide_id = ""
     stage_current_translation = ""
-    stage_layout_code = "camera-crew", then "fulltext"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Current slide's stage text auto-scaled across the whole screen"
-    stage_layout_name = "CAMERA CREW", then "FULL TEXT"
     stage_next_group = ""
     stage_next_slide_id = ""
 message to the screens: bible_slides_changed presentation_id "<001 Amazing Grace>"
@@ -576,9 +541,6 @@ buttons
     stage_current_main = "I once was lost"
     stage_current_slide_id = "<001 Amazing Grace, slide 3>"
     stage_current_translation = "Bol som stratený"
-    stage_layout_code = "camera-crew", then "fulltext"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Current slide's stage text auto-scaled across the whole screen"
-    stage_layout_name = "CAMERA CREW", then "FULL TEXT"
     stage_next_group = "Verse 2"
     stage_next_slide_id = "<the new slide>"
 wall main
@@ -646,9 +608,6 @@ buttons
     stage_current_main = ""
     stage_current_slide_id = ""
     stage_current_translation = ""
-    stage_layout_code = "camera-crew", then "fulltext"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Current slide's stage text auto-scaled across the whole screen"
-    stage_layout_name = "CAMERA CREW", then "FULL TEXT"
     stage_next_group = ""
     stage_next_slide_id = ""
     stage_presentation_id = ""

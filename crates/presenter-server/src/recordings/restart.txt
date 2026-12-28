@@ -217,9 +217,6 @@ buttons
     stage_current_main = "How sweet\nthe sound"
     stage_current_slide_id = "<001 Amazing Grace, slide 2>"
     stage_current_translation = "Aký sladký zvuk"
-    stage_layout_code = "camera-crew", then "worship-snv"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
-    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
     stage_next_group = "Verse 2"
     stage_next_main = "I once was lost"
     stage_next_slide_id = "<001 Amazing Grace, slide 3>"
@@ -245,7 +242,7 @@ bible wall
     wall.now = <running>
     wall.serverId = "<id 1>"
 buttons
-    bible_reference = " 1:1", then "Neh 4:2"
+    bible_reference = "Neh 4:2"
     bible_text = "One language"
     bible_triggered_at = <time>
 verse
@@ -340,9 +337,6 @@ buttons
     bible_reference = ""
     bible_text = ""
     bible_triggered_at = ""
-    stage_layout_code = "worship-snv"
-    stage_layout_description = "Lyrics current/next line with group labels"
-    stage_layout_name = "WORSHIP SNV"
 verse
     mainReference = (empty)
     mainText = (empty)
@@ -398,9 +392,6 @@ buttons
     stage_current_main = "I once was lost"
     stage_current_slide_id = "<001 Amazing Grace, slide 3>"
     stage_current_translation = "Bol som stratený"
-    stage_layout_code = "camera-crew", then "fulltext"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Current slide's stage text auto-scaled across the whole screen"
-    stage_layout_name = "CAMERA CREW", then "FULL TEXT"
     stage_next_group = ""
     stage_next_main = ""
     stage_next_slide_id = ""
