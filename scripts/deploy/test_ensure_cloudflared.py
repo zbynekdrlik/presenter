@@ -64,13 +64,18 @@ RESTART_SEC = 0.3
 def flag(which):
     return (root / which).exists()
 
+def drop_ins(unit):
+    """Those of the host and those that hold until it restarts (/run)."""
+    found = [d for where in (units, root / "run-units") for d in (where / f"{unit}.d").glob("*.conf")]
+    return sorted(found, key=lambda conf: conf.name)
+
 def merged(unit):
     """The unit's properties after its drop-ins, and its EnvironmentFile lines."""
-    found = {"ExecStart": "", "Type": "simple", "Restart": "no", "env": [], "file_env": []}
+    found = {"ExecStart": "", "Type": "simple", "Restart": "no", "env": [], "file_env": [], "files": []}
     path = units / unit
     if not path.exists():
         return found
-    for conf in [path, *sorted((units / f"{unit}.d").glob("*.conf"))]:
+    for conf in [path, *drop_ins(unit)]:
         for line in conf.read_text().splitlines():
             key, _, value = line.partition("=")
             if key in ("ExecStart", "Type", "Restart"):
@@ -79,6 +84,7 @@ def merged(unit):
                 found["env"].append(value.strip('"'))
             elif key == "EnvironmentFile":
                 found["file_env"] += Path(value).read_text().split()
+                found["files"].append(f"{value} (ignore_errors=no)")
     return found
 
 def token_at_start(argv, env):
@@ -187,6 +193,8 @@ if name == "systemctl":
             "MainPID": (run / unit).read_text() if (run / unit).exists() else "0",
             "ExecStart": merged_exec,
             "Environment": " ".join(found["env"]),
+            "EnvironmentFiles": "\n".join(found["files"]),
+            "DropInPaths": " ".join(str(conf) for conf in drop_ins(unit)),
             "ExecMainStartTimestamp": stamp,
             "ExecMainStartTimestampMonotonic": str(int(when[1] * 1e6)) if when else "0",
         }[args[args.index("-p") + 1]])
@@ -477,12 +485,53 @@ class ServiceTests(HostModel):
         self.assertFalse(self.token_file.exists())
 
     def test_a_token_that_cannot_be_moved_stops_before_anything_changes(self) -> None:
-        self.installed_by_cloudflared(OLD, drop_in=HTTP2.format(f"--token '{OLD}'"))
-        pid, files = self.pid(), self.files()
+        """A form the script does not know, or a second token beside the known one."""
+        start = "[Service]\nExecStart=\nExecStart=/usr/bin/cloudflared tunnel run "
+        for drop_in in (HTTP2.format(f"--token '{OLD}'"), f"{start}--token \\\n{OLD}\n",
+                        f"{start}-token {OTHER}\n", f"# {OLD}\n",
+                        f'[Service]\nEnvironment="TOK={OLD}"\n',
+                        f'{start}--token {OLD}\nEnvironment="TUNNEL_TOKEN={OTHER}"\n'):
+            for token in (OLD, NEW):
+                with self.subTest(drop_in=drop_in.replace(OLD, "OLD").replace(OTHER, "OTHER")):
+                    self.setUp()
+                    self.installed_by_cloudflared(OLD)
+                    self.write_drop_in(drop_in)
+                    pid, files = self.pid(), self.files()
+                    self.deploy_fails(token)
+                    self.assertIn("http2.conf", self.output)
+                    self.assert_untouched(pid)
+                    self.assertEqual(self.files(), files)
+
+    def test_a_commented_token_is_taken_out_too(self) -> None:
+        self.installed_by_cloudflared(OLD, drop_in=f"# was run --token {OLD}\n[Service]\n")
+        self.deploy_ok(OLD)
+        self.assert_only_the_file_has(OLD)
+
+    def test_a_drop_in_outside_the_hosts_folder_counts(self) -> None:
+        self.install(OLD)
+        self.drop_in = self.root / "run-units" / f"{self.unit}.d" / "http2.conf"
+        self.drop_in.parent.mkdir(parents=True)
+        self.drop_in.write_text(f'[Service]\nEnvironment="TUNNEL_TOKEN={OTHER}"\n')
+        pid = self.pid()
         self.deploy_fails(OLD)
-        self.assertIn("http2.conf", self.output)
+        self.assertIn(str(self.drop_in), self.output)
         self.assert_untouched(pid)
-        self.assertEqual(self.files(), files)
+
+    def test_an_environment_file_is_never_guessed_at(self) -> None:
+        """What is in it only the running process shows: a change would be undone each time."""
+        for token in (OLD, OTHER):
+            with self.subTest(same=token == OLD):
+                self.setUp()
+                self.install(OLD)
+                env_file = self.root / "tunnel-variables"
+                env_file.write_text(f"TUNNEL_TOKEN={token}\n")
+                self.write_drop_in(f"[Service]\nEnvironmentFile={env_file}\n")
+                self.host("systemctl", "restart", "cloudflared")
+                pid = self.pid()
+                self.clear_calls()
+                self.deploy_fails(OLD)
+                self.assertIn("EnvironmentFile", self.output)
+                self.assert_untouched(pid)
 
     def test_a_token_file_others_can_read_is_closed(self) -> None:
         self.install(OLD)
@@ -658,8 +707,7 @@ class ServiceTests(HostModel):
         self.deploy_ok(OLD)
         self.assertEqual(self.state(), "active")
         self.assertEqual(self.loaded(), OLD)
-        touched = [c for c in self.calls() if " service " in c or " stop" in c]
-        self.assertEqual(touched, [])
+        self.assertEqual([c for c in self.calls() if "restart" in c or " stop" in c], [])
 
     def test_a_restart_that_ends_while_the_script_looks_is_no_reason_to_reinstall(self) -> None:
         """systemd may finish the restart between any two of the script's checks."""
@@ -670,8 +718,8 @@ class ServiceTests(HostModel):
                 self.restarting(calls=calls)
                 self.deploy_ok(OLD)
                 self.assertEqual((self.state(), self.loaded()), ("active", OLD))
-                touched = [c for c in self.calls() if " service " in c or " stop" in c]
-                self.assertEqual(touched, [])
+                restarts = [c for c in self.calls() if "restart" in c or " stop" in c]
+                self.assertEqual(restarts, [])
 
     def test_a_tunnel_that_cannot_connect_is_left_retrying(self) -> None:
         self.install(OLD)
@@ -682,8 +730,7 @@ class ServiceTests(HostModel):
         self.assertIn("keeps trying", self.output)
         self.assertEqual(self.state(), "activating")
         self.assertEqual(self.files(), files)
-        touched = [c for c in self.calls() if " service " in c or " stop" in c]
-        self.assertEqual(touched, [])
+        self.assertEqual([c for c in self.calls() if "restart" in c or " stop" in c], [])
 
     def test_a_failed_change_leaves_a_restarting_tunnel_restarting(self) -> None:
         self.install(OLD)
@@ -872,7 +919,7 @@ class ServiceTests(HostModel):
     def test_the_token_wins_over_the_file_as_in_cloudflared(self) -> None:
         """`--token` (or TUNNEL_TOKEN) beats `--token-file` (or TUNNEL_TOKEN_FILE)."""
         self.install(OLD)
-        self.write_drop_in(f'[Service]\nEnvironment="TUNNEL_TOKEN={OTHER}"\n')
+        self.write_drop_in(f'{self.http2()}Environment="TUNNEL_TOKEN={OTHER}"\n')
         self.host("systemctl", "restart", "cloudflared")
         self.assertEqual(self.loaded(), OTHER)
         self.deploy_fails(OLD)

@@ -321,7 +321,7 @@ The tunnel terminates HTTPS at Cloudflare's edge. If the browser shows a cert er
 
 ## Notes
 
-- Tunnel credentials live at `/etc/cloudflared/<tunnel-id>.json` on each target, chmod 600, owned by root.
+- The token is on each target in `/etc/cloudflared/token`, chmod 600, owned by root.
 - The tunnel runs as the `cloudflared.service` systemd unit and starts automatically on boot.
 - Each tunnel is tied to a single machine (one-to-one). The cross-machine tunnel-sharing setup is more complex and out of scope here.
 - Traffic is TLS end-to-end (Cloudflare ↔ cloudflared daemon ↔ localhost). The tunnel needs no certificate from us; local HTTPS (#1011, above) has its own.
