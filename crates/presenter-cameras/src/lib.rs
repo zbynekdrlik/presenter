@@ -91,7 +91,8 @@ impl Cameras {
         Turn::new(&self.0, self.0.one_at_a_time.lock().await)
     }
 
-    /// The start of the server: the source that was on is on again.
+    /// The start of the server: the source that was on is on again. When it cannot
+    /// be read, [`look_after`](Self::look_after) brings it back.
     ///
     /// Without a hardware encoder its receiver is not started. A pipeline without
     /// one ends with an error at once, the displays try again and again, and that
@@ -136,8 +137,17 @@ impl Cameras {
             return;
         };
         let turn = self.turn().await;
-        let Some(source) = turn.source() else {
-            return;
+        let source = match turn.source() {
+            Some(source) => source,
+            // The database is asked too: the start may not have been able to read it.
+            None => match self.0.repository.get_active_video_source().await {
+                Ok(Some(source)) => source,
+                Ok(None) => return,
+                Err(err) => {
+                    warn!(%err, "the video source that is on cannot be read, tried again in 30 s");
+                    return;
+                }
+            },
         };
         let id = source.id.to_string();
         let Some(pipelines) = receiver.pipelines("NDI reconnect ticker").await else {
