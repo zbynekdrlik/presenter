@@ -3,6 +3,7 @@
 
 use leptos::ev;
 use leptos::prelude::*;
+use web_sys::VisibilityState;
 
 use super::run::{again, leave, Kept};
 use super::Saves;
@@ -19,7 +20,7 @@ pub fn look_after<S: Kept>(s: S, hand_over: impl Fn() + Copy + 'static) {
     let online = window_event_listener(ev::online, move |_| again(s, "the network is back"));
     let closed = window_event_listener(ev::pagehide, move |_| gone());
     let turned = window_event_listener_untyped("visibilitychange", move |_| {
-        if document().hidden() {
+        if document().visibility_state() == VisibilityState::Hidden {
             gone();
         } else {
             again(s, "the page is seen again");
