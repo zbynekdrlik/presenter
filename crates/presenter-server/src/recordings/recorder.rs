@@ -491,6 +491,14 @@ async fn follow(service: &Service, heard: &UnboundedSender<Seen>) -> SplitSink<S
     buttons
 }
 
+/// Every message a TV gets from now on.
+pub(super) async fn messages_to_a_tv(pages: SocketAddr) -> UnboundedReceiver<Value> {
+    let (heard, messages) = unbounded_channel();
+    let live = connect(pages, "/live/ws?surface=stage").await;
+    listen(live.split().1, heard, |message| message);
+    messages
+}
+
 async fn connect(address: SocketAddr, path: &str) -> Socket {
     connect_async(format!("ws://{address}{path}"))
         .await
@@ -503,7 +511,11 @@ async fn send(socket: &mut SplitSink<Socket, Message>, message: &Value) {
     socket.send(message).await.unwrap();
 }
 
-fn listen(mut socket: SplitStream<Socket>, heard: UnboundedSender<Seen>, seen: fn(Value) -> Seen) {
+fn listen<T: Send + 'static>(
+    mut socket: SplitStream<Socket>,
+    heard: UnboundedSender<T>,
+    seen: fn(Value) -> T,
+) {
     tokio::spawn(async move {
         while let Some(Ok(message)) = socket.next().await {
             if let Message::Text(text) = message {

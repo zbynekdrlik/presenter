@@ -1,0 +1,364 @@
+== 17.12. 13:29:15, a start, 201 like it
+> before: AbleSet plays A
+> +0.00 note 1
+
+== 17.12. 13:29:29, a start
+> before: AbleSet plays A
+> -3.88 note 3
+> +0.00 note 1
+> +1.76 AbleSet plays B
+> +3.09 note 2
+
+== 17.12. 13:38:02, a start
+> before: AbleSet plays A
+> -0.05 AbleSet is silent
+> +0.00 note 1
+> +1.78 AbleSet plays B
+> +3.02 AbleSet is silent
+> +3.07 note 1
+> +3.37 AbleSet answers
+
+== 17.12. 13:38:11, a start
+> before: AbleSet plays A
+> -2.43 AbleSet plays B
+> -2.22 AbleSet is silent
+> -2.17 note 1
+> +0.00 note 1
+> +1.76 AbleSet plays C
+> +3.09 note 2
+
+== 17.12. 18:27:06, a start, 4 like it
+> before: AbleSet plays -
+> -0.05 AbleSet is silent
+> +0.00 note 1
+> +1.81 AbleSet plays A
+> +3.68 note 2
+
+== 17.12. 17:46:59, a start, 2 like it
+> before: AbleSet plays A
+> -0.39 AbleSet plays B
+> -0.05 AbleSet is silent
+> +0.00 note 1
+> +2.20 AbleSet answers
+
+== 19.12. 14:32:13, a start, 15 like it
+> before: AbleSet plays A
+> -0.05 AbleSet is silent
+> +0.00 note 1
+> +3.27 AbleSet plays B
+
+== 17.12. 18:02:21, a start, 14 like it
+> before: AbleSet plays A
+> -0.05 AbleSet is silent
+> +0.00 note 1
+> +1.38 note 2
+> +2.20 AbleSet answers
+
+== 17.12. 18:44:51, a start, 10 like it
+> before: AbleSet plays A
+> +0.00 note 1
+> +0.85 AbleSet plays B
+> +1.38 note 2
+
+== 17.12. 18:06:29, a start
+> before: AbleSet plays A
+> -3.20 AbleSet plays B
+> -0.05 AbleSet is silent
+> +0.00 note 1
+> +2.20 AbleSet answers
+
+== 17.12. 18:15:59, a slide by hand
+> before: AbleSet plays A
+> +0.00 by hand
+
+== 17.12. 18:18:40, a slide by hand
+> before: AbleSet plays A
+> +0.00 by hand
+> +5.08 by hand
+
+== 17.12. 18:18:45, a slide by hand
+> before: AbleSet plays A
+> +0.00 by hand
+> +3.77 AbleSet plays -
+
+== 17.12. 18:18:56, a slide by hand
+> before: AbleSet plays -
+> +0.00 by hand
+
+== 17.12. 18:30:56, a start, 14 like it
+> before: AbleSet plays A
+> -0.05 AbleSet is silent
+> +0.00 note 1
+> +3.68 note 2
+> +3.98 AbleSet answers
+
+== 19.12. 14:21:15, a start, 14 like it
+> before: AbleSet plays A
+> -0.05 AbleSet is silent
+> +0.00 note 1
+> +1.79 AbleSet plays B
+
+== 19.12. 14:35:56, a start, 3 like it
+> before: AbleSet plays A
+> +0.00 note 1
+> +1.38 note 2
+> +1.79 AbleSet plays B
+
+== 17.12. 19:01:15, a start
+> before: AbleSet plays -
+> -1.12 AbleSet plays -
+> +0.00 note 1
+> +1.78 AbleSet plays A
+> +3.68 note 2
+
+== 17.12. 19:06:36, a slide by hand
+> before: AbleSet plays A
+> +0.00 by hand
+> +0.21 note 6
+
+== 19.12. 14:21:55, a start, 11 like it
+> before: AbleSet plays A
+> -0.05 AbleSet is silent
+> +0.00 note 1
+> +1.38 note 2
+> +1.82 AbleSet plays B
+
+== 24.12. 02:48:31, a start, 76 like it
+> before: AbleSet plays A
+> -0.75 AbleSet plays B
+> +0.00 note 1
+
+== 19.12. 13:40:37, a start
+> before: AbleSet plays -
+> -1.06 AbleSet plays A
+> -0.05 AbleSet is silent
+> +0.00 note 1
+> +2.20 AbleSet answers
+
+== 19.12. 14:33:25, a start, 16 like it
+> before: AbleSet plays A
+> +0.00 note 1
+> +1.80 AbleSet plays B
+
+== 19.12. 13:43:30, a start
+> before: AbleSet plays A
+> -0.17 AbleSet plays B
+> -0.05 AbleSet is silent
+> +0.00 note 1
+> +1.38 note 2
+> +2.20 AbleSet answers
+
+== 19.12. 14:10:16, a start
+> before: AbleSet plays A
+> -3.77 note 6
+> -0.05 AbleSet is silent
+> +0.00 note 1
+> +1.77 AbleSet plays B
+
+== 19.12. 14:17:36, a start
+> before: AbleSet plays -
+> -0.05 AbleSet is silent
+> +0.00 note 1
+> +2.20 AbleSet answers
+
+== 19.12. 14:37:08, a start, 6 like it
+> before: AbleSet plays A
+> -0.05 AbleSet is silent
+> +0.00 note 1
+> +1.38 note 2
+> +3.29 AbleSet plays B
+
+== 19.12. 15:23:51, a start, 4 like it
+> before: AbleSet plays A
+> -3.32 AbleSet plays B
+> -0.05 AbleSet is silent
+> +0.00 note 1
+> +1.78 AbleSet plays C
+
+== 19.12. 14:22:43, a start
+> before: AbleSet plays A
+> -1.94 AbleSet plays B
+> -0.05 AbleSet is silent
+> +0.00 note 1
+> +1.38 note 2
+> +2.20 AbleSet answers
+
+== 19.12. 14:23:22, a start
+> before: AbleSet plays A
+> -3.04 AbleSet plays B
+> -0.05 AbleSet is silent
+> +0.00 note 1
+> +1.80 AbleSet plays A
+
+== 19.12. 14:36:35, a start, 15 like it
+> before: AbleSet plays A
+> +0.00 note 1
+> +0.88 AbleSet plays B
+
+== 19.12. 14:33:18, a start
+> before: AbleSet plays A
+> -1.84 AbleSet plays B
+> +0.00 note 1
+> +1.76 AbleSet plays C
+
+== 19.12. 14:34:46, a start
+> before: AbleSet plays A
+> -1.95 note 1
+> -0.49 AbleSet plays B
+> +0.00 note 1
+> +1.38 note 2
+
+== 19.12. 14:34:59, a start
+> before: AbleSet plays A
+> -3.54 AbleSet plays -
+> -0.05 AbleSet is silent
+> +0.00 note 1
+> +1.78 AbleSet plays B
+
+== 19.12. 14:36:20, a start, 3 like it
+> before: AbleSet plays A
+> -0.05 AbleSet is silent
+> +0.00 note 1
+> +1.38 note 2
+> +5.80 AbleSet plays B
+
+== 19.12. 14:36:11, a start, 2 like it
+> before: AbleSet plays A
+> -3.05 AbleSet plays B
+> +0.00 note 1
+> +1.16 AbleSet plays C
+
+== 19.12. 14:36:28, a start
+> before: AbleSet plays A
+> -2.61 AbleSet plays B
+> +0.00 note 1
+> +1.79 AbleSet plays C
+
+== 19.12. 15:22:39, a start, 2 like it
+> before: AbleSet plays A
+> -3.06 AbleSet plays B
+> -0.05 AbleSet is silent
+> +0.00 note 1
+> +3.71 AbleSet plays C
+
+== 19.12. 15:21:03, a start
+> before: AbleSet plays -
+> -0.05 AbleSet is silent
+> +0.00 note 1
+> +3.57 AbleSet plays A
+
+== 20.12. 08:56:26, a start, 3 like it
+> before: AbleSet plays A
+> +0.00 note 1
+> +0.30 note 2
+
+== 23.12. 15:19:22, a start, 62 like it
+> before: AbleSet plays A
+> -3.98 AbleSet plays B
+> +0.00 note 1
+
+== 20.12. 09:12:25, a start
+> before: AbleSet plays A
+> -1.81 AbleSet plays B
+> +0.00 note 1
+> +1.38 note 2
+
+== 20.12. 10:01:12, a start
+> before: AbleSet plays -
+> -0.32 AbleSet plays A
+> +0.00 note 1
+> +0.30 note 2
+
+== 22.12. 23:21:44, a start, 6 like it
+> before: AbleSet plays A
+> -0.84 AbleSet plays B
+> +0.00 note 1
+> +1.38 note 2
+
+== 23.12. 11:47:11, a start, 48 like it
+> before: AbleSet plays A
+> -2.50 AbleSet plays B
+> +0.00 note 1
+
+== 21.12. 10:38:33, a start, 2 like it
+> before: AbleSet plays A
+> -3.57 note 6
+> -2.00 AbleSet plays B
+> +0.00 note 1
+
+== 24.12. 05:23:30, a start, 3 like it
+> before: AbleSet plays A
+> -2.39 AbleSet plays B
+> +0.00 note 1
+> +5.79 AbleSet plays C
+
+== 22.12. 17:10:28, another song for a moment
+> before: AbleSet plays A
+> -1.24 AbleSet plays B
+> -0.14 AbleSet plays A
+
+== 22.12. 17:17:14, another song for a moment
+> before: AbleSet plays A
+> -1.25 AbleSet plays B
+> -0.14 AbleSet plays A
+> +4.49 note 1
+
+== 22.12. 20:46:10, a start, 2 like it
+> before: AbleSet plays A
+> -0.37 AbleSet plays B
+> +0.00 note 1
+
+== 22.12. 20:47:17, another song for a moment
+> before: AbleSet plays A
+> -3.17 AbleSet plays B
+> -2.35 AbleSet plays A
+> -1.52 AbleSet plays B
+> -0.97 AbleSet plays A
+> -0.15 AbleSet plays B
+> +0.14 AbleSet plays A
+
+== 23.12. 12:16:45, a start, 12 like it
+> before: AbleSet plays A
+> -3.72 AbleSet plays -
+> -0.75 AbleSet plays B
+> +0.00 note 1
+
+== 27.12. 02:03:11, a start, 27 like it
+> before: AbleSet plays -
+> -0.76 AbleSet plays A
+> +0.00 note 1
+
+== 22.12. 23:39:31, a start
+> before: AbleSet plays A
+> +0.00 note 1
+> +1.38 note 2
+
+== 23.12. 23:31:55, a start
+> before: AbleSet plays A
+> -3.10 AbleSet plays B
+> +0.00 note 1
+> +0.30 note 2
+
+== 24.12. 05:25:09, a start, 4 like it
+> before: AbleSet plays A
+> -1.84 AbleSet plays B
+> +0.00 note 1
+> +0.30 note 2
+
+== 24.12. 05:26:49, a start, 4 like it
+> before: AbleSet plays A
+> -2.79 AbleSet plays B
+> +0.00 note 1
+> +5.32 AbleSet plays C
+
+== 26.12. 17:07:06, a start
+> before: AbleSet plays A
+> -2.28 note 6
+> -1.81 AbleSet plays B
+> +0.00 note 1
+
+== 27.12. 12:49:06, a start
+> before: AbleSet plays A
+> -3.93 AbleSet plays -
+> -0.69 AbleSet plays A
+> +0.00 note 1

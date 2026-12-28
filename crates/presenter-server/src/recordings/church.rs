@@ -151,6 +151,28 @@ pub(super) async fn seed(http: &reqwest::Client, base: &str, names: &mut Names) 
     }
 }
 
+/// A library "Hymns" with these songs. The words of a slide are the song's title
+/// without its number, and the slide's.
+pub(super) async fn hymns(
+    http: &reqwest::Client,
+    base: &str,
+    songs: &[&str],
+    slides: usize,
+) -> Vec<Song> {
+    let page = Page { http, base };
+    let names = &mut Names::default();
+    let hymns = page.library("Hymns", names).await;
+    let mut seeded = Vec::new();
+    for name in songs {
+        let title = &name[4..];
+        let slides: Vec<Value> = (1..=slides)
+            .map(|slide| json!({ "main": format!("{title} {slide}") }))
+            .collect();
+        seeded.push(page.song(&hymns, name, json!(slides), names).await);
+    }
+    seeded
+}
+
 async fn seed_sunday(page: &Page<'_>, songs: [&Song; 2], names: &mut Names) -> String {
     let playlist = page.post("/playlists", json!({ "name": "Sunday" })).await;
     let id = playlist["id"].as_str().unwrap().to_string();
