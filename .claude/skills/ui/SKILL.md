@@ -109,6 +109,12 @@ the timer dies with the page navigation (there is no client-side router).
 Reminder: this crate is **excluded from the workspace** — `cargo test -p presenter-ui` fails.
 Run `cd crates/presenter-ui && cargo test --lib`.
 
+## An Effect must READ a `Memo`, never only `.track()` it (#1142)
+
+A `Memo` is computed when somebody reads it and subscribes to its own sources only then. `.track()` subscribes
+to the memo without computing it: when nothing else reads it, the Effect never runs again, and nothing says so.
+The Menovky hint stayed after its layer was made. Write `memo.get();`; `.track()` is right for a plain signal.
+
 ## Moving focus after a signal change: gate on "enabled", defer the `focus()` (#819)
 
 `Effect` and render effects (the DOM updates of `view!`) are all async tasks woken

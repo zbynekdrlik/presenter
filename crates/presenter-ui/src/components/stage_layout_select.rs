@@ -19,12 +19,15 @@ pub fn StageLayoutSelect(#[prop(optional)] confirm: bool) -> impl IntoView {
     let pending = RwSignal::new(None::<String>);
 
     let apply = move |code: String| {
-        current.make(code.clone());
+        let choice = current.make(code.clone());
         leptos::task::spawn_local(async move {
-            if let Err(err) = call(SelectLayout, (), Code { code }).await {
-                // The displays still show the one before.
-                current.refused();
-                ctx.show_toast(&format!("Rozloženie sa neprepnulo: {err}"), "error");
+            match call(SelectLayout, (), Code { code }).await {
+                Ok(_) => current.taken(choice),
+                Err(err) => {
+                    // The displays still show the one before.
+                    current.refused();
+                    ctx.show_toast(&format!("Rozloženie sa neprepnulo: {err}"), "error");
+                }
             }
         });
     };

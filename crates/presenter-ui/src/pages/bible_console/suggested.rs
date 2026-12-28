@@ -1,7 +1,6 @@
 //! "Návrhy AI" (#852 C4, spec §7.4; #1043 mockup v1 approved 6.12.2026): the
 //! verses heard from the mics as a HISTORY, newest first, shared by every
-//! device (`AppContext::bible_suggestions`, fed by `LiveEvent::BibleSuggestions`
-//! and re-read on every connect). Each card shows who said it (hosť /
+//! device (`OnNow::suggestions`). Each card shows who said it (hosť /
 //! tlmočník / kazateľ), when, the first lines of the passage in the main
 //! translation and what was heard; cards heard more than 30 min ago fold
 //! under "Staršie návrhy". A tap only PREVIEWS in the console's main

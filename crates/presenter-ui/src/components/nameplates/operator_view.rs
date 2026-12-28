@@ -100,7 +100,9 @@ fn NameplateList() -> impl IntoView {
         })
     });
     Effect::new(move |_| {
-        look.track();
+        look.get();
+        // Also with every new line: the reading before it may have failed.
+        ctx.nameplates_version.track();
         load_layer(has_layer, layer_revision);
     });
 

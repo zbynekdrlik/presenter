@@ -1119,6 +1119,7 @@ version = "0.1.43"
 dependencies = [
  "chrono",
  "console_error_panic_hook",
+ "futures-channel",
  "futures-util",
  "gloo-net",
  "gloo-timers",

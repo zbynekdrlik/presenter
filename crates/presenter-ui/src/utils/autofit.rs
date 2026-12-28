@@ -1,8 +1,38 @@
 use leptos::prelude::*;
+use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
 use web_sys::HtmlElement;
 
-/// Reactive autofit effect: re-runs autofit whenever the trigger signal changes.
+/// Goes up whenever every text has to be measured again although none changed:
+/// the window has another size, or a font arrived after the text.
+#[derive(Clone, Copy)]
+struct MeasuredAgain(ReadSignal<u32>);
+
+/// The texts below the caller are measured again when the window or a font
+/// changes what fits.
+pub fn provide_measuring() {
+    let (times, set_times) = signal(0_u32);
+    let again = move || {
+        let _ = set_times.try_update(|times| *times += 1);
+    };
+    let resized = window_event_listener(leptos::ev::resize, move |_| again());
+    on_cleanup(move || resized.remove());
+    let fonts = crate::utils::window::document().fonts();
+    let arrived = Closure::<dyn Fn()>::new(again);
+    let _ = fonts.add_event_listener_with_callback("loadingdone", arrived.as_ref().unchecked_ref());
+    // The set of fonts lives as long as the page.
+    arrived.forget();
+    provide_context(MeasuredAgain(times));
+}
+
+/// How often the texts were measured again; tracked.
+fn measured_again() -> impl Fn() -> u32 + Copy {
+    let again = use_context::<MeasuredAgain>();
+    move || again.map_or(0, |MeasuredAgain(times)| times.get())
+}
+
+/// Reactive autofit effect: re-runs autofit whenever the trigger signal changes,
+/// or something else changes what fits ([`provide_measuring`]).
 ///
 /// Schedules autofit via `requestAnimationFrame` to ensure DOM is updated before
 /// measuring. Use this for PROPORTIONAL text (lyrics) where two strings of the
@@ -12,8 +42,10 @@ pub fn autofit_effect<T: 'static>(
     max_font: f64,
     trigger: impl Fn() -> T + 'static,
 ) {
+    let measured_again = measured_again();
     Effect::new(move |_| {
         let _trigger = trigger();
+        measured_again();
         if let Some(el) = node_ref.get() {
             let html_el: &HtmlElement = &el;
             let el_clone = html_el.clone();
@@ -55,13 +87,13 @@ pub fn autofit_effect_tabular(
     max_font: f64,
     trigger: impl Fn() -> String + 'static,
 ) {
-    let last_len = std::cell::Cell::new(usize::MAX);
+    let last_fit = std::cell::Cell::new(None::<(usize, u32)>);
+    let measured_again = measured_again();
     Effect::new(move |_| {
-        let len = trigger().chars().count();
-        if len == last_len.get() {
+        let fit = Some((trigger().chars().count(), measured_again()));
+        if fit == last_fit.replace(fit) {
             return; // same width as the last fit — skip the reflow search
         }
-        last_len.set(len);
         if let Some(el) = node_ref.get() {
             let html_el: &HtmlElement = &el;
             let el_clone = html_el.clone();
