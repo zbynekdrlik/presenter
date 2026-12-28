@@ -24,6 +24,16 @@ html {
   background: #1e293b;
 }
 
+/* iOS zooms into a field with a text under 16 px when it is tapped. `!important`
+   because the fields' own classes (0.85rem, 0.9rem …) are more specific. */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: max(16px, 1em) !important;
+  }
+}
+
 /* Bundled OFL fonts (#717), so the rig renders the same offline (fonts/OFL.txt).
    `url()` resolves against the bundled sheet's own place, `/ui-pkg/`. The names are
    those of `components/stream/style.rs::css_font_family`; with `swap` the fallback

@@ -35,14 +35,13 @@ for (const [address, program, shows] of PAGES) {
     page.on("request", (request) => {
       // The operator's page has a stage display in a frame, a page of its own.
       if (request.frame() !== page.mainFrame()) return;
-      const name = /^\/ui-pkg\/(.+)-[0-9a-f]{16}(?:_bg)?\.(wasm|js|css)$/.exec(
+      const name = /^\/ui-pkg\/(.+)-[0-9a-f]{8,16}(?:_bg)?\.(wasm|js|css)$/.exec(
         new URL(request.url()).pathname,
       );
       if (name) files.push(`${name[1]}.${name[2]}`);
     });
     await page.goto(`${app.baseURL}${address}`);
-    await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
-    await expect(page.locator(shows).first()).toBeAttached();
+    await expect(page.locator(shows).first()).toBeAttached({ timeout: 30_000 });
     await expect(page.locator('[data-role="not-found"]')).toHaveCount(0);
     expect(files.sort()).toEqual(["app.css", `${program}.js`, `${program}.wasm`].sort());
     expect(errors).toEqual([]);

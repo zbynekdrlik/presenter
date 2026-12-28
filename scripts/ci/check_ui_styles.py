@@ -9,6 +9,8 @@ So for every program:
 - a sheet that styles a class of the program is listed;
 - a listed sheet styles at least one class of the program (else it is a download
   for nothing);
+- a rule for bare elements (`input`, `html`) stands in `base`: it is meant for
+  every page, and elsewhere only some programs would have it;
 - a variable (`--x`) and an animation that a listed sheet uses, and some sheet
   defines, is defined in a listed one.
 
@@ -29,6 +31,10 @@ from ui_programs import programs  # noqa: E402
 COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 CLASS = re.compile(r"\.([A-Za-z_][\w-]*(?:__|--)[\w-]*)")
 
+# What stands before a `{`, without `@media …`, and a selector of element names alone.
+HEAD = re.compile(r"(?:^|(?<=[{};]))\s*([^@{};][^{};]*)\{")
+BARE = re.compile(r":root|\*|[a-z][a-z0-9]*(?:[\s>+~]+[a-z][a-z0-9]*)*(?::[a-z-]+)?")
+
 
 class Sheet:
     """What one style sheet defines and uses."""
@@ -37,6 +43,9 @@ class Sheet:
         code = COMMENT.sub("", css)
         heads = re.sub(r"\{[^{}]*\}", "{}", code)
         self.classes = set(CLASS.findall(heads))
+        flat = re.sub(r"\([^()]*\)", "", re.sub(r"\([^()]*\)", "", code))  # `:is(a, b)`, also one in another
+        selectors = [part.strip() for head in HEAD.findall(flat) for part in head.split(",")]
+        self.bare = sorted({s for s in selectors if BARE.fullmatch(s) and s not in ("from", "to")})
         self.defines = set(re.findall(r"(--[\w-]+)\s*:", code))
         self.uses = set(re.findall(r"var\(\s*(--[\w-]+)", code))
         self.keyframes = set(re.findall(r"@keyframes\s+([\w-]+)", code))
@@ -60,7 +69,11 @@ def has_class(program: bytes, name: str) -> bool:
 def problems(program: str, wasm: bytes, listed: list, sheets: dict) -> list:
     found = []
     for name, sheet in sheets.items():
-        if name == "base" or not sheet.classes:
+        if name == "base":
+            continue
+        if sheet.bare and name in listed:
+            found.append(f"{program}: {name}.css styles bare {', '.join(sheet.bare)}, which belongs in base.css")
+        if not sheet.classes:
             continue
         hits = sorted(cls for cls in sheet.classes if has_class(wasm, cls))
         if hits and name not in listed:

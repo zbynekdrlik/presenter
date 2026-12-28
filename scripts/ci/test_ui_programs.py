@@ -76,6 +76,14 @@ class StylesTests(unittest.TestCase):
         self.assertEqual(len(extra), 1)
         self.assertIn("tablet.css is listed, but", extra[0])
 
+    def test_a_rule_for_bare_elements_belongs_in_base(self):
+        css = "@media (pointer: coarse){ input, select { font-size: 16px } .stage__line input {} } @keyframes a{from{} to{}}"
+        self.assertEqual(Sheet(css).bare, ["input", "select"])
+        self.assertEqual(Sheet("body.stage .stage__line{} :where(.stage__line) :is(input, select){}").bare, [])
+        sheets = {"base": Sheet(css), "stage": Sheet(css)}
+        found = problems("display", b"stage__line", ["base", "stage"], sheets)
+        self.assertEqual(found, ["display: stage.css styles bare input, select, which belongs in base.css"])
+
     def test_a_variable_and_an_animation_of_another_sheet_are_told(self):
         found = problems("tablet", b"tablet__row", ["base", "tablet"], self.SHEETS)
         self.assertEqual(len(found), 2, found)
