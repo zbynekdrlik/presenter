@@ -59,6 +59,7 @@ pub mod study_word;
 pub mod tablet;
 #[cfg(test)]
 pub mod test_ids;
+pub mod theme;
 pub mod ui_usage;
 pub mod view_nav;
 pub mod wall_tap;

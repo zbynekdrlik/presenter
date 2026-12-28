@@ -2,12 +2,12 @@
   "display": ["base", "stage", "stage_ambient", "stream_output"],
   "tablet": ["base", "tablet"],
   "operator": [
-    "base", "operator", "controls", "translation_list", "header", "stage_preview", "operator_frame",
+    "base", "theme", "operator", "controls", "translation_list", "header", "stage_preview", "operator_frame",
     "bible", "settings", "settings_lists", "nameplates", "bible_console", "bible_suggestions",
     "phone_shell"
   ],
   "study": ["base", "translation_list", "study"],
-  "settings": ["base", "controls", "settings", "settings_lists"],
+  "settings": ["base", "theme", "controls", "settings", "settings_lists"],
   "editor": ["base", "controls", "stream_editor", "nameplates"],
   "listen": ["base", "interpreter", "sepkar", "guest"]
 }

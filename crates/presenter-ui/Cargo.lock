@@ -1143,6 +1143,7 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+ "wstack-look",
 ]
 
 [[package]]
@@ -2176,6 +2177,17 @@ name = "writeable"
 version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ffae5123b2d3fc086436f8834ae3ab053a283cfac8fe0a0b8eaae044768a4c4"
+
+[[package]]
+name = "wstack-look"
+version = "0.15.0"
+source = "git+https://github.com/zbynekdrlik/wstack?tag=v0.15.0#4e366a47bc533ece2c07b2b9bc3824d5fc2ff090"
+dependencies = [
+ "js-sys",
+ "leptos",
+ "wasm-bindgen",
+ "web-sys",
+]
 
 [[package]]
 name = "xxhash-rust"
