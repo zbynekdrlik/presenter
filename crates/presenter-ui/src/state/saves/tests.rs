@@ -277,13 +277,31 @@ fn a_reading_says_what_the_server_has_and_what_is_still_wanted() {
     assert!(saves.is_empty(), "nobody wrote anything");
     let save = sent(&mut saves, "mine");
     answer(&mut saves, save, SaveOutcome::Failed);
+    let step = saves.read(SLIDE, "mine", "mine");
+    let taken = Some(End::Stored("mine"));
+    assert_eq!(step.end, taken, "it was taken after all");
+}
+
+#[test]
+fn a_reading_shows_that_the_server_answers_again() {
+    let mut saves = Texts::default();
+    let save = sent(&mut saves, "mine");
+    answer(&mut saves, save, SaveOutcome::Failed);
+    token(&saves.read(SLIDE, "theirs", "both"), "both");
+    // Nothing failed: what is being typed waits for its pause.
+    let mut saves = Texts::default();
+    let pause = saves.typed(SLIDE, "mine", "stored", PAUSE).wake_in.unwrap();
+    assert_eq!(saves.read(SLIDE, "theirs", "both"), Step::default());
+    token(&saves.woken(SLIDE, pause.0), "both");
+}
+
+#[test]
+fn a_failure_of_a_text_the_server_was_seen_to_have_is_no_failure() {
+    let mut saves = Texts::default();
+    let save = sent(&mut saves, "mine");
     saves.read(SLIDE, "mine", "mine");
-    let step = saves.go(SLIDE);
-    assert_eq!(
-        step.end,
-        Some(End::Stored("mine")),
-        "it was taken after all"
-    );
+    let step = answer(&mut saves, save, SaveOutcome::Failed);
+    assert_eq!(step.end, Some(End::Stored("mine")));
 }
 
 #[test]

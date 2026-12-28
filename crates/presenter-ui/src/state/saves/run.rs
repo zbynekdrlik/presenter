@@ -105,6 +105,11 @@ pub(super) fn leave<S: Kept>(s: S) {
     }
 }
 
+/// The page read what the server has of `key` ([`Saves::read`]).
+pub fn read<S: Kept>(s: S, key: S::Key, on_server: S::Text, newest: S::Text) {
+    act(s, key, |saves| saves.read(key, on_server, newest));
+}
+
 /// Another write of `key` starts; its texts wait for [`free`].
 pub fn hold<S: Kept>(s: S, key: S::Key) {
     let _ = s.saves().try_update_value(|saves| saves.hold(key));

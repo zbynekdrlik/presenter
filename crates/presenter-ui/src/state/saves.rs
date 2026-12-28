@@ -381,7 +381,9 @@ impl<K: Copy + Eq + Hash, V: Clone + PartialEq> Saves<K, V> {
                 if slot.on_server.as_ref() != Some(&sent.text) {
                     slot.on_server = None;
                 }
-                let newest_failed = slot.newest == sent.text;
+                // A reading may have said meanwhile that the server has it.
+                let is_there = slot.on_server.as_ref() == Some(&slot.newest);
+                let newest_failed = slot.newest == sent.text && !is_there;
                 if newest_failed && slot.in_flight.is_empty() && slot.pause.is_none() {
                     return Some(self.wait_for_a_retry(key));
                 }
@@ -403,17 +405,28 @@ impl<K: Copy + Eq + Hash, V: Clone + PartialEq> Saves<K, V> {
     }
 
     /// The page read what the server has of `key`: `on_server`, and `newest` is
-    /// what somebody wants now. A thing that is not busy stays so.
-    pub fn read(&mut self, key: K, on_server: V, newest: V) {
-        if let Some(slot) = self.slots.get_mut(&key) {
-            slot.on_server = Some(on_server);
-            slot.newest = newest;
+    /// what somebody wants now. The server answers, so a text that waits for
+    /// another try goes. A thing that is not busy stays so.
+    pub fn read(&mut self, key: K, on_server: V, newest: V) -> Step<V> {
+        let Some(slot) = self.slots.get_mut(&key) else {
+            return Step::default();
+        };
+        let is_there = on_server == newest;
+        slot.on_server = Some(on_server);
+        slot.newest = newest;
+        if is_there || slot.failures > 0 {
+            return self.go(key);
         }
+        Step::default()
     }
 
     /// Another write of `key` starts: its texts wait until [`Self::free`].
     pub fn hold(&mut self, key: K) {
         self.held.insert(key);
+    }
+
+    pub fn is_held(&self, key: K) -> bool {
+        self.held.contains(&key)
     }
 
     pub fn free(&mut self, key: K) -> Step<V> {

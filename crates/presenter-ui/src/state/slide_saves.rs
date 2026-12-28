@@ -233,11 +233,12 @@ mod tests {
 
     fn song(texts: [&str; 2]) -> Presentation {
         let empty = || SlideText::new("").unwrap();
-        let slide = |main| {
+        let slide = |(order, main)| {
             let main = SlideText::new(main).unwrap();
-            Slide::new(0, SlideContent::new(main, empty(), empty(), None))
+            Slide::new(order, SlideContent::new(main, empty(), empty(), None))
         };
-        Presentation::new("Pieseň", texts.map(slide).to_vec()).unwrap()
+        let slides = (0..).zip(texts).map(slide).collect();
+        Presentation::new("Pieseň", slides).unwrap()
     }
 
     fn main_of(song: &Presentation) -> Vec<&str> {

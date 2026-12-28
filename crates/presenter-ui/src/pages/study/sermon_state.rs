@@ -1,15 +1,17 @@
 //! One open sermon (#1150): its text as this page holds it, and every write of
-//! it. All writes share the sermon's revision, so they run one at a time: the
-//! text goes out 800 ms after the last key, a change only the server can make
-//! waits for it. Another device's change is merged into the text, and a text
-//! that could not be stored stays and goes out on the next key, on the button
-//! or, unless the server refused it, when the server answers again: nothing
+//! it. The text is on its way as every other text of the pages
+//! (`state/saves.rs`): it goes in the pause of the typing and again after a
+//! failure. All writes share the sermon's revision, so they run one at a time:
+//! a change only the server can make waits for the text, and the text for it.
+//! Another device's change is merged into the text. A text the server refuses
+//! stays on screen and goes out on the next key or on the button: nothing
 //! written is ever thrown away.
 //!
 //! The page owns each editor (`editor_for`), so a save on its way finishes
 //! after the preacher left the sermon.
 
-use gloo_timers::callback::Timeout;
+use std::future::Future;
+
 use gloo_timers::future::TimeoutFuture;
 use leptos::prelude::*;
 use presenter_api::bible::sermons::{ReadSermon, Sermon, SermonText, WriteSermon};
@@ -18,11 +20,12 @@ use presenter_core::BiblePresentationId;
 use super::{end_undo_toast, sermon_error, Study, Undo};
 use crate::api::call::{call, call_within, send};
 use crate::api::ApiError;
+use crate::state::saves::page::look_after;
+use crate::state::saves::run::{self, go_all, Kept, SavesOf};
+use crate::state::saves::{End, Sending, Step};
 use crate::state::sermon_edit::{SaveState, SermonDraft, TextChange};
 use crate::state::study::StudyRoute;
 
-/// The bookmarks' pause: a shorter one would write after every word.
-const SAVE_AFTER_MS: u32 = 800;
 const WAIT_STEP_MS: u32 = 50;
 /// An answer that never comes must not hold the preacher's words back; the
 /// server itself may ask the NLT for up to 10 s.
@@ -54,9 +57,6 @@ pub(super) struct Editor {
     pub(super) save: RwSignal<SaveState>,
     /// Why the text is not stored.
     pub(super) problem: RwSignal<Option<String>>,
-    /// A write is on its way: the next one waits.
-    busy: StoredValue<bool>,
-    timer: StoredValue<Option<Timeout>, LocalStorage>,
     /// An event came during a write of ours: the sermon reads again after it.
     behind: StoredValue<bool>,
 }
@@ -87,8 +87,6 @@ pub(super) fn editor_for(s: Study, id: BiblePresentationId) -> Editor {
                 editing: RwSignal::new(false),
                 save: RwSignal::new(SaveState::Saved),
                 problem: RwSignal::new(None),
-                busy: StoredValue::new(false),
-                timer: StoredValue::new_local(None),
                 behind: StoredValue::new(false),
             }
         })
@@ -123,22 +121,114 @@ fn every_editor(s: Study) -> Vec<Editor> {
         .with_value(|editors| editors.values().copied().collect())
 }
 
-/// The page-wide moments an unsaved text must not wait for: the network came
-/// back, the phone left the app, the tab goes away.
-pub(super) fn install(s: Study) {
-    let save_all = move || every_editor(s).into_iter().for_each(try_again);
-    let _ = window_event_listener(leptos::ev::online, move |_| save_all());
-    let _ = window_event_listener(leptos::ev::pagehide, move |_| save_all());
-    let _ = window_event_listener_untyped("visibilitychange", move |_| {
-        if crate::utils::window::document().hidden() {
-            save_all();
+/// The sermons' texts on their way.
+#[derive(Clone, Copy)]
+struct Texts(Study);
+
+impl Kept for Texts {
+    type Key = BiblePresentationId;
+    type Text = String;
+    /// The sermon as the server has it: with this text, or, when another device
+    /// was first, with what that one wrote.
+    type Answer = Sermon;
+
+    const WHAT: &'static str = "sermon";
+    /// Each write names the revision it was written on.
+    const MAY_GO_BESIDE: bool = false;
+
+    fn saves(self) -> SavesOf<Self> {
+        self.0.sermon_texts
+    }
+
+    fn send(
+        self,
+        id: BiblePresentationId,
+        text: String,
+    ) -> impl Future<Output = Result<Sermon, ApiError>> + 'static {
+        let e = editor_for(self.0, id);
+        let _ = e.draft.try_update_untracked(SermonDraft::send);
+        let expected_revision = e.revision();
+        let written = SermonText {
+            expected_revision,
+            text: text.clone(),
+        };
+        let sent = send(WriteSermon, id, written);
+        async move {
+            match sent.await {
+                Err(err) if err.is_conflict() => {
+                    let fresh = call_within(ReadSermon, id, (), ANSWER_WITHIN_MS).await?;
+                    // Not newer (a restored backup): asked again it would
+                    // conflict without end.
+                    if fresh.revision <= expected_revision {
+                        return Err(err);
+                    }
+                    Ok(fresh)
+                }
+                Err(err) if err.is_refused_write() => {
+                    e.draft.update_untracked(|draft| draft.refuse(text));
+                    Err(err)
+                }
+                answer => answer,
+            }
         }
-    });
+    }
+
+    /// Where another device was first, the two are one text now and it goes out
+    /// next.
+    fn taken(
+        self,
+        id: BiblePresentationId,
+        sent: Sending<String>,
+        answer: Sermon,
+    ) -> Option<Step<String>> {
+        let e = editor_for(self.0, id);
+        e.apply(answer);
+        e.draft.update(SermonDraft::answered);
+        let (stored, text) = e.stored_and_text();
+        let merged = self
+            .saves()
+            .try_update_value(|saves| saves.merged(id, sent.token, stored, text));
+        merged.flatten()
+    }
+
+    fn changed(self, id: BiblePresentationId, step: &Step<String>, error: Option<&ApiError>) {
+        let e = editor_for(self.0, id);
+        // The sermon is gone: `reload` says so.
+        if step.end == Some(End::Gone) {
+            reload(e);
+            return;
+        }
+        let failures = e.failures();
+        let is_refused = matches!(step.end, Some(End::Refused(_)));
+        let is_news = !step.on_its_way && (failures > 0 || is_refused);
+        if let Some(error) = error.filter(|_| is_news) {
+            let message = sermon_error(error);
+            e.problem.set(Some(message.clone()));
+            if failures <= 1 {
+                e.s.tell(message);
+            }
+        }
+        e.show_state();
+        if !e.is_writing() {
+            catch_up(e);
+        }
+    }
+}
+
+/// The page-wide moments an unsaved text must not wait for.
+pub(super) fn install(s: Study) {
+    look_after(Texts(s), || ());
+    // Also over a text the server refused: it is stored nowhere.
     let _ = window_event_listener(leptos::ev::beforeunload, move |event| {
         if every_editor(s).into_iter().any(Editor::is_unsaved) {
             event.prevent_default();
         }
     });
+}
+
+/// The server is back.
+pub(super) fn send_again(s: Study) {
+    go_all(Texts(s), "the server is back");
 }
 
 impl Editor {
@@ -155,15 +245,41 @@ impl Editor {
             .with_untracked(|draft| draft.is_unsaved() && draft.is_refused())
     }
 
-    /// The preacher wrote after `sent` went out, and no timer waits for it.
-    fn is_written_since(self, sent: &str) -> bool {
-        self.timer.with_value(Option::is_none) && self.text.with_untracked(|text| text != sent)
+    /// A write is on its way: the next one waits.
+    fn is_writing(self) -> bool {
+        let texts = self.s.sermon_texts;
+        texts
+            .with_value(|saves| saves.is_held(self.id) || saves.in_flight(self.id).next().is_some())
     }
 
-    /// "Ukladá sa…" with no write on its way and no timer to send one.
-    fn is_waiting_for_nothing(self) -> bool {
-        let is_idle = !self.busy.get_value() && self.timer.with_value(Option::is_none);
-        is_idle && self.save.get_untracked() == SaveState::Saving
+    /// The text is on its way, or waits for its pause or another try.
+    fn is_busy(self) -> bool {
+        let texts = self.s.sermon_texts;
+        texts.with_value(|saves| saves.is_busy(self.id))
+    }
+
+    fn failures(self) -> u32 {
+        let texts = self.s.sermon_texts;
+        texts.with_value(|saves| saves.failures(self.id))
+    }
+
+    fn stored_and_text(self) -> (String, String) {
+        self.draft
+            .with_untracked(|draft| (draft.stored().to_string(), draft.text().to_string()))
+    }
+
+    /// The word next to the text. After a failure it stays until the text is
+    /// stored.
+    fn show_state(self) {
+        let state = match (self.is_busy(), self.is_unsaved()) {
+            (true, _) if self.failures() == 0 => SaveState::Saving,
+            (true, _) | (false, true) => SaveState::Error,
+            (false, false) => SaveState::Saved,
+        };
+        self.save.set(state);
+        if state == SaveState::Saved {
+            self.problem.set(None);
+        }
     }
 
     fn revision(self) -> i64 {
@@ -173,7 +289,7 @@ impl Editor {
 
     /// Another device wrote: read again, after a write of ours is back.
     pub(super) fn follow(self) {
-        if self.busy.get_value() {
+        if self.is_writing() {
             self.behind.set_value(true);
         } else {
             reload(self);
@@ -191,6 +307,14 @@ impl Editor {
             .try_update(|draft| draft.follow(&detail.text))
             .unwrap_or(false);
         self.detail.set(Some(detail));
+        let (stored, text) = self.stored_and_text();
+        if self
+            .draft
+            .with_untracked(|draft| draft.on_server().is_some())
+        {
+            run::read(Texts(self.s), self.id, stored, text);
+        }
+        self.show_state();
         if merged {
             self.s
                 .tell("Pridali sa zmeny z iného zariadenia".to_string());
@@ -202,13 +326,9 @@ impl Editor {
         if self.text.with_untracked(|held| *held == text) {
             return;
         }
-        self.draft.update(|draft| draft.write(text));
-        self.save.set(SaveState::Saving);
-        let out = move || {
-            self.timer.set_value(None);
-            flush(self);
-        };
-        self.timer.set_value(Some(Timeout::new(SAVE_AFTER_MS, out)));
+        self.draft.update(|draft| draft.write(text.clone()));
+        let (stored, _) = self.stored_and_text();
+        run::typed(Texts(self.s), self.id, text, stored);
     }
 
     /// One change of the text with a Späť.
@@ -230,56 +350,12 @@ impl Editor {
     }
 }
 
-/// Out now, whatever the timer planned.
+/// Out now, whatever it waits for.
 pub(super) fn save_now(e: Editor) {
     if e.is_unsaved() {
-        flush(e);
+        let (stored, text) = e.stored_and_text();
+        run::commit(Texts(e.s), e.id, text, stored);
     }
-}
-
-/// The server answers again: what it did not refuse goes out, and a text it
-/// holds by now is stored.
-fn try_again(e: Editor) {
-    if !e.is_refused() {
-        flush(e);
-    }
-}
-
-/// Store the text, and what was typed meanwhile after it.
-fn flush(e: Editor) {
-    if e.busy.get_value() {
-        return;
-    }
-    e.timer.set_value(None);
-    if !e.is_unsaved() {
-        e.save.set(SaveState::Saved);
-        e.problem.set(None);
-        catch_up(e);
-        return;
-    }
-    e.busy.set_value(true);
-    e.save.set(SaveState::Saving);
-    leptos::task::spawn_local(async move {
-        let sent = e.draft.try_update_untracked(SermonDraft::send);
-        let sent = sent.unwrap_or_default();
-        let stored = store_text(e, sent.clone()).await;
-        e.busy.set_value(false);
-        match stored {
-            Ok(()) => flush(e),
-            // The sermon is gone: `reload` says so.
-            Err(err) if err.is_not_found() => reload(e),
-            // Another text by now, and its timer found this one on its way; or
-            // a read said meanwhile that the server has it.
-            Err(_) if e.is_written_since(&sent) || !e.is_unsaved() => flush(e),
-            Err(err) => {
-                let message = sermon_error(&err);
-                e.save.set(SaveState::Error);
-                e.problem.set(Some(message.clone()));
-                e.s.tell(message);
-                catch_up(e);
-            }
-        }
-    });
 }
 
 /// What another device wrote during our write.
@@ -290,46 +366,22 @@ fn catch_up(e: Editor) {
     }
 }
 
-/// The text out. Where another device was first, the two are one text now and
-/// it goes out next.
-async fn store_text(e: Editor, text: String) -> Result<(), ApiError> {
-    let expected_revision = e.revision();
-    let written = SermonText {
-        expected_revision,
-        text: text.clone(),
-    };
-    let answer = match send(WriteSermon, e.id, written).await {
-        Err(err) if err.is_conflict() => {
-            let fresh = call_within(ReadSermon, e.id, (), ANSWER_WITHIN_MS).await?;
-            // Not newer (a restored backup): asked again it would conflict
-            // without end.
-            if fresh.revision <= expected_revision {
-                return Err(err);
-            }
-            fresh
-        }
-        Err(err) if err.is_refused_write() => {
-            e.draft.update_untracked(|draft| draft.refuse(text));
-            return Err(err);
-        }
-        answer => answer?,
-    };
-    e.apply(answer);
-    e.draft.update(SermonDraft::answered);
-    Ok(())
-}
-
 /// The text is stored and nothing is on its way. `false` when it cannot be
 /// stored now; what waits for it waits for the preacher.
 pub(super) async fn settle_saves(e: Editor) -> bool {
+    let mut is_tried = false;
     loop {
-        if e.save.get_untracked() == SaveState::Error {
-            return false;
+        if !e.is_writing() {
+            if !e.is_unsaved() {
+                return true;
+            }
+            let has_failed = is_tried && e.save.get_untracked() == SaveState::Error;
+            if has_failed || e.is_refused() {
+                return false;
+            }
+            save_now(e);
+            is_tried = true;
         }
-        if !e.busy.get_value() && !e.is_unsaved() {
-            return true;
-        }
-        save_now(e);
         TimeoutFuture::new(WAIT_STEP_MS).await;
     }
 }
@@ -346,14 +398,14 @@ fn show_held(e: Editor) {
 pub(super) async fn run_write<F, Fut>(e: Editor, op: F) -> WriteEnd
 where
     F: FnOnce(BiblePresentationId, i64) -> Fut + 'static,
-    Fut: std::future::Future<Output = Result<Sermon, ApiError>> + 'static,
+    Fut: Future<Output = Result<Sermon, ApiError>> + 'static,
 {
     if !settle_saves(e).await {
         e.s.tell(SAVE_FIRST.to_string());
         show_held(e);
         return WriteEnd::Failed;
     }
-    e.busy.set_value(true);
+    run::hold(Texts(e.s), e.id);
     let before = e.text.get_untracked();
     let answer = op(e.id, e.revision()).await;
     let end = match answer {
@@ -376,9 +428,8 @@ where
             WriteEnd::Failed
         }
     };
-    // A text typed during the write has only this to wake it.
-    e.busy.set_value(false);
-    flush(e);
+    // A text typed during the write goes after it.
+    run::free(Texts(e.s), e.id);
     end
 }
 
@@ -388,16 +439,18 @@ pub(super) fn reload(e: Editor) {
             Ok(detail) => {
                 e.apply(detail);
                 e.loaded.set(Loaded::Ready);
-                if e.timer.with_value(Option::is_none) {
-                    try_again(e);
+                // The server answers: what failed goes, and what was given up
+                // on an answer that is no more true.
+                let is_waiting = e.is_busy() && e.failures() == 0;
+                if !is_waiting && !e.is_refused() {
+                    save_now(e);
                 }
             }
             Err(err) if err.is_not_found() => {
-                e.timer.set_value(None);
+                e.s.sermon_texts.update_value(|saves| saves.forget(e.id));
                 e.detail.set(None);
                 e.draft.set(SermonDraft::default());
-                e.save.set(SaveState::Saved);
-                e.problem.set(None);
+                e.show_state();
                 e.loaded.set(Loaded::Missing);
             }
             // A sermon on screen stays: only a first load has nothing to show.
@@ -405,7 +458,7 @@ pub(super) fn reload(e: Editor) {
                 let message = sermon_error(&err);
                 if e.detail.with_untracked(Option::is_none) {
                     e.loaded.set(Loaded::Failed(message));
-                } else if e.is_waiting_for_nothing() {
+                } else if !e.is_busy() && e.save.get_untracked() == SaveState::Saving {
                     e.save.set(SaveState::Error);
                     e.problem.set(Some(message));
                 }

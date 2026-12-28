@@ -5,7 +5,7 @@
 use leptos::prelude::*;
 use presenter_core::LiveEvent;
 
-use super::sermon_state::open_editor;
+use super::sermon_state::{open_editor, send_again};
 use super::Study;
 use crate::live;
 
@@ -17,8 +17,9 @@ fn follow(s: Study, sermon: Option<&str>) {
     }
 }
 
-/// Once per page. A sermon's id is its presentation's. Each new line reads the
-/// sermon again: nobody told of a change while there was none.
+/// Once per page. A sermon's id is its presentation's. Each new line says that
+/// the server is back: the texts that wait go out, and the sermon is read again,
+/// for nobody told of a change while there was no line.
 pub(super) fn listen_live(s: Study) {
     if s.live.with_untracked(Option::is_some) {
         return;
@@ -36,6 +37,7 @@ pub(super) fn listen_live(s: Study) {
                 let connects = connects.get();
                 s.live.set(Some(connects));
                 if previous.is_some_and(|seen| seen != connects) {
+                    send_again(s);
                     follow(s, None);
                 }
                 connects
