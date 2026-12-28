@@ -20,8 +20,8 @@ async function open(page: Page, address: string): Promise<string[]> {
   return errors;
 }
 
-/** The fonts the browser really drew `family` with. */
-async function drawnWith(page: Page, family: string): Promise<{ name: string; ours: boolean }[]> {
+/** Puts every letter on the page in `family`. */
+async function write(page: Page, family: string): Promise<void> {
   await page.evaluate(
     async ([family, letters]) => {
       const text = document.createElement("p");
@@ -34,21 +34,27 @@ async function drawnWith(page: Page, family: string): Promise<{ name: string; ou
     },
     [family, LETTERS],
   );
+}
+
+/** The fonts of the system in the text on the page; none when every letter is ours. */
+async function foreignFonts(page: Page): Promise<string[]> {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("DOM.enable");
   await cdp.send("CSS.enable");
   const { root } = await cdp.send("DOM.getDocument");
   const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector: "#letters" });
   const { fonts } = await cdp.send("CSS.getPlatformFontsForNode", { nodeId });
-  return fonts.map((font) => ({ name: font.familyName, ours: font.isCustomFont }));
+  await cdp.detach();
+  if (fonts.length === 0) return ["nothing is drawn"];
+  return fonts.filter((font) => !font.isCustomFont).map((font) => font.familyName);
 }
 
 for (const family of ["Inter", "Oswald", "Bebas Neue"]) {
   test(`every Slovak and Czech letter of ${family} is its own`, async ({ page }) => {
     const errors = await open(page, "/ui/tablet");
-    const fonts = await drawnWith(page, family);
-    expect(fonts.length).toBeGreaterThan(0);
-    expect(fonts.filter((font) => !font.ours)).toEqual([]);
+    await write(page, family);
+    // The browser draws the text once more after the files of the font came.
+    await expect.poll(() => foreignFonts(page), { timeout: 5_000 }).toEqual([]);
     expect(errors).toEqual([]);
   });
 }
