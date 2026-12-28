@@ -41,7 +41,7 @@ async fn slide_content_edit_bumps_updated_at() {
         SlideText::new("").unwrap(),
         None,
     );
-    repo.update_slide_content_with_metadata(pres.id, slide_id, &new_content, None)
+    repo.update_slide_content(pres.id, slide_id, &new_content)
         .await
         .unwrap();
     let after = updated_at_of(&repo, pres.id).await;
@@ -79,13 +79,13 @@ async fn apply_creates_unknown_updates_newer_skips_older() {
         .unwrap();
     assert_eq!(outcome, crate::SyncApplyOutcome::Created);
 
-    // Newer peer edit → updated, and the PEER timestamp is stored verbatim.
+    // Newer words from the peer → rewritten, and the PEER timestamp is stored verbatim.
     let newer = peer_song("sid-1", "Peer Song", "v2", 5);
     let (outcome, _id) = repo
         .apply_sync_presentation(&newer, &std::collections::HashSet::new())
         .await
         .unwrap();
-    assert_eq!(outcome, crate::SyncApplyOutcome::Updated);
+    assert_eq!(outcome, crate::SyncApplyOutcome::Rewritten);
     let manifest = repo.list_sync_manifest().await.unwrap();
     let row = manifest.iter().find(|r| r.sync_id == "sid-1").unwrap();
     assert_eq!(
@@ -121,7 +121,7 @@ async fn apply_adopts_by_name_preserving_the_local_row_id() {
     let local_row_before = row(&repo, local.id).await;
 
     // Peer holds the same-named song under a DIFFERENT sync_id, newer edit.
-    let peer = crate::SyncPresentation {
+    let peer = presenter_core::SongCopy {
         sync_id: "peer-identity".to_string(),
         library_name: "Songs".to_string(),
         library_sync_id: None,
@@ -172,7 +172,7 @@ async fn adopt_by_name_never_guesses_among_multiple_live_candidates() {
     let first_sync_id_before = row(&repo, first.id).await.sync_id;
     let second_sync_id_before = row(&repo, second.id).await.sync_id;
 
-    let peer = crate::SyncPresentation {
+    let peer = presenter_core::SongCopy {
         sync_id: "peer-identity-ambiguous-case".to_string(),
         library_name: "Songs".to_string(),
         library_sync_id: None,
@@ -236,7 +236,7 @@ async fn apply_sync_presentation_remaps_stage_layout_markers_by_position() {
         slide(1, "verse 2 (edited by peer)"),
         slide(2, "verse 3"),
     ];
-    let incoming = crate::SyncPresentation {
+    let incoming = presenter_core::SongCopy {
         sync_id: local_sync_id,
         library_name: "Songs".to_string(),
         library_sync_id: None,
@@ -299,7 +299,7 @@ async fn apply_sync_presentation_remaps_stage_layout_markers_by_content_on_a_pur
         slide(1, "verse 1"),
         slide(2, "verse 3"),
     ];
-    let incoming = crate::SyncPresentation {
+    let incoming = presenter_core::SongCopy {
         sync_id: local_sync_id,
         library_name: "Songs".to_string(),
         library_sync_id: None,
@@ -390,7 +390,7 @@ async fn apply_sync_presentation_remaps_an_oversize_marker_by_content_across_a_r
             ),
         ),
     ];
-    let incoming = crate::SyncPresentation {
+    let incoming = presenter_core::SongCopy {
         sync_id: local_sync_id,
         library_name: "Songs".to_string(),
         library_sync_id: None,
@@ -447,7 +447,7 @@ async fn apply_sync_presentation_remaps_markers_without_a_position_fallback_coll
 
     let local_sync_id = row(&repo, local.id).await.sync_id;
     let peer_slides = vec![slide(0, "chorus"), slide(1, "verse"), slide(2, "chorus")];
-    let incoming = crate::SyncPresentation {
+    let incoming = presenter_core::SongCopy {
         sync_id: local_sync_id,
         library_name: "Songs".to_string(),
         library_sync_id: None,
@@ -513,7 +513,7 @@ async fn apply_sync_presentation_remaps_a_marker_on_an_oversize_legacy_stored_sl
         .unwrap();
 
     let local_sync_id = row(&repo, local.id).await.sync_id;
-    let incoming = crate::SyncPresentation {
+    let incoming = presenter_core::SongCopy {
         sync_id: local_sync_id,
         library_name: "Songs".to_string(),
         library_sync_id: None,
@@ -549,7 +549,7 @@ async fn apply_sync_presentation_truncates_an_oversize_incoming_slide_instead_of
     let repo = repo().await;
 
     let oversize = "x".repeat(4500);
-    let incoming = crate::SyncPresentation {
+    let incoming = presenter_core::SongCopy {
         sync_id: "sid-oversize".to_string(),
         library_name: "Songs".to_string(),
         library_sync_id: None,
@@ -567,15 +567,11 @@ async fn apply_sync_presentation_truncates_an_oversize_incoming_slide_instead_of
         )],
     };
 
-    repo.apply_sync_presentation(&incoming, &std::collections::HashSet::new())
+    let (_, local_id) = repo
+        .apply_sync_presentation(&incoming, &std::collections::HashSet::new())
         .await
         .expect("an oversize incoming slide must be truncated, never rejected");
-
-    let local_id = repo
-        .find_presentation_id_by_sync_id("sid-oversize")
-        .await
-        .unwrap()
-        .expect("the song applied (created) locally");
+    let local_id = local_id.expect("the song applied (created) locally");
 
     // The LOCAL, VALIDATING read path must succeed — an untruncated apply is
     // exactly what makes this song unopenable via the normal path.

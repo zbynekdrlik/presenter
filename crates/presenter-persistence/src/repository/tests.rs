@@ -590,7 +590,6 @@ async fn playlist_round_trip_with_separator() {
             id: PlaylistEntryId::new(),
             kind: PlaylistEntryKind::Presentation {
                 presentation_id: presentation.id,
-                midi_binding: None,
                 presentation_name: None,
             },
         },
@@ -998,48 +997,6 @@ async fn delete_presentation_not_found_returns_error() {
     let repo = Repository::connect_in_memory().await.unwrap();
     let result = repo.delete_presentation(PresentationId::new()).await;
     assert!(result.is_err());
-}
-
-// ── update_slide_content_with_metadata tests ────────────────────────
-
-#[tokio::test]
-async fn update_slide_content_with_metadata_persists_worship_fields() {
-    let repo = Repository::connect_in_memory().await.unwrap();
-    let library = sample_library();
-    let presentation = library.presentations[0].clone();
-    let slide = presentation.slides[0].clone();
-    repo.upsert_library(&library).await.unwrap();
-
-    let new_content = SlideContent::new(
-        SlideText::new("Updated main").unwrap(),
-        SlideText::new("Updated translation").unwrap(),
-        SlideText::new("Updated stage").unwrap(),
-        Some(SlideGroup::new("Verse 1")),
-    );
-
-    repo.update_slide_content_with_metadata(presentation.id, slide.id, &new_content, None)
-        .await
-        .unwrap();
-
-    let detail = repo
-        .fetch_presentation_detail(presentation.id)
-        .await
-        .unwrap()
-        .expect("detail");
-    let updated = detail
-        .2
-        .slides
-        .iter()
-        .find(|s| s.id == slide.id)
-        .expect("slide");
-
-    assert_eq!(updated.content.main.value(), "Updated main");
-    assert_eq!(updated.content.translation.value(), "Updated translation");
-    assert_eq!(updated.content.stage.value(), "Updated stage");
-    assert_eq!(
-        updated.content.group.as_ref().map(|g| g.name()),
-        Some("Verse 1")
-    );
 }
 
 #[tokio::test]
@@ -1934,8 +1891,8 @@ async fn a_favourite_that_is_chosen_again_stays_one() {
         repo.set_library_favorite(library.id, true).await.unwrap();
     }
 
-    let playlists = repo.list_playlist_favorites().await.unwrap();
-    assert_eq!(playlists, [playlist.id]);
+    let playlists = repo.list_playlists().await.unwrap();
+    assert!(playlists.len() == 1 && playlists[0].show_in_dashboard);
     let libraries = repo.list_library_favorites().await.unwrap();
     assert_eq!(libraries, [library.id]);
 }

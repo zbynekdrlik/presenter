@@ -6,7 +6,7 @@ use presenter_api::library::songs::{
     AddSong, AddedSong, CopySong, DeleteSong, ImportSong, ListTrashedSongs, NewSlide, ReadSong,
     RenameSong, RestoreSong, Song, TrashedSong,
 };
-use presenter_core::{LibraryId, Presentation, Slide, SlideContent, SlideGroup, SlideText};
+use presenter_core::{Slide, SlideContent, SlideGroup, SlideText};
 use tracing::instrument;
 
 use super::super::contract::{Call, Reply, Serve, Upload};
@@ -26,14 +26,6 @@ pub(super) fn routes() -> Router<AppState> {
         .serve(RestoreSong, restore)
 }
 
-fn song((library_id, library_name, presentation): (LibraryId, String, Presentation)) -> Song {
-    Song {
-        library_id,
-        library_name,
-        presentation,
-    }
-}
-
 fn slide(order: usize, sent: &NewSlide) -> Result<Slide, AppError> {
     let text = |sent: &str| SlideText::new(sent).map_err(AppError::bad_request);
     let content = SlideContent::new(
@@ -51,9 +43,8 @@ fn slide(order: usize, sent: &NewSlide) -> Result<Slide, AppError> {
 
 #[instrument(skip_all)]
 async fn read(State(state): State<AppState>, call: Call<ReadSong>) -> Result<Song, AppError> {
-    let found = state.presentation_detail(call.at).await?;
-    let missing = || AppError::not_found(format!("presentation {} not found", call.at));
-    found.map(song).ok_or_else(missing)
+    let found = state.songbook().songs.read(call.at).await?;
+    found.ok_or_else(|| AppError::not_found(format!("presentation {} not found", call.at)))
 }
 
 #[instrument(skip_all)]
@@ -68,7 +59,7 @@ async fn add(
         slides.map(|(order, one)| slide(order, one)).collect()
     });
     let slides: Option<Vec<Slide>> = slides.transpose()?;
-    added(&state, at, name, slides.as_deref()).await
+    Ok(state.songbook().songs.add(at, name, slides).await?)
 }
 
 #[instrument(skip_all)]
@@ -84,28 +75,14 @@ async fn import(
             "imported presentation has no name",
         ));
     }
-    added(&state, at, name, Some(&file.slides)).await
-}
-
-async fn added(
-    state: &AppState,
-    library: LibraryId,
-    name: &str,
-    slides: Option<&[Slide]>,
-) -> Result<AddedSong, AppError> {
-    let (library_id, _, presentation, library_summary) =
-        state.create_presentation(library, name, slides).await?;
-    Ok(AddedSong {
-        library_id,
-        presentation,
-        library_summary,
-    })
+    let slides = Some(file.slides);
+    Ok(state.songbook().songs.add(at, name, slides).await?)
 }
 
 #[instrument(skip_all)]
 async fn rename(State(state): State<AppState>, call: Call<RenameSong>) -> Result<(), AppError> {
     let name = name(&call.ask.name)?;
-    Ok(state.rename_presentation(call.at, name).await?)
+    Ok(state.songbook().songs.rename(call.at, name).await?)
 }
 
 #[instrument(skip_all)]
@@ -113,13 +90,14 @@ async fn copy(
     State(state): State<AppState>,
     Call { at, ask }: Call<CopySong>,
 ) -> Result<Reply<Song>, AppError> {
-    let copy = state.copy_presentation(at, ask.target_library_id).await?;
-    Ok(Reply::created(song(copy)))
+    let songs = &state.songbook().songs;
+    let copy = songs.copy(at, ask.target_library_id).await?;
+    Ok(Reply::created(copy))
 }
 
 #[instrument(skip_all)]
 async fn delete(State(state): State<AppState>, call: Call<DeleteSong>) -> Result<(), AppError> {
-    Ok(state.delete_presentation(call.at).await?)
+    Ok(state.songbook().songs.delete(call.at).await?)
 }
 
 #[instrument(skip_all)]
@@ -127,18 +105,10 @@ async fn list_trashed(
     State(state): State<AppState>,
     _: Call<ListTrashedSongs>,
 ) -> Result<Vec<TrashedSong>, AppError> {
-    let rows = state.repository().list_trashed_presentations().await?;
-    let rows = rows.into_iter().map(|row| TrashedSong {
-        id: row.id,
-        sync_id: row.sync_id,
-        name: row.name,
-        library_name: row.library_name,
-        deleted_at: row.deleted_at,
-    });
-    Ok(rows.collect())
+    Ok(state.songbook().songs.in_the_bin().await?)
 }
 
 #[instrument(skip_all)]
 async fn restore(State(state): State<AppState>, call: Call<RestoreSong>) -> Result<(), AppError> {
-    Ok(state.restore_presentation(call.at).await?)
+    Ok(state.songbook().songs.restore(call.at).await?)
 }

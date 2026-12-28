@@ -3,7 +3,8 @@
 //! `tests.rs`, which is already over the file-size cap) per the presenter-ci
 //! playbook.
 use crate::entities::presentation as presentation_entity;
-use crate::{Repository, SyncPresentation};
+use crate::Repository;
+use presenter_core::SongCopy;
 use presenter_core::{PresentationId, Slide, SlideContent, SlideText};
 use sea_orm::EntityTrait;
 
@@ -68,7 +69,7 @@ async fn slide_edit_and_touch_are_atomic_against_a_concurrent_sync_apply() {
         // updated_at -- newer than the stale timestamp `apply` would read if
         // it lands mid-edit, but never newer than a genuine local touch.
         let peer_updated_at = base_updated_at + chrono::Duration::milliseconds(1);
-        let incoming = SyncPresentation {
+        let incoming = SongCopy {
             sync_id,
             library_name: "Songs".to_string(),
             library_sync_id: None,

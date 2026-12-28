@@ -3,7 +3,7 @@
 //! auto-reconnect loop.
 
 use chrono::Utc;
-use presenter_persistence::PRUNE_HORIZON;
+use presenter_library::Songbook;
 use std::time::Duration;
 use tracing::warn;
 use uuid::Uuid;
@@ -41,43 +41,6 @@ impl AppState {
         });
     }
 
-    /// Periodically hard-delete trash older than PRUNE_HORIZON — songs
-    /// (#555) then, on the SAME horizon, soft-deleted libraries (#578). Low
-    /// frequency (every 6h); months of use must not grow the tables unbounded.
-    /// #558 round-3 T8: PRUNE_HORIZON is the SAME constant `sync_apply.rs` uses
-    /// to distinguish a fresh unknown tombstone from an already-pruned one —
-    /// one shared source so the two can never drift apart.
-    async fn prune_trash(self) {
-        match self
-            .repository
-            .prune_deleted_presentations(PRUNE_HORIZON)
-            .await
-        {
-            // #558 round-4 U7: log the horizon's actual VALUE (days),
-            // not the Rust constant's name — a log reader can't look it up.
-            Ok(n) if n > 0 => tracing::info!(
-                pruned = n,
-                horizon_days = PRUNE_HORIZON.num_days(),
-                "pruned trashed songs older than the prune horizon"
-            ),
-            Ok(_) => {}
-            Err(err) => warn!(?err, "trash prune failed"),
-        }
-        // #578: soft-deleted LIBRARIES age out on the SAME horizon.
-        // Runs AFTER the presentation prune so a still-live song in a
-        // to-be-pruned library is already tombstoned; the library
-        // hard-delete's FK cascade then clears whatever remains.
-        match self.repository.prune_deleted_libraries(PRUNE_HORIZON).await {
-            Ok(n) if n > 0 => tracing::info!(
-                pruned = n,
-                horizon_days = PRUNE_HORIZON.num_days(),
-                "pruned trashed libraries older than the prune horizon"
-            ),
-            Ok(_) => {}
-            Err(err) => warn!(?err, "library trash prune failed"),
-        }
-    }
-
     pub(super) fn spawn_background_tasks(&self) {
         every(self, Duration::from_secs(1), |state| async move {
             if let Err(err) = state.tick_timers().await {
@@ -89,7 +52,8 @@ impl AppState {
                 warn!(?err, "periodic WAL checkpoint failed");
             }
         });
-        every(self, Duration::from_secs(6 * 3600), Self::prune_trash);
+        let quarter_of_a_day = Duration::from_secs(6 * 3600);
+        every(&self.songbook, quarter_of_a_day, Songbook::empty_the_bin);
 
         // #940: sermons more than a month past go to the archive (startup + daily).
         tokio::spawn(self.preparation.sermons.clone().keep_archive());

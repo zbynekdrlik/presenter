@@ -89,14 +89,18 @@ pub fn prior_turns_to_messages(setup: Option<&Setup>) -> Vec<ChatMessage> {
 async fn seed_worship_libraries(state: &AppState, libraries: &[SeedLibrary]) -> anyhow::Result<()> {
     for lib in libraries {
         let library = state
-            .create_library(&lib.name)
+            .songbook()
+            .libraries
+            .add(&lib.name)
             .await
             .with_context(|| format!("creating seed library '{}'", lib.name))?;
         for pres in &lib.presentations {
             let slides = build_slides(&pres.slides)
                 .with_context(|| format!("building seed slides for '{}'", pres.name))?;
             state
-                .create_presentation(library.id, &pres.name, Some(&slides))
+                .songbook()
+                .songs
+                .add(library.id, &pres.name, Some(slides))
                 .await
                 .with_context(|| format!("creating seed presentation '{}'", pres.name))?;
         }

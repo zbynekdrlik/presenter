@@ -24,7 +24,7 @@ crate::endpoints! {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Filter {
-    /// A part of the name of a library or a song.
+    /// A part of the name of a library.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub q: Option<String>,
 }

@@ -8,12 +8,13 @@ use presenter_api::stage::{
     ReadSnapshot, ReadTextMode, SelectLayout, Selected, SetBroadcastLive, SetTextMode, ShowSlide,
     ShowTexts, TextMode,
 };
-use presenter_core::{StageClientSnapshot, StageDisplayLayout, StageDisplaySnapshot};
+use presenter_core::{
+    StageClientSnapshot, StageDisplayLayout, StageDisplaySnapshot, StageLayoutRefusal,
+};
 use tracing::instrument;
 
 use super::contract::{Call, Serve};
 use super::AppError;
-use crate::state::stage_display::StageLayoutRefusal;
 use crate::state::AppState;
 
 #[cfg(test)]

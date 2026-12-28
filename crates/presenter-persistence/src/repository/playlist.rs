@@ -75,9 +75,12 @@ impl Repository {
             self.set_playlist_favorite_internal(playlist_id, true)
                 .await?;
         }
-        let playlist =
-            Playlist::from_parts(playlist_id, name.to_string(), show_in_dashboard, vec![])?;
-        Ok(playlist)
+        Ok(Playlist {
+            id: playlist_id,
+            name: name.to_string(),
+            show_in_dashboard,
+            entries: vec![],
+        })
     }
 
     #[instrument(skip_all)]
@@ -89,17 +92,6 @@ impl Repository {
             .await
             .map_err(name_taken)?;
         Ok(())
-    }
-
-    #[instrument(skip_all)]
-    pub async fn list_playlist_favorites(&self) -> anyhow::Result<Vec<PlaylistId>> {
-        let favorites = playlist_favorite::Entity::find().all(&self.db).await?;
-        let mut ids = Vec::with_capacity(favorites.len());
-        for fav in favorites {
-            let uuid = parse_uuid(&fav.playlist_id)?;
-            ids.push(PlaylistId::from_uuid(uuid));
-        }
-        Ok(ids)
     }
 
     #[instrument(skip_all)]
@@ -260,19 +252,16 @@ impl Repository {
             .await?;
 
         for (index, entry) in entries.iter().enumerate() {
-            let (entry_type, presentation_id, midi_note, label) = match &entry.kind {
+            let (entry_type, presentation_id, label) = match &entry.kind {
                 PlaylistEntryKind::Presentation {
-                    presentation_id,
-                    midi_binding,
-                    ..
+                    presentation_id, ..
                 } => (
                     "presentation".to_string(),
                     Some(presentation_id.to_string()),
-                    midi_binding.map(|binding| binding.note() as i32),
                     None,
                 ),
                 PlaylistEntryKind::Separator { name } => {
-                    ("separator".to_string(), None, None, Some(name.to_string()))
+                    ("separator".to_string(), None, Some(name.to_string()))
                 }
             };
             let entry_id = entry.id.into_uuid();
@@ -282,7 +271,6 @@ impl Repository {
                 entry_type: Set(entry_type),
                 presentation_id: Set(presentation_id),
                 position: Set(index as i32),
-                midi_note: Set(midi_note),
                 label: Set(label),
             };
             playlist_entry::Entity::insert(active).exec(&txn).await?;
@@ -318,19 +306,7 @@ impl Repository {
         Ok(Some(playlist))
     }
 
-    #[instrument(skip_all)]
-    pub async fn fetch_presentation_names_for_playlist(
-        &self,
-        playlist: &Playlist,
-    ) -> anyhow::Result<HashMap<PresentationId, String>> {
-        self.fetch_presentation_names_for_playlists(std::slice::from_ref(playlist))
-            .await
-    }
-
-    /// Batched variant: collect all presentation_ids across the given
-    /// playlists and fetch their names in a single query. Used by the
-    /// list-playlists response path so we don't issue N queries for N
-    /// playlists.
+    /// The names of all the songs in `playlists`, in one query.
     #[instrument(skip_all)]
     pub async fn fetch_presentation_names_for_playlists(
         &self,

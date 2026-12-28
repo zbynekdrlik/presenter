@@ -6,7 +6,7 @@ use presenter_core::{LibraryId, PresentationId, Slide};
 use serde_json::{json, Value};
 
 pub(super) async fn list_libraries(state: &AppState) -> anyhow::Result<(String, String)> {
-    let libs = state.libraries().await?;
+    let libs = state.songbook().libraries.list(None).await?;
     let summary: Vec<Value> = libs
         .iter()
         .map(|l| json!({"id": l.id.to_string(), "name": l.name}))
@@ -20,7 +20,7 @@ pub(super) async fn create_library(
     state: &AppState,
 ) -> anyhow::Result<(String, String)> {
     let name_val = str_field(args, "name")?;
-    let lib = state.create_library(&name_val).await?;
+    let lib = state.songbook().libraries.add(&name_val).await?;
     let preview = format!("Created library '{}'", lib.name);
     Ok((
         json!({"id": lib.id.to_string(), "name": lib.name}).to_string(),
@@ -33,7 +33,7 @@ pub(super) async fn list_presentations(
     state: &AppState,
 ) -> anyhow::Result<(String, String)> {
     let lib_id = LibraryId::from_uuid(uuid_field(args, "library_id")?);
-    let summaries = state.library_summaries(None).await?;
+    let summaries = state.songbook().libraries.list(None).await?;
     let lib_summary = summaries.iter().find(|s| s.id == lib_id);
     let presentations: Vec<Value> = lib_summary
         .map(|ls| {
@@ -52,17 +52,17 @@ pub(super) async fn get_presentation(
     state: &AppState,
 ) -> anyhow::Result<(String, String)> {
     let pres_id = PresentationId::from_uuid(uuid_field(args, "presentation_id")?);
-    let detail = state.presentation_detail(pres_id).await?;
-    match detail {
-        Some((lib_id, lib_name, pres)) => {
+    match state.songbook().songs.read(pres_id).await? {
+        Some(song) => {
+            let pres = song.presentation;
             let slides: Vec<Value> = pres.slides.iter().map(|s| slide_to_json(s)).collect();
             let preview = format!("'{}' - {} slides", pres.name, pres.slides.len());
             Ok((
                 json!({
                     "id": pres.id.to_string(),
                     "name": pres.name,
-                    "library_id": lib_id.to_string(),
-                    "library_name": lib_name,
+                    "library_id": song.library_id.to_string(),
+                    "library_name": song.library_name,
                     "slides": slides
                 })
                 .to_string(),
@@ -91,9 +91,8 @@ pub(super) async fn create_presentation(
             .collect()
     });
 
-    let (_, _, pres, _) = state
-        .create_presentation(lib_id, &name_val, slides.as_deref())
-        .await?;
+    let songs = &state.songbook().songs;
+    let pres = songs.add(lib_id, &name_val, slides).await?.presentation;
     let preview = format!("Created '{}' with {} slides", pres.name, pres.slides.len());
     Ok((
         json!({
@@ -112,7 +111,7 @@ pub(super) async fn rename_presentation(
 ) -> anyhow::Result<(String, String)> {
     let pres_id = PresentationId::from_uuid(uuid_field(args, "presentation_id")?);
     let name_val = str_field(args, "name")?;
-    state.rename_presentation(pres_id, &name_val).await?;
+    state.songbook().songs.rename(pres_id, &name_val).await?;
     let preview = format!("Renamed to '{name_val}'");
     Ok((json!({"ok": true}).to_string(), preview))
 }
@@ -122,7 +121,7 @@ pub(super) async fn delete_presentation(
     state: &AppState,
 ) -> anyhow::Result<(String, String)> {
     let pres_id = PresentationId::from_uuid(uuid_field(args, "presentation_id")?);
-    state.delete_presentation(pres_id).await?;
+    state.songbook().songs.delete(pres_id).await?;
     Ok((
         json!({"ok": true}).to_string(),
         "Deleted presentation".to_string(),

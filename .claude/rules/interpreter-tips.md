@@ -26,7 +26,7 @@ paths:
   `is_active`, `find_recent_duplicate`). The server is the only validator; the pages read the same
   constants for counters but never block a send.
 - **Site-local:** `interpreter_tips` has NO sync columns and the SNV ↔ PP sync only knows
-  presentations + libraries — never add the table to `state/sync.rs`. The dev deploy copies prod's
+  presentations + libraries — never add the table to that exchange. The dev deploy copies prod's
   DB (tips included) to dev.
 - **Dates:** `service_date` is TEXT `YYYY-MM-DD` (the server's LOCAL date, `TipClock`). Filter by
   equality / lexical order (active list, duplicate check, retention `service_date < today − 30`);

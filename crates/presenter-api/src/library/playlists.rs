@@ -49,8 +49,6 @@ pub enum Entry {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         entry_id: Option<PlaylistEntryId>,
         presentation_id: PresentationId,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        midi_note: Option<u8>,
     },
     Separator {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -74,7 +72,6 @@ impl Entry {
         Self::Presentation {
             entry_id: None,
             presentation_id,
-            midi_note: None,
         }
     }
 
@@ -92,13 +89,10 @@ impl From<&PlaylistEntry> for Entry {
         let entry_id = Some(entry.id);
         match &entry.kind {
             PlaylistEntryKind::Presentation {
-                presentation_id,
-                midi_binding,
-                ..
+                presentation_id, ..
             } => Self::Presentation {
                 entry_id,
                 presentation_id: *presentation_id,
-                midi_note: midi_binding.map(|binding| binding.note()),
             },
             PlaylistEntryKind::Separator { name } => Self::Separator {
                 entry_id,

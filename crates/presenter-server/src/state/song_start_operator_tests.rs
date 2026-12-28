@@ -5,7 +5,9 @@
 use std::time::Instant;
 
 use axum::http::Method;
+use presenter_api::library::slides::SlideTexts;
 use presenter_core::{playlist::PlaylistEntry, playlist::PlaylistEntryKind, StageState};
+use presenter_library::Edit;
 use serde_json::json;
 
 use super::song_start_rig::*;
@@ -56,10 +58,10 @@ async fn a_first_note_of_a_song_presenter_lacks_never_blanks_the_operators_slide
 async fn rig_with_layout_markers() -> Rig {
     let rig = Rig::playing_alpha().await;
     for song in &rig.songs {
-        rig.state
-            .assign_slide_stage_layout(song.id, song.slides[0].id, Some("worship-snv"))
-            .await
-            .unwrap();
+        let slides = &rig.state.songbook().slides;
+        let first = song.slides[0].id;
+        let set = slides.set_layout(song.id, first, Some("worship-snv"));
+        set.await.unwrap();
     }
     rig
 }
@@ -166,16 +168,12 @@ async fn the_text_never_returns_once_something_happened_to_the_stage_or_the_slid
         rig.wait_for("the cleared stage", |frame| frame.current.is_none())
             .await;
         let edited = |slide: usize| {
-            let text = "alpha edited".to_string();
-            rig.state.update_slide_content(
-                alpha.id,
-                alpha.slides[slide].id,
-                text,
-                String::new(),
-                String::new(),
-                None,
-                None,
-            )
+            let texts = SlideTexts {
+                main: "alpha edited".to_string(),
+                ..SlideTexts::default()
+            };
+            let slide = alpha.slides[slide].id;
+            rig.state.edit_song(alpha.id, Edit::Write { slide, texts })
         };
         match event {
             "note" => {
@@ -187,7 +185,8 @@ async fn the_text_never_returns_once_something_happened_to_the_stage_or_the_slid
             "edit" => drop(edited(2).await.unwrap()),
             "next edited" => drop(edited(3).await.unwrap()),
             _ => {
-                let deleted = rig.state.delete_slide(alpha.id, alpha.slides[2].id).await;
+                let delete = Edit::Delete(alpha.slides[2].id);
+                let deleted = rig.state.edit_song(alpha.id, delete).await;
                 deleted.unwrap();
             }
         }
@@ -261,20 +260,23 @@ async fn a_correction_to_a_song_named_for_a_moment_is_itself_corrected() {
 async fn a_song_change_never_clears_the_operators_slide_or_playlist_place() {
     let rig = Rig::start().await;
     let alpha = &rig.songs[0];
-    let playlist = rig.state.create_playlist("Service", false).await.unwrap();
+    let playlist = rig
+        .state
+        .songbook()
+        .playlists
+        .add("Service", false)
+        .await
+        .unwrap();
     let entry = |song: usize| PlaylistEntry {
         id: presenter_core::PlaylistEntryId::new(),
         kind: PlaylistEntryKind::Presentation {
             presentation_id: rig.songs[song].id,
-            midi_binding: None,
             presentation_name: None,
         },
     };
     let entries = vec![entry(0), entry(1), entry(0), entry(2)];
-    rig.state
-        .replace_playlist_entries(playlist.id, entries)
-        .await
-        .unwrap();
+    let playlists = &rig.state.songbook().playlists;
+    playlists.write(playlist.id, &entries).await.unwrap();
     rig.state
         .update_stage_state(
             alpha.id,

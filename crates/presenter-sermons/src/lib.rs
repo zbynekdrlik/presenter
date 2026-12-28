@@ -16,19 +16,15 @@ mod slide;
 
 use std::sync::Arc;
 
-use presenter_core::{BiblePreferencesDraft, BiblePresentationId, LiveEvent};
-use presenter_kit::{local_today, Refusal};
+use presenter_core::{BiblePreferencesDraft, BiblePresentationId, LiveEvent, Tell};
+use presenter_kit::{local_today, to_the_end, Refusal};
 use presenter_persistence::{Repository, RepositoryError};
 use presenter_scripture::Scripture;
-use tracing::Instrument;
 
 pub use compose::{compose_bible_items_into_slides, BibleItem, ComposedBibleSlide};
 pub use passages::Passages;
 pub use presentations::Presentations;
 pub use sermons::Sermons;
-
-/// How the open pages hear of a change.
-pub type Tell = Arc<dyn Fn(LiveEvent) + Send + Sync>;
 
 /// The page with this presentation reads it again.
 fn slides_changed(id: BiblePresentationId) -> LiveEvent {
@@ -120,8 +116,7 @@ impl Preparation {
     /// The preferences could not be read or stored.
     pub async fn change_preferences(&self, draft: BiblePreferencesDraft) -> anyhow::Result<()> {
         let preparation = self.clone();
-        let work = async move { preparation.store_preferences(draft).await };
-        tokio::spawn(work.in_current_span()).await?
+        to_the_end(async move { preparation.store_preferences(draft).await }).await
     }
 
     async fn store_preferences(&self, draft: BiblePreferencesDraft) -> anyhow::Result<()> {

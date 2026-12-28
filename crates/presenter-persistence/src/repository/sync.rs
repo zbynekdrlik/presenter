@@ -5,39 +5,11 @@ use super::util::{parse_uuid, to_domain_slide_wire, RepositoryError};
 use super::Repository;
 use crate::entities::{library, presentation as presentation_entity, slide as slide_entity};
 use chrono::{DateTime, Utc};
-use presenter_core::{PresentationId, Slide};
+use presenter_core::{PresentationId, SongCopy, SongMark};
 use sea_orm::{
     sea_query::Expr, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, TransactionTrait,
 };
 use tracing::instrument;
-
-/// One manifest row — identity + timestamps, ALL songs including trashed.
-#[derive(Debug, Clone)]
-pub struct SyncManifestRow {
-    pub sync_id: String,
-    pub library_name: String,
-    /// #647: the parent library's own `sync_id` — `None` only if the FK'd
-    /// library row is somehow missing (never expected in practice; the
-    /// schema enforces it). Lets the apply-side join by stable identity
-    /// instead of the current name string.
-    pub library_sync_id: Option<String>,
-    pub name: String,
-    pub updated_at: DateTime<Utc>,
-    pub deleted_at: Option<DateTime<Utc>>,
-}
-
-/// Full synced content for one song.
-#[derive(Debug, Clone)]
-pub struct SyncPresentation {
-    pub sync_id: String,
-    pub library_name: String,
-    /// #647 — see `SyncManifestRow::library_sync_id`'s doc comment.
-    pub library_sync_id: Option<String>,
-    pub name: String,
-    pub updated_at: DateTime<Utc>,
-    pub deleted_at: Option<DateTime<Utc>>,
-    pub slides: Vec<Slide>,
-}
 
 /// A soft-deleted song, for the trash UI.
 #[derive(Debug, Clone)]
@@ -51,7 +23,7 @@ pub struct TrashedPresentation {
 
 impl Repository {
     #[instrument(skip_all)]
-    pub async fn list_sync_manifest(&self) -> anyhow::Result<Vec<SyncManifestRow>> {
+    pub async fn list_sync_manifest(&self) -> anyhow::Result<Vec<SongMark>> {
         let rows = presentation_entity::Entity::find()
             .find_also_related(library::Entity)
             .all(&self.db)
@@ -62,7 +34,7 @@ impl Repository {
                 Some(l) => (l.name, Some(l.sync_id)),
                 None => (String::new(), None),
             };
-            out.push(SyncManifestRow {
+            out.push(SongMark {
                 sync_id: p.sync_id,
                 library_name,
                 library_sync_id,
@@ -74,33 +46,8 @@ impl Repository {
         Ok(out)
     }
 
-    /// Resolve the LOCAL presentation id currently holding `sync_id`, if any
-    /// (#558 V2). The sync-apply caller uses this to acquire the SAME
-    /// per-presentation lock a concurrent snapshot-replace edit op takes,
-    /// BEFORE this song's apply transaction begins. A pure lookup — never
-    /// creates anything.
     #[instrument(skip_all)]
-    pub async fn find_presentation_id_by_sync_id(
-        &self,
-        sync_id: &str,
-    ) -> anyhow::Result<Option<presenter_core::PresentationId>> {
-        let row = presentation_entity::Entity::find()
-            .filter(presentation_entity::Column::SyncId.eq(sync_id))
-            .one(&self.db)
-            .await?;
-        row.map(|row| {
-            Ok(presenter_core::PresentationId::from_uuid(
-                uuid::Uuid::parse_str(&row.id)?,
-            ))
-        })
-        .transpose()
-    }
-
-    #[instrument(skip_all)]
-    pub async fn fetch_sync_presentation(
-        &self,
-        sync_id: &str,
-    ) -> anyhow::Result<Option<SyncPresentation>> {
+    pub async fn fetch_sync_presentation(&self, sync_id: &str) -> anyhow::Result<Option<SongCopy>> {
         let Some(p) = presentation_entity::Entity::find()
             .filter(presentation_entity::Column::SyncId.eq(sync_id))
             .one(&self.db)
@@ -124,7 +71,7 @@ impl Repository {
             .into_iter()
             .map(to_domain_slide_wire)
             .collect::<Result<Vec<_>, RepositoryError>>()?;
-        Ok(Some(SyncPresentation {
+        Ok(Some(SongCopy {
             sync_id: p.sync_id,
             library_name,
             library_sync_id,

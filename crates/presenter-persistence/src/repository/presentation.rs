@@ -30,10 +30,8 @@ async fn touch_presentation<C: sea_orm::ConnectionTrait>(
     Ok(())
 }
 
-/// Write a slide's worship-text columns on `conn` (any connection/transaction).
-/// Shared by `update_slide_content` and `update_slide_content_with_metadata` so
-/// the atomicity fix (#558 S6 — caller wraps this + `touch_presentation` in one
-/// transaction) lives in exactly one place.
+/// Write a slide's worship-text columns on `conn`, in the caller's transaction
+/// with `touch_presentation` (#558 S6).
 async fn update_slide_worship_columns<C: sea_orm::ConnectionTrait>(
     conn: &C,
     presentation_id: PresentationId,
@@ -406,24 +404,6 @@ impl Repository {
         // "win" the LWW race, and overwrite this edit; the touch would then
         // land AFTER and stamp a bogus "locally newer" timestamp over the
         // peer's content.
-        let txn = self.db.begin().await?;
-        update_slide_worship_columns(&txn, presentation_id, slide_id, content).await?;
-        touch_presentation(&txn, &presentation_id.to_string()).await?;
-        txn.commit().await?;
-        Ok(())
-    }
-
-    #[instrument(skip_all)]
-    pub async fn update_slide_content_with_metadata(
-        &self,
-        presentation_id: PresentationId,
-        slide_id: SlideId,
-        content: &SlideContent,
-        _metadata: Option<&presenter_core::slide::SlideMetadata>,
-    ) -> anyhow::Result<()> {
-        // Worship slides no longer carry metadata — bible slides live in a separate table.
-        // The metadata parameter is accepted for API compatibility but ignored.
-        // #558 S6: same mutation+touch atomicity as update_slide_content.
         let txn = self.db.begin().await?;
         update_slide_worship_columns(&txn, presentation_id, slide_id, content).await?;
         touch_presentation(&txn, &presentation_id.to_string()).await?;

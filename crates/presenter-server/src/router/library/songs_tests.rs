@@ -10,10 +10,10 @@ use crate::state::AppState;
 
 async fn a_song() -> (AppState, PresentationId) {
     let state = AppState::in_memory().await.unwrap();
-    let library = state.create_library("Songs").await.unwrap();
-    let song = state.create_presentation(library.id, "Original Name", None);
-    let (_, _, song, _) = song.await.unwrap();
-    (state, song.id)
+    let library = state.songbook().libraries.add("Songs").await.unwrap();
+    let songs = &state.songbook().songs;
+    let song = songs.add(library.id, "Original Name", None).await.unwrap();
+    (state, song.presentation.id)
 }
 
 #[tokio::test]

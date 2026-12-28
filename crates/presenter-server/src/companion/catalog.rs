@@ -80,7 +80,7 @@ async fn resolve_presets(state: &AppState) -> anyhow::Result<Vec<CatalogPreset>>
 
 /// The layouts the `stage.layout` command ACCEPTS — the operator-selectable
 /// set (`built_in()` minus the internal `camera-crew`, which
-/// `validate_operator_selectable` refuses). Same set as `GET /stage-displays`.
+/// [`StageDisplayLayout::chosen`] refuses). Same set as `GET /stage-displays`.
 pub(super) fn catalog_layouts() -> Vec<CatalogLayout> {
     StageDisplayLayout::operator_selectable()
         .into_iter()

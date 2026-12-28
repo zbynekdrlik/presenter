@@ -11,7 +11,7 @@ use crate::state::{seed_sample_library, AppState};
 async fn a_song() -> (AppState, Presentation) {
     let state = AppState::in_memory().await.unwrap();
     seed_sample_library(&state).await.unwrap();
-    let song = state.libraries().await.unwrap()[0].presentations[0].clone();
+    let song = state.songbook().libraries.read_all().await.unwrap()[0].presentations[0].clone();
     (state, song)
 }
 

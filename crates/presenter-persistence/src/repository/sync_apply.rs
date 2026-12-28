@@ -11,10 +11,9 @@ use super::Repository;
 use crate::entities::{
     presentation as presentation_entity, slide as slide_entity, slide_stage_layout,
 };
-use crate::SyncPresentation;
 use chrono::{DateTime, Utc};
 use presenter_core::search::fold_query;
-use presenter_core::{Slide, SlideContent, SlideText};
+use presenter_core::{Slide, SlideContent, SlideText, SongCopy};
 use sea_orm::{
     sea_query::Expr, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
     TransactionTrait,
@@ -25,7 +24,10 @@ use tracing::{info, instrument, warn};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncApplyOutcome {
     Created,
+    /// Another name, another library, or to or from the bin.
     Updated,
+    /// The same song under the same name: only its slides are other ones.
+    Rewritten,
     AdoptedByName,
     SkippedNotNewer,
 }
@@ -34,6 +36,12 @@ impl SyncApplyOutcome {
     /// Did this apply WRITE to the DB? (Drives the no-echo/audit counts.)
     pub fn wrote(self) -> bool {
         !matches!(self, SyncApplyOutcome::SkippedNotNewer)
+    }
+
+    /// Whether a song is found under another name now, or came or went. One that
+    /// was adopted had this very name and keeps its id.
+    pub fn changed_names(self) -> bool {
+        matches!(self, SyncApplyOutcome::Created | SyncApplyOutcome::Updated)
     }
 }
 
@@ -82,7 +90,7 @@ impl Repository {
     /// #558 X5: returns the LOCAL presentation id this apply actually
     /// WROTE — `Some(id)` whenever `outcome.wrote()` is true (updated,
     /// adopted-by-name, or newly created), `None` for a skipped
-    /// (never-write) apply. The caller (`state/sync.rs`) logs it when it
+    /// (never-write) apply. The caller (`presenter-library`) logs it when it
     /// is not the row it locked: `resolve_sync_apply_target` picks a lock
     /// target BEFORE this transaction starts, and a narrow probe→
     /// transaction gap can in theory let this apply resolve a DIFFERENT
@@ -92,7 +100,7 @@ impl Repository {
     #[instrument(skip_all, fields(sync_id = %incoming.sync_id, name = %incoming.name))]
     pub async fn apply_sync_presentation(
         &self,
-        incoming: &SyncPresentation,
+        incoming: &SongCopy,
         peer_sync_ids: &HashSet<String>,
     ) -> anyhow::Result<(SyncApplyOutcome, Option<presenter_core::PresentationId>)> {
         let txn = self.db.begin().await?;
@@ -178,7 +186,7 @@ impl Repository {
     async fn apply_to_existing_by_sync_id(
         txn: &sea_orm::DatabaseTransaction,
         existing: presentation_entity::Model,
-        incoming: &SyncPresentation,
+        incoming: &SongCopy,
     ) -> anyhow::Result<(SyncApplyOutcome, Option<presenter_core::PresentationId>)> {
         let local_updated: DateTime<Utc> = existing.updated_at.into();
         if !sync_should_apply(
@@ -201,9 +209,18 @@ impl Repository {
             .await?
         };
         Self::write_synced_row(txn, &existing.id, &library_id, incoming, forced_delete).await?;
-        info!("sync updated");
+        let deleted = forced_delete.or(incoming.deleted_at).is_some();
+        let same = existing.name == incoming.name
+            && existing.library_id == library_id
+            && existing.deleted_at.is_some() == deleted;
+        let outcome = if same {
+            SyncApplyOutcome::Rewritten
+        } else {
+            SyncApplyOutcome::Updated
+        };
+        info!(?outcome, "sync updated");
         let id = presenter_core::PresentationId::from_uuid(uuid::Uuid::parse_str(&existing.id)?);
-        Ok((SyncApplyOutcome::Updated, Some(id)))
+        Ok((outcome, Some(id)))
     }
 
     /// The single LIVE (non-trashed) local presentation row matching
@@ -252,7 +269,7 @@ impl Repository {
     /// helpers, so it can never drift from what the real apply decides.
     ///
     /// Used ONLY to pick a lock target BEFORE the real apply transaction
-    /// runs: the caller (`state/sync.rs`) fetches the peer's content FIRST,
+    /// runs: the caller (`presenter-library`) fetches the peer's content FIRST,
     /// holding NO lock — the ~15s network round-trip must never happen
     /// while blocking a concurrent edit op on this presentation (#558 W5) —
     /// then calls this on a plain (non-transactional) connection to learn
@@ -265,7 +282,7 @@ impl Repository {
     #[instrument(skip_all, fields(sync_id = %incoming.sync_id, name = %incoming.name))]
     pub async fn resolve_sync_apply_target(
         &self,
-        incoming: &SyncPresentation,
+        incoming: &SongCopy,
         peer_sync_ids: &HashSet<String>,
     ) -> anyhow::Result<Option<presenter_core::PresentationId>> {
         if let Some(existing) = presentation_entity::Entity::find()
@@ -325,7 +342,7 @@ impl Repository {
     async fn try_adopt_by_name(
         txn: &sea_orm::DatabaseTransaction,
         library_id: &str,
-        incoming: &SyncPresentation,
+        incoming: &SongCopy,
         peer_sync_ids: &HashSet<String>,
     ) -> anyhow::Result<Option<(SyncApplyOutcome, Option<presenter_core::PresentationId>)>> {
         let Some(existing) =
@@ -386,7 +403,7 @@ impl Repository {
     /// no reason to know about.
     async fn apply_unknown_sync_id(
         txn: &sea_orm::DatabaseTransaction,
-        incoming: &SyncPresentation,
+        incoming: &SongCopy,
     ) -> anyhow::Result<(SyncApplyOutcome, Option<presenter_core::PresentationId>)> {
         if !sync_should_apply(incoming.updated_at, incoming.deleted_at.is_some(), None) {
             info!("sync skip (unknown tombstone past prune horizon)");
@@ -458,7 +475,7 @@ impl Repository {
         conn: &C,
         local_id: &str,
         library_id: &str,
-        incoming: &SyncPresentation,
+        incoming: &SongCopy,
         forced_delete: Option<DateTime<Utc>>,
     ) -> anyhow::Result<()> {
         use presentation_entity::Column;
@@ -506,7 +523,7 @@ impl Repository {
     async fn replace_slides<C: sea_orm::ConnectionTrait>(
         conn: &C,
         presentation_id: &str,
-        incoming: &SyncPresentation,
+        incoming: &SongCopy,
         effective_deleted: bool,
     ) -> anyhow::Result<()> {
         // #558 S9 + R4: capture the OLD stage-layout markers BEFORE the

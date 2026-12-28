@@ -1,9 +1,14 @@
+use std::sync::Arc;
+
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::stage_client::{NdiVideoDiag, StageClientSnapshot};
 use crate::{BibleBroadcast, BibleSlideOutput, StageDisplaySnapshot, TimersOverview};
+
+/// How the part that owns something tells the open pages that it changed.
+pub type Tell = Arc<dyn Fn(LiveEvent) + Send + Sync>;
 
 /// Events broadcast over the `/live/ws` WebSocket to all connected clients.
 #[derive(Debug, Clone, Serialize, Deserialize)]

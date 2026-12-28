@@ -5,9 +5,7 @@
 //! methods, only relocated.
 
 use super::song_start::{NoteOutcome, StageTrigger};
-use super::stage::{
-    build_stage_playlist_entries, stage_resolution_from_presentation, StageResolution,
-};
+use super::stage::{stage_resolution_from_presentation, StageResolution};
 use super::AppState;
 use presenter_core::{PlaylistId, Presentation, PresentationId, Slide, SlideId, StageState};
 use presenter_persistence::RepositoryError;
@@ -121,16 +119,15 @@ impl AppState {
         // is the typed refusal (#584 pattern) the router downcasts to 404,
         // never a bare `anyhow!` that falls through to the router's default
         // 500 mapping.
-        let Some((_, library_name, presentation)) =
-            self.presentation_detail(presentation_id).await?
-        else {
+        let Some(song) = self.songbook.songs.read(presentation_id).await? else {
             return Err(RepositoryError::NotFound("presentation not found").into());
         };
+        let presentation = song.presentation;
 
         // #652 F4: `currentSlideId`/`nextSlideId` are BODY-referenced (not
         // the URL) — a stale client sending an id that doesn't belong to
         // this presentation is a body-referenced missing target, matching
-        // the established convention used by `paste_slides`/`reorder_slides`
+        // the established convention of the slide edits in `presenter-library`
         // (422), not a bare `anyhow!` that fell through to 500 (or, before
         // this fix, was blanket-mapped to 400 at the router).
         let missing = |id: Option<SlideId>| {
@@ -146,7 +143,7 @@ impl AppState {
                 RepositoryError::TargetNotFound("next slide not found in presentation").into(),
             );
         }
-        Ok((library_name, presentation))
+        Ok((song.library_name, presentation))
     }
 
     async fn broadcast_trigger(
@@ -162,23 +159,7 @@ impl AppState {
             state.current_slide_id,
             state.next_slide_id,
         );
-        if let Some(pid) = state.playlist_id {
-            if let Some(playlist) = self.repository.fetch_playlist_by_id(pid).await? {
-                let name_lookup = self
-                    .repository
-                    .fetch_presentation_names_for_playlist(&playlist)
-                    .await?;
-                resolution.playlist_id = Some(pid);
-                resolution.playlist_name = Some(playlist.name.clone());
-                resolution.active_entry_index = state.active_entry_index;
-                resolution.playlist_entries = Some(build_stage_playlist_entries(
-                    &playlist,
-                    resolution.presentation_id,
-                    state.active_entry_index,
-                    &name_lookup,
-                ));
-            }
-        }
+        self.add_playlist(&mut resolution, state).await?;
         self.broadcast_stage_resolution(resolution, Some(correlation_id))
             .await
     }
@@ -230,12 +211,6 @@ impl AppState {
         }
         self.broadcast_stage_snapshots_locked().await?;
         swept
-    }
-
-    pub(super) fn reindex_slides(slides: &mut [Slide]) {
-        for (index, slide) in slides.iter_mut().enumerate() {
-            slide.order = index as u32;
-        }
     }
 
     pub(super) async fn reconcile_stage_state_after_edit(

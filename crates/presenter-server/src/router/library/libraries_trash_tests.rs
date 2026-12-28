@@ -18,8 +18,8 @@ async fn trash_route_is_not_shadowed_and_restore_round_trips() {
     assert_eq!(trash, Ok(vec![]), "empty trash on a fresh DB");
 
     // Create + delete a library, see it in the trash, restore it, trash empties.
-    let library = state.create_library("Songs").await.unwrap();
-    state.delete_library(library.id).await.unwrap();
+    let library = state.songbook().libraries.add("Songs").await.unwrap();
+    state.songbook().libraries.delete(library.id).await.unwrap();
 
     let trash = asked(&state, ListTrashedLibraries, (), ()).await.unwrap();
     assert_eq!(trash.len(), 1);
@@ -43,7 +43,7 @@ async fn restore_library_maps_missing_to_404_and_not_trashed_to_409() {
     let refused = asked(&state, RestoreLibrary, LibraryId::new(), ()).await;
     assert_eq!(refused.unwrap_err().0, StatusCode::NOT_FOUND);
 
-    let library = state.create_library("Live One").await.unwrap();
+    let library = state.songbook().libraries.add("Live One").await.unwrap();
     let refused = asked(&state, RestoreLibrary, library.id, ()).await;
     assert_eq!(refused.unwrap_err().0, StatusCode::CONFLICT);
 }

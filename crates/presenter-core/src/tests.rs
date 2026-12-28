@@ -1,7 +1,5 @@
 use super::*;
 use crate::{
-    id::PlaylistEntryId,
-    playlist::PlaylistEntryKind,
     search::{fold_query, normalise_for_search, query_tokens},
     slide::SlideGroup,
 };
@@ -19,7 +17,7 @@ fn sample_slide(order: u32, group: Option<&str>) -> Slide {
 }
 
 #[test]
-fn library_and_playlist_share_ids_without_collision() {
+fn a_library_finds_its_songs() {
     let first_presentation = Presentation::new("Test", vec![sample_slide(0, None)]).unwrap();
     let second_presentation = Presentation::new("Second", vec![sample_slide(0, None)]).unwrap();
 
@@ -28,31 +26,8 @@ fn library_and_playlist_share_ids_without_collision() {
         .add_presentation(second_presentation.clone())
         .unwrap();
 
-    let playlist = Playlist::new(
-        "Set",
-        vec![
-            PlaylistEntry {
-                id: PlaylistEntryId::new(),
-                kind: PlaylistEntryKind::Presentation {
-                    presentation_id: first_presentation.id,
-                    midi_binding: Some(crate::playlist::MidiBinding::new(1).unwrap()),
-                    presentation_name: None,
-                },
-            },
-            PlaylistEntry {
-                id: PlaylistEntryId::new(),
-                kind: PlaylistEntryKind::Presentation {
-                    presentation_id: second_presentation.id,
-                    midi_binding: Some(crate::playlist::MidiBinding::new(2).unwrap()),
-                    presentation_name: None,
-                },
-            },
-        ],
-    )
-    .unwrap();
-
-    assert_eq!(playlist.entries.len(), 2);
     assert!(library.get(first_presentation.id).is_some());
+    assert!(library.get(second_presentation.id).is_some());
 }
 
 #[test]

@@ -8,7 +8,7 @@
 //! wire alongside `library_name` — never affected by a rename or a #636
 //! disambiguated collision name. Every resolver below tries it FIRST via
 //! `find_library_by_sync_id`, live OR tombstoned: library reconciliation
-//! (`state/sync.rs`'s `reconcile_libraries`, via `apply_sync_library` in
+//! (`presenter-library`'s exchange, via `apply_sync_library` in
 //! `library_sync.rs`) runs BEFORE presentations in every sync cycle, so a
 //! local library row matching the peer's `library_sync_id` has normally
 //! already converged (created/adopted/updated) by the time a presentation

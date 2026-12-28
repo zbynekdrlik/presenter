@@ -111,7 +111,7 @@ async fn presentation_update_joins_by_library_identity_never_a_stale_current_nam
         .apply_sync_presentation(&stale_name_update, &HashSet::new())
         .await
         .unwrap();
-    assert_eq!(outcome, crate::SyncApplyOutcome::Updated);
+    assert_eq!(outcome, crate::SyncApplyOutcome::Rewritten);
 
     let pres_row = row(&repo, pres_id).await;
     assert_eq!(
@@ -219,7 +219,7 @@ async fn a_live_presentation_resolved_by_identity_onto_a_tombstoned_library_is_f
     let library_tombstone_at: chrono::DateTime<chrono::Utc> = lib_row.updated_at.into();
 
     let older_than_tombstone = library_tombstone_at - chrono::Duration::minutes(10);
-    let incoming = crate::SyncPresentation {
+    let incoming = presenter_core::SongCopy {
         sync_id: "peer-forced-by-identity".to_string(),
         library_name: "Choir".to_string(),
         library_sync_id: Some(lib_sync_id),
@@ -266,7 +266,7 @@ async fn a_brand_new_tombstone_attaches_to_the_correct_library_by_identity() {
     repo.create_library("Old Name").await.unwrap(); // unrelated collider
 
     let now = chrono::Utc::now();
-    let incoming = crate::SyncPresentation {
+    let incoming = presenter_core::SongCopy {
         sync_id: "peer-fresh-tombstone".to_string(),
         library_name: "Old Name".to_string(),
         library_sync_id: Some(renamed_sync_id),
@@ -290,7 +290,7 @@ async fn a_brand_new_tombstone_attaches_to_the_correct_library_by_identity() {
 }
 
 /// #647: `resolve_sync_apply_target` (the pre-transaction lock-target probe
-/// `state/sync.rs` uses) must scope its adopt-by-name candidate search to
+/// the exchange uses) must scope its adopt-by-name candidate search to
 /// the IDENTITY-resolved library too, not a same-named unrelated one — it
 /// shares `find_library_id` with the real apply, so a divergence here would
 /// mean it locks (or fails to lock) the WRONG row ahead of the real apply.
