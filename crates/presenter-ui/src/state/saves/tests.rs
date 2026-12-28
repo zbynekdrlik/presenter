@@ -240,7 +240,7 @@ fn a_field_left_as_it_was_does_not_write_over_somebody_elses_text() {
     // The window came back, the field got its focus again, and a click took it.
     let (mut saves, pause) = failed("mine");
     let (commit, step) = saves.commit(SLIDE, "mine", Some("mine"));
-    assert_eq!(commit, Commit::Waits);
+    assert_eq!(commit, Commit::NothingNew);
     let number = look(&step);
     assert_eq!(
         saves.woken(SLIDE, pause),
@@ -252,7 +252,7 @@ fn a_field_left_as_it_was_does_not_write_over_somebody_elses_text() {
     assert!(step.is_overtaken);
     assert_eq!(
         saves.commit(SLIDE, "mine", None),
-        (Commit::Waits, Step::default())
+        (Commit::NothingNew, Step::default())
     );
     assert_eq!(saves.left(SLIDE), Step::default());
     // Nobody else wrote it: the look sends it.
@@ -399,6 +399,35 @@ fn a_refused_text_is_given_up_and_a_newer_one_goes() {
     saves.commit(SLIDE, "short", Some("stored"));
     let step = answer(&mut saves, save, SaveOutcome::Refused);
     token(&step, "short");
+}
+
+#[test]
+fn a_text_whose_field_goes_away_goes_at_once() {
+    // A failed one with no look: the page may not have the thing any more.
+    let (mut saves, pause) = failed("mine");
+    let (commit, step) = saves.field_gone(SLIDE, Some("mine"), Some("stored"));
+    assert_eq!((commit, step.look), (Commit::Sent, None));
+    token(&step, "mine");
+    assert_eq!(saves.woken(SLIDE, pause), Step::default());
+    // Also when nobody typed in a field made again since.
+    let (mut saves, _) = failed("mine");
+    token(&saves.field_gone(SLIDE, None, Some("stored")).1, "mine");
+    // Behind the save on its way.
+    let mut saves = Texts::default();
+    let save = sent(&mut saves, "newer");
+    let (commit, step) = saves.field_gone(SLIDE, Some("newest"), Some("stored"));
+    assert_eq!((commit, step), (Commit::Waits, Step::default()));
+    let step = answer(&mut saves, save, SaveOutcome::Saved);
+    token(&step, "newest");
+    // Not over what somebody else wrote, unless somebody typed since.
+    let mut saves = overtaken();
+    let step = saves.field_gone(SLIDE, Some("mine"), Some("theirs"));
+    assert_eq!(step, (Commit::NothingNew, Step::default()));
+    let (_, step) = saves.field_gone(SLIDE, Some("mine and theirs"), Some("theirs"));
+    token(&step, "mine and theirs");
+    // A field with nothing to say.
+    let nothing = Texts::default().field_gone(SLIDE, None, Some("stored"));
+    assert_eq!(nothing, (Commit::Unchanged, Step::default()));
 }
 
 #[test]

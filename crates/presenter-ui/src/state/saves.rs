@@ -127,6 +127,8 @@ pub enum Commit {
     OnItsWay,
     /// The server has this text.
     Unchanged,
+    /// It failed before and nobody typed since: [`Saves::left`].
+    NothingNew,
 }
 
 /// How the last of a thing's saves ended: nothing of it is left here.
@@ -332,11 +334,32 @@ impl<K: Copy + Eq + Hash, V: Clone + PartialEq> Saves<K, V> {
     /// The text that failed already, not a new one, only had its field left.
     pub fn commit(&mut self, key: K, text: V, saved: Option<V>) -> (Commit, Step<V>) {
         if self.failures(key) > 0 && self.newest(key) == Some(&text) {
-            return (Commit::Waits, self.left(key));
+            return (Commit::NothingNew, self.left(key));
         }
-        let slot = self.write(key, text, saved);
-        slot.wait = None;
-        if slot.is_newest_on_its_way() {
+        self.write(key, text, saved).wait = None;
+        self.send_newest(key)
+    }
+
+    /// The field of `key` goes away and the page stays; `text` is what somebody
+    /// typed in it. Nobody would see what a look finds, so the text goes as from
+    /// a page being closed ([`Self::leave`]): now, and not over somebody else's.
+    pub fn field_gone(&mut self, key: K, text: Option<V>, saved: Option<V>) -> (Commit, Step<V>) {
+        if let Some(text) = text {
+            self.hand_over(key, text, saved);
+        }
+        match self.slots.get_mut(&key) {
+            None => return (Commit::Unchanged, Step::default()),
+            Some(slot) if slot.wait == Some(Wait::Overtaken) => {
+                return (Commit::NothingNew, Step::default());
+            }
+            Some(slot) => slot.wait = None,
+        }
+        self.send_newest(key)
+    }
+
+    fn send_newest(&mut self, key: K) -> (Commit, Step<V>) {
+        let slot = self.slots.get(&key);
+        if slot.is_some_and(Slot::is_newest_on_its_way) {
             return (Commit::OnItsWay, Step::default());
         }
         let step = self.advance(key);

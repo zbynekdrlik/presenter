@@ -520,6 +520,12 @@ pub(super) fn is_heard(s: Study) -> bool {
         .with(|track| matches!(track, Track::Ready(..)))
 }
 
+pub(super) fn has_failed(s: Study) -> bool {
+    s.audio
+        .track
+        .with(|track| matches!(track, Track::Failed(..)))
+}
+
 fn toggle(s: Study) {
     if !is_loaded(s) {
         return;

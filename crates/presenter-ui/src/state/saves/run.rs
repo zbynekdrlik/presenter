@@ -89,15 +89,27 @@ pub fn typed<S: Kept>(s: S, key: S::Key, text: S::Text, saved: Option<S::Text>) 
 /// Somebody finished `text`. `saved` is what the server is known to have.
 pub fn commit<S: Kept>(s: S, key: S::Key, text: S::Text, saved: Option<S::Text>) {
     act(s, key, |saves| {
-        let (commit, step) = saves.commit(key, text, saved);
-        match commit {
-            Commit::Sent => {}
-            Commit::Waits => log!("{} {key}: waits", S::WHAT),
-            Commit::OnItsWay => log!("{} {key}: this text is on its way", S::WHAT),
-            Commit::Unchanged => log!("{} {key}: nothing to save", S::WHAT),
-        }
-        step
+        told::<S>(key, saves.commit(key, text, saved))
     });
+}
+
+/// The field of `key` goes away and the page stays ([`Saves::field_gone`]).
+pub fn field_gone<S: Kept>(s: S, key: S::Key, text: Option<S::Text>, saved: Option<S::Text>) {
+    act(s, key, |saves| {
+        told::<S>(key, saves.field_gone(key, text, saved))
+    });
+}
+
+/// What became of a text, into the log.
+fn told<S: Kept>(key: S::Key, (commit, step): (Commit, Step<S::Text>)) -> Step<S::Text> {
+    match commit {
+        Commit::Sent => {}
+        Commit::Waits => log!("{} {key}: waits for the save on its way", S::WHAT),
+        Commit::OnItsWay => log!("{} {key}: this text is on its way", S::WHAT),
+        Commit::Unchanged => log!("{} {key}: nothing to save", S::WHAT),
+        Commit::NothingNew => log!("{} {key}: nothing new since it failed", S::WHAT),
+    }
+    step
 }
 
 /// `text` stands in a field nobody left, and the page is being hidden or
@@ -109,7 +121,13 @@ pub fn hand_over<S: Kept>(s: S, key: S::Key, text: S::Text, saved: Option<S::Tex
 
 /// The field of `key` was left, with nothing new in it ([`Saves::left`]).
 pub fn left<S: Kept>(s: S, key: S::Key) {
-    act(s, key, |saves| saves.left(key));
+    act(s, key, |saves| {
+        let step = saves.left(key);
+        if step.look.is_some() {
+            log!("{} {key}: nothing new since it failed", S::WHAT);
+        }
+        step
+    });
 }
 
 /// Somebody types in the field of `key` ([`Saves::touched`]).

@@ -98,6 +98,8 @@ const role = (page: Page, name: string): Locator => page.locator(`[data-role="${
 const day = (page: Page, number: number): Locator =>
   page.locator(`[data-role="plan-day"][data-day="${number}"]`);
 const passages = (page: Page): Locator => role(page, "plan-passage");
+/** Where the browser keeps the day read last. */
+const READ_LAST = "presenter:study.planRead";
 
 type Watched = { seen: string[]; playedWhilePreparing: boolean };
 
@@ -543,7 +545,7 @@ test("phone 390: ← in the place says it again, → goes to its first verse; th
 
 test("phone 390: a day whose recording fails, or that is only opened, is not the day read last", async ({ browser }) => {
   const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?view=plan&t=slk-seb&day=36", null, (page) =>
-    page.addInitScript(() => localStorage.setItem("study.planRead", "evanjelia-chronologicky:12")),
+    page.addInitScript((key) => localStorage.setItem(key, JSON.stringify("evanjelia-chronologicky:12")), READ_LAST),
   );
   const { page } = opened;
   await page.route("**/bible/study/audio/chapter", (route) =>
@@ -670,7 +672,7 @@ test("phone 390: with Pokračovať ďalším dňom on, the day's end opens the n
   );
   expect(context).toBe("running");
   // The day that went on by itself is the one read last, also when day 22 is opened.
-  const readLast = () => page.evaluate(() => localStorage.getItem("study.planRead"));
+  const readLast = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "null"), READ_LAST);
   expect(await readLast()).toBe("evanjelia-chronologicky:23");
   // The move to day 23 is a history step: Back returns to day 22.
   await role(page, "study-player-close").tap();
