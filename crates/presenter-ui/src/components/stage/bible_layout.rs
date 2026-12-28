@@ -2,20 +2,16 @@ use leptos::prelude::*;
 
 use crate::components::stage::status_bar::StatusBar;
 use crate::state::stage::StageContext;
-use crate::ws::stage::StageWsState;
 
 #[component]
-pub fn BibleLayout(
-    ws_state: ReadSignal<StageWsState>,
-    latency_ms: ReadSignal<Option<f64>>,
-) -> impl IntoView {
+pub fn BibleLayout() -> impl IntoView {
     let ctx = use_context::<StageContext>().expect("StageContext not provided");
-    let bible_overlay = ctx.bible_overlay;
+    let verse = ctx.on_now.verse;
 
     view! {
         <div class="stage-container" data-layout="bible">
             {move || {
-                if let Some(output) = bible_overlay.get() {
+                if let Some(output) = verse.get() {
                     let has_secondary = !output.secondary_text.is_empty();
                     let secondary_visible = if has_secondary { "true" } else { "false" };
 
@@ -42,7 +38,7 @@ pub fn BibleLayout(
                     .into_any()
                 }
             }}
-            <StatusBar ws_state=ws_state latency_ms=latency_ms />
+            <StatusBar />
         </div>
     }
 }

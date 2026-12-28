@@ -1,9 +1,6 @@
 use leptos::prelude::*;
 use presenter_api::devices::ableton::ReadSongPlayed;
-use presenter_api::stage::{
-    InLayout, ReadConnections, ReadLayout, ReadLayouts, ReadSnapshot, ReadTextMode,
-};
-use presenter_api::timers::ReadTimers;
+use presenter_api::stage::ReadLayouts;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
 
@@ -30,12 +27,11 @@ use crate::components::version_label::VersionLabel;
 use crate::pages::ai::AiPage;
 use crate::pages::bible::BiblePage;
 use crate::pages::settings::SettingsPage;
-use crate::state::arrow_step::arrow_target;
+use crate::state::arrow_step::{arrow_target, StageSlide};
 use crate::state::global_keys::{global_key, GlobalKey, KeyScope};
 use crate::state::operator::OperatorState;
 use crate::state::show_slide::show_slide;
 use crate::state::{song_load, AppContext};
-use crate::ws;
 
 /// True from the first time `view` is `name`, for the rest of the page's life.
 fn opened_once(view: RwSignal<String>, name: &'static str) -> Memo<bool> {
@@ -92,22 +88,11 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
         });
     }
 
-    // #850 B1d: every live event applied in arrival order, a silence watchdog,
-    // and a resync after every reconnect (`operator_live.rs`).
-    let gens = super::operator_live::SyncGenerations::default();
-    let live_sink: super::operator_live::LiveSink = StoredValue::new_local(None);
-    let live = ws::passive::use_passive_websocket(
-        "operator",
-        super::operator_live::live_event_handler(ctx, &gens, live_sink),
-    );
-    super::operator_live::setup_live_sync(ctx, live, &gens);
+    super::operator_live::listen(ctx);
     setup_follow_on_live(ctx);
 
     load_initial_data(ctx);
     song_load::restore(ctx, op);
-
-    // Stage monitor polling
-    setup_stage_monitor(ctx);
 
     // Keyboard shortcuts
     setup_keyboard_shortcuts(ctx, op);
@@ -184,7 +169,7 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
             </section>
             // #871: the `stream` plates in Stream Deck grid order.
             <section class="operator__panel operator__panel--menovky" data-view-panel="menovky">
-                <OperatorNameplates live_sink=live_sink connects=live.connects />
+                <OperatorNameplates />
             </section>
             <section class="operator__panel operator__panel--settings" data-view-panel="settings">
                 <Show when=move || settings_opened.get()>
@@ -224,40 +209,11 @@ fn load_initial_data(ctx: AppContext) {
         let _ = catalog.read_playlists().await;
     });
 
-    // Stage snapshot
-    let stage_snapshot = ctx.stage_snapshot;
-    leptos::task::spawn_local(async move {
-        if let Ok(snap) = call(ReadSnapshot, (), InLayout::default()).await {
-            stage_snapshot.set(Some(snap));
-        }
-    });
-    crate::components::stage_follow::seed_follow_stage(ctx);
-
-    // Timers
-    let timers = ctx.timers;
-    leptos::task::spawn_local(async move {
-        if let Ok(t) = call(ReadTimers, (), ()).await {
-            timers.set(Some(t));
-        }
-    });
-
     // Stage layouts
     let layouts = ctx.stage_layouts;
-    let layout_code = ctx.stage_layout_code;
     leptos::task::spawn_local(async move {
         if let Ok(ls) = call(ReadLayouts, (), ()).await {
             layouts.set(ls);
-        }
-        if let Ok(resp) = call(ReadLayout, (), ()).await {
-            layout_code.set(resp.code);
-        }
-    });
-
-    // #799: API layouts' text mode (original / translation / both)
-    let text_mode = ctx.stage_text_mode;
-    leptos::task::spawn_local(async move {
-        if let Ok(resp) = call(ReadTextMode, (), ()).await {
-            text_mode.set(resp.mode);
         }
     });
 
@@ -268,35 +224,6 @@ fn load_initial_data(ctx: AppContext) {
             ableset_status.set(Some(status));
         }
     });
-}
-
-fn setup_stage_monitor(ctx: AppContext) {
-    let connections = ctx.stage_connections;
-
-    // Initial fetch
-    leptos::task::spawn_local(async move {
-        if let Ok(conns) = call(ReadConnections, (), ()).await {
-            connections.set(conns);
-        }
-    });
-
-    // Periodic refresh every 60s
-    let connections = ctx.stage_connections;
-    let interval = Closure::<dyn Fn()>::new(move || {
-        let connections = connections;
-        leptos::task::spawn_local(async move {
-            if let Ok(conns) = call(ReadConnections, (), ()).await {
-                connections.set(conns);
-            }
-        });
-    });
-
-    let window = crate::utils::window::window();
-    let _ = window.set_interval_with_callback_and_timeout_and_arguments_0(
-        interval.as_ref().unchecked_ref(),
-        60_000,
-    );
-    interval.forget();
 }
 
 fn setup_keyboard_shortcuts(ctx: AppContext, op: OperatorState) {
@@ -435,7 +362,10 @@ fn navigate_slides(ctx: AppContext, forward: bool) {
     let slides = &presentation.slides;
     let pres_id = presentation.id;
     let slide_ids: Vec<_> = slides.iter().map(|slide| slide.id).collect();
-    let stage = crate::components::stage_follow::arrow_stage(ctx);
+    let stage = ctx
+        .on_now
+        .song
+        .with_untracked(|stage| StageSlide::of(stage.as_ref()));
     let may_start = ctx
         .song_to_start
         .with_value(|to_start| to_start.may_start(pres_id));

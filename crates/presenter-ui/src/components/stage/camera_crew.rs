@@ -8,15 +8,15 @@ use presenter_core::format_elapsed;
 
 use crate::api::call::call;
 use crate::components::version_label::VersionLabel;
+use crate::live::display::Display;
+use crate::live::line::LineState;
 use crate::state::stage::StageContext;
-use crate::ws::stage::StageWsState;
 
 #[component]
-pub fn CameraCrew(
-    ws_state: ReadSignal<StageWsState>,
-    latency_ms: ReadSignal<Option<f64>>,
-) -> impl IntoView {
+pub fn CameraCrew() -> impl IntoView {
     let ctx = use_context::<StageContext>().expect("StageContext provided by CameraPage");
+    let on_now = ctx.on_now;
+    let display = use_context::<Display>().expect("Display provided by CameraPage");
 
     let group_colors = RwSignal::new(HashMap::<String, String>::new());
     leptos::task::spawn_local(async move {
@@ -128,18 +128,17 @@ pub fn CameraCrew(
 
     // ── timers ─────────────────────────────────────────────────────────────────
     let preach_label = move || {
-        ctx.snapshot
-            .get()
-            .map(|s| format_elapsed(s.timers.preach_timer.seconds_elapsed))
+        on_now
+            .timers_overview()
+            .map(|timers| format_elapsed(timers.preach_timer.seconds_elapsed))
             .unwrap_or_else(|| "--:--".to_string())
     };
 
     let countdown_label = move || {
-        let raw = ctx
-            .snapshot
-            .get()
-            .map(|s| {
-                presenter_core::format_countdown(s.timers.countdown_to_start.seconds_remaining)
+        let raw = on_now
+            .timers_overview()
+            .map(|timers| {
+                presenter_core::format_countdown(timers.countdown_to_start.seconds_remaining)
             })
             .unwrap_or_default();
         if raw.is_empty() {
@@ -162,9 +161,10 @@ pub fn CameraCrew(
     }
 
     // ── on-air + latency ───────────────────────────────────────────────────────
-    let on_air = move || ctx.broadcast_live.get();
+    let on_air = move || on_now.broadcast_live.get();
     let latency_text = move || {
-        latency_ms
+        display
+            .latency_ms
             .get()
             .map(|ms| format!("{:.0}ms", ms))
             .unwrap_or_else(|| "—".to_string())
@@ -173,12 +173,12 @@ pub fn CameraCrew(
     // Connection state class for the on-air strip border — green when
     // connected, amber while (re)connecting, red when disconnected. Lets the
     // camera operator see at a glance if the live feed has lost sync.
-    let connection_class = move || match ws_state.get() {
-        StageWsState::Connected => "stage__camera-crew__on-air-strip is-connected",
-        StageWsState::Connecting | StageWsState::Reconnecting => {
+    let connection_class = move || match display.state.get() {
+        LineState::Connected => "stage__camera-crew__on-air-strip is-connected",
+        LineState::Connecting | LineState::Reconnecting => {
             "stage__camera-crew__on-air-strip is-reconnecting"
         }
-        StageWsState::Disconnected => "stage__camera-crew__on-air-strip is-disconnected",
+        LineState::Disconnected => "stage__camera-crew__on-air-strip is-disconnected",
     };
 
     view! {

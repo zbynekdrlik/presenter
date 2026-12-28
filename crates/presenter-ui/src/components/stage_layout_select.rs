@@ -8,22 +8,22 @@ use presenter_api::stage::{Code, SelectLayout};
 use wasm_bindgen::JsCast;
 
 use crate::api::call::call;
+use crate::state::choice::Choice;
 use crate::state::AppContext;
 
 #[component]
 pub fn StageLayoutSelect(#[prop(optional)] confirm: bool) -> impl IntoView {
     let ctx = use_ctx!(AppContext);
     let layouts = ctx.stage_layouts;
-    let current = ctx.stage_layout_code;
+    let current = Choice::of(*ctx.on_now.layout);
     let pending = RwSignal::new(None::<String>);
 
     let apply = move |code: String| {
-        let previous = current.get_untracked();
-        current.set(code.clone());
+        current.make(code.clone());
         leptos::task::spawn_local(async move {
             if let Err(err) = call(SelectLayout, (), Code { code }).await {
                 // The displays still show the one before.
-                current.set(previous);
+                current.refused();
                 ctx.show_toast(&format!("Rozloženie sa neprepnulo: {err}"), "error");
             }
         });

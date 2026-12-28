@@ -1,15 +1,11 @@
 //! Transparent stream-graphics OUTPUT page (`/stream/{slug}`, #709, epic #718).
 //!
-//! The OBS browser source: a transparent WASM page that cold-loads the output
-//! definition over REST, subscribes to `/live/ws`, and renders the active BASE
-//! scene + any active OVERLAY scenes inside a fixed 16:9 canvas. This lane ships
-//! the IMAGE and COUNTDOWN element kinds; LYRICS/VERSE arrive in #710.
+//! The OBS browser source: a transparent page that shows the active BASE scene
+//! and any active OVERLAY scenes of one output inside a fixed 16:9 canvas.
 //!
-//! Data flow (arch §8): fetch `GET /stream/api/outputs/{slug}/def` -> build the
-//! scene map -> render active base + overlays. `StreamState` is applied directly
-//! (an unknown scene id OR a higher `config_revision` ⇒ refetch the def);
-//! `StreamConfigChanged` ⇒ refetch; `Timers` ⇒ drive the countdown; the def is
-//! refetched on every WS reconnect.
+//! What is on (the scenes, the song, the verse, the timers, the nameplate) comes
+//! over the page's line ([`crate::state::on_now`]). How the scenes look is the
+//! output's definition: it is read when the line opens and when it was changed.
 //!
 //! Transitions (#716): a base-scene switch CROSSFADES — the outgoing scene stays
 //! mounted (fading out) while the incoming fades in; overlays fade in/out on
@@ -22,14 +18,10 @@
 
 use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
-use presenter_api::bible::wall::ReadShownSlide;
-use presenter_api::stage::{InLayout, ReadSnapshot};
-use presenter_api::stream::nameplates::{ReadSample, ReadShown};
+use presenter_api::stream::nameplates::ReadSample;
 use presenter_api::stream::outputs::{InPreset, ReadOutput};
-use presenter_api::timers::ReadTimers;
 use presenter_core::{
-    ActiveNameplate, BibleSlideOutput, SceneKind, StageDisplaySnapshot, StreamElementProps,
-    StreamOutputDef, StreamSceneDef, StreamShowState,
+    ActiveNameplate, LiveEvent, SceneKind, StreamElementProps, StreamOutputDef, StreamSceneDef,
 };
 
 use crate::api::call::call;
@@ -38,7 +30,9 @@ use crate::components::stream::fonts::OutputFonts;
 use crate::components::stream::nameplate_preview::install_nameplate_preview_listener;
 use crate::components::stream::scene_render::SceneRender;
 use crate::components::stream::StreamContext;
-use crate::ws::stream::{self, StreamWsState, TimersReceipt};
+use crate::live;
+use crate::state::newest::Newest;
+use crate::state::on_now::{OnNow, StreamShown};
 
 mod preview_layers;
 use preview_layers::{forced_top_overlay, layer_scenes, move_overlay_to_top, PreviewForce};
@@ -150,30 +144,27 @@ pub fn StreamOutputPage(slug: String) -> impl IntoView {
         provide_context(StreamDraftOverride(draft_override));
     }
 
-    let def = RwSignal::new(None::<StreamOutputDef>);
-    let show_state = RwSignal::new(None::<StreamShowState>);
+    let on_now = OnNow::new();
+    let look = Look::of(slug.clone(), on_now);
 
-    // #778/#1112: the faces this output's text uses. The text stays hidden until
-    // they are loaded (no fallback-font flash on a scene take); each read of the
-    // definition loads what it names. The logic is in `components/stream/fonts.rs`.
-    let fonts = OutputFonts::default();
-
-    // Shared reactive context for the text elements: countdown (timers + a
-    // ticking now), lyrics (worship `stage` snapshot) and verse (`bible` slide).
+    // #779: in preview mode the editor's "Prehrať" button drives the plate via
+    // postMessage and a real broadcast must not fight it; an output shows what
+    // is on air.
+    let nameplate = if preview {
+        let plate = RwSignal::new(None::<ActiveNameplate>);
+        install_nameplate_preview_listener(plate);
+        load_sample_nameplate(slug.clone(), plate);
+        plate.into()
+    } else {
+        let slug = slug.clone();
+        Memo::new(move |_| on_now.nameplates.with(|plates| plates.get(&slug).cloned())).into()
+    };
     let ctx = StreamContext {
-        timers: RwSignal::new(None::<TimersReceipt>),
+        on_now,
         now_ms: RwSignal::new(js_sys::Date::now()),
-        stage: RwSignal::new(None::<StageDisplaySnapshot>),
-        bible: RwSignal::new(None::<BibleSlideOutput>),
-        nameplate: RwSignal::new(None::<ActiveNameplate>),
+        nameplate,
     };
     provide_context(ctx);
-
-    // #779: in preview mode, let the editor's "Prehrať" button drive the plate
-    // via postMessage (no broadcast). A production output installs nothing.
-    if preview {
-        install_nameplate_preview_listener(ctx.nameplate);
-    }
 
     // Tick `now_ms` so the countdown re-derives its remaining time smoothly.
     {
@@ -184,168 +175,28 @@ pub fn StreamOutputPage(slug: String) -> impl IntoView {
         interval.forget();
     }
 
-    let ws = stream::use_stream_websocket();
-
-    // Fetch (cold load AND resync) on every WS transition INTO Connected: the
-    // live hub does not replay events, so a config/activation change made while
-    // this socket was down/zombie would be lost. A `Memo` on the Connected state
-    // dedups per-heartbeat re-sets, so the fetch fires only on real transitions —
-    // the FIRST connect (the cold load) and each reconnect — exactly once each,
-    // never a redundant pre-connect + first-connect double fetch.
-    {
-        let slug_c = slug.clone();
-        let ws_state = ws.state;
-        let connected = Memo::new(move |_| ws_state.get() == StreamWsState::Connected);
-        Effect::new(move |_| {
-            if connected.get() {
-                spawn_refetch_def(slug_c.clone(), def, show_state, fonts);
-                spawn_refetch_timers(ctx.timers);
-                // Content cold-load (#710): recover the lyrics/verse currently on
-                // stage so a (re)connecting OBS source shows the live look at
-                // once, not only after the next trigger — parity with timers.
-                spawn_refetch_stage(ctx.stage);
-                spawn_refetch_bible(ctx.bible);
-                // #779: recover the plate currently on air (parity with the
-                // above) — skipped in preview mode, where the editor drives it.
-                if !preview {
-                    spawn_refetch_nameplate(slug_c.clone(), ctx.nameplate);
-                } else {
-                    // #970: the editor preview holds a real plate (the last
-                    // shown) so a design change is visible without Prehrať.
-                    spawn_load_sample_nameplate(slug_c.clone(), ctx.nameplate);
-                }
+    let line = {
+        let slug = slug.clone();
+        live::events("stream", move |event| {
+            on_now.take(&event);
+            match &event {
+                LiveEvent::StreamState { output, .. } if *output == slug => look.told(),
+                LiveEvent::StreamConfigChanged { output, .. } if *output == slug => look.read(),
+                _ => {}
             }
-        });
-    }
-
-    // Apply `StreamState`: directly when the referenced scene is known and the
-    // revision is current; otherwise refetch the def (unknown scene id OR a newer
-    // config revision means our def is stale).
-    {
-        let slug_c = slug.clone();
-        let ws_stream_state = ws.stream_state;
-        Effect::new(move |_| {
-            let Some(msg) = ws_stream_state.get() else {
-                return;
-            };
-            if msg.output != slug_c {
-                return;
-            }
-            let local = def.get_untracked();
-            let local_rev = local.as_ref().map(|d| d.config_revision).unwrap_or(0);
-            // The def is "known" only when every scene the event references
-            // resolves in our local def — the base id AND every active overlay
-            // id (each to an Overlay scene). A missing id means our def predates
-            // the scene, so refetch. No def yet ⇒ not known ⇒ refetch.
-            let known = local
-                .as_ref()
-                .map(|d| {
-                    let base_ok = match msg.active_scene_id {
-                        None => true,
-                        Some(id) => d.scenes.iter().any(|s| s.id == id),
-                    };
-                    let overlays_ok = msg.active_overlay_ids.iter().all(|oid| {
-                        d.scenes
-                            .iter()
-                            .any(|s| s.id == *oid && s.kind == SceneKind::Overlay)
-                    });
-                    base_ok && overlays_ok
-                })
-                .unwrap_or(false);
-            if msg.config_revision > local_rev || !known {
-                spawn_refetch_def(slug_c.clone(), def, show_state, fonts);
-            } else {
-                show_state.set(Some(StreamShowState {
-                    active_scene_id: msg.active_scene_id,
-                    active_overlay_ids: msg.active_overlay_ids.clone(),
-                    config_revision: msg.config_revision,
-                }));
-            }
-        });
-    }
-
-    // `StreamConfigChanged` ⇒ the config changed under us ⇒ refetch the def.
-    {
-        let slug_c = slug.clone();
-        let ws_config = ws.config_changed;
-        Effect::new(move |_| {
-            let Some(msg) = ws_config.get() else {
-                return;
-            };
-            if msg.output != slug_c {
-                return;
-            }
-            spawn_refetch_def(slug_c.clone(), def, show_state, fonts);
-        });
-    }
-
-    // Feed WS `Timers` snapshots into the countdown context.
-    {
-        let ws_timers = ws.timers;
-        let ctx_timers = ctx.timers;
-        Effect::new(move |_| {
-            if let Some(receipt) = ws_timers.get() {
-                ctx_timers.set(Some(receipt));
-            }
-        });
-    }
-
-    // Feed WS worship `Stage` snapshots into the lyrics context. A snapshot is
-    // always `Some` (a broom/clear arrives as a snapshot with `current == None`,
-    // which the lyrics element already renders as nothing), so only-Some mirrors
-    // the timers wiring above.
-    {
-        let ws_stage = ws.stage;
-        let ctx_stage = ctx.stage;
-        Effect::new(move |_| {
-            if let Some(snapshot) = ws_stage.get() {
-                ctx_stage.set(Some(snapshot));
-            }
-        });
-    }
-
-    // Feed WS `BibleSlide`/`BibleCleared` into the verse context. Unlike stage,
-    // `None` is MEANINGFUL here (a `BibleCleared` clears the verse), so this
-    // propagates both `Some` and `None`. It runs once on mount setting `None`
-    // (harmless) before the async cold-load seeds the current slide.
-    {
-        let ws_bible = ws.bible;
-        let ctx_bible = ctx.bible;
-        Effect::new(move |_| {
-            ctx_bible.set(ws_bible.get());
-        });
-    }
-
-    // #779: feed `stream_nameplate` events (which plate is on air, `active: None`
-    // = hidden) into the plate context, filtered to this output. In preview mode
-    // the editor drives `ctx.nameplate` via postMessage, so the live feed is
-    // ignored (a real broadcast must not fight the operator's Prehrať preview).
-    {
-        let ws_nameplate = ws.nameplate;
-        let ctx_nameplate = ctx.nameplate;
-        let slug_c = slug.clone();
-        Effect::new(move |_| {
-            let Some(msg) = ws_nameplate.get() else {
-                return;
-            };
-            if preview || msg.output != slug_c {
-                return;
-            }
-            ctx_nameplate.set(msg.active);
-        });
-    }
-
-    let ws_state = ws.state;
-    let ws_state_attr = move || match ws_state.get() {
-        StreamWsState::Connecting => "connecting",
-        StreamWsState::Connected => "connected",
-        StreamWsState::Reconnecting => "reconnecting",
-        StreamWsState::Disconnected => "disconnected",
+        })
     };
+    let connects = line.connects();
+    Effect::new(move |_| {
+        if connects.get() > 0 {
+            look.read();
+        }
+    });
+
+    let line_state = line.state();
+    let Look { def, on, fonts, .. } = look;
     let config_rev_attr = move || {
-        show_state
-            .get()
-            .map(|s| s.config_revision.to_string())
+        def.with(|def| def.as_ref().map(|def| def.config_revision.to_string()))
             .unwrap_or_default()
     };
     let slug_attr = slug.clone();
@@ -367,11 +218,9 @@ pub fn StreamOutputPage(slug: String) -> impl IntoView {
                 last_rev.set_value(None);
                 return;
             };
-            let ss = show_state.get();
-            let live_base = ss.as_ref().and_then(|s| s.active_scene_id);
-            let live_overlays = ss
-                .as_ref()
-                .map(|s| s.active_overlay_ids.clone())
+            let (live_base, live_overlays) = on
+                .get()
+                .map(|on| (on.active_scene_id, on.active_overlay_ids))
                 .unwrap_or_default();
             let force = if preview {
                 PreviewForce {
@@ -479,7 +328,7 @@ pub fn StreamOutputPage(slug: String) -> impl IntoView {
             class="stream-canvas"
             data-role="stream-canvas"
             data-slug=slug_attr
-            data-ws-state=ws_state_attr
+            data-ws-state=move || line_state.get().as_str()
             data-config-revision=config_rev_attr
             data-fonts-ready=move || if fonts.ready.get() { "true" } else { "false" }
         >
@@ -523,98 +372,141 @@ fn parse_id_list(s: &str) -> Vec<i64> {
         .collect()
 }
 
-/// Fetch the output def and show it (cold load / refetch). The first def is shown
-/// at once, its text waits for the faces behind `fonts.ready`. A later one is
-/// shown when the faces it adds are loaded (#1112); it is read again then, or
-/// an activation that arrived during the wait would be undone.
-fn spawn_refetch_def(
-    slug: String,
+/// How the scenes of the output look, and which of them are on.
+#[derive(Clone, Copy)]
+struct Look {
+    slug: StoredValue<String>,
+    on_now: OnNow,
     def: RwSignal<Option<StreamOutputDef>>,
-    show_state: RwSignal<Option<StreamShowState>>,
+    /// The scenes that are on, all of them in `def`.
+    on: RwSignal<Option<StreamShown>>,
+    answers: StoredValue<Newest>,
+    /// How many reads have no answer yet.
+    reads: StoredValue<u32>,
+    /// #778/#1112: the faces the text uses. The text stays hidden until they are
+    /// loaded (no fallback-font flash on a scene take); each read of the
+    /// definition loads what it names. The logic is in `components/stream/fonts.rs`.
     fonts: OutputFonts,
-) {
-    leptos::task::spawn_local(async move {
-        let first = !fonts.ready.get_untracked();
-        if !first {
-            fonts.refresh_rules().await;
+}
+
+impl Look {
+    fn of(slug: String, on_now: OnNow) -> Self {
+        Self {
+            slug: StoredValue::new(slug),
+            on_now,
+            def: RwSignal::new(None),
+            on: RwSignal::new(None),
+            answers: StoredValue::new(Newest::default()),
+            reads: StoredValue::new(0),
+            fonts: OutputFonts::default(),
         }
-        let on_air = InPreset::default();
-        let Ok(mut latest) = call(ReadOutput, slug.clone(), on_air).await else {
+    }
+
+    /// Read the definition. The first one is shown at once, its text waits for
+    /// the faces behind `fonts.ready`. A later one is shown when the faces it
+    /// adds are loaded (#1112).
+    fn read(self) {
+        let Some(number) = self.answers.try_update_value(Newest::ask) else {
             return;
         };
-        if first {
-            show_def(latest.clone(), def, show_state);
-            fonts.refresh_rules().await;
-            fonts.load_for(&latest).await;
+        self.reads.update_value(|reads| *reads += 1);
+        leptos::task::spawn_local(async move {
+            let first = !self.fonts.ready.get_untracked();
+            if !first {
+                self.fonts.refresh_rules().await;
+            }
+            let answer = call(ReadOutput, self.slug.get_value(), InPreset::default()).await;
+            self.reads.update_value(|reads| *reads -= 1);
+            let Ok(def) = answer else {
+                return;
+            };
+            if first {
+                self.show(number, def.clone());
+                self.fonts.refresh_rules().await;
+                self.fonts.load_for(&def).await;
+            } else {
+                self.fonts.load_for(&def).await;
+                self.show(number, def);
+            }
+        });
+    }
+
+    /// Put a definition on the page, unless a newer one is there already.
+    fn show(self, number: u64, def: StreamOutputDef) {
+        let newest = self
+            .answers
+            .try_update_value(|answers| answers.is_newest(number));
+        if newest != Some(true) {
             return;
         }
-        if fonts.load_for(&latest).await {
-            if let Ok(newer) = call(ReadOutput, slug, on_air).await {
-                latest = newer;
-            }
+        self.on.set(Some(on_with(&def, self.told_last())));
+        self.def.set(Some(def));
+    }
+
+    fn told_last(self) -> Option<StreamShown> {
+        self.on_now
+            .outputs
+            .with_untracked(|outputs| outputs.get(&self.slug.get_value()).cloned())
+    }
+
+    /// The server said which scenes are on. A scene this page does not know came
+    /// with a new definition: the picture stays until that is here.
+    fn told(self) {
+        let Some(told) = self.told_last() else {
+            return;
+        };
+        let known = self.def.with_untracked(|def| {
+            def.as_ref()
+                .is_some_and(|def| knows(def, &told) && told.config_revision <= def.config_revision)
+        });
+        if known {
+            self.on.set(Some(told));
+        } else if self.reads.get_value() == 0 {
+            self.read();
         }
-        show_def(latest, def, show_state);
-    });
+    }
 }
 
-/// Put a def on the page, with the show-state it carries.
-fn show_def(
-    d: StreamOutputDef,
-    def: RwSignal<Option<StreamOutputDef>>,
-    show_state: RwSignal<Option<StreamShowState>>,
-) {
-    let active_overlay_ids = d
+/// Every scene that is on is in the definition: the base, and each overlay as
+/// an overlay.
+fn knows(def: &StreamOutputDef, on: &StreamShown) -> bool {
+    let base = match on.active_scene_id {
+        None => true,
+        Some(id) => def.scenes.iter().any(|scene| scene.id == id),
+    };
+    let is_overlay = |id: &i64| {
+        def.scenes
+            .iter()
+            .any(|scene| scene.id == *id && scene.kind == SceneKind::Overlay)
+    };
+    base && on.active_overlay_ids.iter().all(is_overlay)
+}
+
+/// What is on when `def` comes on the page: what the server told last. When that
+/// was said before the definition (the scenes of another preset), the server
+/// tells the new scenes in a moment, and until then the definition's own are on.
+fn on_with(def: &StreamOutputDef, told: Option<StreamShown>) -> StreamShown {
+    if let Some(told) = told.filter(|told| knows(def, told)) {
+        return told;
+    }
+    let active_overlay_ids = def
         .scenes
         .iter()
-        .filter(|s| s.kind == SceneKind::Overlay && s.is_active)
-        .map(|s| s.id)
+        .filter(|scene| scene.kind == SceneKind::Overlay && scene.is_active)
+        .map(|scene| scene.id)
         .collect();
-    show_state.set(Some(StreamShowState {
-        active_scene_id: d.active_scene_id,
+    StreamShown {
+        active_scene_id: def.active_scene_id,
         active_overlay_ids,
-        config_revision: d.config_revision,
-    }));
-    def.set(Some(d));
-}
-
-/// Fetch the current timers overview and stamp it with the receipt time.
-fn spawn_refetch_timers(timers: RwSignal<Option<TimersReceipt>>) {
-    leptos::task::spawn_local(async move {
-        if let Ok(overview) = call(ReadTimers, (), ()).await {
-            timers.set(Some(TimersReceipt {
-                overview,
-                received_at_ms: js_sys::Date::now(),
-            }));
-        }
-    });
-}
-
-/// Cold-load the current worship stage snapshot (drives the lyrics element on a
-/// fresh connect / reconnect). `current` is layout-independent, so the selected
-/// snapshot reflects the live worship content for the worship layouts a lyrics
-/// scene is used with.
-fn spawn_refetch_stage(stage: RwSignal<Option<StageDisplaySnapshot>>) {
-    leptos::task::spawn_local(async move {
-        if let Ok(snapshot) = call(ReadSnapshot, (), InLayout::default()).await {
-            stage.set(Some(snapshot));
-        }
-    });
-}
-
-/// Cold-load the current Bible slide output (drives the verse element). `None`
-/// (no active slide) is the cleared/transparent state.
-fn spawn_refetch_bible(bible: RwSignal<Option<BibleSlideOutput>>) {
-    leptos::task::spawn_local(async move {
-        if let Ok(output) = call(ReadShownSlide, (), ()).await {
-            bible.set(output);
-        }
-    });
+        config_revision: def.config_revision,
+    }
 }
 
 /// Editor preview only (#970): show the server's sample plate (the last one
 /// shown, else the song, else the first person plate) while the preview holds
-/// none — a plate the editor's Prehrať already put there is never replaced.
-fn spawn_load_sample_nameplate(slug: String, nameplate: RwSignal<Option<ActiveNameplate>>) {
+/// none, so that a change of the design is visible without Prehrať. A plate the
+/// editor already put there is never replaced.
+fn load_sample_nameplate(slug: String, nameplate: RwSignal<Option<ActiveNameplate>>) {
     leptos::task::spawn_local(async move {
         if let Ok(Some(sample)) = call(ReadSample, slug, ()).await {
             if nameplate.get_untracked().is_none() {
@@ -624,12 +516,43 @@ fn spawn_load_sample_nameplate(slug: String, nameplate: RwSignal<Option<ActiveNa
     });
 }
 
-/// Cold-load the lower-third plate currently on air (#779) — a reconnecting OBS
-/// source recovers the live plate at once. `None` = nothing on air.
-fn spawn_refetch_nameplate(slug: String, nameplate: RwSignal<Option<ActiveNameplate>>) {
-    leptos::task::spawn_local(async move {
-        if let Ok(active) = call(ReadShown, slug, ()).await {
-            nameplate.set(active);
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Base 1 is on in the definition, overlay 2 is off.
+    fn def() -> StreamOutputDef {
+        let scene = |id: i64, kind: &str| {
+            json!({ "id": id, "name": "Scéna", "kind": kind, "isActive": false, "position": id,
+                    "transitionMs": null, "elements": [] })
+        };
+        serde_json::from_value(json!({
+            "id": 1, "slug": "stream", "name": "Stream", "activeSceneId": 1,
+            "defaultTransitionMs": 500, "configRevision": 7,
+            "scenes": [scene(1, "base"), scene(2, "overlay")],
+        }))
+        .unwrap()
+    }
+
+    fn on(base: i64, overlays: &[i64]) -> StreamShown {
+        StreamShown {
+            active_scene_id: Some(base),
+            active_overlay_ids: overlays.to_vec(),
+            config_revision: 7,
         }
-    });
+    }
+
+    #[test]
+    fn what_the_server_told_wins_over_the_definition() {
+        assert_eq!(on_with(&def(), Some(on(1, &[2]))), on(1, &[2]));
+        assert_eq!(on_with(&def(), None), on(1, &[]));
+    }
+
+    #[test]
+    fn scenes_of_another_preset_are_not_known() {
+        assert!(!knows(&def(), &on(9, &[])));
+        assert!(!knows(&def(), &on(1, &[1])), "a base is no overlay");
+        assert_eq!(on_with(&def(), Some(on(9, &[]))), on(1, &[]));
+    }
 }

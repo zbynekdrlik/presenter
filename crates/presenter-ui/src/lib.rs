@@ -2,10 +2,10 @@
 mod context_macros;
 pub mod api;
 pub mod components;
+pub mod live;
 pub mod pages;
 pub mod state;
 pub mod utils;
-pub mod ws;
 
 use leptos::prelude::*;
 use wasm_bindgen::prelude::*;

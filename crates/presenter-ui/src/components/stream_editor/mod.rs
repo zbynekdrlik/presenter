@@ -7,7 +7,7 @@
 //! preview iframe + assets are #715 — NOT here.
 //!
 //! Its requests are those of `presenter_api::stream`; what is live comes over
-//! `/live/ws` (`crate::ws::passive`, wired in the page).
+//! `/live/ws` (`crate::live`, wired in the page).
 
 pub mod canvas_overlay;
 pub mod def_sync;

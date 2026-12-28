@@ -242,31 +242,6 @@ pub fn note_counter(note: &str) -> (String, bool) {
     )
 }
 
-/// Drops a resync answer that something newer overtook (the stage's
-/// `StageSyncGeneration` idea): [`FetchGuard::begin`] a fetch, call
-/// [`FetchGuard::note_newer`] on every live list or own write, and apply the
-/// answer only if [`FetchGuard::accepts`] its ticket. Only the newest fetch
-/// can land.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct FetchGuard {
-    generation: u64,
-}
-
-impl FetchGuard {
-    pub fn begin(&mut self) -> u64 {
-        self.generation = self.generation.wrapping_add(1);
-        self.generation
-    }
-
-    pub fn note_newer(&mut self) {
-        self.generation = self.generation.wrapping_add(1);
-    }
-
-    pub fn accepts(&self, ticket: u64) -> bool {
-        self.generation == ticket
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -558,21 +533,5 @@ mod tests {
             tip_error_text("Tip sa nepodarilo skryť", None),
             "Tip sa nepodarilo skryť — server je nedostupný."
         );
-    }
-
-    #[test]
-    fn fetch_guard_drops_an_answer_overtaken_by_a_live_list() {
-        let mut guard = FetchGuard::default();
-        let first = guard.begin();
-        assert!(guard.accepts(first));
-        guard.note_newer();
-        assert!(
-            !guard.accepts(first),
-            "a live list arrived while it was in flight"
-        );
-        let second = guard.begin();
-        let third = guard.begin();
-        assert!(!guard.accepts(second), "only the newest resync may land");
-        assert!(guard.accepts(third));
     }
 }

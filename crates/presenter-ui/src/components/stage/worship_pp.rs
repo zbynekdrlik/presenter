@@ -8,7 +8,6 @@ use crate::state::stage::StageContext;
 use crate::utils::autofit::autofit_effect;
 use crate::utils::color::group_pill_style;
 use crate::utils::text::{break_if_long, clean_song_name};
-use crate::ws::stage::StageWsState;
 
 const CURRENT_MAX_FONT: f64 = 800.0;
 const NEXT_MAX_FONT: f64 = 500.0;
@@ -19,10 +18,7 @@ const NEXT_SONG_MAX_FONT: f64 = 200.0;
 const STAGE_SLIDE_BREAK_THRESHOLD: usize = 26;
 
 #[component]
-pub fn WorshipPp(
-    ws_state: ReadSignal<StageWsState>,
-    latency_ms: ReadSignal<Option<f64>>,
-) -> impl IntoView {
+pub fn WorshipPp() -> impl IntoView {
     let ctx = use_context::<StageContext>().expect("StageContext not provided");
 
     let current_text_ref = NodeRef::<leptos::html::Div>::new();
@@ -247,7 +243,7 @@ pub fn WorshipPp(
                 />
             </div>
 
-            <super::status_bar::StatusBar ws_state=ws_state latency_ms=latency_ms />
+            <super::status_bar::StatusBar />
         </div>
     }
 }

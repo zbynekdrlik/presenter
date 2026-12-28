@@ -4,26 +4,23 @@ use web_sys::HtmlElement;
 
 use crate::state::stage::StageContext;
 use crate::utils::autofit::autofit_text;
-use crate::ws::stage::StageWsState;
 
 const PREACH_MAX_FONT: f64 = 300.0;
 /// Overtime threshold in seconds (default 30 min).
 const OVERTIME_THRESHOLD_SECS: i64 = 30 * 60;
 
 #[component]
-pub fn PreachLayout(
-    ws_state: ReadSignal<StageWsState>,
-    latency_ms: ReadSignal<Option<f64>>,
-) -> impl IntoView {
+pub fn PreachLayout() -> impl IntoView {
     let ctx = use_context::<StageContext>().expect("StageContext not provided");
+    let on_now = ctx.on_now;
 
     let preach_ref = NodeRef::<leptos::html::Div>::new();
 
     let preach_data = move || {
-        ctx.snapshot
-            .get()
-            .map(|s| {
-                let elapsed = s.timers.preach_timer.seconds_elapsed;
+        on_now
+            .timers_overview()
+            .map(|timers| {
+                let elapsed = timers.preach_timer.seconds_elapsed;
                 let text = format_seconds(elapsed);
                 let overtime = elapsed > OVERTIME_THRESHOLD_SECS;
                 (text, overtime)
@@ -66,7 +63,7 @@ pub fn PreachLayout(
                     {move || preach_data().0}
                 </div>
             </div>
-            <super::status_bar::StatusBar ws_state=ws_state latency_ms=latency_ms />
+            <super::status_bar::StatusBar />
         </div>
     }
 }

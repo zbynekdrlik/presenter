@@ -56,7 +56,7 @@ pub fn ElementCountdown(
     // A `Memo` so the text node updates only on the per-second value change, not
     // on every 250 ms `now_ms` tick that re-derives the same MM:SS string.
     let text = Memo::new(move |_| {
-        let Some(receipt) = ctx.timers.get() else {
+        let Some(receipt) = ctx.on_now.timers.get() else {
             return String::new();
         };
         let received_at_ms = receipt.received_at_ms;

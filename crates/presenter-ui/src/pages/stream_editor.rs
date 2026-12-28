@@ -27,6 +27,8 @@ use crate::components::stream_editor::output_select::{initial_output_slug, Outpu
 use crate::components::stream_editor::{show_editor_toast, StreamEditorCtx, TOAST_HIDE_MS};
 use crate::components::toast::hide_after_last_message;
 use crate::components::version_label::VersionLabel;
+use crate::live;
+use crate::state::on_now::OnNow;
 
 /// The `/ui/stream` operator editor page.
 #[component]
@@ -62,8 +64,10 @@ pub fn StreamEditorPage() -> impl IntoView {
     let toast_state = RwSignal::new(String::from("info"));
     // #871: the plate list is the shared store (also the operator's Menovky
     // view); it reports through this page's toast.
+    let on_now = OnNow::new();
     let plates = NameplateStore::new(
         output_slug,
+        on_now,
         Callback::new(move |(msg, variant): (String, &'static str)| {
             show_editor_toast(toast_msg, toast_visible, toast_state, &msg, variant);
         }),
@@ -110,15 +114,13 @@ pub fn StreamEditorPage() -> impl IntoView {
     leptos::task::spawn_local(async {
         crate::components::stream::fonts::refresh_font_css().await;
     });
-    // #779: load the plate list + the plate currently on air + the live song.
-    ctx.plates.load();
+    // #779: the plate list; the plate on air and the song come over the line.
+    ctx.plates.reload_list();
 
     // Live reflection: apply activation events directly, refetch on config bump.
-    // #850 B1d: every event applied in arrival order (a coalescing signal
-    // could drop a config bump behind an activation).
-    let live = crate::ws::passive::use_passive_websocket(
-        "stream",
-        std::rc::Rc::new(move |event: LiveEvent| match event {
+    let line = live::events("stream", move |event| {
+        on_now.take(&event);
+        match event {
             LiveEvent::StreamState {
                 output,
                 active_scene_id,
@@ -155,18 +157,22 @@ pub fn StreamEditorPage() -> impl IntoView {
             }
             // #1022: a preset created / renamed / deleted / switched elsewhere.
             LiveEvent::StreamPresetsChanged { .. } => ctx.reload_presets(),
-            // #779: a plate on/off air (highlight), the plate list changed
-            // (refetch), the live song (the "Pieseň" row): the shared store.
-            other => ctx.plates.apply_event(&other),
-        }),
-    );
-    // The hub never replays: a reconnect re-reads what the page may have missed.
+            LiveEvent::StreamNameplatesChanged { output }
+                if output == ctx.output_slug.get_untracked() =>
+            {
+                ctx.plates.reload_list();
+            }
+            _ => {}
+        }
+    });
+    // Nobody told of a change of the lists while there was no line.
+    let connects = line.connects();
     Effect::new(move |_| {
-        if live.connects.get() > 1 {
+        if connects.get() > 1 {
             ctx.refresh();
             ctx.reload_outputs();
             ctx.reload_presets();
-            ctx.plates.load();
+            ctx.plates.reload_list();
         }
     });
 

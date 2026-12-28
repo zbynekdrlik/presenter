@@ -15,7 +15,6 @@ pub(crate) mod operator_live;
 pub mod sepkar;
 pub mod settings;
 pub mod stage;
-pub mod stage_events;
 pub mod stream_editor;
 pub mod stream_output;
 pub mod study;

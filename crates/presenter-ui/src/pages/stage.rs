@@ -1,21 +1,18 @@
 use leptos::prelude::*;
-use presenter_api::bible::wall::ReadShownSlide;
-use presenter_api::devices::cameras::ListCameras;
-use presenter_api::stage::{InLayout, ReadBroadcastLive, ReadLayout, ReadSnapshot};
-use std::rc::Rc;
+use presenter_core::{LiveEvent, StageDisplaySnapshot};
 use wasm_bindgen::prelude::*;
 
-use super::stage_events::{
-    apply_layout_code, apply_stage_event, apply_stage_snapshot, StageSyncGeneration,
-};
-use crate::api::call::call;
 use crate::components::stage::{
     api_ambient::ApiAmbient, api_stage::ApiStage, bible_layout::BibleLayout,
     fulltext_layout::FulltextLayout, ndi_fullscreen::NdiFullscreen, preach_layout::PreachLayout,
     timer_layout::TimerLayout, worship_pp::WorshipPp, worship_snv::WorshipSnv,
 };
+use crate::live::display;
 use crate::state::stage::{StageContext, StageHealth, StageHealthReading};
-use crate::ws::stage::{self, StageWsState};
+use crate::utils::window::set_global;
+
+/// Until the server says which layout the displays have.
+const FIRST_LAYOUT: &str = "worship-snv";
 
 #[component]
 pub fn StagePage() -> impl IntoView {
@@ -37,12 +34,8 @@ pub fn StagePage() -> impl IntoView {
         crate::components::stage::wake_lock::start_wake_lock_guard();
     }
 
-    let ctx = StageContext::new("worship-snv".to_string());
+    let ctx = StageContext::of_a_display();
     provide_context(ctx.clone());
-
-    // Expose test globals
-    set_global_string("__presenterStageClientId", &ctx.client_id);
-    set_global_string("__presenterStageLayout", &ctx.layout_code.get_untracked());
 
     // Test hook (#479): drive the stage-side video-latency readout
     // deterministically from the E2E without a live NDI pipeline (the
@@ -189,67 +182,29 @@ pub fn StagePage() -> impl IntoView {
         getter.forget();
     }
 
-    // Connect stage WebSocket. #793: every live event is applied directly in
-    // the WS read loop (in arrival order) — never through a single
-    // latest-value signal, where a `StageLayout` followed immediately by a
-    // `Stage` snapshot could coalesce and the layout switch be lost.
-    let generation = StageSyncGeneration::default();
-    let on_event: stage::StageEventHandler = {
+    let layout = Memo::new({
+        let snapshot = ctx.snapshot;
+        move |_| snapshot.with(|picture| layout_of(picture.as_ref()))
+    });
+    let heard = {
         let ctx = ctx.clone();
-        let generation = generation.clone();
-        Rc::new(move |event| {
-            generation.note(&event, &ctx.layout_code.get_untracked());
-            apply_stage_event(&ctx, event);
-        })
+        move |event: LiveEvent| {
+            ctx.on_now.take(&event);
+            take_video(&ctx, &event);
+        }
     };
-    let ws_handle = stage::use_stage_websocket(ctx.client_id.clone(), ctx.layout_code, on_event);
-
-    // Expose connection state for E2E tests
-    {
-        let ws_state = ws_handle.state;
-        Effect::new(move |_| {
-            let state_str = match ws_state.get() {
-                StageWsState::Connecting => "connecting",
-                StageWsState::Connected => "connected",
-                StageWsState::Reconnecting => "reconnecting",
-                StageWsState::Disconnected => "disconnected",
-            };
-            set_global_string("__presenterStageConnectionState", state_str);
-        });
-    }
-
-    // Sync NDI source state on page load AND on every WS (re)connect. The
-    // live hub does not replay events, so an `ndi_source_activated`
-    // published while this client's socket was down or zombie is LOST —
-    // without the reconnect resync the stage stays white (no <NdiVideo>,
-    // zero WHEP attempts) until a manual page reload (prod TV incident).
-    {
-        let ctx = ctx.clone();
-        let ws_state = ws_handle.state;
-        // Memo dedups the per-heartbeat Connected re-sets so the fetch only
-        // runs on actual state TRANSITIONS (first connect + reconnects).
-        let connected = Memo::new(move |_| ws_state.get() == StageWsState::Connected);
-        sync_ndi_source_state(ctx.clone());
-        // Load-time fetch stays: it renders the stage even if the socket never
-        // connects. The first `Connected` re-reads (cheap, and it closes the
-        // load → connect gap).
-        resync_stage_state(ctx.clone(), generation.clone());
-        Effect::new(move |_| {
-            if connected.get() {
-                sync_ndi_source_state(ctx.clone());
-                // #793: a layout switch (or any stage event) published while
-                // this display's socket was down is lost — re-read it.
-                resync_stage_state(ctx.clone(), generation.clone());
-            }
-        });
-    }
+    provide_context(display::open(
+        ctx.client_id.clone(),
+        move || layout.get_untracked(),
+        heard,
+    ));
 
     // Sync body attributes for E2E test compatibility
     {
-        let bible_overlay = ctx.bible_overlay;
+        let verse = ctx.on_now.verse;
         Effect::new(move |_| {
             if let Some(body) = crate::utils::window::document_body() {
-                let active = if bible_overlay.get().is_some() {
+                let active = if verse.with(Option::is_some) {
                     "true"
                 } else {
                     "false"
@@ -258,132 +213,61 @@ pub fn StagePage() -> impl IntoView {
             }
         });
     }
-    {
-        let layout_code = ctx.layout_code;
-        Effect::new(move |_| {
-            if let Some(body) = crate::utils::window::document_body() {
-                let _ = body.set_attribute("data-layout-code", &layout_code.get());
-            }
-        });
-    }
-
-    let ws_state = ws_handle.state;
-    let latency_ms = ws_handle.latency_ms;
-    let layout_code = ctx.layout_code;
-
-    view! {
-        {move || {
-            let code = layout_code.get();
-            match code.as_str() {
-                "worship-pp" => {
-                    view! { <WorshipPp ws_state=ws_state latency_ms=latency_ms /> }.into_any()
-                }
-                "timer" => {
-                    view! { <TimerLayout ws_state=ws_state latency_ms=latency_ms /> }.into_any()
-                }
-                "preach" => {
-                    view! { <PreachLayout ws_state=ws_state latency_ms=latency_ms /> }.into_any()
-                }
-                "ndi-fullscreen" => {
-                    view! { <NdiFullscreen ws_state=ws_state latency_ms=latency_ms /> }.into_any()
-                }
-                "bible" => {
-                    view! { <BibleLayout ws_state=ws_state latency_ms=latency_ms /> }.into_any()
-                }
-                "fulltext" => {
-                    view! { <FulltextLayout ws_state=ws_state latency_ms=latency_ms /> }.into_any()
-                }
-                "api" => {
-                    view! { <ApiStage ws_state=ws_state latency_ms=latency_ms /> }.into_any()
-                }
-                // #799: API lyrics over fullscreen NDI/CG video + the status bar.
-                "api-ambient" => {
-                    view! { <ApiAmbient ws_state=ws_state latency_ms=latency_ms /> }.into_any()
-                }
-                _ => {
-                    view! { <WorshipSnv ws_state=ws_state latency_ms=latency_ms /> }.into_any()
-                }
-            }
-        }}
-    }
-}
-
-/// Re-read the stage state the live hub does not replay: the selected layout,
-/// the current snapshot (reconciled through [`apply_stage_snapshot`], so a
-/// snapshot for another layout switches the display), the broadcast-live flag
-/// and the active Bible overlay. Runs on page load and on every WS
-/// (re)connect (#793 — displays sat on a stale layout after reset bursts).
-/// A layout/snapshot answer is DISCARDED when a live `StageLayout`/`Stage`
-/// event arrived while it was in flight (`generation` moved) — the live event
-/// is newer.
-fn resync_stage_state(ctx: StageContext, generation: StageSyncGeneration) {
-    leptos::task::spawn_local(async move {
-        let before = generation.current();
-        if let Ok(layout_resp) = call(ReadLayout, (), ()).await {
-            if generation.current() == before {
-                apply_layout_code(&ctx, &layout_resp.code);
-            }
-        }
-        let before = generation.current();
-        if let Ok(snapshot) = call(ReadSnapshot, (), InLayout::default()).await {
-            if generation.current() == before {
-                apply_stage_snapshot(&ctx, snapshot);
-            }
-        }
-        if let Ok(broadcast) = call(ReadBroadcastLive, (), ()).await {
-            ctx.broadcast_live.set(broadcast.enabled);
-        }
-        if let Ok(output) = call(ReadShownSlide, (), ()).await {
-            ctx.bible_overlay.set(output);
+    Effect::new(move |_| {
+        let code = layout.get();
+        set_global("__presenterStageLayout", &code);
+        if let Some(body) = crate::utils::window::document_body() {
+            let _ = body.set_attribute("data-layout-code", &code);
         }
     });
+
+    move || match layout.get().as_str() {
+        "worship-pp" => view! { <WorshipPp /> }.into_any(),
+        "timer" => view! { <TimerLayout /> }.into_any(),
+        "preach" => view! { <PreachLayout /> }.into_any(),
+        "ndi-fullscreen" => view! { <NdiFullscreen /> }.into_any(),
+        "bible" => view! { <BibleLayout /> }.into_any(),
+        "fulltext" => view! { <FulltextLayout /> }.into_any(),
+        "api" => view! { <ApiStage /> }.into_any(),
+        // #799: API lyrics over fullscreen NDI/CG video + the status bar.
+        "api-ambient" => view! { <ApiAmbient /> }.into_any(),
+        _ => view! { <WorshipSnv /> }.into_any(),
+    }
 }
 
-/// Fetch the currently-active video source and sync the NDI signals to it.
-///
-/// Safe to call repeatedly: `NdiFullscreen`'s `Memo` + `Show` dedup
-/// identical values, so a no-change resync never remounts `<NdiVideo>`
-/// (no reconnect churn). Only an actual server-side change (deactivate,
-/// reactivate, different source) propagates.
-fn sync_ndi_source_state(ctx: StageContext) {
-    leptos::task::spawn_local(async move {
-        let Ok(sources) = call(ListCameras, (), ()).await else {
-            return;
-        };
-        match sources.iter().find(|s| s.is_active) {
-            Some(active) => {
-                let id = Some(active.id.to_string());
-                if ctx.ndi_active_source_id.get_untracked() != id {
-                    // New/changed source (incl. every FRESH page load / stage
-                    // relaunch, where the prior id is None): start in the
-                    // neutral "connecting" state, NOT "" — the empty status maps
-                    // to NdiOverlayKind::None, which renders NEITHER the covering
-                    // placeholder NOR the overlay, leaving the bare <video>'s
-                    // native play-arrow exposed until the server's next ~30s
-                    // status tick (#448 regression on the #447-frequent relaunch
-                    // path). "connecting" is a neutral covering state, so the
-                    // gray placeholder hides the bare video immediately; the
-                    // real status (no-signal / connected / failed) replaces it
-                    // when the pipeline resolves. It also clears any stale
-                    // "disconnected"/"failed" overlay from before the gap.
-                    ctx.ndi_status.set("connecting".to_string());
-                    // #500: a new/changed source (incl. every fresh page load /
-                    // relaunch) has no frames yet — show the neutral cover until
-                    // the WHEP video decodes, never carry a stale `true`.
-                    ctx.ndi_frames_live.set(false);
-                }
-                ctx.ndi_active.set(true);
-                ctx.ndi_active_source_id.set(id);
-            }
-            None => {
-                ctx.ndi_active.set(false);
-                ctx.ndi_active_source_id.set(None);
-                ctx.ndi_status.set(String::new());
-                // #500: no active source → no frames; clear the live-frames flag.
+/// A display shows the layout of the picture it was given last, so the two
+/// never differ.
+fn layout_of(picture: Option<&StageDisplaySnapshot>) -> String {
+    match picture {
+        Some(picture) => picture.layout.code.clone(),
+        None => FIRST_LAYOUT.to_string(),
+    }
+}
+
+/// What the server says of the video source.
+fn take_video(ctx: &StageContext, event: &LiveEvent) {
+    match event {
+        LiveEvent::NdiSourceActivated { source_id, .. } => {
+            let current = ctx.ndi_active_source_id.get_untracked();
+            let resets_gate = ndi_activation_resets_gate(source_id, current.as_deref());
+            ctx.ndi_active.set(true);
+            ctx.ndi_active_source_id.set(Some(source_id.clone()));
+            if resets_gate {
+                // The neutral cover hides the bare `<video>` and its native
+                // play arrow until the first frame is decoded (#448, #500).
+                ctx.ndi_status.set("connecting".to_string());
                 ctx.ndi_frames_live.set(false);
             }
         }
-    });
+        LiveEvent::NdiSourceDeactivated => {
+            ctx.ndi_active.set(false);
+            ctx.ndi_active_source_id.set(None);
+            ctx.ndi_status.set(String::new());
+            ctx.ndi_frames_live.set(false);
+        }
+        LiveEvent::NdiConnectionStatus { status } => ctx.ndi_status.set(status.clone()),
+        _ => {}
+    }
 }
 
 /// #757: Decide whether a `NdiSourceActivated` live event should RESET the NDI
@@ -394,23 +278,15 @@ fn sync_ndi_source_state(ctx: StageContext) {
 /// `FrameStats.frames_live` Cell is still `true`, so `mark_frames_live` would
 /// never re-emit `true` and the shared `ndi_frames_live` signal would stay
 /// `false` forever, leaving the `<video>` stuck `stage-ndi-video--dormant`
-/// (opacity:0) while frames flow. Mirrors the `sync_ndi_source_state` guard
-/// (`ndi_active_source_id != incoming id`).
-pub(crate) fn ndi_activation_resets_gate(incoming_id: &str, current_id: Option<&str>) -> bool {
+/// (opacity:0) while frames flow. A page that connected again is told the
+/// source again too, and its video never stopped.
+fn ndi_activation_resets_gate(incoming_id: &str, current_id: Option<&str>) -> bool {
     current_id != Some(incoming_id)
-}
-
-pub(crate) fn set_global_string(name: &str, value: &str) {
-    let _ = js_sys::Reflect::set(
-        &js_sys::global(),
-        &JsValue::from_str(name),
-        &JsValue::from_str(value),
-    );
 }
 
 #[cfg(test)]
 mod tests {
-    use super::ndi_activation_resets_gate;
+    use super::{layout_of, ndi_activation_resets_gate};
 
     // ─────────────────────────────────────────────────────────────────────
     // #757 — the `NdiSourceActivated` handler must reset the neutral-cover /
@@ -419,6 +295,11 @@ mod tests {
     // live frames gate alone, or the desync in `mark_frames_live` leaves the
     // <video> stuck `stage-ndi-video--dormant` while frames keep presenting.
     // ─────────────────────────────────────────────────────────────────────
+
+    #[test]
+    fn a_display_without_a_picture_has_the_first_layout() {
+        assert_eq!(layout_of(None), "worship-snv");
+    }
 
     #[test]
     fn same_source_reactivation_does_not_reset_the_gate() {

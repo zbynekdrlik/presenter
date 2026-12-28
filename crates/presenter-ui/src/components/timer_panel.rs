@@ -33,11 +33,11 @@ pub fn TimerPanel() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
     let op = use_ctx!(OperatorState);
 
+    let timers = move || ctx.on_now.timers_overview();
     let send_timer_cmd = move |cmd: TimerCommand| {
         leptos::task::spawn_local(async move {
-            match call(CommandTimers, (), cmd).await {
-                Ok(overview) => ctx.timers.set(Some(overview)),
-                Err(err) => ctx.show_toast(&format!("Časovač sa nezmenil: {err}"), "error"),
+            if let Err(err) = call(CommandTimers, (), cmd).await {
+                ctx.show_toast(&format!("Časovač sa nezmenil: {err}"), "error");
             }
         });
     };
@@ -201,14 +201,14 @@ pub fn TimerPanel() -> impl IntoView {
                 </header>
                 <p class="operator__timer-primary" id="countdown-value">
                     {move || {
-                        ctx.timers.get()
+                        timers()
                             .map(|t| presenter_core::format_countdown(t.countdown_to_start.seconds_remaining))
                             .unwrap_or_else(|| "0:00".to_string())
                     }}
                 </p>
                 <small id="countdown-target">
                     {move || {
-                        ctx.timers.get()
+                        timers()
                             .map(|t| format!("Začiatok {}", t.countdown_to_start.target_local))
                             .unwrap_or_default()
                     }}
@@ -220,7 +220,7 @@ pub fn TimerPanel() -> impl IntoView {
                     <strong>"Kázeň"</strong>
                     <span class="operator__timer-state" id="preach-state">
                         {move || {
-                            ctx.timers.get()
+                            timers()
                                 .map(|t| timer_state_label(t.preach_timer.state))
                                 .unwrap_or(timer_state_label(TimerState::Idle))
                         }}
@@ -228,14 +228,14 @@ pub fn TimerPanel() -> impl IntoView {
                 </header>
                 <p class="operator__timer-primary" id="preach-value">
                     {move || {
-                        ctx.timers.get()
+                        timers()
                             .map(|t| format_seconds(t.preach_timer.seconds_elapsed))
                             .unwrap_or_else(|| "0:00".to_string())
                     }}
                 </p>
                 <small id="preach-limit">
                     {move || {
-                        ctx.timers.get()
+                        timers()
                             .and_then(|t| t.preach_timer.limit_seconds)
                             .map(|s| format!("Limit: {}", format_seconds(s as i64)))
                             .unwrap_or_else(|| "Bez limitu".to_string())

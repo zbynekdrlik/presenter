@@ -2,16 +2,15 @@ use gloo_timers::callback::Interval;
 use leptos::prelude::*;
 
 use crate::components::version_label::VersionLabel;
+use crate::live::display::Display;
+use crate::live::line::LineState;
 use crate::state::stage::{StageContext, StageHealth};
 use crate::utils::autofit::autofit_effect_tabular;
-use crate::ws::stage::StageWsState;
 
 const STATUS_MAX_FONT: f64 = 200.0;
 
 #[component]
 pub fn StatusBar(
-    ws_state: ReadSignal<StageWsState>,
-    latency_ms: ReadSignal<Option<f64>>,
     /// Hide the live/broadcast pill (used by NDI fullscreen layout)
     #[prop(default = false)]
     hide_live: bool,
@@ -20,6 +19,7 @@ pub fn StatusBar(
     hide_song_number: bool,
 ) -> impl IntoView {
     let ctx = use_context::<StageContext>().expect("StageContext not provided");
+    let display = use_context::<Display>().expect("Display not provided");
 
     let clock_ref = NodeRef::<leptos::html::Div>::new();
     let live_ref = NodeRef::<leptos::html::Div>::new();
@@ -33,7 +33,7 @@ pub fn StatusBar(
     });
     _clock_interval.forget();
 
-    let broadcast_live = ctx.broadcast_live;
+    let broadcast_live = ctx.on_now.broadcast_live;
 
     let song_number = move || {
         ctx.snapshot
@@ -66,13 +66,14 @@ pub fn StatusBar(
     };
 
     let connection_text = move || {
-        let label = match ws_state.get() {
-            StageWsState::Connecting => "CONNECTING\u{2026}",
-            StageWsState::Connected => "CONNECTED",
-            StageWsState::Reconnecting => "RECONNECTING\u{2026}",
-            StageWsState::Disconnected => "DISCONNECTED",
+        let label = match display.state.get() {
+            LineState::Connecting => "CONNECTING\u{2026}",
+            LineState::Connected => "CONNECTED",
+            LineState::Reconnecting => "RECONNECTING\u{2026}",
+            LineState::Disconnected => "DISCONNECTED",
         };
-        let latency = latency_ms
+        let latency = display
+            .latency_ms
             .get()
             .map(|ms| format!(" \u{00b7} {} ms", ms as u32))
             .unwrap_or_default();
@@ -81,12 +82,7 @@ pub fn StatusBar(
 
     let connection_class = move || {
         let base = "stage__connection";
-        match ws_state.get() {
-            StageWsState::Connecting => format!("{base} {base}--connecting"),
-            StageWsState::Connected => format!("{base} {base}--connected"),
-            StageWsState::Reconnecting => format!("{base} {base}--reconnecting"),
-            StageWsState::Disconnected => format!("{base} {base}--disconnected"),
-        }
+        format!("{base} {base}--{}", display.state.get().as_str())
     };
 
     // #512: the TRUE server→display video latency — network transit (RTT/2 via

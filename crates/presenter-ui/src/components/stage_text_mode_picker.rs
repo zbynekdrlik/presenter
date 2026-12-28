@@ -3,6 +3,7 @@ use presenter_api::stage::{SetTextMode, TextMode};
 use presenter_core::{is_api_stage_layout, StageTextMode};
 
 use crate::api::call::call;
+use crate::state::choice::Choice;
 use crate::state::AppContext;
 
 /// Operator-facing label of a text mode.
@@ -17,29 +18,25 @@ pub fn text_mode_label(mode: StageTextMode) -> &'static str {
 /// Operator control for the API layouts' text mode (#799), rendered next to
 /// the "Stage Output" layout picker. Visible only while an API layout (`api`
 /// / `api-ambient`) is selected — the mode affects nothing else. The change
-/// applies optimistically here; the server persists it and pushes it live to
-/// every display (and every other operator via `LiveEvent::StageTextMode`).
+/// shows here at once; the server persists it and tells every display and
+/// every operator.
 #[component]
 pub fn StageTextModePicker() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
-    let text_mode = ctx.stage_text_mode;
-    let layout_code = ctx.stage_layout_code;
+    let text_mode = Choice::of(*ctx.on_now.text_mode);
+    let layout_code = ctx.on_now.layout;
 
     let on_change = move |ev: leptos::ev::Event| {
         let value: String = event_target_value(&ev);
         let Ok(mode) = value.parse::<StageTextMode>() else {
             return;
         };
-        let previous = text_mode.get_untracked();
-        text_mode.set(mode);
+        text_mode.make(mode);
         leptos::task::spawn_local(async move {
-            match call(SetTextMode, (), TextMode { mode }).await {
-                Ok(set) => text_mode.set(set.mode),
-                Err(err) => {
-                    // The displays still show the one before.
-                    text_mode.set(previous);
-                    ctx.show_toast(&format!("Text na pódiu sa nezmenil: {err}"), "error");
-                }
+            if let Err(err) = call(SetTextMode, (), TextMode { mode }).await {
+                // The displays still show the one before.
+                text_mode.refused();
+                ctx.show_toast(&format!("Text na pódiu sa nezmenil: {err}"), "error");
             }
         });
     };

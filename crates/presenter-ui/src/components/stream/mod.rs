@@ -25,31 +25,19 @@ mod text_block;
 pub mod transition;
 
 use leptos::prelude::*;
-use presenter_core::{ActiveNameplate, BibleSlideOutput, StageDisplaySnapshot};
+use presenter_core::ActiveNameplate;
 
-use crate::ws::stream::TimersReceipt;
+use crate::state::on_now::OnNow;
 
-/// Shared reactive context for the stream output page, provided by
-/// `pages::stream_output` and consumed by the text elements.
-///
-/// - `timers` is the latest `Timers` snapshot stamped with its receipt time;
-///   `now_ms` is bumped on a 250 ms interval so the countdown re-derives its
-///   remaining time smoothly between server pushes.
-/// - `stage` is the latest worship `Stage` snapshot (its `current` slide drives
-///   the lyrics element; `None` current ⇒ no lyrics).
-/// - `bible` is the current Bible slide output (`Some` from `BibleSlide`, `None`
-///   from `BibleCleared`) driving the verse element.
-///
-/// All four are seeded by a REST cold-load on WS connect and kept fresh by the
-/// `ws/stream.rs` hook — a reconnecting OBS source recovers the live look.
+/// What the elements of a scene show, provided by `pages::stream_output`.
 #[derive(Clone, Copy)]
 pub struct StreamContext {
-    pub timers: RwSignal<Option<TimersReceipt>>,
+    /// The countdown reads its timers, the lyrics its last text, the verse its
+    /// verse.
+    pub on_now: OnNow,
+    /// Bumped every 250 ms, so that the countdown goes on smoothly between two
+    /// messages of the server.
     pub now_ms: RwSignal<f64>,
-    pub stage: RwSignal<Option<StageDisplaySnapshot>>,
-    pub bible: RwSignal<Option<BibleSlideOutput>>,
-    /// #779: the lower-third plate currently on air (`None` = idle) — drives
-    /// `ElementLowerThird`. Fed by the `stream_nameplate` WS event + a cold-load
-    /// of `GET /stream/api/outputs/{slug}/nameplates/active`.
-    pub nameplate: RwSignal<Option<ActiveNameplate>>,
+    /// #779: the plate on air of this output (`None` = idle).
+    pub nameplate: Signal<Option<ActiveNameplate>>,
 }

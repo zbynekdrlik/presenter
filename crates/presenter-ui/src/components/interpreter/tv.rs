@@ -6,16 +6,15 @@
 
 use super::places::run_clock;
 use crate::components::interpreter::{PlacesModel, TipsModel, TranscriptModel, TvPlaces};
+use crate::live;
 use crate::state::interpreter::{tip_meta, tip_pair};
 use crate::state::interpreter_view::{tv_tips, TV_SENTENCES};
-use crate::ws::listen::use_listen_websocket;
 use leptos::prelude::*;
-use std::rc::Rc;
 
 #[component]
 pub fn TvLayout(tips: TipsModel, places: PlacesModel) -> impl IntoView {
     let transcript = TranscriptModel::new();
-    let _listen_ws = use_listen_websocket(Rc::new(move |message| transcript.apply(message)));
+    live::transcript(move |message| transcript.apply(message));
     let newest = transcript.newest(TV_SENTENCES);
     let now_ms = RwSignal::new(js_sys::Date::now());
     run_clock(now_ms);

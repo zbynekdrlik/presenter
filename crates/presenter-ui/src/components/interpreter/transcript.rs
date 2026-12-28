@@ -37,9 +37,9 @@
 //! Slovak translation (`components/interpreter/words.rs`). The column itself
 //! stays English only.
 
+use crate::live::line::LineState;
 use crate::state::interpreter_places::{mark_runs, PlaceWords};
 use crate::state::interpreter_words::{resolve, word_at, word_runs, TapView, TappedWord};
-use crate::ws::passive::PassiveWsState;
 use leptos::prelude::*;
 use presenter_core::listen::transcription::{MicTranscription, OffReason, TranscriptionState};
 use presenter_core::listen::ws::{
@@ -218,10 +218,10 @@ fn banner_text(session: &MicTranscription) -> Option<&'static str> {
 }
 
 /// The banner shown: the session's, else the socket's own when it is down.
-fn shown_banner(session: Option<&MicTranscription>, ws: PassiveWsState) -> Option<&'static str> {
+fn shown_banner(session: Option<&MicTranscription>, ws: LineState) -> Option<&'static str> {
     session
         .and_then(banner_text)
-        .or((ws == PassiveWsState::Reconnecting).then_some(SOCKET_DOWN))
+        .or(ws.is_lost().then_some(SOCKET_DOWN))
 }
 
 /// The "▼ Naživo" button's text.
@@ -440,7 +440,7 @@ fn scroll_to_bottom(el: &web_sys::Element) {
 #[component]
 pub fn TranscriptColumn(
     model: TranscriptModel,
-    ws: ReadSignal<PassiveWsState>,
+    ws: ReadSignal<LineState>,
     /// The guest's places' words, underlined where they were said (#1042).
     places: Memo<Vec<PlaceWords>>,
     /// A word was tapped (#852): the page shows its sentence's translation.
@@ -971,16 +971,13 @@ mod tests {
         );
         let streaming = session(TranscriptionState::Streaming, None);
         assert_eq!(
-            shown_banner(Some(&streaming), PassiveWsState::Reconnecting),
+            shown_banner(Some(&streaming), LineState::Reconnecting),
             Some(SOCKET_DOWN)
         );
-        assert_eq!(
-            shown_banner(Some(&streaming), PassiveWsState::Connected),
-            None
-        );
+        assert_eq!(shown_banner(Some(&streaming), LineState::Connected), None);
         let outage = session(TranscriptionState::Reconnecting, None);
         assert_eq!(
-            shown_banner(Some(&outage), PassiveWsState::Reconnecting),
+            shown_banner(Some(&outage), LineState::Reconnecting),
             banner_text(&outage),
             "the service's own reason first"
         );

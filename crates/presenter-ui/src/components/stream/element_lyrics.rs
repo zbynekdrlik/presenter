@@ -1,9 +1,7 @@
 //! Lyrics element for the stream output page (#710; block fade #863).
 //!
-//! Binds to the EXISTING worship-stage pipeline — `LiveEvent::Stage { snapshot }`
-//! (the same event the stage page consumes) surfaced on `StreamContext.stage`,
-//! plus a cold-load of `GET /stage/snapshot` on WS connect (see
-//! `pages::stream_output`). Renders the current slide's main line (when
+//! Shows the text that was sent to the stage last (`OnNow::lyrics`), the song's
+//! or another program's. Renders the current slide's main line (when
 //! `show_main`) and translation line (when `show_translation`), each with its
 //! own `TextStyle`, stacked inside the `Frame`.
 //!
@@ -81,7 +79,7 @@ pub fn ElementLyrics(
     // only empty / toggled-off lines ⇒ an empty key ⇒ DOM-empty (the count-0
     // contract the #710 spec asserts). The toggles are STATIC element config.
     let block = Memo::new(move |_| {
-        ctx.stage.with(|s| {
+        ctx.on_now.lyrics.with(|s| {
             s.as_ref()
                 .and_then(|s| s.current.as_ref())
                 .map(|c| block_key(&lyric_lines(c, show_main, show_translation)))

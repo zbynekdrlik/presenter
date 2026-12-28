@@ -90,9 +90,7 @@ pub struct OutputFonts {
 }
 
 impl OutputFonts {
-    /// Bring the `@font-face` rules up to date. Call it BEFORE the definition is
-    /// read: a definition must be shown right after its read, or an activation
-    /// that comes in between is undone.
+    /// Bring the `@font-face` rules up to date.
     pub async fn refresh_rules(self) {
         if within_wait(refresh_font_css()).await == Some(true) {
             self.loaded.update_value(BTreeSet::clear);
@@ -100,19 +98,16 @@ impl OutputFonts {
     }
 
     /// Load the faces `def` uses that are not loaded yet, for 2 s at most, then
-    /// let the text show. False when there was nothing to load: it did not wait,
-    /// and `def` is as fresh as it was.
-    pub async fn load_for(self, def: &StreamOutputDef) -> bool {
+    /// let the text show.
+    pub async fn load_for(self, def: &StreamOutputDef) {
         let used = used_faces(def);
         let missing: Vec<String> = self
             .loaded
             .with_value(|loaded| used.difference(loaded).cloned().collect());
-        let waited = !missing.is_empty();
-        if waited {
+        if !missing.is_empty() {
             within_wait(self.load(missing)).await;
         }
         self.ready.set(true);
-        waited
     }
 
     async fn load(self, missing: Vec<String>) {

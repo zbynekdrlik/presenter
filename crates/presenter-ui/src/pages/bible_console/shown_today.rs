@@ -1,7 +1,6 @@
 //! "Táto bohoslužba" (#850 B2d, spec §7.4): the verses shown today, shared by
 //! every device. A tap previews, only ZOBRAZIŤ sends. The list is read on
-//! mount, whenever the wall changes (whoever sent it: `active_bible_slide` is
-//! fed by the live events) and when the local date changes. Hidden while empty
+//! mount, whenever the wall changes (whoever sent it) and when the local date changes. Hidden while empty
 //! and while the field has text.
 
 use leptos::prelude::*;
@@ -17,7 +16,7 @@ use crate::state::AppContext;
 #[component]
 pub(super) fn ShownTodaySection(console: Console) -> impl IntoView {
     let c = console;
-    let on_air = use_ctx!(AppContext).active_bible_slide;
+    let on_air = use_ctx!(AppContext).on_now.verse;
     let date = local_date_signal();
     let verses = RwSignal::new(Vec::<ShownVerse>::new());
     let asked = StoredValue::new(0u64);
