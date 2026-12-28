@@ -73,6 +73,8 @@ Environment=PRESENTER_DB_URL=sqlite:///opt/presenter/presenter.db
 # own app (so the stage runs on every Android TV without a kiosk browser).
 Environment=PRESENTER_ANDROID_STAGE_APK=/opt/presenter/presenter-stage.apk
 Environment=RUST_LOG=info,tower_http=debug,sqlx=warn
+# Our own NDI library; the deploy puts it there in the version nstack_pin.json names (#1142).
+Environment=NDI_RUNTIME_DIR_V6=/usr/lib/nstack
 # #544: the service owns its GStreamer plugin registry, inside its (writable) deploy
 # dir. It used to land in $HOME/.cache, where it became a permanent lie: PP's cache
 # recorded "va has 0 features" back when the service could not open the GPU, and

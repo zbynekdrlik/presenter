@@ -110,7 +110,7 @@ any removed/orphaned pipeline OUTSIDE the lock).
 
 ## Testing the seam without libndi
 
-`NdiManager::try_new()` needs the NDI SDK → `None` on CI, so you cannot construct a manager
+`NdiManager::try_new()` needs an NDI library → an error on CI, so you cannot construct a manager
 in a CI test. Test the PURE seam instead: `wait_for_streaming` with a `watch::channel(PipelineState)`,
 and `finalize_reservation` / `check_active_entry` / `retain_only_active` against a bare
 `HashMap<String, ActiveSource>` built from `NdiPipeline::stopped_for_test()`

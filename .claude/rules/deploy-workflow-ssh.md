@@ -8,6 +8,7 @@ paths:
   - ".github/workflows/import-data.yml"
   - "scripts/ci/check_deploy_workflows.py"
   - "scripts/deploy/ensure_cloudflared.sh"
+  - "scripts/deploy/nstack.sh"
   - ".github/workflows/deploy-watch.yml"
   - "scripts/ci/deploy_watch.py"
 ---
