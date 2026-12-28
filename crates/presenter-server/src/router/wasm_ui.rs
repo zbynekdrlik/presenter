@@ -113,15 +113,15 @@ pub(super) async fn wasm_ui_asset(Path(path): Path<String>, headers: HeaderMap) 
     response
 }
 
-/// `immutable` for a fingerprinted file (`name-<16 hex>.ext`), else
+/// `immutable` for a fingerprinted file (`name-<up to 16 hex>.ext`), else
 /// `no-cache` for a script (a copied file like the guest's AudioWorklet); fonts
 /// and other copied media keep the long cache (they never change in place).
 fn asset_cache_control(path: &str) -> &'static str {
     let name = path.rsplit('/').next().unwrap_or(path);
     let stem = name.split('.').next().unwrap_or(name);
-    let hashed = stem
-        .rsplit_once('-')
-        .is_some_and(|(_, hash)| hash.len() == 16 && hash.chars().all(|c| c.is_ascii_hexdigit()));
+    let hashed = stem.rsplit_once('-').is_some_and(|(_, hash)| {
+        (8..=16).contains(&hash.len()) && hash.chars().all(|c| c.is_ascii_hexdigit())
+    });
     if hashed || !name.ends_with(".js") {
         "public, max-age=31536000, immutable"
     } else {
