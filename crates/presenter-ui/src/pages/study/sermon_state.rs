@@ -21,7 +21,7 @@ use super::{end_undo_toast, sermon_error, Study, Undo};
 use crate::api::call::{call, call_within, send};
 use crate::api::ApiError;
 use crate::state::saves::page::look_after;
-use crate::state::saves::run::{self, go_all, Kept, SavesOf};
+use crate::state::saves::run::{self, Kept, SavesOf};
 use crate::state::saves::{End, Sending, Step};
 use crate::state::sermon_edit::{SaveState, SermonDraft, TextChange};
 use crate::state::study::StudyRoute;
@@ -228,7 +228,7 @@ pub(super) fn install(s: Study) {
 
 /// The server is back.
 pub(super) fn send_again(s: Study) {
-    go_all(Texts(s), "the server is back");
+    run::again(Texts(s), "the server is back");
 }
 
 impl Editor {
@@ -266,6 +266,12 @@ impl Editor {
     fn stored_and_text(self) -> (String, String) {
         self.draft
             .with_untracked(|draft| (draft.stored().to_string(), draft.text().to_string()))
+    }
+
+    /// The text the server is known to have.
+    fn on_server(self) -> Option<String> {
+        self.draft
+            .with_untracked(|draft| draft.on_server().map(str::to_owned))
     }
 
     /// The word next to the text. After a failure it stays until the text is
@@ -307,11 +313,8 @@ impl Editor {
             .try_update(|draft| draft.follow(&detail.text))
             .unwrap_or(false);
         self.detail.set(Some(detail));
-        let (stored, text) = self.stored_and_text();
-        if self
-            .draft
-            .with_untracked(|draft| draft.on_server().is_some())
-        {
+        if let Some(stored) = self.on_server() {
+            let (_, text) = self.stored_and_text();
             run::read(Texts(self.s), self.id, stored, text);
         }
         self.show_state();
@@ -327,8 +330,7 @@ impl Editor {
             return;
         }
         self.draft.update(|draft| draft.write(text.clone()));
-        let (stored, _) = self.stored_and_text();
-        run::typed(Texts(self.s), self.id, text, stored);
+        run::typed(Texts(self.s), self.id, text, self.on_server());
     }
 
     /// One change of the text with a Späť.
@@ -353,8 +355,8 @@ impl Editor {
 /// Out now, whatever it waits for.
 pub(super) fn save_now(e: Editor) {
     if e.is_unsaved() {
-        let (stored, text) = e.stored_and_text();
-        run::commit(Texts(e.s), e.id, text, stored);
+        let (_, text) = e.stored_and_text();
+        run::commit(Texts(e.s), e.id, text, e.on_server());
     }
 }
 

@@ -4,26 +4,25 @@
 use leptos::ev;
 use leptos::prelude::*;
 
-use super::run::{go_all, leave, Kept};
+use super::run::{again, leave, Kept};
 use super::Saves;
 use crate::utils::window::document;
 
-/// Look after the texts of `s` until the owner goes. `hand_over` commits what
-/// stands in a field and was not finished yet; the page may never run again
-/// after it. While the server is not known to have everything, the browser asks
-/// before it closes the page.
+/// Look after the texts of `s` until the owner goes. `hand_over` hands over
+/// what stands in a field nobody left (`run::hand_over`). While the server is
+/// not known to have everything, the browser asks before it closes the page.
 pub fn look_after<S: Kept>(s: S, hand_over: impl Fn() + Copy + 'static) {
     let gone = move || {
         hand_over();
         leave(s);
     };
-    let online = window_event_listener(ev::online, move |_| go_all(s, "the network is back"));
+    let online = window_event_listener(ev::online, move |_| again(s, "the network is back"));
     let closed = window_event_listener(ev::pagehide, move |_| gone());
     let turned = window_event_listener_untyped("visibilitychange", move |_| {
         if document().hidden() {
             gone();
         } else {
-            go_all(s, "the page is seen again");
+            again(s, "the page is seen again");
         }
     });
     let asked = window_event_listener(ev::beforeunload, move |event| {

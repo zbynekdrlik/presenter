@@ -33,6 +33,7 @@ pub mod server_clock;
 pub mod session;
 pub mod show_slide;
 pub mod slide_columns;
+pub mod slide_fields;
 pub mod slide_saves;
 pub mod song_load;
 pub mod stage;

@@ -1,19 +1,23 @@
 //! Carrying out what the controller of texts ([`Saves`]) asks for: a save that
-//! outlives the page, a timer, a line in the log.
+//! outlives the page, a timer, a look at the server, a line in the log.
 
 use std::fmt::Display;
-use std::future::Future;
+use std::future::{Future, Ready};
 use std::hash::Hash;
 
 use gloo_timers::callback::Timeout;
+use leptos::logging::log;
 use leptos::prelude::*;
 
-use super::{Commit, SaveOutcome, Saves, Sending, Step};
+use super::{Commit, End, SaveOutcome, Saves, Sending, Step, There};
 use crate::api::ApiError;
 
 /// The pause in the typing after which a text goes out: a shorter one would
 /// write after every word.
 const TYPING_PAUSE_MS: u32 = 800;
+
+/// A look ([`Kept::look`]) that hangs would hold back the next try.
+pub const LOOK_WITHIN_MS: u32 = 15_000;
 
 /// The controller of one [`Kept`], where the page holds it.
 pub type SavesOf<S> = StoredValue<Saves<<S as Kept>::Key, <S as Kept>::Text>>;
@@ -40,6 +44,18 @@ pub trait Kept: Copy + 'static {
         text: Self::Text,
     ) -> impl Future<Output = Result<Self::Answer, ApiError>> + 'static;
 
+    /// What the server has now; `Ok(None)` = the thing is gone. `None` for a
+    /// kind whose save names the revision it was written on: there the server
+    /// says itself that somebody else was first.
+    fn look(self, _key: Self::Key) -> Option<impl Future<Output = Looked<Self::Text>> + 'static> {
+        None::<Ready<Looked<Self::Text>>>
+    }
+
+    /// A field of the page still holds the text of `key`.
+    fn is_held(self, _key: Self::Key) -> bool {
+        true
+    }
+
     /// The server took `sent`.
     fn taken(
         self,
@@ -54,53 +70,64 @@ pub trait Kept: Copy + 'static {
     }
 
     /// Something about the saves of `key` changed; `step` is what comes next.
-    /// `error` is why the save that was just answered was not taken.
+    /// `error` is why the save that was just answered was not taken, or why
+    /// the page could not look.
     fn changed(self, key: Self::Key, step: &Step<Self::Text>, error: Option<&ApiError>);
 }
 
+/// What a look at the server found.
+pub type Looked<V> = Result<Option<V>, ApiError>;
+
 /// Somebody is typing `text`; it goes out in the next pause. `saved` is what
-/// the page last had from the server.
-pub fn typed<S: Kept>(s: S, key: S::Key, text: S::Text, saved: S::Text) {
+/// the server is known to have.
+pub fn typed<S: Kept>(s: S, key: S::Key, text: S::Text, saved: Option<S::Text>) {
     act(s, key, |saves| {
         saves.typed(key, text, saved, TYPING_PAUSE_MS)
     });
 }
 
-/// Somebody finished `text`. `saved` is what the page last had from the server.
-pub fn commit<S: Kept>(s: S, key: S::Key, text: S::Text, saved: S::Text) {
+/// Somebody finished `text`. `saved` is what the server is known to have.
+pub fn commit<S: Kept>(s: S, key: S::Key, text: S::Text, saved: Option<S::Text>) {
     act(s, key, |saves| {
-        let (commit, step) = saves.commit(key, text, saved, false);
-        if commit == Commit::Waits {
-            leptos::logging::log!("{} {key}: waits for the save on its way", S::WHAT);
+        let (commit, step) = saves.commit(key, text, saved);
+        match commit {
+            Commit::Sent => {}
+            Commit::Waits => log!("{} {key}: waits for the save on its way", S::WHAT),
+            Commit::OnItsWay => log!("{} {key}: this text is on its way", S::WHAT),
+            Commit::Unchanged => log!("{} {key}: nothing to save", S::WHAT),
         }
         step
     });
 }
 
-/// Send the text of `key` now if it only waits for a pause or another try.
+/// `text` stands in a field nobody left, and the page is being hidden or
+/// closed (`page::look_after`).
+pub fn hand_over<S: Kept>(s: S, key: S::Key, text: S::Text, saved: Option<S::Text>) {
+    let hand_over = |saves: &mut Saves<S::Key, S::Text>| saves.hand_over(key, text, saved);
+    let _ = s.saves().try_update_value(hand_over);
+}
+
+/// Somebody asks for it: the text of `key` goes now if it only waits.
 pub fn go<S: Kept>(s: S, key: S::Key) {
     act(s, key, |saves| saves.go(key));
 }
 
 /// The network, the page or the server is back: everything that waits goes.
-pub fn go_all<S: Kept>(s: S, why: &str) {
+pub fn again<S: Kept>(s: S, why: &str) {
     let waiting = s.saves().try_with_value(Saves::waiting);
     for key in waiting.unwrap_or_default() {
-        leptos::logging::log!("{} {key}: goes now ({why})", S::WHAT);
-        go(s, key);
+        log!("{} {key}: goes again ({why})", S::WHAT);
+        act(s, key, |saves| saves.again(key));
     }
 }
 
 /// The page is being hidden or closed: every text goes, now.
 pub(super) fn leave<S: Kept>(s: S) {
-    go_all(s, "the page is hidden or closed");
-    if !S::MAY_GO_BESIDE {
-        return;
-    }
-    let beside = s
+    let steps = s
         .saves()
-        .try_update_value(|saves| saves.send_beside(|_| true));
-    for (key, step) in beside.unwrap_or_default() {
+        .try_update_value(|saves| saves.leave(S::MAY_GO_BESIDE));
+    for (key, step) in steps.unwrap_or_default() {
+        log!("{} {key}: the page is hidden or closed", S::WHAT);
         run(s, key, step, None);
     }
 }
@@ -130,18 +157,57 @@ fn act<S: Kept>(
 }
 
 fn run<S: Kept>(s: S, key: S::Key, step: Step<S::Text>, error: Option<&ApiError>) {
+    let is_busy = s.saves().try_with_value(|saves| saves.is_busy(key));
+    if step == Step::default() && is_busy != Some(true) {
+        // Nothing was here, and nothing is.
+        return;
+    }
     if let Some(sending) = step.send.clone() {
+        log!("{} {key}: sent", S::WHAT);
         let sent = s.send(key, sending.text.clone());
         leptos::task::spawn_local(async move {
             let answer = sent.await;
             answered(s, key, sending, answer);
         });
     }
-    if let Some((pause, wait_ms)) = step.wake_in {
-        let wake = move || act(s, key, |saves| saves.woken(key, pause));
+    if let Some((number, wait_ms)) = step.wake_in {
+        if step.waits_after_failure {
+            log!("{} {key}: tries again in {wait_ms} ms", S::WHAT);
+        }
+        let wake = move || act(s, key, |saves| saves.woken(key, number));
         Timeout::new(wait_ms, wake).forget();
     }
+    if step.is_overtaken {
+        log!(
+            "{} {key}: somebody else wrote it meanwhile; waits for who writes it here",
+            S::WHAT
+        );
+    }
     s.changed(key, &step, error);
+    if let Some(number) = step.look {
+        look(s, key, number);
+    }
+}
+
+fn look<S: Kept>(s: S, key: S::Key, number: u64) {
+    let Some(look) = s.look(key) else {
+        go(s, key);
+        return;
+    };
+    log!("{} {key}: looks what the server has", S::WHAT);
+    leptos::task::spawn_local(async move {
+        let answer = look.await;
+        let error = answer.as_ref().err();
+        if let Some(error) = error {
+            log!("{} {key}: could not look: {error}", S::WHAT);
+        }
+        let there = There::of(answer.as_ref().map(Option::clone));
+        let held = s.is_held(key);
+        let looked = |saves: &mut Saves<S::Key, S::Text>| saves.looked(key, number, there, held);
+        if let Some(step) = s.saves().try_update_value(looked) {
+            run(s, key, step, error);
+        }
+    });
 }
 
 fn answered<S: Kept>(
@@ -154,13 +220,21 @@ fn answered<S: Kept>(
         Ok(answer) => (s.taken(key, sent, answer), None),
         Err(error) => {
             let outcome = SaveOutcome::of_error(&error);
-            leptos::logging::log!("{} {key}: not stored ({outcome:?}): {error}", S::WHAT);
+            log!("{} {key}: not stored ({outcome:?}): {error}", S::WHAT);
+            let held = s.is_held(key);
             let finish =
-                |saves: &mut Saves<S::Key, S::Text>| saves.finish(key, sent.token, outcome, true);
+                |saves: &mut Saves<S::Key, S::Text>| saves.finish(key, sent.token, outcome, held);
             (s.saves().try_update_value(finish).flatten(), Some(error))
         }
     };
-    if let Some(step) = step {
-        run(s, key, step, error.as_ref());
+    let Some(step) = step else {
+        log!("{} {key}: an answer of a forgotten save", S::WHAT);
+        return;
+    };
+    if matches!(step.end, Some(End::Stored(_))) {
+        log!("{} {key}: stored; nothing left to send", S::WHAT);
+    } else if error.is_none() && step.on_its_way && step.send.is_none() {
+        log!("{} {key}: stored; a save is still on its way", S::WHAT);
     }
+    run(s, key, step, error.as_ref());
 }

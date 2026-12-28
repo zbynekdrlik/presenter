@@ -6,7 +6,7 @@ const PAUSE: u32 = 800;
 
 /// A text that is on its way, and the number of its save.
 fn sent(saves: &mut Texts, text: &'static str) -> u64 {
-    let (commit, step) = saves.commit(SLIDE, text, "stored", false);
+    let (commit, step) = saves.commit(SLIDE, text, Some("stored"));
     assert_eq!(commit, Commit::Sent, "{text}");
     token(&step, text)
 }
@@ -22,6 +22,34 @@ fn answer(saves: &mut Texts, token: u64, outcome: SaveOutcome) -> Step<&'static 
     step.expect("the save is known")
 }
 
+/// A text whose save failed, and the number of the timer of its next try.
+fn failed(text: &'static str) -> (Texts, u64) {
+    let mut saves = Texts::default();
+    let save = sent(&mut saves, text);
+    let step = answer(&mut saves, save, SaveOutcome::Failed);
+    (saves, step.wake_in.expect("it is tried again").0)
+}
+
+/// The number of the look a step asks for.
+fn look(step: &Step<&'static str>) -> u64 {
+    assert_eq!(step.send, None, "it looks first");
+    step.look.expect("a look starts")
+}
+
+/// The timer `pause` ran out and the page found `there`.
+fn found(saves: &mut Texts, pause: u64, there: There<&'static str>) -> Step<&'static str> {
+    let number = look(&saves.woken(SLIDE, pause));
+    saves.looked(SLIDE, number, there, true)
+}
+
+/// "mine" waits, and somebody else wrote "theirs".
+fn overtaken() -> Texts {
+    let (mut saves, pause) = failed("mine");
+    let step = found(&mut saves, pause, There::Has("theirs"));
+    assert!(step.is_overtaken && step.send.is_none());
+    saves
+}
+
 #[test]
 fn a_finished_text_goes_out_and_nothing_is_left_of_it() {
     let mut saves = Texts::default();
@@ -35,7 +63,7 @@ fn a_finished_text_goes_out_and_nothing_is_left_of_it() {
 #[test]
 fn a_text_the_server_has_is_not_sent() {
     let mut saves = Texts::default();
-    let (commit, step) = saves.commit(SLIDE, "stored", "stored", false);
+    let (commit, step) = saves.commit(SLIDE, "stored", Some("stored"));
     assert_eq!(commit, Commit::Unchanged);
     assert_eq!(step.send, None);
     assert!(saves.is_empty());
@@ -44,8 +72,14 @@ fn a_text_the_server_has_is_not_sent() {
 #[test]
 fn a_text_being_typed_goes_out_in_the_pause() {
     let mut saves = Texts::default();
-    let first = saves.typed(SLIDE, "n", "stored", PAUSE).wake_in.unwrap();
-    let second = saves.typed(SLIDE, "new", "stored", PAUSE).wake_in.unwrap();
+    let first = saves
+        .typed(SLIDE, "n", Some("stored"), PAUSE)
+        .wake_in
+        .unwrap();
+    let second = saves
+        .typed(SLIDE, "new", Some("stored"), PAUSE)
+        .wake_in
+        .unwrap();
     assert_eq!(second.1, PAUSE);
     assert_eq!(saves.woken(SLIDE, first.0), Step::default(), "typed on");
     let step = saves.woken(SLIDE, second.0);
@@ -55,7 +89,10 @@ fn a_text_being_typed_goes_out_in_the_pause() {
 #[test]
 fn a_finished_text_does_not_wait_for_the_pause() {
     let mut saves = Texts::default();
-    let pause = saves.typed(SLIDE, "new", "stored", PAUSE).wake_in.unwrap();
+    let pause = saves
+        .typed(SLIDE, "new", Some("stored"), PAUSE)
+        .wake_in
+        .unwrap();
     sent(&mut saves, "new");
     assert_eq!(saves.woken(SLIDE, pause.0), Step::default());
 }
@@ -64,7 +101,7 @@ fn a_finished_text_does_not_wait_for_the_pause() {
 fn what_is_typed_during_a_save_waits_for_its_own_pause() {
     let mut saves = Texts::default();
     let save = sent(&mut saves, "new");
-    let pause = saves.typed(SLIDE, "newer", "stored", PAUSE).wake_in;
+    let pause = saves.typed(SLIDE, "newer", Some("stored"), PAUSE).wake_in;
     let step = answer(&mut saves, save, SaveOutcome::Saved);
     assert_eq!(step, Step::default(), "still being typed");
     let step = saves.woken(SLIDE, pause.unwrap().0);
@@ -75,7 +112,7 @@ fn what_is_typed_during_a_save_waits_for_its_own_pause() {
 fn a_pause_that_ends_during_a_save_sends_after_it() {
     let mut saves = Texts::default();
     let save = sent(&mut saves, "new");
-    let pause = saves.typed(SLIDE, "newer", "stored", PAUSE).wake_in;
+    let pause = saves.typed(SLIDE, "newer", Some("stored"), PAUSE).wake_in;
     assert_eq!(saves.woken(SLIDE, pause.unwrap().0), Step::default());
     let step = answer(&mut saves, save, SaveOutcome::Saved);
     token(&step, "newer");
@@ -87,7 +124,7 @@ fn of_what_waits_behind_a_save_only_the_newest_goes() {
     let mut saves = Texts::default();
     let save = sent(&mut saves, "one");
     for text in ["two", "three"] {
-        let (commit, step) = saves.commit(SLIDE, text, "stored", false);
+        let (commit, step) = saves.commit(SLIDE, text, Some("stored"));
         assert_eq!((commit, step.send), (Commit::Waits, None));
     }
     let step = answer(&mut saves, save, SaveOutcome::Saved);
@@ -98,17 +135,26 @@ fn of_what_waits_behind_a_save_only_the_newest_goes() {
 fn the_text_on_its_way_is_not_sent_twice() {
     let mut saves = Texts::default();
     sent(&mut saves, "new");
-    let (commit, step) = saves.commit(SLIDE, "new", "stored", true);
+    let (commit, step) = saves.commit(SLIDE, "new", Some("stored"));
     assert_eq!((commit, step), (Commit::OnItsWay, Step::default()));
+}
+
+/// The saves the page starts as it is being closed.
+fn left(saves: &mut Texts) -> Vec<&'static str> {
+    let steps = saves.leave(true);
+    let texts = steps.into_iter().map(|(_, step)| step.send.unwrap().text);
+    texts.collect()
 }
 
 #[test]
 fn a_page_being_closed_sends_beside_the_save_on_its_way() {
     let mut saves = Texts::default();
     let older = sent(&mut saves, "one");
-    let (commit, step) = saves.commit(SLIDE, "two", "stored", true);
-    assert_eq!(commit, Commit::SentBeside);
-    let newer = token(&step, "two");
+    saves.hand_over(SLIDE, "two", Some("stored"));
+    let steps = saves.leave(true);
+    let newer = token(&steps[0].1, "two");
+    assert_eq!(steps.len(), 1);
+    assert!(left(&mut saves).is_empty(), "it is on its way");
     answer(&mut saves, newer, SaveOutcome::Saved);
     // The older one was taken last: the server has it.
     let step = answer(&mut saves, older, SaveOutcome::Saved);
@@ -116,15 +162,23 @@ fn a_page_being_closed_sends_beside_the_save_on_its_way() {
 }
 
 #[test]
-fn what_waits_behind_a_save_goes_beside_it_when_the_page_is_closed() {
+fn a_kind_whose_saves_name_a_revision_sends_nothing_beside() {
     let mut saves = Texts::default();
     sent(&mut saves, "one");
-    saves.commit(SLIDE, "two", "stored", false);
-    assert!(saves.send_beside(|_| false).is_empty());
-    let steps = saves.send_beside(|_| true);
-    assert_eq!(steps.len(), 1);
-    token(&steps[0].1, "two");
-    assert!(saves.send_beside(|_| true).is_empty(), "it is on its way");
+    saves.commit(SLIDE, "two", Some("stored"));
+    assert!(saves.leave(false).is_empty());
+    assert_eq!(left(&mut saves), ["two"]);
+}
+
+#[test]
+fn a_page_being_closed_sends_what_waits() {
+    let mut saves = Texts::default();
+    saves.typed(SLIDE, "new", Some("stored"), PAUSE);
+    assert_eq!(left(&mut saves), ["new"]);
+    // With no look: it may never come back.
+    let (mut saves, _) = failed("new");
+    saves.hand_over(SLIDE, "new", Some("stored"));
+    assert_eq!(left(&mut saves), ["new"]);
 }
 
 #[test]
@@ -137,7 +191,8 @@ fn a_failed_save_is_tried_again_three_times_by_itself() {
         assert_eq!(saves.failures(SLIDE), number);
         let (pause, wait_ms) = step.wake_in.expect("it is tried again");
         assert_eq!(wait_ms, wait);
-        save = token(&saves.woken(SLIDE, pause), "new");
+        let step = found(&mut saves, pause, There::Has("stored"));
+        save = token(&step, "new");
     }
     let step = answer(&mut saves, save, SaveOutcome::Failed);
     assert!(step.waits_after_failure && step.wake_in.is_none());
@@ -156,20 +211,126 @@ fn a_page_with_no_line_to_the_server_keeps_trying() {
         let step = answer(&mut saves, save, SaveOutcome::Failed);
         let (pause, wait_ms) = step.wake_in.unwrap();
         pauses.push(wait_ms);
-        save = token(&saves.woken(SLIDE, pause), "new");
+        let step = found(&mut saves, pause, There::Has("stored"));
+        save = token(&step, "new");
     }
     assert_eq!(pauses, [2_000, 5_000, 15_000, 30_000, 30_000]);
 }
 
 #[test]
 fn a_timer_of_an_older_failure_does_nothing() {
-    let mut saves = Texts::default();
-    let save = sent(&mut saves, "new");
-    let pause = answer(&mut saves, save, SaveOutcome::Failed)
-        .wake_in
-        .unwrap();
+    let (mut saves, pause) = failed("new");
     token(&saves.go(SLIDE), "new");
-    assert_eq!(saves.woken(SLIDE, pause.0), Step::default());
+    assert_eq!(saves.woken(SLIDE, pause), Step::default());
+}
+
+#[test]
+fn a_try_by_itself_does_not_write_over_somebody_elses_text() {
+    let mut saves = overtaken();
+    // Neither a sign, nor its timer, nor the page being closed sends it.
+    assert_eq!(saves.again(SLIDE), Step::default());
+    assert!(saves.waiting().is_empty() && saves.leave(true).is_empty());
+    saves.hand_over(SLIDE, "mine", Some("mine"));
+    assert!(saves.leave(true).is_empty(), "nobody wrote since");
+    assert_eq!(saves.newest(SLIDE), Some(&"mine"), "it is kept");
+}
+
+#[test]
+fn whoever_finishes_the_text_again_writes_over_the_other_one() {
+    let (commit, step) = overtaken().commit(SLIDE, "mine", Some("mine"));
+    assert_eq!(commit, Commit::Sent);
+    token(&step, "mine");
+    token(&overtaken().go(SLIDE), "mine");
+    let mut saves = overtaken();
+    let pause = saves.typed(SLIDE, "mine and more", None, PAUSE).wake_in;
+    token(&saves.woken(SLIDE, pause.unwrap().0), "mine and more");
+    // The other one is what somebody wants now: nothing is left to send.
+    let (commit, step) = overtaken().commit(SLIDE, "theirs", None);
+    assert_eq!(commit, Commit::Unchanged);
+    assert_eq!(step.end, Some(End::Stored("theirs")));
+}
+
+#[test]
+fn a_text_overtaken_once_goes_by_itself_after_the_next_failure() {
+    let mut saves = overtaken();
+    let save = token(&saves.go(SLIDE), "mine");
+    let step = answer(&mut saves, save, SaveOutcome::Failed);
+    let step = found(&mut saves, step.wake_in.unwrap().0, There::Has("theirs"));
+    assert!(!step.is_overtaken, "it was decided once");
+    token(&step, "mine");
+}
+
+#[test]
+fn a_look_that_finds_a_text_sent_from_here_sends_the_newest() {
+    let mut saves = Texts::default();
+    let save = sent(&mut saves, "one");
+    saves.commit(SLIDE, "two", None);
+    // "one" was taken although its answer was lost.
+    let step = answer(&mut saves, save, SaveOutcome::Failed);
+    let save = token(&step, "two");
+    let step = answer(&mut saves, save, SaveOutcome::Failed);
+    let step = found(&mut saves, step.wake_in.unwrap().0, There::Has("one"));
+    assert!(!step.is_overtaken, "\"one\" was written here");
+    token(&step, "two");
+}
+
+#[test]
+fn a_look_that_finds_the_newest_text_ends_the_save() {
+    let (mut saves, pause) = failed("new");
+    let step = found(&mut saves, pause, There::Has("new"));
+    assert_eq!(
+        step.end,
+        Some(End::Stored("new")),
+        "only the answer was lost"
+    );
+    assert!(saves.is_empty());
+}
+
+#[test]
+fn a_look_that_finds_the_thing_gone_ends_the_save() {
+    let (mut saves, pause) = failed("new");
+    let step = found(&mut saves, pause, There::Gone);
+    assert_eq!(step.end, Some(End::Gone));
+    let (mut saves, pause) = failed("new");
+    let not_there = ApiError::Status(404, String::new());
+    let step = found(&mut saves, pause, There::of(Err(&not_there)));
+    assert_eq!(step.end, Some(End::Gone));
+}
+
+#[test]
+fn a_look_with_no_answer_is_one_more_failure() {
+    let (mut saves, pause) = failed("new");
+    let step = found(&mut saves, pause, There::Unknown);
+    assert!(step.waits_after_failure);
+    let (pause, wait_ms) = step.wake_in.unwrap();
+    assert_eq!((saves.failures(SLIDE), wait_ms), (2, 5_000));
+    let number = look(&saves.woken(SLIDE, pause));
+    let step = saves.looked(SLIDE, number, There::Unknown, false);
+    assert_eq!(step.end, Some(End::Lost), "no field has the text");
+}
+
+#[test]
+fn a_look_somebody_did_not_wait_for_changes_nothing() {
+    let (mut saves, pause) = failed("mine");
+    let number = look(&saves.woken(SLIDE, pause));
+    let pause = saves.typed(SLIDE, "newer", None, PAUSE).wake_in.unwrap();
+    let step = saves.looked(SLIDE, number, There::Has("theirs"), true);
+    assert_eq!(step, Step::default());
+    token(&saves.woken(SLIDE, pause.0), "newer");
+}
+
+#[test]
+fn what_never_failed_or_was_typed_since_goes_with_no_look() {
+    let mut saves = Texts::default();
+    saves.typed(SLIDE, "new", Some("stored"), PAUSE);
+    let step = saves.again(SLIDE);
+    assert_eq!(step.look, None, "nothing failed");
+    token(&step, "new");
+    let (mut saves, _) = failed("new");
+    saves.typed(SLIDE, "newer", None, PAUSE);
+    let step = saves.again(SLIDE);
+    assert_eq!(step.look, None, "somebody is writing it here");
+    token(&step, "newer");
 }
 
 #[test]
@@ -189,7 +350,7 @@ fn a_text_typed_back_goes_again_after_a_lost_answer() {
 fn a_failure_of_an_older_text_does_not_hold_up_the_newest() {
     let mut saves = Texts::default();
     let save = sent(&mut saves, "one");
-    saves.commit(SLIDE, "two", "stored", false);
+    saves.commit(SLIDE, "two", Some("stored"));
     let step = answer(&mut saves, save, SaveOutcome::Failed);
     token(&step, "two");
     assert!(!step.waits_after_failure && step.on_its_way);
@@ -204,7 +365,7 @@ fn a_refused_text_is_given_up_and_a_newer_one_goes() {
     assert!(saves.is_empty());
 
     let save = sent(&mut saves, "too long");
-    saves.commit(SLIDE, "short", "stored", false);
+    saves.commit(SLIDE, "short", Some("stored"));
     let step = answer(&mut saves, save, SaveOutcome::Refused);
     token(&step, "short");
 }
@@ -213,7 +374,7 @@ fn a_refused_text_is_given_up_and_a_newer_one_goes() {
 fn a_thing_that_is_gone_leaves_nothing_behind() {
     let mut saves = Texts::default();
     let save = sent(&mut saves, "one");
-    saves.commit(SLIDE, "two", "stored", false);
+    saves.commit(SLIDE, "two", Some("stored"));
     let step = answer(&mut saves, save, SaveOutcome::Gone);
     assert_eq!(step.end, Some(End::Gone));
     assert!(saves.is_empty());
@@ -242,7 +403,7 @@ fn an_answer_of_a_forgotten_save_is_nobodys() {
 fn a_text_waits_for_another_write_of_the_same_thing() {
     let mut saves = Texts::default();
     saves.hold(SLIDE);
-    let (commit, step) = saves.commit(SLIDE, "new", "stored", false);
+    let (commit, step) = saves.commit(SLIDE, "new", Some("stored"));
     assert_eq!((commit, step.send), (Commit::Waits, None));
     assert_eq!(saves.go(SLIDE).send, None);
     let step = saves.free(SLIDE);
@@ -253,7 +414,10 @@ fn a_text_waits_for_another_write_of_the_same_thing() {
 fn a_text_still_being_typed_does_not_go_when_the_other_write_ends() {
     let mut saves = Texts::default();
     saves.hold(SLIDE);
-    let pause = saves.typed(SLIDE, "new", "stored", PAUSE).wake_in.unwrap();
+    let pause = saves
+        .typed(SLIDE, "new", Some("stored"), PAUSE)
+        .wake_in
+        .unwrap();
     assert_eq!(saves.free(SLIDE), Step::default());
     token(&saves.woken(SLIDE, pause.0), "new");
 }
@@ -290,7 +454,10 @@ fn a_reading_shows_that_the_server_answers_again() {
     token(&saves.read(SLIDE, "theirs", "both"), "both");
     // Nothing failed: what is being typed waits for its pause.
     let mut saves = Texts::default();
-    let pause = saves.typed(SLIDE, "mine", "stored", PAUSE).wake_in.unwrap();
+    let pause = saves
+        .typed(SLIDE, "mine", Some("stored"), PAUSE)
+        .wake_in
+        .unwrap();
     assert_eq!(saves.read(SLIDE, "theirs", "both"), Step::default());
     token(&saves.woken(SLIDE, pause.0), "both");
 }
@@ -308,7 +475,7 @@ fn a_failure_of_a_text_the_server_was_seen_to_have_is_no_failure() {
 fn what_waits_longest_goes_first() {
     let mut saves = Texts::default();
     for key in [3, 1, 2] {
-        saves.typed(key, "new", "stored", PAUSE);
+        saves.typed(key, "new", Some("stored"), PAUSE);
     }
     saves.go(1);
     assert_eq!(saves.waiting(), [3, 2]);
@@ -326,4 +493,12 @@ fn an_error_says_whether_the_text_may_go_again() {
     );
     let unreadable = ApiError::NotFound(String::new());
     assert_eq!(SaveOutcome::of_error(&unreadable), Gone);
+}
+
+#[test]
+fn a_text_nobody_knows_the_stored_one_of_always_goes() {
+    let mut saves = Texts::default();
+    let (commit, step) = saves.commit(SLIDE, "stored", None);
+    assert_eq!(commit, Commit::Sent);
+    token(&step, "stored");
 }

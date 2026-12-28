@@ -17,7 +17,7 @@
 use std::cell::Cell;
 
 use wasm_bindgen::JsCast;
-use web_sys::{Element, HtmlElement, HtmlInputElement, Node, VisibilityState};
+use web_sys::{Element, HtmlElement, HtmlInputElement, Node};
 
 use crate::utils::window::{document, focus_is_free};
 
@@ -143,12 +143,6 @@ pub fn field_blur(moving: bool, field: &Element) -> Blur {
         still_active,
         document().has_focus().unwrap_or(false),
     )
-}
-
-/// The page is hidden (another tab or app, a locked phone), where a phone
-/// browser may kill it at any moment.
-pub fn page_hidden() -> bool {
-    document().visibility_state() == VisibilityState::Hidden
 }
 
 #[cfg(test)]

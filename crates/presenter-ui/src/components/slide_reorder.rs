@@ -7,11 +7,12 @@ use presenter_core::SlideId;
 use wasm_bindgen::JsCast;
 
 use super::presentation_list_drag::drag_song;
+use super::slide_changes::change_slides;
 use super::slide_list_utils::reorder_slide_ids;
-use super::slide_save::{change_slides, save_what_is_typed};
 use crate::api::call::call;
 use crate::state::operator::{OperatorState, SaveStatus};
-use crate::state::slide_saves::SaveNote;
+use crate::state::slide_fields::save_what_is_typed;
+use crate::state::slide_saves::{SaveNote, SlideAt, SlideSaves};
 use crate::state::AppContext;
 
 /// The name of the open song. On a phone it stays above the slides as they
@@ -50,7 +51,8 @@ pub(super) fn render_song_bubble(ctx: AppContext, op: OperatorState, phone: bool
 }
 
 /// The dragged slide takes the place of the one it is dropped on. The note on
-/// the dragged slide says whether it was saved (#552).
+/// the dragged slide says whether it was saved (#552); a text of the slide that
+/// is not stored yet has the note after the move.
 pub(super) fn handle_slide_drop(ev: web_sys::DragEvent, ctx: AppContext, op: OperatorState) {
     ev.prevent_default();
     let dragged = op.dragging_slide_id.get_untracked();
@@ -71,9 +73,19 @@ pub(super) fn handle_slide_drop(ev: web_sys::DragEvent, ctx: AppContext, op: Ope
     let note = SaveNote::new(op, dragged, SaveStatus::Saving);
     let change = call(OrderSlides, song, SlideOrder { slide_ids });
     leptos::task::spawn_local(async move {
-        match change_slides(ctx, op, song, change).await {
-            Ok(()) => note.saved().await,
-            Err(_) => note.failed(),
+        if change_slides(ctx, op, song, change).await.is_err() {
+            note.failed();
+            return;
+        }
+        let at = SlideAt {
+            song,
+            slide: dragged,
+        };
+        match (SlideSaves { ctx, op }).text_status(at) {
+            Some(status) => {
+                SaveNote::new(op, dragged, status);
+            }
+            None => note.saved().await,
         }
     });
 }

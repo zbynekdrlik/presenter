@@ -18,13 +18,19 @@
 //!   comes last, the newest text goes once more.
 //! - **A failed save** keeps the text. It goes again after 2, 5 and 15 s, and
 //!   when the network, the page or the server is back, or somebody writes. A
-//!   timer belongs to one pause and does nothing once something else happened.
+//!   timer belongs to one wait and does nothing once something else happened.
 //!   A page with no line to the server hears nothing of its return, so there
 //!   the tries go on ([`Saves::trying_every`]). When no field holds the text
 //!   any more, the save gives up.
 //! - **A failed save may have been taken all the same** (a lost answer), so what
 //!   the server has is not known after it, and the newest text goes again even
 //!   when it was typed back to what the server had before.
+//! - **A text that goes again by itself** may be minutes old, and somebody else
+//!   may have written the thing meanwhile. So the page looks at it first
+//!   ([`Step::look`]) and sends only over a text of its own. A thing somebody
+//!   else wrote stays as it is, until the one who writes here finishes the text
+//!   again. What a person asks for, and what goes as the page is closed, goes
+//!   with no look.
 
 pub mod page;
 pub mod run;
@@ -88,13 +94,32 @@ pub struct Sending<V> {
     pub text: V,
 }
 
+/// What the page found when it looked at a thing on the server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum There<V> {
+    Has(V),
+    /// The thing was deleted elsewhere.
+    Gone,
+    /// The server did not answer.
+    Unknown,
+}
+
+impl<V> There<V> {
+    pub fn of(answer: Result<Option<V>, &ApiError>) -> Self {
+        match answer {
+            Ok(Some(text)) => Self::Has(text),
+            Ok(None) => Self::Gone,
+            Err(error) if SaveOutcome::of_error(error) == SaveOutcome::Gone => Self::Gone,
+            Err(_) => Self::Unknown,
+        }
+    }
+}
+
 /// What a commit did, for the log.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Commit {
     /// Its save starts now.
     Sent,
-    /// Sent now beside the save on its way.
-    SentBeside,
     /// Waits for the save on its way.
     Waits,
     /// A save on its way carries this text already.
@@ -122,8 +147,14 @@ pub struct Step<V> {
     pub send: Option<Sending<V>>,
     /// Call [`Saves::woken`] with this number in so many milliseconds.
     pub wake_in: Option<(u64, u32)>,
+    /// Look what the server has now, and call [`Saves::looked`] with this
+    /// number.
+    pub look: Option<u64>,
     /// A save failed, and the text waits for another try.
     pub waits_after_failure: bool,
+    /// Somebody else wrote the thing meanwhile, so the text does not go by
+    /// itself any more.
+    pub is_overtaken: bool,
     pub end: Option<End<V>>,
     /// Set by an answer: a save of the thing is on its way after it. That one's
     /// answer decides, so a failure answered now is no news yet.
@@ -136,7 +167,9 @@ impl<V> Default for Step<V> {
         Self {
             send: None,
             wake_in: None,
+            look: None,
             waits_after_failure: false,
+            is_overtaken: false,
             end: None,
             on_its_way: false,
         }
@@ -159,6 +192,23 @@ impl<V> Step<V> {
     }
 }
 
+/// What a text waits for while no save of it is on its way. The number is that
+/// of the timer or of the look.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Wait {
+    /// A pause in the typing.
+    Typing(u64),
+    /// Another try: its timer, or a sign.
+    Retry(u64),
+    /// The page looks what the server has.
+    Look(u64),
+    /// Somebody else wrote the thing: for the one who writes here.
+    Overtaken,
+}
+
+/// So many of a thing's own texts are remembered; the older ones are forgotten.
+const MOST_OURS: usize = 20;
+
 /// One thing with a text the server is not known to have.
 struct Slot<V> {
     /// Slots are listed in the order in which they came to be.
@@ -168,9 +218,11 @@ struct Slot<V> {
     in_flight: Vec<Sending<V>>,
     /// `None` = not known, after a failure.
     on_server: Option<V>,
+    /// What the server may have when nobody else wrote the thing: the text it
+    /// was last known to have, and those sent since.
+    ours: Vec<V>,
     failures: u32,
-    /// The text waits for the timer of this number, or for a sign.
-    pause: Option<u64>,
+    wait: Option<Wait>,
 }
 
 /// The saves of one kind of things.
@@ -181,7 +233,7 @@ pub struct Saves<K, V> {
     /// After the first tries the text is tried again every so many
     /// milliseconds. `None` = it waits for a sign.
     then_every_ms: Option<u32>,
-    /// The last number given to a save, a pause or a slot.
+    /// The last number given to a save, a wait or a slot.
     last: u64,
 }
 
@@ -246,10 +298,10 @@ impl<K: Copy + Eq + Hash, V: Clone + PartialEq> Saves<K, V> {
         self.slots.values().any(|slot| !slot.in_flight.is_empty())
     }
 
-    /// The things whose text waits with no save on its way, the longest
-    /// waiting first.
+    /// The things whose text would go by itself: no save of it is on its way
+    /// and nobody else wrote it. The longest waiting first.
     pub fn waiting(&self) -> Vec<K> {
-        self.listed(|slot| slot.in_flight.is_empty())
+        self.listed(Slot::may_go)
     }
 
     fn listed(&self, which: impl Fn(&Slot<V>) -> bool) -> Vec<K> {
@@ -265,91 +317,139 @@ impl<K: Copy + Eq + Hash, V: Clone + PartialEq> Saves<K, V> {
     }
 
     /// Somebody is typing: `text` goes out once nothing was typed for
-    /// `pause_ms`. `saved` is what the page last had from the server.
-    pub fn typed(&mut self, key: K, text: V, saved: V, pause_ms: u32) -> Step<V> {
-        self.write(key, text, saved);
+    /// `pause_ms`. `saved` is what the server is known to have.
+    pub fn typed(&mut self, key: K, text: V, saved: Option<V>, pause_ms: u32) -> Step<V> {
         let pause = self.next();
-        if let Some(slot) = self.slots.get_mut(&key) {
-            slot.pause = Some(pause);
-        }
+        self.write(key, text, saved).wait = Some(Wait::Typing(pause));
         Step {
             wake_in: Some((pause, pause_ms)),
             ..Step::default()
         }
     }
 
-    /// Somebody finished `text`. `saved` is what the page last had from the
-    /// server; `urgent` = the page is being hidden or closed, so the text goes
-    /// also beside a save on its way.
-    pub fn commit(&mut self, key: K, text: V, saved: V, urgent: bool) -> (Commit, Step<V>) {
-        self.write(key, text, saved);
-        let Some(slot) = self.slots.get_mut(&key) else {
-            return (Commit::Unchanged, Step::default());
-        };
-        slot.pause = None;
-        if slot.in_flight.is_empty() {
-            let step = self.advance(key);
-            let commit = match (&step.send, &step.end) {
-                (Some(_), _) => Commit::Sent,
-                (None, Some(_)) => Commit::Unchanged,
-                (None, None) => Commit::Waits,
-            };
-            return (commit, step);
-        }
+    /// Somebody finished `text`. `saved` is what the server is known to have.
+    pub fn commit(&mut self, key: K, text: V, saved: Option<V>) -> (Commit, Step<V>) {
+        let slot = self.write(key, text, saved);
+        slot.wait = None;
         if slot.is_newest_on_its_way() {
             return (Commit::OnItsWay, Step::default());
         }
-        if urgent {
-            return (Commit::SentBeside, Step::sending(self.send(key)));
-        }
-        (Commit::Waits, Step::default())
-    }
-
-    fn write(&mut self, key: K, text: V, saved: V) {
-        if let Some(slot) = self.slots.get_mut(&key) {
-            slot.newest = text;
-            return;
-        }
-        let slot = Slot {
-            since: self.next(),
-            newest: text,
-            in_flight: Vec::new(),
-            on_server: Some(saved),
-            failures: 0,
-            pause: None,
+        let step = self.advance(key);
+        let commit = match (&step.send, &step.end) {
+            (Some(_), _) => Commit::Sent,
+            (None, Some(_)) => Commit::Unchanged,
+            (None, None) => Commit::Waits,
         };
-        self.slots.insert(key, slot);
+        (commit, step)
     }
 
-    /// Send the text of `key` now if it only waits: for a pause in the typing,
-    /// or for another try.
+    /// `text` stands in a field nobody left, and the page is being hidden or
+    /// closed: [`Self::leave`] sends it. A text that is here already waits for
+    /// what it waited for.
+    pub fn hand_over(&mut self, key: K, text: V, saved: Option<V>) {
+        if self.newest(key) != Some(&text) {
+            self.write(key, text, saved).wait = None;
+        }
+    }
+
+    fn write(&mut self, key: K, text: V, saved: Option<V>) -> &mut Slot<V> {
+        let since = self.next();
+        let slot = self.slots.entry(key).or_insert_with(|| Slot {
+            since,
+            newest: text.clone(),
+            in_flight: Vec::new(),
+            ours: saved.iter().cloned().collect(),
+            on_server: saved,
+            failures: 0,
+            wait: None,
+        });
+        slot.newest = text;
+        slot
+    }
+
+    /// Somebody asks for it: the text of `key` goes now if it only waits.
     pub fn go(&mut self, key: K) -> Step<V> {
         if let Some(slot) = self.slots.get_mut(&key) {
-            slot.pause = None;
+            slot.wait = None;
         }
         self.advance(key)
     }
 
-    /// The timer of `pause` ran out.
-    pub fn woken(&mut self, key: K, pause: u64) -> Step<V> {
-        let slot = self.slots.get_mut(&key);
-        let Some(slot) = slot.filter(|slot| slot.pause == Some(pause)) else {
+    /// The text of `key` goes by itself: its timer ran out, or the network, the
+    /// page or the server is back. After a failure the page looks first
+    /// whether somebody else wrote the thing.
+    pub fn again(&mut self, key: K) -> Step<V> {
+        let number = self.next();
+        let is_held = self.held.contains(&key);
+        let Some(slot) = self.slots.get_mut(&key).filter(|slot| slot.may_go()) else {
             return Step::default();
         };
-        slot.pause = None;
-        self.advance(key)
+        // Typed since the failure, or never failed: somebody writes it now.
+        let is_fresh = slot.failures == 0 || matches!(slot.wait, Some(Wait::Typing(_)));
+        if is_fresh || is_held {
+            return self.go(key);
+        }
+        slot.wait = Some(Wait::Look(number));
+        Step {
+            look: Some(number),
+            ..Step::default()
+        }
     }
 
-    /// The page is being hidden or closed: send the newest texts that wait
-    /// behind a save on its way beside it, of the things `which` names.
-    pub fn send_beside(&mut self, which: impl Fn(K) -> bool) -> Vec<(K, Step<V>)> {
-        let mut behind =
-            self.listed(|slot| !slot.in_flight.is_empty() && !slot.is_newest_on_its_way());
-        behind.retain(|key| which(*key));
-        behind
-            .into_iter()
-            .map(|key| (key, Step::sending(self.send(key))))
-            .collect()
+    /// The timer `number` ran out.
+    pub fn woken(&mut self, key: K, number: u64) -> Step<V> {
+        match self.slots.get(&key).and_then(|slot| slot.wait) {
+            Some(Wait::Typing(pause)) if pause == number => self.go(key),
+            Some(Wait::Retry(pause)) if pause == number => self.again(key),
+            _ => Step::default(),
+        }
+    }
+
+    /// The look `number` found `there`; `held` = a field still holds the text.
+    pub fn looked(&mut self, key: K, number: u64, there: There<V>, held: bool) -> Step<V> {
+        let slot = self.slots.get_mut(&key);
+        let Some(slot) = slot.filter(|slot| slot.wait == Some(Wait::Look(number))) else {
+            return Step::default();
+        };
+        let text = match there {
+            There::Has(text) => text,
+            There::Gone => return self.end(key, End::Gone),
+            There::Unknown if !held => return self.end(key, End::Lost),
+            There::Unknown => {
+                slot.failures += 1;
+                return self.wait_for_a_retry(key);
+            }
+        };
+        slot.on_server = Some(text.clone());
+        if text == slot.newest || slot.ours.contains(&text) {
+            return self.go(key);
+        }
+        // Whoever writes here now writes over a text he may know of.
+        slot.is_ours(text);
+        slot.wait = Some(Wait::Overtaken);
+        Step {
+            is_overtaken: true,
+            ..Step::default()
+        }
+    }
+
+    /// The page is being hidden or closed and may never run again: every text
+    /// goes at once, with no look, and where the server takes it
+    /// (`may_go_beside`) also beside an older one on its way.
+    pub fn leave(&mut self, may_go_beside: bool) -> Vec<(K, Step<V>)> {
+        let is_behind = |slot: &Slot<V>| {
+            may_go_beside && !slot.in_flight.is_empty() && !slot.is_newest_on_its_way()
+        };
+        let mut steps = Vec::new();
+        for key in self.listed(|slot| slot.may_go() || is_behind(slot)) {
+            let step = if self.slots.get(&key).is_some_and(is_behind) {
+                Step::sending(self.send(key))
+            } else {
+                self.go(key)
+            };
+            steps.push((key, step));
+        }
+        steps
     }
 
     /// The save `token` of `key` ended with `outcome`; `held` = a field still
@@ -374,7 +474,7 @@ impl<K: Copy + Eq + Hash, V: Clone + PartialEq> Saves<K, V> {
             SaveOutcome::Refused => slot.failures = 0,
             SaveOutcome::Saved => {
                 slot.failures = 0;
-                slot.on_server = Some(sent.text);
+                slot.has(sent.text);
             }
             SaveOutcome::Failed => {
                 slot.failures += 1;
@@ -384,7 +484,7 @@ impl<K: Copy + Eq + Hash, V: Clone + PartialEq> Saves<K, V> {
                 // A reading may have said meanwhile that the server has it.
                 let is_there = slot.on_server.as_ref() == Some(&slot.newest);
                 let newest_failed = slot.newest == sent.text && !is_there;
-                if newest_failed && slot.in_flight.is_empty() && slot.pause.is_none() {
+                if newest_failed && slot.in_flight.is_empty() && slot.wait.is_none() {
                     return Some(self.wait_for_a_retry(key));
                 }
             }
@@ -399,7 +499,7 @@ impl<K: Copy + Eq + Hash, V: Clone + PartialEq> Saves<K, V> {
         let slot = self.slots.get_mut(&key)?;
         slot.answered(token)?;
         slot.failures = 0;
-        slot.on_server = Some(on_server);
+        slot.has(on_server);
         slot.newest = newest;
         Some(self.after_an_answer(key))
     }
@@ -412,7 +512,7 @@ impl<K: Copy + Eq + Hash, V: Clone + PartialEq> Saves<K, V> {
             return Step::default();
         };
         let is_there = on_server == newest;
-        slot.on_server = Some(on_server);
+        slot.has(on_server);
         slot.newest = newest;
         if is_there || slot.failures > 0 {
             return self.go(key);
@@ -431,8 +531,8 @@ impl<K: Copy + Eq + Hash, V: Clone + PartialEq> Saves<K, V> {
 
     pub fn free(&mut self, key: K) -> Step<V> {
         self.held.remove(&key);
-        let is_typed = |slot: &Slot<V>| slot.pause.is_some();
-        if self.slots.get(&key).is_some_and(is_typed) {
+        let is_waiting = |slot: &Slot<V>| slot.wait.is_some();
+        if self.slots.get(&key).is_some_and(is_waiting) {
             return Step::default();
         }
         self.advance(key)
@@ -444,7 +544,7 @@ impl<K: Copy + Eq + Hash, V: Clone + PartialEq> Saves<K, V> {
     }
 
     fn after_an_answer(&mut self, key: K) -> Step<V> {
-        let still = |slot: &Slot<V>| (slot.in_flight.is_empty(), slot.pause.is_some());
+        let still = |slot: &Slot<V>| (slot.in_flight.is_empty(), slot.wait.is_some());
         match self.slots.get(&key).map(still) {
             Some((false, _)) => Step {
                 on_its_way: true,
@@ -480,7 +580,8 @@ impl<K: Copy + Eq + Hash, V: Clone + PartialEq> Saves<K, V> {
     fn send(&mut self, key: K) -> Option<Sending<V>> {
         let token = self.next();
         let slot = self.slots.get_mut(&key)?;
-        slot.pause = None;
+        slot.wait = None;
+        slot.is_ours(slot.newest.clone());
         let sending = Sending {
             token,
             text: slot.newest.clone(),
@@ -493,7 +594,7 @@ impl<K: Copy + Eq + Hash, V: Clone + PartialEq> Saves<K, V> {
         let pause = self.next();
         let then_every_ms = self.then_every_ms;
         let delay = self.slots.get_mut(&key).and_then(|slot| {
-            slot.pause = Some(pause);
+            slot.wait = Some(Wait::Retry(pause));
             retry_delay_ms(slot.failures).or(then_every_ms)
         });
         Step {
@@ -509,7 +610,31 @@ impl<K: Copy + Eq + Hash, V: Clone + PartialEq> Saves<K, V> {
     }
 }
 
-impl<V: PartialEq> Slot<V> {
+impl<V: Clone + PartialEq> Slot<V> {
+    /// No save is on its way, and nobody else wrote the thing.
+    fn may_go(&self) -> bool {
+        self.in_flight.is_empty() && self.wait != Some(Wait::Overtaken)
+    }
+
+    /// The server has `text`, and after it whatever is on its way.
+    fn has(&mut self, text: V) {
+        self.ours = vec![text.clone()];
+        self.on_server = Some(text);
+        for sent in 0..self.in_flight.len() {
+            self.is_ours(self.in_flight[sent].text.clone());
+        }
+    }
+
+    fn is_ours(&mut self, text: V) {
+        if self.ours.contains(&text) {
+            return;
+        }
+        if self.ours.len() == MOST_OURS {
+            self.ours.remove(0);
+        }
+        self.ours.push(text);
+    }
+
     /// Take the save `token` off those with no answer.
     fn answered(&mut self, token: u64) -> Option<Sending<V>> {
         let at = self.in_flight.iter().position(|sent| sent.token == token)?;

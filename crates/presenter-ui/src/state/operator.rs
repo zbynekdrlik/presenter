@@ -71,19 +71,15 @@ pub struct OperatorState {
     /// Per-slide save status keyed by slide_id, with a monotonic token to
     /// prevent stale fade timers from clearing a newer save's entry (#313).
     pub save_status: RwSignal<HashMap<SlideId, (SaveStatus, u64)>>,
-    /// Monotonic counter bumped every time a slide-content save (main /
-    /// translation / stage / group) completes successfully (#515). A
-    /// `get_presentation` refetch captures this value before it is issued;
-    /// if the counter has moved by the time the fetch resolves, a save
-    /// landed while the fetch was in flight, so the response reflects
-    /// pre-edit content and must be dropped instead of clobbering the newer
-    /// edit — otherwise a slide's stage text could vanish from the editor
-    /// right after typing it (the presentation-open refetch resolving late).
+    /// Rises with every change of a slide (a text, the number or the order of
+    /// the slides) as it is sent, and again as it is answered. A reading of a
+    /// song during which it moved may be from before the change: it is not
+    /// shown (#515, `SlideSaves::read_song`).
     pub slide_edit_seq: RwSignal<u64>,
     /// Monotonic counter bumped after every slide-content save that can
     /// affect the Group cascade (#556 F2). The Group field's blur save goes
     /// through the same `update_untracked` path as every other field (see
-    /// `apply_saved_content_locally` in `slide_save.rs`) to avoid forcing a
+    /// `SlideSaves::write`) to avoid forcing a
     /// full, unkeyed slide-list rebuild on every save — but that means the
     /// header badge/placeholder markup, which is derived from the WHOLE
     /// presentation's group cascade, can't just read `selected_pres.get()`

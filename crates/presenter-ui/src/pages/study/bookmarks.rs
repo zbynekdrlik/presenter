@@ -263,7 +263,7 @@ impl ListUi {
         self.menu.set(false);
         self.editing.set(on);
         if !on {
-            writes::flush(self.s);
+            writes::list_left(self.s);
         }
     }
 
@@ -568,7 +568,7 @@ pub(super) fn BookmarksSheet(s: Study, folder: Option<i64>) -> impl IntoView {
         // The last use of the bookmarks is now; a switch has kept the new folder
         // already or keeps it next.
         keep_folder(kept_folder());
-        writes::flush(s);
+        writes::list_left(s);
     });
     // The settle marker of the specs: `ready` once this visit's list answered.
     let state = Signal::derive(move || {

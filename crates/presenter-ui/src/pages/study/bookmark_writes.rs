@@ -14,15 +14,15 @@ use leptos::ev;
 use leptos::prelude::*;
 use presenter_api::study::bookmarks::{
     AddBookmark, Bookmark, BookmarkPlace, Bookmarks, DeleteBookmarks, Extend, ExtendBookmark,
-    NewBookmark, OwnText, RewriteBookmark, Side,
+    InFolder, ListBookmarks, NewBookmark, OwnText, RewriteBookmark, Side,
 };
 
 use super::bookmarks::{keep_folder, load, scroll_to_top, update_row, BookmarkList};
 use super::{end_undo_toast, sermon_error, Study, Undo};
-use crate::api::call::send;
+use crate::api::call::{call_within, send};
 use crate::api::ApiError;
 use crate::state::saves::page::look_after;
-use crate::state::saves::run::{self, go, go_all, Kept, SavesOf};
+use crate::state::saves::run::{self, go, Kept, Looked, SavesOf, LOOK_WITHIN_MS};
 use crate::state::saves::{End, Saves, Step};
 use crate::state::study_bookmarks::{added_notice, label};
 
@@ -45,6 +45,10 @@ pub(super) type UnsentTexts = Saves<PlaceAt, Option<String>>;
 /// No line to the server is held open for the bookmarks, so nothing says that
 /// it is back: a text that did not go out is tried again as long as it takes.
 pub(super) const TRY_EVERY_MS: u32 = 15_000;
+
+const OVERTAKEN: &str =
+    "Miesto medzitým zmenilo iné zariadenie. Tvoja úprava ostala tu; uloží sa, \
+     keď do nej ťukneš a znova ju opustíš.";
 
 #[derive(Default)]
 pub(super) struct BookmarkWrites {
@@ -110,10 +114,25 @@ impl Kept for Texts {
         send(RewriteBookmark, (), OwnText { id, folder, text })
     }
 
+    fn look(
+        self,
+        PlaceAt { folder, id }: PlaceAt,
+    ) -> Option<impl Future<Output = Looked<Option<String>>> + 'static> {
+        Some(async move {
+            let ask = InFolder { folder };
+            let rows = call_within(ListBookmarks, (), ask, LOOK_WITHIN_MS).await?;
+            let row = rows.into_iter().find(|row| row.id == id);
+            Ok(row.map(|row| row.edited))
+        })
+    }
+
     fn changed(self, at: PlaceAt, step: &Step<Option<String>>, error: Option<&ApiError>) {
         let Self(s) = self;
         if step.waits_after_failure {
             tell_once(s);
+        }
+        if step.is_overtaken {
+            s.tell(OVERTAKEN.to_string());
         }
         match step.end {
             None => return,
@@ -125,7 +144,7 @@ impl Kept for Texts {
             }
             // Deleted on another device, or a text the server does not take:
             // the list as stored.
-            Some(End::Refused(_) | End::Gone | End::Lost) => {
+            Some(_) => {
                 if let Some(error) = error {
                     s.tell(sermon_error(error));
                 }
@@ -175,7 +194,7 @@ pub(super) fn write_text(s: Study, folder: Option<i64>, id: i64, text: Option<St
     let saved = s.bookmarks.with_untracked(|list| match list {
         BookmarkList::Ready(rows) => {
             let row = rows.iter().find(|row| row.id == id)?;
-            row.edited.clone()
+            Some(row.edited.clone())
         }
         _ => None,
     });
@@ -183,9 +202,14 @@ pub(super) fn write_text(s: Study, folder: Option<i64>, id: i64, text: Option<St
     run::typed(Texts(s), PlaceAt { folder, id }, text, saved);
 }
 
-/// The texts that wait for a pause in the typing go now.
-pub(super) fn flush(s: Study) {
-    go_all(Texts(s), "the field was left");
+/// The field of a place was left: its text goes now.
+pub(super) fn field_left(s: Study, folder: Option<i64>, id: i64) {
+    go(Texts(s), PlaceAt { folder, id });
+}
+
+/// The list is left: the texts that wait go now.
+pub(super) fn list_left(s: Study) {
+    run::again(Texts(s), "the list was left");
 }
 
 fn queue(s: Study, write: Write) {
