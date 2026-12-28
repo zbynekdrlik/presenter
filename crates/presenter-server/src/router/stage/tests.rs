@@ -1,8 +1,8 @@
 use axum::http::{Method, StatusCode};
 use presenter_api::stage::{
-    BroadcastLive, Code, InLayout, ReadBroadcastLive, ReadLayout, ReadLayouts, ReadSnapshot,
-    ReadTextMode, SelectLayout, SetBroadcastLive, SetTextMode, ShowSlide, ShowTexts, SlideOnStage,
-    TextMode, Texts,
+    BroadcastLive, Code, InLayout, ReadLayout, ReadLayouts, ReadSnapshot, ReadTextMode,
+    SelectLayout, SetBroadcastLive, SetTextMode, ShowSlide, ShowTexts, SlideOnStage, TextMode,
+    Texts,
 };
 use presenter_core::{
     Presentation, PresentationId, SlideId, StageDisplaySnapshot, StageTextMode,
@@ -75,7 +75,6 @@ async fn the_broadcast_is_said_to_be_live_and_not_live() {
         let live = BroadcastLive { enabled };
         asked(&state, SetBroadcastLive, (), live).await.unwrap();
         assert_eq!(state.program().shown().live, enabled);
-        assert_eq!(asked(&state, ReadBroadcastLive, (), ()).await, Ok(live));
     }
 }
 

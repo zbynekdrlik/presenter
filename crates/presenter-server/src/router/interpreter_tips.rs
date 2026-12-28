@@ -1,14 +1,10 @@
-//! The interpreter's tips and the places in the Bible the guest named (#852,
-//! #1042). A tip is refused by a rule of its text (422), or because its sender
-//! sends too many (429 with `Retry-After`).
+//! The interpreter's tips (#852). A tip is refused by a rule of its text (422),
+//! or because its sender sends too many (429 with `Retry-After`).
 
 use axum::extract::State;
 use axum::Router;
-use presenter_api::interpreter::{
-    AddTip, DismissAllTips, DismissTip, ListPlaces, ListTips, RestoreTip,
-};
+use presenter_api::interpreter::{AddTip, DismissAllTips, DismissTip, ListTips, RestoreTip};
 use presenter_core::interpreter_tips::{CreateTipResponse, DismissAllResponse, TipDto, TipsList};
-use presenter_core::listen::places::PlaceDto;
 use tracing::instrument;
 
 use super::client::ClientIp;
@@ -24,7 +20,6 @@ pub(super) fn routes() -> Router<AppState> {
         .serve(DismissTip, dismiss)
         .serve(RestoreTip, restore)
         .serve(DismissAllTips, dismiss_all)
-        .serve(ListPlaces, places)
 }
 
 fn refused(err: anyhow::Error) -> AppError {
@@ -87,14 +82,6 @@ async fn dismiss_all(
 ) -> Result<DismissAllResponse, AppError> {
     let dismissed = state.dismiss_all_interpreter_tips(&from).await?;
     Ok(DismissAllResponse { dismissed })
-}
-
-#[instrument(skip_all)]
-async fn places(
-    State(state): State<AppState>,
-    _: Call<ListPlaces>,
-) -> Result<Vec<PlaceDto>, AppError> {
-    Ok(state.interpreter_places())
 }
 
 #[cfg(test)]
