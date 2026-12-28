@@ -51,7 +51,7 @@ The full text of this rule is in `.claude/rules-reference/stream-graphics.md`, w
   - 181: The timer model has NO id-addressable registry.
   - 190: Parallel-lane WS decoupling: parse NEW LiveEvents from RAW JSON, don't import them.
   - 199: Client def-sync rule (arch §6/§8):
-  - 205: **Route precedence:** register `GET /stream/{slug}` (the WASM shell, mirror `stage_shell.rs`) AFTER the `/stream/api/*` (#707) +…
+  - 205: **Route precedence:** register `GET /stream/{slug}` (the program `display`) AFTER the `/stream/api/*` (#707) +…
 - 209: Content elements — lyrics + verse (#710)
   - 211: Content REUSES existing events; events that EXIST on-tree are IMPORTED, not mirror-parsed.
   - 221: `Stage.current` (main/translation) is LAYOUT-INDEPENDENT — the surface=stream client gets worship content under ANY operator layout.

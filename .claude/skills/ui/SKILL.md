@@ -19,6 +19,13 @@ Build / wasm-clippy / host-test commands live in `.claude/skills/deploy`
 (`presenter-ui` is OUTSIDE the workspace — own `Cargo.lock`, wasm32 target). This
 skill is the CODE-authoring gotchas.
 
+## Which program a page belongs to
+
+The crate is one library and seven programs (`src/bin/`, `programs.json`), one for each kind of device. A new
+page goes into the program of the device that opens it, a new style sheet into the list of every program that
+uses it; the build says which one is missing. Code in `components/`, `utils/` and `state/` is shared: it names
+nothing of one page only, or every program carries that page. More in `.claude/rules/ui-payload.md`.
+
 ## `view!` macro: `each` (and attribute values) need a NAMED closure
 
 The `view!` macro does NOT parse an inline `move || …` as an attribute/`each`
