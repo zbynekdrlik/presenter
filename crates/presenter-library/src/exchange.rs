@@ -16,7 +16,7 @@ use presenter_kit::{every, NoAnswer, Peer};
 use presenter_persistence::{sync_should_apply, Repository, SyncApplyOutcome};
 use serde::{Deserialize, Serialize};
 
-use crate::names::Names;
+use crate::changes::{Changed, Changes};
 use crate::turns::Turns;
 
 #[cfg(test)]
@@ -59,16 +59,16 @@ pub struct SyncStatus {
 pub struct Exchange {
     repository: Repository,
     turns: Turns,
-    names: Names,
+    changes: Changes,
     status: Arc<Mutex<SyncStatus>>,
 }
 
 impl Exchange {
-    pub(crate) fn new(repository: Repository, turns: Turns, names: Names) -> Self {
+    pub(crate) fn new(repository: Repository, turns: Turns, changes: Changes) -> Self {
         Self {
             repository,
             turns,
-            names,
+            changes,
             status: Arc::default(),
         }
     }
@@ -228,7 +228,7 @@ impl Exchange {
         };
         for library in &theirs {
             match self.repository.apply_sync_library(library).await {
-                Ok(outcome) if outcome.wrote() => self.names.changed(),
+                Ok(outcome) if outcome.wrote() => self.changes.tell(Changed::Names),
                 Ok(_) => {}
                 Err(err) => {
                     let name = &library.name;
@@ -260,9 +260,11 @@ impl Exchange {
         if !outcome.wrote() {
             return Ok(false);
         }
-        if outcome.changed_names() {
-            self.names.changed();
-        }
+        self.changes.tell(if outcome.changed_names() {
+            Changed::Names
+        } else {
+            Changed::Content
+        });
         let (sync_id, name) = (&mark.sync_id, &mark.name);
         if outcome != SyncApplyOutcome::Created && stored != target {
             // The song that would match changed between the two questions. It is

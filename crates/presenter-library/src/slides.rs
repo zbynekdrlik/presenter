@@ -1,18 +1,18 @@
 //! The slides of a song, and the stage layout a slide switches to (#515).
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 
 use presenter_api::library::slides::SlideTexts;
 use presenter_core::slide::SlideValidationError;
 use presenter_core::{
     PresentationId, Slide, SlideContent, SlideGroup, SlideId, SlideText, StageDisplayLayout, Tell,
 };
-use presenter_kit::{Refusal, Why};
+use presenter_kit::{to_the_end, Refusal, Why};
 use presenter_persistence::Repository;
 
+use crate::changes::{Changed, Changes};
 use crate::slides_changed;
-use crate::turns::{Turn, Turns};
+use crate::turns::Turns;
 
 #[cfg(test)]
 mod tests;
@@ -44,25 +44,6 @@ pub enum Edit {
     },
 }
 
-/// The song after a stored edit. The stage may be showing it: whoever has this
-/// brings the stage in line with it and says so with [`Edited::shown`]. The next
-/// edit of the song waits for that, so two quick edits are shown in their order.
-#[must_use = "the stage and the open pages still have the song as it was"]
-pub struct Edited {
-    pub song: PresentationId,
-    pub slides: Vec<Slide>,
-    tell: Tell,
-    _turn: Turn,
-}
-
-impl Edited {
-    /// The stage has it: now the open pages read the song again.
-    pub fn shown(self) -> Vec<Slide> {
-        (self.tell)(slides_changed(self.song));
-        self.slides
-    }
-}
-
 /// A slide and its new copy.
 type Copied = (SlideId, SlideId);
 
@@ -70,6 +51,7 @@ type Copied = (SlideId, SlideId);
 pub struct Slides {
     repository: Repository,
     turns: Turns,
+    changes: Changes,
     tell: Tell,
 }
 
@@ -181,10 +163,11 @@ fn ordered(slides: &[Slide], order: Vec<SlideId>) -> Result<Vec<Slide>, Refusal>
 }
 
 impl Slides {
-    pub(crate) fn new(repository: Repository, turns: Turns, tell: Tell) -> Self {
+    pub(crate) fn new(repository: Repository, turns: Turns, changes: Changes, tell: Tell) -> Self {
         Self {
             repository,
             turns,
+            changes,
             tell,
         }
     }
@@ -195,11 +178,26 @@ impl Slides {
         Ok(song.slides)
     }
 
+    /// The slides as they are after it. It is done to its end also when the page
+    /// that asked for it has left meanwhile.
+    ///
     /// # Errors
     /// The song or a slide is not there, the song changed meanwhile, or a text
     /// is too long.
-    pub async fn edit(&self, song: PresentationId, edit: Edit) -> anyhow::Result<Edited> {
-        let turn = self.turns.of(song).await;
+    pub async fn edit(&self, song: PresentationId, edit: Edit) -> anyhow::Result<Vec<Slide>> {
+        let here = self.clone();
+        to_the_end(async move {
+            let _turn = here.turns.of(song).await;
+            let slides = here.store(song, edit).await?;
+            here.changes.tell(Changed::Content);
+            (here.tell)(slides_changed(song));
+            Ok(slides)
+        })
+        .await
+    }
+
+    /// With the song's turn in hand.
+    async fn store(&self, song: PresentationId, edit: Edit) -> anyhow::Result<Vec<Slide>> {
         let mut slides = self.of(song).await?;
         let (written, deleted) = match &edit {
             Edit::Write { slide, .. } => (Some(*slide), None),
@@ -233,12 +231,7 @@ impl Slides {
                 tracing::warn!(?err, %slide, "the stage layout of a deleted slide stays");
             }
         }
-        Ok(Edited {
-            song,
-            slides,
-            tell: Arc::clone(&self.tell),
-            _turn: turn,
-        })
+        Ok(slides)
     }
 
     async fn copy_layout(

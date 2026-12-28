@@ -6,13 +6,13 @@ use presenter_api::library::songs::{AddedSong, Song, TrashedSong};
 use presenter_core::{LibraryId, Presentation, PresentationId, Slide, Tell};
 use presenter_persistence::Repository;
 
-use crate::names::Names;
+use crate::changes::{Changed, Changes};
 use crate::slides_changed;
 
 #[derive(Clone)]
 pub struct Songs {
     repository: Repository,
-    names: Names,
+    changes: Changes,
     tell: Tell,
 }
 
@@ -25,10 +25,10 @@ fn song((library_id, library_name, presentation): (LibraryId, String, Presentati
 }
 
 impl Songs {
-    pub(crate) fn new(repository: Repository, names: Names, tell: Tell) -> Self {
+    pub(crate) fn new(repository: Repository, changes: Changes, tell: Tell) -> Self {
         Self {
             repository,
-            names,
+            changes,
             tell,
         }
     }
@@ -39,15 +39,6 @@ impl Songs {
     /// The database.
     pub async fn read(&self, id: PresentationId) -> anyhow::Result<Option<Song>> {
         let found = self.repository.fetch_presentation_detail(id).await?;
-        Ok(found.map(song))
-    }
-
-    /// The song that is here the longest.
-    ///
-    /// # Errors
-    /// The database.
-    pub async fn oldest(&self) -> anyhow::Result<Option<Song>> {
-        let found = self.repository.fetch_first_presentation_detail().await?;
         Ok(found.map(song))
     }
 
@@ -70,7 +61,7 @@ impl Songs {
             tell(slides_changed(made.2.id));
             Ok(made)
         };
-        let (library_id, _, presentation) = self.names.change(store).await?;
+        let (library_id, _, presentation) = self.changes.store(Changed::Names, store).await?;
         let libraries = self.repository.list_library_summaries(None).await?;
         let library_summary = libraries.into_iter().find(|one| one.id == library_id);
         Ok(AddedSong {
@@ -92,7 +83,7 @@ impl Songs {
             tell(slides_changed(made.2.id));
             Ok(made)
         };
-        Ok(song(self.names.change(store).await?))
+        Ok(song(self.changes.store(Changed::Names, store).await?))
     }
 
     /// # Errors
@@ -100,7 +91,7 @@ impl Songs {
     pub async fn rename(&self, id: PresentationId, name: &str) -> anyhow::Result<()> {
         let (repository, name) = (self.repository.clone(), name.to_string());
         let store = async move { repository.rename_presentation(id, &name).await };
-        self.names.change(store).await
+        self.changes.store(Changed::Names, store).await
     }
 
     /// Into the bin.
@@ -110,7 +101,7 @@ impl Songs {
     pub async fn delete(&self, id: PresentationId) -> anyhow::Result<()> {
         let repository = self.repository.clone();
         let store = async move { repository.delete_presentation(id).await };
-        self.names.change(store).await
+        self.changes.store(Changed::Names, store).await
     }
 
     /// # Errors
@@ -132,7 +123,7 @@ impl Songs {
     pub async fn restore(&self, id: PresentationId) -> anyhow::Result<()> {
         let repository = self.repository.clone();
         let store = async move { repository.restore_presentation(id).await };
-        self.names.change(store).await
+        self.changes.store(Changed::Names, store).await
     }
 }
 
@@ -164,7 +155,7 @@ mod tests {
     #[tokio::test]
     async fn a_new_song_comes_with_its_library() {
         let site = Site::empty().await;
-        let first = site.song("First", &["A"]).await;
+        site.song("First", &["A"]).await;
         let library = site.songbook.libraries.list(None).await.unwrap()[0].id;
         let added = site.songbook.songs.add(library, "Second", None).await;
         let added = added.unwrap();
@@ -177,8 +168,6 @@ mod tests {
             .map(|song| song.name)
             .collect();
         assert_eq!(names, ["First", "Second"]);
-        let oldest = site.songbook.songs.oldest().await.unwrap().unwrap();
-        assert_eq!(oldest.presentation.id, first.id);
     }
 
     #[tokio::test]
@@ -188,7 +177,6 @@ mod tests {
         let song = site.song("Song", &["A"]).await;
         songs.delete(song.id).await.unwrap();
         assert!(songs.read(song.id).await.unwrap().is_none());
-        assert!(songs.oldest().await.unwrap().is_none());
         let bin = songs.in_the_bin().await.unwrap();
         assert_eq!(
             (bin.len(), bin[0].id, bin[0].name.as_str()),

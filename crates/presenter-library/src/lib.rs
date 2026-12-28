@@ -3,15 +3,17 @@
 //!
 //! [`Songbook`] is the only way in. It takes the contract's questions and gives
 //! its answers; what it does not do it says as a [`presenter_kit::Refusal`] or
-//! as the database's own refusal. A change of slides comes back as
-//! [`Edited`], because the stage may be showing that song. It tells the open
-//! pages of its changes by itself.
+//! as the database's own refusal. It tells the open pages of its changes by
+//! itself, and whoever keeps something made of the songs follows
+//! [`changes`](Songbook::changes).
 
+mod changes;
+mod colors;
 mod exchange;
 #[cfg(test)]
 mod fixture;
 mod libraries;
-mod names;
+mod numbers;
 mod playlists;
 mod slides;
 mod songs;
@@ -21,14 +23,17 @@ use std::sync::Arc;
 
 use presenter_core::{LiveEvent, PresentationId, Tell};
 use presenter_persistence::{Repository, PRUNE_HORIZON};
+use tokio::sync::watch;
 
+pub use colors::Colors;
 pub use exchange::{Exchange, Pulled, SyncStatus};
 pub use libraries::Libraries;
+pub use numbers::{Numbered, Numbers};
 pub use playlists::Playlists;
-pub use slides::{Edit, Edited, Slides};
+pub use slides::{Edit, Slides};
 pub use songs::Songs;
 
-use names::Names;
+use changes::Changes;
 use turns::Turns;
 
 /// The page with this song reads it again.
@@ -44,32 +49,36 @@ pub struct Songbook {
     pub songs: Songs,
     pub slides: Slides,
     pub playlists: Playlists,
+    pub numbers: Numbers,
+    pub colors: Colors,
     pub exchange: Exchange,
-    names: Names,
+    changes: Changes,
     repository: Repository,
 }
 
 impl Songbook {
     #[must_use]
     pub fn new(repository: Repository, tell: Tell) -> Self {
-        let (names, turns) = (Names::default(), Turns::default());
+        let (changes, turns) = (Changes::default(), Turns::default());
         Self {
-            libraries: Libraries::new(repository.clone(), names.clone()),
-            songs: Songs::new(repository.clone(), names.clone(), Arc::clone(&tell)),
-            slides: Slides::new(repository.clone(), turns.clone(), tell),
-            playlists: Playlists::new(repository.clone()),
-            exchange: Exchange::new(repository.clone(), turns, names.clone()),
-            names,
+            libraries: Libraries::new(repository.clone(), changes.clone()),
+            songs: Songs::new(repository.clone(), changes.clone(), Arc::clone(&tell)),
+            slides: Slides::new(repository.clone(), turns.clone(), changes.clone(), tell),
+            playlists: Playlists::new(repository.clone(), changes.clone()),
+            numbers: Numbers::new(repository.clone(), changes.clone()),
+            colors: Colors::new(repository.clone()),
+            exchange: Exchange::new(repository.clone(), turns, changes.clone()),
+            changes,
             repository,
         }
     }
 
-    /// Another number than before: a song or a library came, went, moved or got
-    /// another name. Who keeps something made of the names asks for it BEFORE
-    /// reading them, and reads them again when it is another one.
+    /// Another number after every stored change of a song, a library or a
+    /// playlist, whoever made it. Only what is not drawn anywhere does not
+    /// count: a favourite, the stage layout of a slide.
     #[must_use]
-    pub fn names_version(&self) -> u64 {
-        self.names.version()
+    pub fn changes(&self) -> watch::Receiver<u64> {
+        self.changes.follow()
     }
 
     /// What lies in the bin longer than a month goes for good, the songs (#555)

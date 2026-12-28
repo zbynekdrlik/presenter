@@ -8,9 +8,12 @@ use presenter_core::{Playlist, PlaylistEntry, PlaylistEntryId, PlaylistId};
 use presenter_kit::Refusal;
 use presenter_persistence::Repository;
 
+use crate::changes::{Changed, Changes};
+
 #[derive(Clone)]
 pub struct Playlists {
     repository: Repository,
+    changes: Changes,
 }
 
 fn no_playlist() -> Refusal {
@@ -18,8 +21,11 @@ fn no_playlist() -> Refusal {
 }
 
 impl Playlists {
-    pub(crate) fn new(repository: Repository) -> Self {
-        Self { repository }
+    pub(crate) fn new(repository: Repository, changes: Changes) -> Self {
+        Self {
+            repository,
+            changes,
+        }
     }
 
     async fn named(&self, mut playlists: Vec<Playlist>) -> anyhow::Result<Vec<Playlist>> {
@@ -56,7 +62,9 @@ impl Playlists {
     /// # Errors
     /// The name is taken.
     pub async fn add(&self, name: &str, in_dashboard: bool) -> anyhow::Result<Playlist> {
-        self.repository.create_playlist(name, in_dashboard).await
+        let (repository, name) = (self.repository.clone(), name.to_string());
+        let store = async move { repository.create_playlist(&name, in_dashboard).await };
+        self.changes.store(Changed::Content, store).await
     }
 
     /// `None` = as it is.
@@ -71,7 +79,9 @@ impl Playlists {
     ) -> anyhow::Result<Playlist> {
         // The name first: when it is taken, nothing is changed.
         if let Some(name) = name {
-            self.repository.rename_playlist(id, name).await?;
+            let (repository, name) = (self.repository.clone(), name.to_string());
+            let store = async move { repository.rename_playlist(id, &name).await };
+            self.changes.store(Changed::Content, store).await?;
         }
         if let Some(shown) = in_dashboard {
             self.repository.set_playlist_favorite(id, shown).await?;
@@ -80,9 +90,11 @@ impl Playlists {
     }
 
     /// # Errors
-    /// It is not there.
+    /// The database.
     pub async fn delete(&self, id: PlaylistId) -> anyhow::Result<()> {
-        self.repository.delete_playlist(id).await
+        let repository = self.repository.clone();
+        let store = async move { repository.delete_playlist(id).await };
+        self.changes.store(Changed::Content, store).await
     }
 
     /// All its entries, in their order.
@@ -99,9 +111,9 @@ impl Playlists {
         if !entries.iter().all(|entry| ids.insert(entry.id)) {
             return Err(Refusal::unfit("duplicate playlist entry id").into());
         }
-        self.repository
-            .replace_playlist_entries(id, entries)
-            .await?;
+        let (repository, entries) = (self.repository.clone(), entries.to_vec());
+        let store = async move { repository.replace_playlist_entries(id, &entries).await };
+        self.changes.store(Changed::Content, store).await?;
         Ok(self.read(id).await?.ok_or_else(no_playlist)?)
     }
 
