@@ -1,28 +1,28 @@
 Bundled stream-graphics fonts — SIL Open Font License 1.1
 =========================================================
 
-The three font files in this directory are latin-subset WOFF2 builds taken
-from Google Fonts. Each is licensed under the SIL Open Font License,
+The font files in this directory are the `latin` and `latin-ext` WOFF2 builds
+of three fonts, taken from Google Fonts. Each is licensed under the SIL Open Font License,
 Version 1.1. The complete license text is included verbatim at the end of
 this file.
 
 They are bundled (rather than loaded from a CDN) so the transparent OBS
 stream output page (/stream/{slug}) renders identically offline — the
-church rig has no guaranteed internet at service time. Only the latin
-subset is shipped to keep each file small.
+church rig has no guaranteed internet at service time. `latin-ext` has the
+Slovak and Czech letters that `latin` lacks.
 
 Files and their upstream copyright / Reserved Font Name notices:
 
-  inter-latin.woff2      — Inter (variable, weights 100–900)
+  inter-latin.woff2, inter-latin-ext.woff2 — Inter (variable, weights 100–900)
     Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter).
     "Inter" is a Reserved Font Name.
 
-  oswald-latin.woff2     — Oswald (variable, weights 200–700)
+  oswald-latin.woff2, oswald-latin-ext.woff2 — Oswald (variable, weights 200–700)
     Copyright 2016 The Oswald Project Authors
     (https://github.com/googlefonts/OswaldFont).
     "Oswald" is a Reserved Font Name.
 
-  bebas-neue-latin.woff2 — Bebas Neue (weight 400)
+  bebas-neue-latin.woff2, bebas-neue-latin-ext.woff2 — Bebas Neue (weight 400)
     Copyright 2010 The Bebas Neue Project Authors
     (https://github.com/dharmatype/Bebas-Neue).
     "Bebas Neue" is a Reserved Font Name.

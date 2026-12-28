@@ -19,6 +19,8 @@ use presenter_core::stream::TextStyle;
 use presenter_core::StreamOutputDef;
 use wasm_bindgen_futures::JsFuture;
 
+use crate::utils::autofit::EVERY_FILE;
+
 /// Marker attribute of the one `<style>` with the generated rules.
 const STYLE_ROLE: &str = "stream-fonts-css";
 /// A slow or broken face never holds text (or a change) back longer than this.
@@ -119,7 +121,7 @@ impl OutputFonts {
         let faces = crate::utils::window::document().fonts();
         let loads = missing
             .iter()
-            .map(|spec| JsFuture::from(faces.load(spec)))
+            .map(|spec| JsFuture::from(faces.load_with_text(spec, EVERY_FILE)))
             .collect::<Vec<_>>();
         let results = join_all(loads).await;
         for (spec, result) in missing.into_iter().zip(results) {
