@@ -8,9 +8,10 @@ use wasm_bindgen::JsCast;
 
 use super::presentation_list_drag::drag_song;
 use super::slide_list_utils::reorder_slide_ids;
-use super::slide_save::{change_slides, save_what_is_typed, SaveNote};
+use super::slide_save::{change_slides, save_what_is_typed};
 use crate::api::call::call;
-use crate::state::operator::OperatorState;
+use crate::state::operator::{OperatorState, SaveStatus};
+use crate::state::slide_saves::SaveNote;
 use crate::state::AppContext;
 
 /// The name of the open song. On a phone it stays above the slides as they
@@ -66,8 +67,8 @@ pub(super) fn handle_slide_drop(ev: web_sys::DragEvent, ctx: AppContext, op: Ope
         return;
     };
     // The list is built in the new order: what is typed is saved first (#556).
-    save_what_is_typed(ctx, op, song);
-    let note = SaveNote::saving(op, dragged);
+    save_what_is_typed(ctx, op);
+    let note = SaveNote::new(op, dragged, SaveStatus::Saving);
     let change = call(OrderSlides, song, SlideOrder { slide_ids });
     leptos::task::spawn_local(async move {
         match change_slides(ctx, op, song, change).await {

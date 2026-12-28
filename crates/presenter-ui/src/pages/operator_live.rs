@@ -7,10 +7,13 @@ use presenter_core::LiveEvent;
 use crate::components::stage_follow::{on_stage_song, StagePlace};
 use crate::live;
 use crate::state::on_now::CAMERA_CREW;
+use crate::state::operator::OperatorState;
+use crate::state::saves::run::go_all;
+use crate::state::slide_saves::SlideSaves;
 use crate::state::AppContext;
 
 /// Open the line for as long as the page lives.
-pub(super) fn listen(ctx: AppContext) {
+pub(super) fn listen(ctx: AppContext, op: OperatorState) {
     let line = live::events("operator", move |event| take(ctx, &event));
     let is_connected = line.is_connected();
     Effect::new(move |_| ctx.ws_connected.set(is_connected.get()));
@@ -23,6 +26,7 @@ pub(super) fn listen(ctx: AppContext) {
         if connects.get() > 0 {
             ctx.bible_presentations_version.update(|v| *v += 1);
             ctx.nameplates_version.update(|v| *v += 1);
+            go_all(SlideSaves { ctx, op }, "the server is back");
             leptos::task::spawn_local(async move { ctx.catalog.read_again().await });
         }
     });

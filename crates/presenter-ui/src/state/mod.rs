@@ -33,6 +33,7 @@ pub mod server_clock;
 pub mod session;
 pub mod show_slide;
 pub mod slide_columns;
+pub mod slide_saves;
 pub mod song_load;
 pub mod stage;
 pub mod study;
@@ -130,6 +131,8 @@ pub struct AppContext {
     /// The libraries, the playlists and the one that is open.
     pub catalog: catalog::Catalog,
     pub selected_presentation: RwSignal<Option<Presentation>>,
+    /// The texts of slides the server does not have yet, of any song.
+    pub slide_saves: slide_saves::Unsent,
     pub selected_presentation_id: RwSignal<Option<PresentationId>>,
     /// #496: index of the playlist entry the operator selected/triggered, so a
     /// repeated song's correct OCCURRENCE is sent to the server. `None` when the
@@ -174,6 +177,7 @@ impl AppContext {
             on_now: on_now::OnNow::new(),
             catalog: catalog::Catalog::of_the_tab(),
             selected_presentation: RwSignal::new(None),
+            slide_saves: StoredValue::new(saves::Saves::default()),
             selected_presentation_id: RwSignal::new(song_load::of_the_tab()),
             selected_entry_index: RwSignal::new(None),
             shown_entry_index: StoredValue::new(None),

@@ -88,7 +88,8 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
         });
     }
 
-    super::operator_live::listen(ctx);
+    super::operator_live::listen(ctx, op);
+    crate::components::slide_save::look_after_the_texts(ctx, op);
     setup_follow_on_live(ctx);
 
     load_initial_data(ctx);

@@ -30,6 +30,7 @@ use presenter_core::{
 
 use crate::api::call::call;
 use crate::state::catalog::Opened;
+use crate::state::slide_saves::with_unsent;
 use crate::state::{is_still_selected, song_load, AppContext, FollowPending};
 
 static NEXT_OPEN_TOKEN: AtomicU64 = AtomicU64::new(1);
@@ -277,7 +278,8 @@ fn fetch_stage_song(ctx: AppContext, token: u64, request: u32, pres_id: Presenta
             .with_untracked(|p| p.as_ref().is_some_and(|p| p.id == pres_id));
         if !already_shown {
             ctx.follow_landing.set_value(Some(pres_id));
-            ctx.selected_presentation.set(Some(song.presentation));
+            let song = with_unsent(ctx.slide_saves, song.presentation);
+            ctx.selected_presentation.set(Some(song));
         }
         show_song_library(ctx, &open, song.library_id).await;
     });

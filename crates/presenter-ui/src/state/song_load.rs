@@ -10,7 +10,8 @@ use leptos::prelude::*;
 use presenter_api::library::songs::ReadSong;
 use presenter_core::{Presentation, PresentationId};
 
-use super::operator::{await_saves_quiescent, OperatorState};
+use super::operator::OperatorState;
+use super::slide_saves::{with_unsent, SlideSaves};
 use super::{is_still_selected, session, AppContext};
 use crate::api::call::call;
 use crate::components::phone_column;
@@ -195,7 +196,7 @@ fn load(ctx: AppContext, op: OperatorState, id: PresentationId, on_failure: OnFa
 /// #556 F6: reorder/insert/duplicate/delete also bump `slide_edit_seq`, so an
 /// edit landing during the fetch is likely; a bare drop would leave the song
 /// never loading. Retry ONCE with a fresh seq, but only after in-flight saves
-/// have committed (`await_saves_quiescent`): a retry issued at once can be
+/// have been answered (`no_save_on_its_way`): a retry issued at once can be
 /// served from pre-save state and blank the just-typed edit.
 async fn show_when_loaded(load: SongLoad) {
     let SongLoad { id, ctx, op, .. } = load;
@@ -214,11 +215,13 @@ async fn show_when_loaded(load: SongLoad) {
             // moved to while the song was loading (#496).
             ctx.shown_entry_index
                 .set_value(ctx.selected_entry_index.get_untracked());
-            ctx.selected_presentation.set(Some(song.presentation));
+            let song = with_unsent(ctx.slide_saves, song.presentation);
+            ctx.selected_presentation.set(Some(song));
             return;
         }
         // Still saving after the bounded wait: keep the always-safe drop.
-        if attempt == 1 || !await_saves_quiescent(op.save_status, 3_000).await {
+        let saves = SlideSaves { ctx, op };
+        if attempt == 1 || !saves.no_save_on_its_way(3_000).await {
             give_up(load, &flight);
             return;
         }
