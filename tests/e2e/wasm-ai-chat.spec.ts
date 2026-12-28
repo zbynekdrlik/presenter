@@ -634,6 +634,25 @@ test.describe("AI Chat Paste Handler", () => {
     expect(value).toContain("after");
   });
 
+  test("a pasted bold word lands at the cursor, also among accented letters", async ({ page }) => {
+    await navigateToAi(page);
+    const textarea = page.locator('[data-role="ai-input"]');
+    await textarea.fill("ďalší žalm");
+    // The first letter takes two bytes: the cursor stands behind "ď".
+    await textarea.evaluate((field: HTMLTextAreaElement) => {
+      field.focus();
+      field.setSelectionRange(1, 6);
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/html", "<b>nový</b>");
+      field.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+      );
+    });
+    await expect(textarea).toHaveValue("ď##nový##žalm");
+    await page.keyboard.type(" 23");
+    await expect(textarea).toHaveValue("ď##nový## 23žalm");
+  });
+
   test("pasting plain text without HTML does not add markers", async ({
     page,
   }) => {
