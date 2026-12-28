@@ -8,8 +8,8 @@ use presenter_api::stage::{Code, SelectLayout};
 use wasm_bindgen::JsCast;
 
 use crate::api::call::call;
+use crate::state::app_context::AppContext;
 use crate::state::choice::Choice;
-use crate::state::AppContext;
 
 #[component]
 pub fn StageLayoutSelect(#[prop(optional)] confirm: bool) -> impl IntoView {

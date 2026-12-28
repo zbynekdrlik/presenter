@@ -16,9 +16,9 @@ use presenter_core::bible::resolver::Step;
 
 use super::stepping::{apply_move, neighbour, Move};
 use super::{show, Console, Preview};
+use crate::state::app_context::AppContext;
 use crate::state::bible_console_prepared::slide_name;
 use crate::state::bible_console_step::short_label;
-use crate::state::AppContext;
 
 #[component]
 pub(super) fn ConsoleActions(console: Console) -> impl IntoView {

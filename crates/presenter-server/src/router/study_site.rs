@@ -6,8 +6,7 @@
 //!   route belongs there and is at both at once.
 //! - `PRESENTER_STUDY_HOST` names the address; a request for that host never
 //!   reaches the main router, every path the study does not have is a 404.
-//! - The page stands at `/` there: the shell carries `data-app="study"` (the
-//!   guests' page has `/` too), with a manifest and a service worker of that
+//! - The page stands at `/` there, with a manifest and a service worker of that
 //!   scope. `/ui/study` answers as well and never redirects: the name's own
 //!   DNS side may lead `/` there.
 //! - `/live/ws` is a socket of the study's own events (`live.rs`).
@@ -26,7 +25,8 @@ use presenter_api::Endpoint;
 use std::net::SocketAddr;
 use tower::ServiceExt;
 
-use super::{bible, integrations, study, study_pwa, tablet_pwa, ui_usage, wasm_ui};
+use super::wasm_ui::{wasm_ui_asset, Program};
+use super::{bible, integrations, study, study_pwa, tablet_pwa, ui_usage};
 use crate::config::bare_host;
 use crate::state::AppState;
 use presenter_kit::Env;
@@ -37,7 +37,7 @@ const STUDY_HOST_VAR: &str = "PRESENTER_STUDY_HOST";
 pub(super) fn study_routes() -> Router<AppState> {
     Router::new()
         .route(ReadHealth::PATH, get(super::health))
-        .route("/ui-pkg/{*path}", get(wasm_ui::wasm_ui_asset))
+        .route("/ui-pkg/{*path}", get(wasm_ui_asset))
         // The Bible's text and the sermons (#851).
         .merge(bible::study_routes())
         // #851: the page, its manifest and service worker.
@@ -49,7 +49,7 @@ pub(super) fn study_routes() -> Router<AppState> {
 /// The whole of the study's own address.
 fn study_site(state: AppState) -> Router {
     let router = Router::new()
-        .route("/", get(wasm_ui::study_shell))
+        .route("/", get(|| Program::Study.page()))
         .route("/manifest.json", get(study_pwa::site_manifest))
         .route("/sw.js", get(study_pwa::service_worker))
         .route("/favicon.ico", get(tablet_pwa::favicon))

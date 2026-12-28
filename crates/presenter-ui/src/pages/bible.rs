@@ -5,8 +5,8 @@ use presenter_api::bible::console::{
 
 use crate::api::call::call;
 use crate::components::stage_preview::{PreviewPlace, StagePreview};
+use crate::state::app_context::AppContext;
 use crate::state::bible::BibleState;
-use crate::state::AppContext;
 
 use super::bible_console::BibleConsole;
 use super::bible_prepared::{BiblePreparedTab, BiblePresentationModal, BibleSettingsTab};

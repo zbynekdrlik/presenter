@@ -307,7 +307,7 @@ async fn guest_state() -> AppState {
 #[tokio::test]
 async fn the_guest_listener_serves_only_the_guest_surface() {
     let app = crate::router::build_guest_router(guest_state().await);
-    let shell = super::super::wasm_ui::wasm_ui_shell().await;
+    let shell = Program::Listen.page().await;
     let shell_status = shell.status();
     let shell_body = String::from_utf8_lossy(
         &axum::body::to_bytes(shell.into_body(), usize::MAX)
@@ -397,7 +397,7 @@ async fn the_main_port_never_serves_the_guest_page() {
     let main_port = |path| respond(&state, guest_request(path));
     let (status, home) = text_of(main_port("/").await).await;
     assert_eq!(status, StatusCode::OK);
-    let shell = super::super::wasm_ui::wasm_ui_shell().await;
+    let shell = Program::Listen.page().await;
     let shell_body = String::from_utf8_lossy(
         &axum::body::to_bytes(shell.into_body(), usize::MAX)
             .await

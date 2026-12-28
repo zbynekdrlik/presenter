@@ -36,7 +36,7 @@ use crate::state::saves::run::again;
 pub fn StreamEditorPage() -> impl IntoView {
     // Own the <body> for full-page dark styling; restore on unmount so an
     // in-app navigation can't leave a stale class behind. Also mark the <html>
-    // element: tablet.css ships a bare global `html { height:100%; overflow:hidden }`
+    // element: base.css has a bare global `html { height:100%; overflow:hidden }`
     // (its iOS-bounce guard) that trunk bundles into every page, which clips the
     // editor's tall property panel and stops the page scrolling (#738). The
     // `data-stream-editor` attribute lets stream_editor.css restore normal

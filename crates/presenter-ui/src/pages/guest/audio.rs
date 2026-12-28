@@ -13,7 +13,7 @@ use web_sys::{AudioContext, AudioContextOptions, AudioWorkletNode, MessageEvent}
 
 use crate::state::guest::{pcm_to_f32, resample};
 
-/// Where Trunk copies the worklet module (`index.html` copy-file).
+/// Where Trunk copies the worklet module (`page.html` copy-file).
 const WORKLET_URL: &str = "/ui-pkg/guest-player.js";
 const PROCESSOR: &str = "guest-player";
 

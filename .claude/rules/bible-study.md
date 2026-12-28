@@ -8,7 +8,7 @@ paths:
   - "crates/presenter-server/src/router/bible/console.rs"
   - "crates/presenter-ui/src/state/study_word.rs"
   - "crates/presenter-ui/src/state/study_field.rs"
-  - "crates/presenter-ui/src/api/study.rs"
+  - "crates/presenter-ui/src/api/chapter.rs"
   - "crates/presenter-api/src/study/**"
   - "crates/presenter-ui/styles/study.css"
   - "crates/presenter-server/src/router/study_pwa.rs"
@@ -34,7 +34,7 @@ preparation (the sermon views are in `sermon-prep.md`).
   stage.
 - **Entry from the operator = the Stránky menu item "Štúdium"** (#875 H1, same tab), never a link in the
   Obrazovky surface list (those open a new tab). The page is also entered from `/`.
-- **A chapter comes from `GET /bible/study/chapter`, in ONE function** (`api/study.rs::load_chapter`).
+- **A chapter comes from `GET /bible/study/chapter`, in ONE function** (`api/chapter.rs::load_chapter`).
   An empty `verses` = this translation lacks it; specs gate it with a URL regex, it has no body.
 - **The header = ONLY the place ▾, Biblia | Kázne, Záložky, ☰ (#1058, owner-approved mockup
   `docs/mockups/study-header-v1.html`, 09.12.2026).** Placement follows `/ui/usage` (#913): a rare
@@ -184,12 +184,11 @@ preparation (the sermon views are in `sermon-prep.md`).
   `/opt/presenter-dev` binary runs the OLD UI. Build it (`cargo build --release -p presenter-server
   --features mock-integrations,test-helpers`, ~11 min) and stop `presenter-dev` for the run (the mock
   Resolume binds 8091). Run `bash scripts/build-ui.sh` FIRST: the server's `build.rs` never runs
-  trunk, it only embeds `presenter-ui/dist` (re-run when `dist/index.html` changes), so a dist from
+  trunk, it only embeds `presenter-ui/dist` (re-run when a file in it changes), so a dist from
   build-ui.sh is patched and `finish()` sees no `integrity` warnings (#936, 2026-11-12: 159 study /
-  sermon tests clean locally). A bare `trunk build` dist still gives those warnings.
-- **Local UI builds need nightly and `--release`** (`.cargo/config.toml` has `build-std`):
-  `RUSTUP_TOOLCHAIN=nightly trunk build --release`; on stable, wasm-bindgen fails with
-  `__wbindgen_externref_table_alloc`, and a debug build floods the console with reactive warnings.
+  sermon tests clean locally).
+- **The interface is built only by `scripts/build-ui.sh`**: it writes the pages of the programs, so a bare
+  `trunk build` has nothing to build (#1142). A debug build floods the console with reactive warnings.
 - **`refresh-dev-data` refuses as stale:** `cargo build --release -p presenter-importer --bin
   import_propresenter --bin ingest_bibles`.
 

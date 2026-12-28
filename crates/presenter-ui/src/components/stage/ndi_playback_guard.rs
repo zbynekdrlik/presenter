@@ -27,7 +27,7 @@ use leptos::wasm_bindgen::{closure::Closure, JsCast, JsValue};
 use leptos::web_sys::HtmlVideoElement;
 use wasm_bindgen_futures::{spawn_local, JsFuture};
 
-use super::ndi_watchdog::now_ms;
+use crate::utils::window::now_ms;
 
 // #732 diagnostics: window global holding this guard's CUMULATIVE `.play()`
 // replay count, read by the stage-display diagnostics collector

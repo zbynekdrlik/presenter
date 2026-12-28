@@ -3,7 +3,7 @@ use wasm_bindgen::JsCast;
 
 use crate::api::call::{call, stream};
 use crate::api::ApiError;
-use crate::state::AppContext;
+use crate::state::app_context::AppContext;
 use presenter_api::assistant::{
     AiSettingsChange, ChangeAiSettings, ClearConversation, ConversationId, Message, ReadAiSettings,
     ReadAiStatus, ReadConversation, Said, Say, Speaker, Step, WhichConversation,

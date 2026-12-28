@@ -7,8 +7,8 @@ use presenter_api::bible::prepared::{
 use presenter_api::bible::wall::{ClearWall, TapAsk};
 
 use crate::api::call::call;
+use crate::state::app_context::AppContext;
 use crate::state::bible::BibleState;
-use crate::state::AppContext;
 
 // ---------------------------------------------------------------------------
 // Clear broadcast button

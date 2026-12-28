@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 fn main() {
     // Ensure the presenter-ui dist directory exists so include_dir! doesn't fail.
-    // When Trunk hasn't been run yet, an empty dist/ is created as a placeholder.
+    // Without a run of scripts/build-ui.sh an empty dist/ is created as a placeholder.
     let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR not set");
     let dist_dir = PathBuf::from(&manifest_dir)
         .join("..")
@@ -16,8 +16,5 @@ fn main() {
 
     println!("cargo:rerun-if-changed=build.rs");
     // Rebuild when WASM assets change
-    println!(
-        "cargo:rerun-if-changed={}",
-        dist_dir.join("index.html").display()
-    );
+    println!("cargo:rerun-if-changed={}", dist_dir.display());
 }

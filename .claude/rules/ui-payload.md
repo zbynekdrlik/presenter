@@ -5,7 +5,12 @@ paths:
   - "crates/presenter-server/src/router/wasm_ui.rs"
   - "crates/presenter-ui/Cargo.toml"
   - "crates/presenter-ui/.cargo/config.toml"
-  - "crates/presenter-ui/index.html"
+  - "crates/presenter-ui/page.html"
+  - "crates/presenter-ui/programs.json"
+  - "crates/presenter-ui/src/bin/*.rs"
+  - "scripts/ci/ui_programs.py"
+  - "scripts/ci/check_ui_styles.py"
+  - "tests/e2e/programs.spec.ts"
   - "scripts/ci/check_ui_size_budget.py"
   - "scripts/ci/ui_size_budget.json"
   - ".github/workflows/ui-perf.yml"
@@ -15,18 +20,26 @@ paths:
 
 # What a phone downloads (#850 B1c)
 
+- **One program for each kind of device (#1142).** `programs.json` names the seven programs with their style
+  sheets, `src/bin/<program>.rs` says which pages it has, `router/wasm_ui.rs` (`Program`) which address gets
+  which one. A page therefore downloads only its own kind; a link to a page of another program must be a real
+  page load (`<a href>`), never a change of the address inside the page. `page.html` is the page of all of them.
+- **A style sheet missing in `programs.json` shows only as an ugly page.** `check_ui_styles.py` runs in the
+  build: a class of several words the program sets (`ui-button`, never `empty`), a variable or an animation
+  whose sheet is not listed fails it, and so does a rule for bare elements (`input {}`) outside `base.css`: such
+  a rule reaches every page or it is a bug (the 16 px of the touch fields were lost on six programs that way).
 - **`scripts/build-ui.sh` shrinks and precompresses.** `wasm-opt -Oz --mvp-features
   --enable-mutable-globals` (binaryen from apt): its feature validation is the Safari 12 gate,
   so never add a feature flag to it, and never move it into Trunk (`data-wasm-opt` stays `0`).
   Then `brotli -q 11` + `pigz -11 -n` (zopfli, 5 % under `gzip -9`) siblings for every `.wasm` /
   `.js` / `.css`. `binaryen`, `brotli` and `pigz` are in the "Install system dependencies" step of
   the build job in pipeline, deploy and release (no second `apt-get update`, a stalled mirror has hung that step several times).
-- **One stylesheet in the dist (#850 S8).** `scripts/ci/bundle_ui_css.py` joins the files
-  `index.html` links, in that order, after Trunk and before the precompression, so the sources stay
-  separate and a new file is only a new `<link>`. An unclosed rule or comment in a source fails the
+- **One stylesheet for each program (#850 S8).** `scripts/ci/bundle_ui_css.py` joins the files
+  the program's page links, in the order of `programs.json`, after Trunk and before the precompression, so the
+  sources stay separate and a new file is only a new name there. An unclosed rule or comment in a source fails the
   build (it would swallow the next file). The wasm is fetched after the JS (no preload: Safari 12),
   so every stylesheet round delays it on LAN http.
-- **`index.html` carries one inline script, the #990 boot guard** (ES5, ~1.5 kB, reload on a failed or
+- **`page.html` carries one inline script, the #990 boot guard** (ES5, ~1.5 kB, reload on a failed or
   stuck start; `stage-live-sync.md` section 6). Keep it tiny and dependency-free; `build-ui.sh`'s `})();`
   patch is scoped to the `<script type="module">` block so it never touches the guard's `</script>`.
 - **The size profile is in `crates/presenter-ui/.cargo/config.toml`, not the crate's `Cargo.toml`.**
@@ -44,8 +57,8 @@ paths:
   `--low-memory-unused` (another 13 kB of gzip): it assumes addresses below 1024 are unused, which
   Rust does not promise.
 - **Size budget:** `check_ui_size_budget.py` in the build job counts raw, brotli and gzip;
-  `ui_size_budget.json` is the first measurement + 5 %. Raising it is a reviewed edit with the
-  measured numbers in the commit body.
+  `ui_size_budget.json` has a line for each program, the first measurement + 3 %. Raising one is a
+  reviewed edit with the measured numbers in the commit body. Shared code counts in all seven.
   A raise is a local DELTA measured with the SAME wasm-opt as the base it is added to (dev2 has trunk's
   `~/.cache/trunk/wasm-opt-version_123` and an npm binaryen 132; the two differ by ~17 kB raw on the same
   wasm) — #852 C4 measured both: name the version in the commit.

@@ -1,11 +1,11 @@
-//! The `/ui/study` page (#851 spec §6.1): the WASM shell, its web app manifest
+//! The `/ui/study` page (#851 spec §6.1): its web app manifest,
 //! its service worker and its own icons (an open book, so the app on the home
 //! screen is not mistaken for the tablet's "B"; owner 2026-11-06). The page
 //! reads only; nothing here (or on the page) reaches the walls.
 
 use axum::{http::header, response::IntoResponse, routing::get, Json, Router};
 
-use super::wasm_ui;
+use super::wasm_ui::Program;
 use crate::state::AppState;
 
 const SERVICE_WORKER: &str = include_str!("../ui/study_sw.js");
@@ -24,7 +24,7 @@ const ERA_STYLE: &str = include_str!("../ui/study_map/era-style.json");
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/ui/study", get(wasm_ui::wasm_ui_shell))
+        .route("/ui/study", get(|| Program::Study.page()))
         .route("/ui/study/manifest.json", get(study_manifest))
         .route("/ui/study/sw.js", get(service_worker))
         .route(

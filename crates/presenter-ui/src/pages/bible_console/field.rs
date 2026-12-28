@@ -8,8 +8,8 @@
 use leptos::prelude::*;
 
 use super::Console;
+use crate::state::app_context::AppContext;
 use crate::state::bible::BibleState;
-use crate::state::AppContext;
 
 #[component]
 pub(super) fn ConsoleField(console: Console) -> impl IntoView {

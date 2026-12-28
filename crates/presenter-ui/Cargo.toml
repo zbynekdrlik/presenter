@@ -25,7 +25,8 @@ license = "MIT"
 repository = "https://github.com/zbynekdrlik/presenter"
 
 [lib]
-crate-type = ["cdylib", "rlib"]
+# The programs are in `src/bin`; `programs.json` lists them.
+crate-type = ["rlib"]
 
 [dependencies]
 presenter-api = { path = "../presenter-api" }

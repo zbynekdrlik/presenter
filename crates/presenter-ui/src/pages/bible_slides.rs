@@ -9,10 +9,10 @@ use crate::api::ApiError;
 use crate::components::slide_columns::SlideColumnsControl;
 use crate::pages::bible_controls::SelectionControls;
 use crate::pages::bible_prepared_slides::{Cards, PreparedSlides};
+use crate::state::app_context::AppContext;
 use crate::state::bible::{slide_char_count, BibleState};
 use crate::state::bible_console::trigger_request;
 use crate::state::bible_grid::{is_on_wall, passage_title, slide_caption};
-use crate::state::AppContext;
 
 // ---------------------------------------------------------------------------
 // Slides column

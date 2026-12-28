@@ -11,8 +11,8 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
 
 use crate::api::call::call;
+use crate::state::app_context::AppContext;
 use crate::state::operator::{ClipboardMode, OperatorState, SlideClipboard};
-use crate::state::AppContext;
 
 use super::slide_changes::{change_slides, is_shown, read_again};
 use super::slide_selection_logic::{

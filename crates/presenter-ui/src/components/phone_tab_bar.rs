@@ -4,8 +4,8 @@
 
 use leptos::prelude::*;
 
+use crate::state::app_context::AppContext;
 use crate::state::view_nav::{set_view, VIEWS};
-use crate::state::AppContext;
 
 #[component]
 pub fn PhoneTabBar() -> impl IntoView {

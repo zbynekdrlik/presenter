@@ -2,15 +2,7 @@
    from ONE media query (portrait ≤ 768 px, or a coarse pointer on a viewport
    ≤ 500 px tall = a landscape phone); everything phone-only keys on it. */
 
-/* §6.4: iOS zooms into any field under 16 px. Every surface with a touch
-   pointer (tablet, stream editor, settings too). `!important` because the
-   fields' own class rules (0.85rem, 0.9rem …) are more specific. */
 @media (pointer: coarse) {
-  input,
-  select,
-  textarea {
-    font-size: max(16px, 1em) !important;
-  }
   /* Touch sends on click: no double-tap zoom eating a quick second tap, no
      text selection turning a slow press into no click at all. */
   .operator__slide-card {
