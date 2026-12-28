@@ -216,9 +216,6 @@ buttons
     stage_current_main = "Amazing grace"
     stage_current_slide_id = "<001 Amazing Grace, slide 1>"
     stage_current_translation = "Úžasná milosť"
-    stage_layout_code = "camera-crew", then "worship-snv"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
-    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
     stage_next_group = "Verse 1"
     stage_next_main = "How sweet\nthe sound"
     stage_next_slide_id = "<001 Amazing Grace, slide 2>"
@@ -298,10 +295,10 @@ bible wall
     wall.now = <running>
     wall.serverId = "<id 1>"
 buttons
-    bible_reference = "Nehemiah 4:1", then "Nehemiah 4:1 (KJV)"
+    bible_reference = "Nehemiah 4:1 (KJV)"
     bible_text = "1. The people had a mind to work 1."
-    bible_translation_code = "eng-kjv", then "KJV"
-    bible_translation_name = "ENG-KJV", then "KJV"
+    bible_translation_code = "KJV"
+    bible_translation_name = "KJV"
     bible_triggered_at = <time>
 verse
     mainReference = "Nehemiah 4:1 (KJV)"
