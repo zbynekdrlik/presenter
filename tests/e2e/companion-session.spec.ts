@@ -408,7 +408,6 @@ test.describe("@companion Companion control socket", () => {
             return {
               presentationId: presentation.id,
               currentSlideId: presentation.slides[0].id,
-              nextSlideId: presentation.slides[1]?.id,
               expectedSong: expected,
               expectedBand: library.name,
             };
@@ -421,7 +420,6 @@ test.describe("@companion Companion control socket", () => {
     const result = await sendCommand("stage.set", {
       presentationId: targetPresentation.presentationId,
       currentSlideId: targetPresentation.currentSlideId,
-      nextSlideId: targetPresentation.nextSlideId ?? undefined,
     });
 
     expect(result.vars).toBeTruthy();

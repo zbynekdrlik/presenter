@@ -11,15 +11,11 @@
 //!    and dropped before performing other async operations or acquiring other locks.
 //!
 //! 3. **Lock inventory**:
-//!    - `bible_broadcast`: Current active Bible passage broadcast
-//!    - `stage_layout`: Selected stage display layout code
-//!      (`stage_text_mode` is an atomic, safe to read under it — #799)
-//!    - `api_stage`: PUT /api/stage state. Documented multi-lock exception
-//!      (#799): `republish_api_snapshot` holds it (read) across build +
-//!      publish — order `api_stage` → group-color cache → `stage_layout`.
-//!    - `caches.ableset`: AbleSet's songs by their number
-//!    - `caches.group_color`: Cached group name → hex color mapping
+//!    - `bible`: Current active Bible passage broadcast
 //!    - `stream`: StreamManager show-state cache (own lock; never held across a repository await)
+//!
+//! What the stage shows is not here: `presenter_program::Program` keeps it and
+//! orders its changes itself.
 //!
 //! If future changes require holding multiple locks, establish and document a consistent
 //! acquisition order (e.g., alphabetical by field name) to prevent deadlocks.
@@ -29,7 +25,6 @@ pub(crate) mod ableset;
 mod ableset_integration_tests;
 mod ableset_mismatch;
 mod ai_tips;
-mod api_stage;
 mod background_tasks;
 pub(crate) mod bible;
 mod bible_labels;
@@ -37,8 +32,6 @@ mod bible_manager;
 pub(crate) mod bible_show_log;
 pub(crate) mod bible_shown;
 pub(crate) mod bible_suggestions;
-mod broadcasting;
-mod cache_manager;
 mod companion;
 mod companion_manager;
 mod integrations;
@@ -53,8 +46,6 @@ mod ndi_park;
 pub(crate) use ndi_control::{FakeNdiControl, NdiManagerHandle, StartOutcome, WhepOutcome};
 mod osc;
 mod seed;
-mod slide_stage_layout;
-pub(crate) mod song_start;
 #[cfg(test)]
 mod song_start_lossy_tests;
 #[cfg(test)]
@@ -65,12 +56,7 @@ mod song_start_rig;
 mod song_start_robust_tests;
 #[cfg(test)]
 mod song_start_tests;
-mod songbook;
-pub(crate) mod stage;
 mod stage_announce;
-pub(crate) mod stage_display;
-mod stage_state;
-mod stage_text_mode;
 // `pub` re-export below: `StartupMode` is consumed by the `main.rs` binary
 // crate (gates the post-bind Android launch) and by `ServerConfig`, so a
 // `pub fn startup_mode()` must return a `pub` type — see startup_mode.rs (#771).
@@ -87,7 +73,6 @@ mod sync_integration_tests;
 mod sync_race_tests;
 #[cfg(test)]
 mod tests;
-mod timers;
 #[cfg(test)]
 mod two_halls;
 pub(crate) mod video_source_status;
@@ -106,21 +91,17 @@ use crate::{
     stage_connections::{StageConnections, StageHeartbeatConfig},
     turn::TurnService,
 };
-use chrono::Utc;
-use presenter_core::{
-    StageClientSnapshot, StageDisplayLayout, Tell, TimersOverview, DEFAULT_STAGE_LAYOUT_CODE,
-};
+use presenter_core::{StageClientSnapshot, Tell};
 use presenter_library::Songbook;
 use presenter_persistence::{DatabaseSettings, Repository};
+use presenter_program::Program;
 use presenter_scripture::Scripture;
 use presenter_sermons::Preparation;
 use presenter_study::Study;
 use std::sync::{atomic::AtomicBool, atomic::Ordering, Arc};
-use tokio::sync::RwLock;
 use tracing::instrument;
 
 use bible_manager::BibleManager;
-use cache_manager::CacheManager;
 use companion::{Switch, COMPANION_ENABLED, COMPANION_PORT};
 pub(crate) use companion_manager::CompanionConfig;
 use companion_manager::CompanionManager;
@@ -142,6 +123,8 @@ pub struct AppState {
     preparation: Preparation,
     /// The songs, their slides and playlists (#1142).
     songbook: Songbook,
+    /// What is on the screens now, and the one place that changes it (#1142).
+    program: Program,
     /// What the study page reads, keeps and has written (#1142).
     study: Arc<Study>,
     /// Bible broadcast / slide-output state (see [`BibleManager`]).
@@ -152,25 +135,6 @@ pub struct AppState {
     android_stage_registry: AndroidStageRegistry,
     stage_connections: StageConnections,
     heartbeat_config: StageHeartbeatConfig,
-    /// In-memory caches: group-color / ableset (see [`CacheManager`]).
-    caches: CacheManager,
-    stage_layout: Arc<RwLock<String>>,
-    /// #799: API-layout text mode (original/translation/both), lock-free.
-    stage_text_mode: stage_text_mode::StageTextModeCell,
-    /// Serializes slide triggers (`update_stage_state`) so the stage-state
-    /// write, the per-slide layout-marker switch (#515) and the resolution
-    /// broadcast of one trigger can never interleave with another trigger's
-    /// (concurrent sources: operator HTTP, tablet, Companion, OSC, AI tools).
-    /// Everything else that changes the stage state or re-reads it to publish
-    /// it takes the same lock (#1010); a holder publishes through
-    /// `broadcast_stage_snapshots_locked` / `broadcast_stage_resolution`, never
-    /// through `broadcast_stage_snapshots` (not re-entrant).
-    stage_trigger_lock: Arc<tokio::sync::Mutex<()>>,
-    /// Held from reading the timers until their change is written and announced,
-    /// by a command and by the tick of every second (#1142).
-    timers_turn: Arc<tokio::sync::Mutex<()>>,
-    /// #1010: a song start that waits for AbleSet, and who drives the stage.
-    song_start: song_start::SongStartGate,
     /// Serializes `activate_video_source` (#745 item a) so two concurrent
     /// activations cannot interleave their `stop_other_pipelines` reaps
     /// independently of the DB "last write wins" order — which would leave the
@@ -183,6 +147,7 @@ pub struct AppState {
     activation_lock: Arc<tokio::sync::Mutex<()>>,
     osc_bridge: OscBridge,
     ableset_bridge: AbleSetBridge,
+    asked_songs: Arc<ableset::AskedSongs>,
     broadcast_live: Arc<AtomicBool>,
     ai_config: Arc<crate::ai::config::AiConfig>,
     /// The AI chat's conversations, one per browser (#1076), each with its
@@ -190,7 +155,6 @@ pub struct AppState {
     ai_conversations: Arc<crate::ai::conversations::AiConversations>,
     ai: Arc<AiService>,
     ndi_manager: Option<ndi_control::NdiManagerHandle>,
-    api_stage: Arc<RwLock<presenter_api::stage::Texts>>,
     pub local_public_ip: Arc<Option<String>>,
     /// Cloudflare Realtime TURN minting (#502). Disabled (no-op) when the
     /// `PRESENTER_TURN_KEY_*` env vars are unset — on-LAN WebRTC is unaffected.
@@ -198,11 +162,6 @@ pub struct AppState {
     /// #915: who a request is (verified Access token / remembered device).
     access_identity: Arc<AccessIdentity>,
     transcript_readers: Arc<ProgramKeys>,
-    /// #655 F16: edge-triggered "AbleSet integration is disabled" WARN —
-    /// set on the first disabled resolution attempt, cleared when settings
-    /// are next saved with `enabled: true`, so the warning logs once per
-    /// enabled->disabled transition instead of once per OSC event.
-    ableset_disabled_warn_shown: Arc<AtomicBool>,
     stream: stream::StreamManager,
     /// #779: in-memory "which lower-third plate is on air" per output, plus the
     /// server-side auto-hide task. NOT persisted — a restart never pops a plate
@@ -245,11 +204,6 @@ impl AppState {
         let stage_connections = StageConnections::new();
         // #990: the Android keep-alive reads which displays' pages connect.
         android_stage_registry.attach_stage_connections(stage_connections.clone());
-        let default_layout = StageDisplayLayout::built_in()
-            .into_iter()
-            .map(|layout| layout.code)
-            .find(|code| code == DEFAULT_STAGE_LAYOUT_CODE)
-            .unwrap_or_else(|| DEFAULT_STAGE_LAYOUT_CODE.to_string());
         let ndi_manager = presenter_ndi::NdiManager::try_new()
             .map(Arc::new)
             .map(ndi_control::NdiManagerHandle::Real);
@@ -284,13 +238,21 @@ impl AppState {
         let live_hub = LiveHub::new();
         let tell = tell(&live_hub);
         let preparation = Preparation::new(repository.clone(), scripture.clone(), tell.clone());
-        let songbook = Songbook::new(repository.clone(), tell);
+        let songbook = Songbook::new(repository.clone(), tell.clone());
+        let ableset_bridge = AbleSetBridge::new();
+        let program = Program::new(
+            repository.clone(),
+            songbook.clone(),
+            ableset_bridge.follow_now_playing(),
+            tell,
+        );
         let state = Self {
             repository,
             live_hub,
             scripture,
             preparation,
             songbook,
+            program,
             study: Arc::new(study),
             bible: BibleManager::new(),
             companion: CompanionManager::new(&config.companion),
@@ -298,26 +260,19 @@ impl AppState {
             android_stage_registry,
             stage_connections,
             heartbeat_config: config.heartbeat,
-            caches: CacheManager::new(),
-            stage_layout: Arc::new(RwLock::new(default_layout)),
-            stage_text_mode: stage_text_mode::StageTextModeCell::new(),
-            stage_trigger_lock: Arc::new(tokio::sync::Mutex::new(())),
-            timers_turn: Arc::new(tokio::sync::Mutex::new(())),
-            song_start: song_start::SongStartGate::default(),
             activation_lock: Arc::new(tokio::sync::Mutex::new(())),
             osc_bridge: OscBridge::new(&config.osc),
-            ableset_bridge: AbleSetBridge::new(),
+            ableset_bridge,
+            asked_songs: Arc::default(),
             broadcast_live: Arc::new(AtomicBool::new(false)),
             ai_config: Arc::new(config.ai.clone()),
             ai_conversations: Arc::default(),
             ai,
             ndi_manager,
-            api_stage: Arc::new(RwLock::default()),
             local_public_ip: Arc::new(config.local_public_ip.clone()),
             turn: TurnService::new(config.turn.clone()),
             access_identity: Arc::new(AccessIdentity::unconfigured()),
             transcript_readers: Arc::new(config.transcript_readers.clone()),
-            ableset_disabled_warn_shown: Arc::new(AtomicBool::new(false)),
             stream: stream::StreamManager::new(),
             nameplates: stream_nameplates::NameplateManager::new(),
             stream_assets_dir: config.stream_assets_dir.clone(),
@@ -329,10 +284,12 @@ impl AppState {
             listen: presenter_listen::ListenService::new(&config.listen),
             startup_mode: config.startup_mode,
         };
-        // #771: heartbeat broadcasting is a background task — skip it in the
-        // validate probe boot, which starts nothing beyond the DB + /healthz.
+        // #771: neither in the validate probe boot, which starts nothing beyond
+        // the DB + /healthz.
         if config.startup_mode.starts_integrations() {
             state.spawn_heartbeat_tasks();
+            let walls = state.resolume_registry.clone();
+            tokio::spawn(crate::outputs::wall::follow(state.program.follow(), walls));
         }
         Ok(state)
     }
@@ -353,15 +310,8 @@ impl AppState {
 
         state.access_identity = AccessIdentity::for_site(&config.access, startup_mode); // #915
 
-        // Pre-load group color cache from database
-        let group_colors = state
-            .repository
-            .load_all_group_colors()
-            .await
-            .unwrap_or_default();
-        *state.caches.group_color.write().await = group_colors;
-
-        state.restore_operator_choices().await;
+        // Before AbleSet's first song, which decides whether it stays (#1010).
+        state.program.restore().await;
 
         state.songbook.playlists.ensure_one().await?;
 
@@ -401,14 +351,8 @@ impl AppState {
         }
 
         state.apply_osc_settings(config.osc.listen_port).await?;
-        state.load_stage_driver().await; // #1010: before AbleSet's first song
         state.apply_ableset_settings().await?;
-
-        // Settle the stage for AbleSet's new song whenever it changes (#1010).
-        state.spawn_ableset_rebroadcast(&state.ableset_bridge);
-        // Refresh the AbleSet mismatch report whenever AbleSet's tracked
-        // setlist changes, not only on boot/ack (#655 F2).
-        state.spawn_ableset_setlist_change_refresh(&state.ableset_bridge);
+        state.follow_the_setlist();
 
         state
             .configure_companion_service(state.companion_enabled(), state.companion_port())
@@ -418,16 +362,6 @@ impl AppState {
             state.songbook.exchange.start(other_hall);
         }
         Ok(state)
-    }
-
-    /// What the operator chose stays chosen after a restart: the layout of the
-    /// TVs (#384: every deploy used to put them back to worship-snv, which
-    /// blanked the video) and the text mode of the API layouts (#799). Reads
-    /// only, so a second start writes nothing.
-    async fn restore_operator_choices(&self) {
-        let layout = self.load_persisted_stage_layout().await;
-        *self.stage_layout.write().await = layout;
-        self.restore_stage_text_mode().await;
     }
 
     /// The one question both automatic starts of an NDI source ask (at startup
@@ -487,63 +421,7 @@ impl AppState {
         }
     }
 
-    /// Debounce window for the setlist-changed-triggered cache refresh (#655
-    /// F2) — coalesces a burst of AbleSet setlist-changed signals (e.g.
-    /// several reorders/edits in quick succession) into at most one
-    /// mismatch-cache rebuild per window, instead of one rebuild per signal.
-    const ABLESET_SETLIST_REFRESH_DEBOUNCE: std::time::Duration = std::time::Duration::from_secs(2);
-
-    /// Spawn the background task that refreshes the AbleSet mismatch cache
-    /// whenever AbleSet's tracked SETLIST changes (#655 F2) — song list
-    /// loaded, reordered, or a song's skip flag flipped. Without this, the
-    /// #601 mismatch report only recomputes on boot, a Presenter-side edit,
-    /// or an ack/unack: a setlist loaded at 09:30 (AbleSet was off/empty at
-    /// boot) would otherwise stay frozen at whatever the boot-time report
-    /// said, indefinitely. Extracted from `from_config` to keep that
-    /// constructor under the repo's per-function line cap, mirroring
-    /// `spawn_ableset_rebroadcast`.
-    fn spawn_ableset_setlist_change_refresh(&self, ableset_bridge: &AbleSetBridge) {
-        let mut rx = ableset_bridge.subscribe_setlist_changes();
-        let app = self.clone();
-        tokio::spawn(async move {
-            loop {
-                match rx.recv().await {
-                    Ok(()) => {
-                        // Debounce/coalesce: wait out the window, then drain
-                        // any further signals that arrived during it, so a
-                        // burst of setlist edits triggers exactly one rebuild.
-                        tokio::time::sleep(Self::ABLESET_SETLIST_REFRESH_DEBOUNCE).await;
-                        while rx.try_recv().is_ok() {}
-                        let settings = app.ableset_bridge.status_snapshot().await;
-                        if let Err(err) = app.refresh_ableset_cache(&settings).await {
-                            tracing::warn!(
-                                ?err,
-                                "failed to refresh AbleSet cache after a setlist change"
-                            );
-                        }
-                    }
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-                }
-            }
-        });
-    }
-
     // OSC settings application is in osc.rs (Self::apply_osc_settings)
-
-    async fn apply_ableset_settings(&self) -> anyhow::Result<()> {
-        let ableset_settings = self.repository.get_ableset_settings().await?;
-        match self.ableset_bridge.apply_settings(ableset_settings).await {
-            Ok(()) => {
-                let snapshot = self.ableset_bridge.status_snapshot().await;
-                if let Err(err) = self.refresh_ableset_cache(&snapshot).await {
-                    tracing::warn!(?err, "failed to seed AbleSet cache");
-                }
-            }
-            Err(err) => tracing::warn!(?err, "failed to initialise AbleSet tracker"),
-        }
-        Ok(())
-    }
 
     /// A new state on an in-memory database, for the tests and for `ai_eval`,
     /// which makes one for every case.
@@ -576,6 +454,18 @@ impl AppState {
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn repository(&self) -> &Repository {
         &self.repository
+    }
+
+    /// The songs, their slides and the playlists.
+    #[must_use]
+    pub fn songbook(&self) -> &Songbook {
+        &self.songbook
+    }
+
+    /// What is on the screens now.
+    #[must_use]
+    pub fn program(&self) -> &Program {
+        &self.program
     }
 
     /// The Bible's text: the translations, their verses, the search.
@@ -796,22 +686,6 @@ impl AppState {
         self.companion.port.store(port, Ordering::SeqCst);
         Ok(())
     }
-
-    // Group-color and API-stage methods are in api_stage.rs
-
-    pub async fn timers_overview(&self) -> anyhow::Result<TimersOverview> {
-        let now = Utc::now();
-        let state = self.load_or_init_timers(now).await?;
-        Ok(state.overview(now))
-    }
-
-    // Stage-state mutation (update_stage_state / clear_stage) and slide-edit
-    // reconciliation (reconcile_stage_state_after_edit) are in
-    // stage_state.rs
-    // Stage display methods are in stage_display.rs
-    // What follows an edit of a song is in songbook.rs
-    // Timer methods are in timers.rs
-    // Broadcasting methods are in broadcasting.rs
 }
 
 /// Auto-detect the server's public IP by querying external services.

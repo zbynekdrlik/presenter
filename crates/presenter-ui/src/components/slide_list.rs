@@ -83,9 +83,9 @@ pub fn SlideList() -> impl IntoView {
     setup_clipboard_keyboard(ctx, op);
     setup_paste_chooser_clear_on_live(ctx, op);
 
-    let trigger_slide = move |song: PresentationId, slide: SlideId, next: Option<SlideId>| {
+    let trigger_slide = move |song: PresentationId, slide: SlideId| {
         op.triggering_slide_id.set(Some(slide));
-        let shown = show_slide(ctx, song, slide, next);
+        let shown = show_slide(ctx, song, slide);
         leptos::task::spawn_local(async move {
             shown.await;
             op.triggering_slide_id.set(None);
@@ -197,8 +197,8 @@ pub fn SlideList() -> impl IntoView {
                     let mode = ctx.mode.get();
                     let pres = ctx.selected_presentation.get();
                     // NOTE: stage_snapshot is NOT read here (no .get()) to prevent
-                    // slide save from triggering full re-render. Slide save calls
-                    // broadcast_stage_snapshots() on server → LiveEvent::Stage via WS
+                    // slide save from triggering full re-render. A saved slide that is
+                    // on the stage comes back as LiveEvent::Stage via WS
                     // → stage_snapshot.set(). Each slide card reads stage_snapshot
                     // reactively in its class= closure, which only updates the class
                     // attribute without destroying textarea DOM elements.
@@ -222,8 +222,7 @@ pub fn SlideList() -> impl IntoView {
                     // the bars disappear the moment a paste completes even
                     // when Copy deliberately keeps the clipboard alive.
                     let clipboard_active = op.choosing_paste_target.get();
-                    let order: Vec<SlideId> = raw_slides.iter().map(|slide| slide.id).collect();
-                    let slide_count = order.len();
+                    let slide_count = raw_slides.len();
 
                     let mut prev_effective: Option<String> = None;
 
@@ -306,7 +305,6 @@ pub fn SlideList() -> impl IntoView {
                         let translation_html = format_multiline(&translation_text, line_limit);
                         let stage_html = format_multiline(&stage_text, 0);
 
-                        let next_slide = order.get(i + 1).copied();
                         // #850 §6.5: where this card's pointer went down, so a
                         // finger that scrolled is not taken for a tap.
                         let down_at = std::rc::Rc::new(std::cell::Cell::new(None::<(i32, i32)>));
@@ -391,7 +389,7 @@ pub fn SlideList() -> impl IntoView {
                                                     return;
                                                 }
                                             }
-                                            trigger_slide(song, slide, next_slide);
+                                            trigger_slide(song, slide);
                                         }
                                     }
                                 }
@@ -415,7 +413,7 @@ pub fn SlideList() -> impl IntoView {
                                         if is_live && ev.pointer_type() == "mouse" {
                                             let now = js_sys::Date::now();
                                             op.skip_click_trigger.set(Some((slide, now + 250.0)));
-                                            trigger_slide(song, slide, next_slide);
+                                            trigger_slide(song, slide);
                                         }
                                     }
                                 }

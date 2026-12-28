@@ -23,7 +23,7 @@ async fn edit_first_slide(state: &AppState, id: PresentationId, text: &str) {
     };
     let slide = detail.slides[0].id;
     let edit = Edit::Write { slide, texts };
-    state.edit_song(id, edit).await.unwrap();
+    state.songbook().slides.edit(id, edit).await.unwrap();
 }
 
 #[tokio::test]

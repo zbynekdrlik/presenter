@@ -44,9 +44,10 @@ async fn songs() {
     next["entryIndex"] = json!(1);
     on.post("the next song of the playlist", show, next).await;
 
-    let mut jump = slide_of(grace, 0);
-    jump["nextSlideId"] = json!(grace.slides[2]);
-    on.post("a slide with a chosen next one", show, jump).await;
+    let mut older = slide_of(grace, 0);
+    older["nextSlideId"] = json!(grace.slides[2]);
+    on.post("an older page names the next slide", show, older)
+        .await;
 
     let mut wrong = slide_of(grace, 0);
     wrong["currentSlideId"] = json!(joy.slides[0]);

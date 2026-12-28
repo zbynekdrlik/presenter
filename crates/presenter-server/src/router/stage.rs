@@ -8,9 +8,7 @@ use presenter_api::stage::{
     ReadSnapshot, ReadTextMode, SelectLayout, Selected, SetBroadcastLive, SetTextMode, ShowSlide,
     ShowTexts, TextMode,
 };
-use presenter_core::{
-    StageClientSnapshot, StageDisplayLayout, StageDisplaySnapshot, StageLayoutRefusal,
-};
+use presenter_core::{StageClientSnapshot, StageDisplayLayout, StageDisplaySnapshot};
 use tracing::instrument;
 
 use super::contract::{Call, Serve};
@@ -37,23 +35,15 @@ pub(super) fn routes() -> Router<AppState> {
 }
 
 #[instrument(skip_all)]
-async fn layouts(
-    State(state): State<AppState>,
-    _: Call<ReadLayouts>,
-) -> Result<Vec<StageDisplayLayout>, AppError> {
-    Ok(state.stage_displays().await?)
+async fn layouts(_: Call<ReadLayouts>) -> Result<Vec<StageDisplayLayout>, AppError> {
+    // Not the camera crew's: that is a page of its own, whatever the displays
+    // show.
+    Ok(StageDisplayLayout::operator_selectable())
 }
 
 #[instrument(skip_all)]
 async fn layout(State(state): State<AppState>, _: Call<ReadLayout>) -> Result<Selected, AppError> {
-    let code = state.stage_layout_code().await;
-    let layouts = state.stage_displays().await?;
-    let layout = layouts
-        .into_iter()
-        .find(|layout| layout.code == code)
-        .or_else(|| StageDisplayLayout::built_in().into_iter().next())
-        .ok_or_else(|| AppError::internal("no stage layouts available"))?;
-    Ok(selected(layout))
+    Ok(selected(state.program().shown().layout))
 }
 
 #[instrument(skip_all)]
@@ -65,14 +55,10 @@ async fn select_layout(
     if code.is_empty() {
         return Err(AppError::bad_request_message("code cannot be empty"));
     }
-    let set = state.set_stage_layout_code(code).await;
-    // Only a layout that cannot be chosen is a 404. A failure while the stage is
-    // sent out again is the server's own (#588).
-    set.map(selected)
-        .map_err(|err| match err.downcast_ref::<StageLayoutRefusal>() {
-            Some(refusal) => AppError::not_found(refusal.to_string()),
-            None => err.into(),
-        })
+    let chosen = state.program().choose_layout(code).await;
+    chosen
+        .map(selected)
+        .map_err(|refusal| AppError::not_found(refusal.to_string()))
 }
 
 fn selected(layout: StageDisplayLayout) -> Selected {
@@ -95,38 +81,29 @@ async fn snapshot(
     State(state): State<AppState>,
     call: Call<ReadSnapshot>,
 ) -> Result<StageDisplaySnapshot, AppError> {
-    let snapshot = match call.ask.layout {
-        Some(code) => state.stage_display_snapshot(&code).await?,
-        None => state.selected_stage_display_snapshot().await?,
+    let shown = state.program().shown();
+    let picture = match call.ask.layout {
+        Some(code) => shown.picture(&code),
+        None => Some(shown.on_the_displays()),
     };
-    snapshot.ok_or_else(|| AppError::not_found("Stage display unavailable"))
+    picture.ok_or_else(|| AppError::not_found("Stage display unavailable"))
 }
 
 #[instrument(skip_all)]
-async fn show_slide(
-    State(state): State<AppState>,
-    Call { ask, .. }: Call<ShowSlide>,
-) -> Result<(), AppError> {
-    Ok(state
-        .update_stage_state(
-            ask.presentation_id,
-            ask.current_slide_id,
-            ask.next_slide_id,
-            ask.playlist_id,
-            ask.entry_index,
-        )
-        .await?)
+async fn show_slide(State(state): State<AppState>, call: Call<ShowSlide>) -> Result<(), AppError> {
+    Ok(state.program().choose(call.ask).await?)
 }
 
 #[instrument(skip_all)]
 async fn show_texts(State(state): State<AppState>, call: Call<ShowTexts>) -> Result<(), AppError> {
-    state.show_texts(call.ask).await;
+    state.program().show_texts(call.ask).await;
     Ok(())
 }
 
 #[instrument(skip_all)]
 async fn clear(State(state): State<AppState>, _: Call<ClearStage>) -> Result<(), AppError> {
-    Ok(state.clear_stage().await?)
+    state.program().sweep().await;
+    Ok(())
 }
 
 #[instrument(skip_all)]
@@ -151,7 +128,7 @@ async fn text_mode(
     State(state): State<AppState>,
     _: Call<ReadTextMode>,
 ) -> Result<TextMode, AppError> {
-    let mode = state.stage_text_mode();
+    let mode = state.program().shown().text_mode;
     Ok(TextMode { mode })
 }
 
@@ -160,7 +137,7 @@ async fn set_text_mode(
     State(state): State<AppState>,
     call: Call<SetTextMode>,
 ) -> Result<TextMode, AppError> {
-    state.set_stage_text_mode(call.ask.mode).await;
-    let mode = state.stage_text_mode();
+    let mode = call.ask.mode;
+    state.program().choose_text_mode(mode).await;
     Ok(TextMode { mode })
 }

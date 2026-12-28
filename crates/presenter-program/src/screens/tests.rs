@@ -81,6 +81,11 @@ fn a_song_does_not_go_to_a_layout_of_another_program() {
         memory.set_text_mode(StageTextMode::Both);
     });
     assert_eq!(told, ["text mode both"]);
+    // They were kept, and are there with the layout.
+    let told = told_by(&mut memory, choose_layout("api"));
+    assert_eq!(told, ["layout api", "api"]);
+    let picture = memory.shown(Utc::now()).on_the_displays();
+    assert_eq!(picture.current.unwrap().main, "Sláva");
 }
 
 #[test]

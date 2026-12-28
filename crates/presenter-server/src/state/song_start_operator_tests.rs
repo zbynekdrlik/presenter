@@ -5,7 +5,7 @@
 use std::time::Instant;
 
 use axum::http::Method;
-use presenter_api::library::slides::SlideTexts;
+use presenter_api::stage::SlideOnStage;
 use presenter_core::{playlist::PlaylistEntry, playlist::PlaylistEntryKind, StageState};
 use presenter_library::Edit;
 use serde_json::json;
@@ -33,11 +33,11 @@ async fn a_first_note_of_a_song_presenter_lacks_never_blanks_the_operators_slide
     rig.click(2, 1).await;
     play_foreign_song(&rig);
     rig.wait_for_song("200").await;
-    for _ in 0..2 {
+    for round in 0..2 {
         let sent = rig.note(0).await;
         tokio::time::sleep(ms(2000)).await;
         // Something is published in the meantime, so a blank stage would show.
-        rig.state.broadcast_stage_snapshots().await.unwrap();
+        rig.write(2, 2, &format!("gamma verse {round}")).await;
         while rig.frames_since(sent).is_empty() {
             assert!(sent.elapsed() < ms(8000), "nothing was published");
             tokio::time::sleep(ms(20)).await;
@@ -71,10 +71,10 @@ async fn a_layout_chosen_during_the_wait_stays_and_the_slide_still_shows() {
     let rig = rig_with_layout_markers().await;
     rig.note(0).await;
     tokio::time::sleep(ms(300)).await;
-    rig.state.set_stage_layout_code("preach").await.unwrap();
+    rig.choose_layout("preach").await;
     rig.wait_for_slide(0, 0).await;
     tokio::time::sleep(ms(200)).await;
-    assert_eq!(rig.state.stage_layout_code().await, "preach");
+    assert_eq!(rig.layout(), "preach");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -82,11 +82,11 @@ async fn a_layout_chosen_before_a_correction_stays_and_the_correction_still_show
     let rig = rig_with_layout_markers().await;
     rig.note(0).await;
     rig.wait_for_slide(0, 0).await;
-    rig.state.set_stage_layout_code("preach").await.unwrap();
+    rig.choose_layout("preach").await;
     rig.ableset.set_active(BETA);
     rig.wait_for_slide(1, 0).await;
     tokio::time::sleep(ms(200)).await;
-    assert_eq!(rig.state.stage_layout_code().await, "preach");
+    assert_eq!(rig.layout(), "preach");
 }
 
 /// Pressing the layout that is already on is a choice too. Over HTTP, like
@@ -94,7 +94,7 @@ async fn a_layout_chosen_before_a_correction_stays_and_the_correction_still_show
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn confirming_the_current_layout_over_http_is_a_choice_too() {
     let rig = rig_with_layout_markers().await;
-    rig.state.set_stage_layout_code("preach").await.unwrap();
+    rig.choose_layout("preach").await;
     rig.note(0).await;
     tokio::time::sleep(ms(300)).await;
     let preach = Some(json!({ "code": "preach" }));
@@ -102,7 +102,7 @@ async fn confirming_the_current_layout_over_http_is_a_choice_too() {
     assert!(status.is_success());
     rig.wait_for_slide(0, 0).await;
     tokio::time::sleep(ms(200)).await;
-    assert_eq!(rig.state.stage_layout_code().await, "preach");
+    assert_eq!(rig.layout(), "preach");
 }
 
 /// Control: without a newer choice the marker still switches the layout,
@@ -111,11 +111,11 @@ async fn confirming_the_current_layout_over_http_is_a_choice_too() {
 async fn an_older_layout_choice_gives_way_to_the_first_slides_marker() {
     let rig = rig_with_layout_markers().await;
     for _ in 0..2 {
-        rig.state.set_stage_layout_code("preach").await.unwrap();
+        rig.choose_layout("preach").await;
         rig.note(0).await;
         rig.wait_for_slide(0, 0).await;
         tokio::time::sleep(ms(200)).await;
-        assert_eq!(rig.state.stage_layout_code().await, "worship-snv");
+        assert_eq!(rig.layout(), "worship-snv");
         rig.note(1).await;
         rig.wait_for_slide(0, 1).await;
     }
@@ -136,7 +136,7 @@ async fn a_song_named_for_a_moment_does_not_cost_the_text() {
             current_text(frame) == "alpha verse two" && frame.song_name.as_deref() == Some(ALPHA)
         })
         .await;
-        let now = stage_now(&rig).await;
+        let now = stage_now(&rig);
         assert_eq!(current_text(&now), "alpha verse two", "{moment:?}");
         assert_eq!(mixed_frames(&rig.frames_since(start)), NONE, "{moment:?}");
     }
@@ -152,7 +152,7 @@ async fn the_old_text_never_returns_after_a_real_change_and_return() {
     rig.ableset.set_active(ALPHA);
     rig.wait_for_song("077").await;
     tokio::time::sleep(ms(700)).await;
-    let now = stage_now(&rig).await;
+    let now = stage_now(&rig);
     assert_eq!(current_text(&now), "", "{}", describe(&now));
     assert_eq!(now.song_name.as_deref(), Some(ALPHA));
 }
@@ -167,33 +167,25 @@ async fn the_text_never_returns_once_something_happened_to_the_stage_or_the_slid
         rig.ableset.set_active(BETA);
         rig.wait_for("the cleared stage", |frame| frame.current.is_none())
             .await;
-        let edited = |slide: usize| {
-            let texts = SlideTexts {
-                main: "alpha edited".to_string(),
-                ..SlideTexts::default()
-            };
-            let slide = alpha.slides[slide].id;
-            rig.state.edit_song(alpha.id, Edit::Write { slide, texts })
-        };
         match event {
             "note" => {
                 rig.note(1).await;
                 rig.wait_for_slide(1, 1).await;
             }
             "click" => rig.click(2, 1).await,
-            "broom" => rig.state.clear_stage().await.unwrap(),
-            "edit" => drop(edited(2).await.unwrap()),
-            "next edited" => drop(edited(3).await.unwrap()),
+            "broom" => rig.state.program.sweep().await,
+            "edit" => rig.write(0, 2, "alpha edited").await,
+            "next edited" => rig.write(0, 3, "alpha edited").await,
             _ => {
                 let delete = Edit::Delete(alpha.slides[2].id);
-                let deleted = rig.state.edit_song(alpha.id, delete).await;
-                deleted.unwrap();
+                let slides = &rig.state.songbook().slides;
+                slides.edit(alpha.id, delete).await.unwrap();
             }
         }
         rig.ableset.set_active(ALPHA);
         rig.wait_for_song("077").await;
         tokio::time::sleep(ms(500)).await;
-        let now = stage_now(&rig).await;
+        let now = stage_now(&rig);
         let expected = if event == "click" {
             "gamma verse one"
         } else {
@@ -234,7 +226,7 @@ async fn a_song_named_for_a_moment_does_not_cost_the_text_after_a_waited_start()
     rig.ableset.script(&[GAMMA]);
     rig.ableset.script_done().await;
     rig.wait_for_slide(1, 2).await;
-    assert_eq!(current_text(&stage_now(&rig).await), "beta verse two");
+    assert_eq!(current_text(&stage_now(&rig)), "beta verse two");
 }
 
 /// A restart decided without a change, then a moment's wrong song corrects
@@ -259,7 +251,6 @@ async fn a_correction_to_a_song_named_for_a_moment_is_itself_corrected() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_song_change_never_clears_the_operators_slide_or_playlist_place() {
     let rig = Rig::start().await;
-    let alpha = &rig.songs[0];
     let playlist = rig
         .state
         .songbook()
@@ -277,16 +268,12 @@ async fn a_song_change_never_clears_the_operators_slide_or_playlist_place() {
     let entries = vec![entry(0), entry(1), entry(0), entry(2)];
     let playlists = &rig.state.songbook().playlists;
     playlists.write(playlist.id, &entries).await.unwrap();
-    rig.state
-        .update_stage_state(
-            alpha.id,
-            alpha.slides[2].id,
-            Some(alpha.slides[3].id),
-            Some(playlist.id),
-            Some(2),
-        )
-        .await
-        .unwrap();
+    let choice = SlideOnStage {
+        playlist_id: Some(playlist.id),
+        entry_index: Some(2),
+        ..rig.slide(0, 2)
+    };
+    rig.state.program.choose(choice).await.unwrap();
     tokio::time::sleep(ms(4300)).await;
 
     let before = Instant::now();
@@ -294,12 +281,12 @@ async fn a_song_change_never_clears_the_operators_slide_or_playlist_place() {
         rig.ableset.set_active(id);
         rig.wait_for_song(prefix).await;
         tokio::time::sleep(ms(300)).await;
-        let now = stage_now(&rig).await;
+        let now = stage_now(&rig);
         assert_eq!(current_text(&now), "alpha verse two", "{}", describe(&now));
         assert_eq!(now.playlist_id, Some(playlist.id));
         assert_eq!(now.active_entry_index, Some(2));
     }
-    let now = stage_now(&rig).await;
+    let now = stage_now(&rig);
     assert_eq!(now.song_name.as_deref(), Some("Alpha"));
     assert_eq!(now.next_song_name.as_deref(), Some("Gamma"));
     let frames = rig.frames_since(before);
@@ -315,11 +302,11 @@ async fn a_swept_stage_stays_with_whoever_showed_the_slide() {
         if operator {
             rig.click(0, 1).await;
         }
-        rig.state.clear_stage().await.unwrap();
+        rig.state.program.sweep().await;
         rig.ableset.set_active(BETA);
         rig.wait_for_song("085").await;
         tokio::time::sleep(ms(500)).await;
-        let now = stage_now(&rig).await;
+        let now = stage_now(&rig);
         let name = if operator { "Alpha" } else { BETA };
         assert_eq!(now.song_name.as_deref(), Some(name), "{}", describe(&now));
         assert!(now.current.is_none() && now.next.is_none());
@@ -335,23 +322,24 @@ async fn a_swept_stage_stays_with_whoever_showed_the_slide() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_previous_songs_text_never_returns_after_a_wait_without_a_slide() {
     for known_owner in [true, false] {
+        let file = tempfile::NamedTempFile::new().unwrap();
         let rig = if known_owner {
             Rig::playing_alpha().await
         } else {
-            // A server start that cannot know who showed the slide. The
-            // broadcast of its first AbleSet song is no part of the scenario.
-            let rig = Rig::start().await;
-            rig.wait_for("AbleSet's first song", |frame| {
-                frame.song_name.as_deref() == Some(ALPHA)
-            })
-            .await;
-            let alpha = &rig.songs[0];
-            let state = StageState::new(Some(alpha.id), Some(alpha.slides[2].id), None, None);
-            rig.state
-                .repository
-                .upsert_stage_state(&state)
-                .await
-                .unwrap();
+            // A server start that cannot know who showed the slide: the one
+            // before it never stored it.
+            let url = database(&file);
+            let rig = Rig::on_database(&url, None).await;
+            let state = StageState {
+                presentation_id: Some(rig.songs[0].id),
+                current_slide_id: Some(rig.songs[0].slides[2].id),
+                ..StageState::cleared()
+            };
+            let stored = rig.state.repository.upsert_stage_state(&state);
+            stored.await.unwrap();
+            let rig = Rig::on_database(&url, Some(rig)).await;
+            rig.wait_for_song("077").await;
+            assert_eq!(current_text(&stage_now(&rig)), "alpha verse two");
             rig
         };
         // The answer that names the foreign song takes 700 ms: the start
@@ -361,7 +349,7 @@ async fn the_previous_songs_text_never_returns_after_a_wait_without_a_slide() {
         let sent = rig.note(0).await;
         tokio::time::sleep(ms(2800)).await;
 
-        let now = stage_now(&rig).await;
+        let now = stage_now(&rig);
         assert_eq!(current_text(&now), "", "{known_owner}: {}", describe(&now));
         assert_eq!(
             frames_of_other_songs(&rig.frames_since(sent), "no song"),
@@ -382,7 +370,7 @@ async fn the_operators_slide_is_back_after_a_wait_without_a_slide() {
     let sent = rig.note(0).await;
     tokio::time::sleep(ms(2800)).await;
 
-    let now = stage_now(&rig).await;
+    let now = stage_now(&rig);
     assert_eq!(current_text(&now), "alpha verse two", "{}", describe(&now));
     assert_eq!(now.song_name.as_deref(), Some("Alpha"));
     assert_eq!(mixed_frames(&rig.frames_since(sent)), NONE);
@@ -404,7 +392,7 @@ async fn after_a_restart_the_operators_slide_is_still_the_operators() {
     rig.ableset.set_active(BETA);
     rig.wait_for_song("085").await;
     tokio::time::sleep(ms(500)).await;
-    let now = stage_now(&rig).await;
+    let now = stage_now(&rig);
     assert_eq!(current_text(&now), "alpha verse two", "{}", describe(&now));
     assert_eq!(now.song_name.as_deref(), Some("Alpha"));
 }
@@ -422,14 +410,14 @@ async fn after_a_restart_a_slide_of_the_notes_still_follows_ableset() {
 
     let ableset = rig.ableset.clone();
     let rig = Rig::on_database(&url, Some(rig)).await;
-    assert_eq!(current_text(&stage_now(&rig).await), "alpha verse two");
+    assert_eq!(current_text(&stage_now(&rig)), "alpha verse two");
     ableset.with(|fake| {
         fake.active = Some(BETA.to_string());
         fake.failing = false;
     });
     rig.wait_for_song("085").await;
     tokio::time::sleep(ms(500)).await;
-    let now = stage_now(&rig).await;
+    let now = stage_now(&rig);
     assert_eq!(current_text(&now), "", "{}", describe(&now));
     assert_eq!(now.song_name.as_deref(), Some(BETA));
 }

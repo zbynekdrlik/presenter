@@ -282,14 +282,12 @@ impl AppState {
     /// Resolve the song plate's texts (primary = the on-stage presentation's
     /// title without its setlist number, never AbleSet's song name — #956,
     /// #962, `presenter_core::song_plate_title`; secondary =
-    /// library) from the layout-independent camera-crew stage snapshot (the
-    /// same worship content the stream lyrics element consumes).
+    /// library) from the song that is on, whatever the displays show.
     async fn resolve_song_texts(&self) -> anyhow::Result<(String, String)> {
-        let snapshot = self.stage_display_snapshot("camera-crew").await?;
-        let snapshot = snapshot.ok_or(NameplateError::EmptySong)?;
-        let primary = presenter_core::song_plate_title(snapshot.presentation_name.as_deref())
+        let song = self.program.shown().song;
+        let primary = presenter_core::song_plate_title(song.presentation_name.as_deref())
             .ok_or(NameplateError::EmptySong)?;
-        let secondary = snapshot.library_name.unwrap_or_default();
+        let secondary = song.library_name.clone().unwrap_or_default();
         Ok((primary, secondary))
     }
 
@@ -362,6 +360,7 @@ fn sample_plate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use presenter_api::stage::SlideOnStage;
     use presenter_core::{
         AnimationPreset, Frame, SceneKind, StreamElementProps, TextAlign, TextStyle,
     };
@@ -595,10 +594,13 @@ mod tests {
                 .rename(presentation.id, title)
                 .await
                 .unwrap();
-            state
-                .update_stage_state(presentation.id, presentation.slides[0].id, None, None, None)
-                .await
-                .unwrap();
+            let slide = SlideOnStage {
+                presentation_id: presentation.id,
+                current_slide_id: presentation.slides[0].id,
+                playlist_id: None,
+                entry_index: None,
+            };
+            state.program.choose(slide).await.unwrap();
             let active = state
                 .stream_nameplate_show_song("np-song-title")
                 .await

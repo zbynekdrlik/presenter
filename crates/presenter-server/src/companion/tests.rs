@@ -65,92 +65,31 @@ fn timer_variables_reflect_snapshot() {
 
 #[test]
 fn stage_variables_update_across_layouts() {
-    use std::collections::HashMap;
-
     let mut state = CompanionVariableState::default();
-    let now = Utc::now();
-    let presentation_id = presenter_core::PresentationId::new();
-    let slide_id = presenter_core::SlideId::new();
+    for (song, library) in [
+        ("Alpha Song", "Alpha Library"),
+        ("Beta Hymn", "Beta Library"),
+    ] {
+        let picture = StageDisplaySnapshot {
+            presentation_id: Some(PresentationId::new()),
+            library_name: Some(library.to_string()),
+            song_name: Some(song.to_string()),
+            ..an_empty_stage("timer")
+        };
+        assert!(state.apply_stage_snapshot(picture));
+        assert_eq!(shown(&state, "song_name"), song);
+        assert_eq!(shown(&state, "band_name"), library);
+    }
+}
+
+fn an_empty_stage(layout: &str) -> StageDisplaySnapshot {
     let layout = StageDisplayLayout {
-        code: "timer".to_string(),
-        name: "Timer".to_string(),
-        description: "Countdown".to_string(),
+        code: layout.to_string(),
+        name: String::new(),
+        description: String::new(),
     };
-    let snapshot = StageDisplaySnapshot::new(
-        layout.clone(),
-        now,
-        Some(presentation_id),
-        Some("001 Alpha Song".to_string()),
-        Some("Alpha Library".to_string()),
-        Some("Alpha Song".to_string()),
-        Some("001".to_string()),
-        None,
-        Some(slide_id),
-        Some(presenter_core::stage_display::StageDisplaySlide {
-            main: "Alpha".to_string(),
-            translation: "".to_string(),
-            stage: "".to_string(),
-            group: None,
-            group_color: None,
-        }),
-        None,
-        None,
-        presenter_core::timer::TimersOverview::demo(now),
-        None,
-        Some(1),
-        Some(3),
-        None,
-        None,
-        None,
-        Vec::new(), // upcoming_groups
-    );
-
-    assert!(state.apply_stage_snapshot(snapshot));
-    let map: HashMap<_, _> = state
-        .to_variables()
-        .into_iter()
-        .map(|var| (var.name, var.value))
-        .collect();
-    assert_eq!(map.get("song_name"), Some(&"Alpha Song".to_string()));
-    assert_eq!(map.get("band_name"), Some(&"Alpha Library".to_string()));
-
-    let next_snapshot = StageDisplaySnapshot::new(
-        layout,
-        now + chrono::Duration::seconds(1),
-        Some(presenter_core::PresentationId::new()),
-        Some("002 Beta Hymn".to_string()),
-        Some("Beta Library".to_string()),
-        Some("Beta Hymn".to_string()),
-        Some("002".to_string()),
-        None,
-        Some(presenter_core::SlideId::new()),
-        Some(presenter_core::stage_display::StageDisplaySlide {
-            main: "Beta".to_string(),
-            translation: "".to_string(),
-            stage: "".to_string(),
-            group: None,
-            group_color: None,
-        }),
-        None,
-        None,
-        presenter_core::timer::TimersOverview::demo(now),
-        None,
-        Some(1),
-        Some(2),
-        None,
-        None,
-        None,
-        Vec::new(), // upcoming_groups
-    );
-
-    assert!(state.apply_stage_snapshot(next_snapshot));
-    let updated: HashMap<_, _> = state
-        .to_variables()
-        .into_iter()
-        .map(|var| (var.name, var.value))
-        .collect();
-    assert_eq!(updated.get("song_name"), Some(&"Beta Hymn".to_string()));
-    assert_eq!(updated.get("band_name"), Some(&"Beta Library".to_string()));
+    let now = Utc::now();
+    StageDisplaySnapshot::empty(layout, now, TimersOverview::demo(now))
 }
 
 impl CompanionVariableState {
@@ -994,33 +933,13 @@ fn song_plate_snapshot(
     presentation_name: Option<&str>,
     song_name: Option<&str>,
 ) -> StageDisplaySnapshot {
-    let now = Utc::now();
-    StageDisplaySnapshot::new(
-        StageDisplayLayout {
-            code: "camera-crew".to_string(),
-            name: "Camera crew".to_string(),
-            description: String::new(),
-        },
-        now,
-        presentation_name.map(|_| presenter_core::PresentationId::new()),
-        presentation_name.map(str::to_string),
-        Some("NEW LEVEL".to_string()),
-        song_name.map(str::to_string),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        presenter_core::timer::TimersOverview::demo(now),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Vec::new(),
-    )
+    StageDisplaySnapshot {
+        presentation_id: presentation_name.map(|_| PresentationId::new()),
+        presentation_name: presentation_name.map(str::to_string),
+        library_name: Some("NEW LEVEL".to_string()),
+        song_name: song_name.map(str::to_string),
+        ..an_empty_stage("camera-crew")
+    }
 }
 
 fn nameplate_song_name(state: &CompanionVariableState) -> String {
@@ -1112,7 +1031,7 @@ async fn a_layout_chosen_on_companion_is_newer_than_the_notes_before_it() {
         let before = state.ableset_note_arrived();
         let payload = json!({ "code": code });
         handle_command(&state, "stage.layout", payload).await;
-        assert_eq!(state.stage_layout_code().await, code);
+        assert_eq!(state.program().shown().layout.code, code);
         assert_ne!(state.ableset_note_arrived(), before);
     }
 }

@@ -1,15 +1,11 @@
-use super::stage::{
-    format_countdown_text, sanitize_song_title, stage_resolution_from_presentation,
-};
 use super::*;
 use crate::live::LiveEvent;
 use crate::router::asked::raw;
 use axum::http::{Method, StatusCode};
-use presenter_api::stage::Texts;
 use presenter_core::{
     bible::BibleIngestionBatch, AbleSetSettingsDraft, BiblePassage, BibleReference,
     BibleSlideOutput, BibleTranslation, Library, LibraryId, Presentation, PresentationId, Slide,
-    SlideContent, SlideId, SlideText, TimerCommand, TimerState,
+    SlideContent, SlideId, SlideText,
 };
 
 /// Regression for #333 item 6: the startup auto-restore branch must skip when
@@ -194,355 +190,6 @@ async fn empty_state_does_not_auto_seed_library() {
 }
 
 #[tokio::test]
-async fn stage_updates_emit_live_event() {
-    let state = AppState::in_memory().await.unwrap();
-    super::seed_sample_library(&state).await.unwrap();
-    let hub = state.live_hub();
-    let mut rx = hub.subscribe();
-
-    let libraries = state.songbook().libraries.read_all().await.unwrap();
-    let presentation = &libraries[0].presentations[0];
-    let current = presentation.slides[0].id;
-    let next = presentation.slides.get(1).map(|slide| slide.id);
-
-    state
-        .update_stage_state(presentation.id, current, next, None, None)
-        .await
-        .unwrap();
-
-    let mut seen_stage = false;
-    for _ in 0..5 {
-        match rx.recv().await.unwrap() {
-            LiveEvent::Stage { snapshot } => {
-                seen_stage = true;
-                assert_eq!(snapshot.presentation_name.unwrap(), presentation.name);
-                break;
-            }
-            _ => continue,
-        }
-    }
-
-    assert!(seen_stage, "expected stage event after update");
-}
-
-#[tokio::test]
-async fn clear_stage_emits_blank_snapshot() {
-    let state = AppState::in_memory().await.unwrap();
-    let hub = state.live_hub();
-    let mut rx = hub.subscribe();
-
-    state.clear_stage().await.unwrap();
-
-    let stored = state
-        .repository()
-        .get_stage_state()
-        .await
-        .unwrap()
-        .expect("stage state persisted");
-    assert!(stored.presentation_id.is_none());
-    assert!(stored.current_slide_id.is_none());
-
-    let mut saw_stage = false;
-    for _ in 0..5 {
-        match rx.recv().await.unwrap() {
-            LiveEvent::Stage { snapshot } => {
-                assert!(snapshot.presentation_id.is_none());
-                assert!(snapshot.current.is_none());
-                saw_stage = true;
-                break;
-            }
-            _ => continue,
-        }
-    }
-
-    assert!(saw_stage, "expected stage event after clearing");
-
-    let snapshot = state
-        .stage_display_snapshot(DEFAULT_STAGE_LAYOUT_CODE)
-        .await
-        .unwrap()
-        .expect("snapshot available");
-    assert!(snapshot.presentation_id.is_none());
-    assert!(snapshot.current.is_none());
-    assert!(snapshot.next.is_none());
-}
-
-/// #566: the operator's broom (POST /stage/clear) must act like triggering an
-/// EMPTY slide — blank the slide output but KEEP the presentation context
-/// (song name, playlist highlight, the stage layout's boxes) — NOT reset the
-/// whole stage. Live at the 2026-07 event, one broom click wiped the entire
-/// stage layout (song title, groups, next slide) instead of just the lyrics.
-#[tokio::test]
-async fn clear_stage_with_active_presentation_keeps_song_context_and_blanks_slide() {
-    let state = AppState::in_memory().await.unwrap();
-    super::seed_sample_library(&state).await.unwrap();
-    let libraries = state.songbook().libraries.read_all().await.unwrap();
-    let presentation = &libraries[0].presentations[0];
-    let current = presentation.slides[0].id;
-    let next = presentation.slides.get(1).map(|slide| slide.id);
-    state
-        .update_stage_state(presentation.id, current, next, None, None)
-        .await
-        .unwrap();
-
-    state.clear_stage().await.unwrap();
-
-    // Persisted state: presentation context kept, slide blanked.
-    let stored = state
-        .repository()
-        .get_stage_state()
-        .await
-        .unwrap()
-        .expect("stage state persisted");
-    assert_eq!(
-        stored.presentation_id,
-        Some(presentation.id),
-        "broom must keep the on-stage presentation (only the slide blanks)"
-    );
-    assert!(
-        stored.current_slide_id.is_none(),
-        "broom must blank the current slide"
-    );
-    assert!(stored.next_slide_id.is_none());
-
-    // Rebuilt snapshot (what a late-joining stage client fetches): song
-    // context present, slide blank — and NO fallback to the first slide.
-    let snapshot = state
-        .stage_display_snapshot(DEFAULT_STAGE_LAYOUT_CODE)
-        .await
-        .unwrap()
-        .expect("snapshot available");
-    assert_eq!(snapshot.presentation_id, Some(presentation.id));
-    assert_eq!(
-        snapshot.presentation_name.as_deref(),
-        Some(presentation.name.as_str()),
-        "song context must survive the broom"
-    );
-    assert!(
-        snapshot.current.is_none(),
-        "blanked stage must NOT fall back to showing the first slide"
-    );
-    assert!(snapshot.next.is_none());
-}
-
-/// #566 review finding: when the ON-STAGE presentation was deleted/trashed
-/// after the trigger, the broom must fall back to the FULL reset — persisting
-/// the dangling presentation_id would make a reconnecting stage display fall
-/// back to `resolve_default_stage` and render the FIRST presentation's slide
-/// WITH LYRICS right after the operator hit "clear".
-#[tokio::test]
-async fn clear_stage_fully_resets_when_the_on_stage_presentation_was_deleted() {
-    let state = AppState::in_memory().await.unwrap();
-    super::seed_sample_library(&state).await.unwrap();
-    let libraries = state.songbook().libraries.read_all().await.unwrap();
-    let presentation = &libraries[0].presentations[0];
-    let current = presentation.slides[0].id;
-    state
-        .update_stage_state(presentation.id, current, None, None, None)
-        .await
-        .unwrap();
-
-    state
-        .songbook()
-        .songs
-        .delete(presentation.id)
-        .await
-        .unwrap();
-    state.clear_stage().await.unwrap();
-
-    let stored = state
-        .repository()
-        .get_stage_state()
-        .await
-        .unwrap()
-        .expect("stage state persisted");
-    assert!(
-        stored.presentation_id.is_none(),
-        "a deleted on-stage presentation must not survive the broom as a dangling id"
-    );
-
-    // A late-joining/reconnecting stage client must get a BLANK snapshot —
-    // never a default-stage fallback to some other presentation's first slide.
-    let snapshot = state
-        .stage_display_snapshot(DEFAULT_STAGE_LAYOUT_CODE)
-        .await
-        .unwrap()
-        .expect("snapshot available");
-    assert!(snapshot.current.is_none());
-    assert_ne!(
-        snapshot.presentation_id,
-        Some(presentation.id),
-        "deleted presentation must not reappear in the snapshot"
-    );
-}
-
-#[tokio::test]
-async fn stage_snapshot_defaults_to_first_presentation() {
-    let state = AppState::in_memory().await.unwrap();
-    state
-        .repository()
-        .purge_presentation_content()
-        .await
-        .unwrap();
-
-    let presentation = Presentation::new(
-        "Primer",
-        vec![Slide::new(
-            0,
-            SlideContent::new(
-                SlideText::new("Prvá veta").unwrap(),
-                SlideText::new("First sentence").unwrap(),
-                SlideText::new("Stage text").unwrap(),
-                None,
-            ),
-        )
-        .with_id(SlideId::new())],
-    )
-    .unwrap();
-    let library = Library::new("Fallback", vec![presentation.clone()])
-        .unwrap()
-        .with_id(LibraryId::new());
-    state.repository().upsert_library(&library).await.unwrap();
-
-    let snapshot = state
-        .stage_display_snapshot(DEFAULT_STAGE_LAYOUT_CODE)
-        .await
-        .unwrap()
-        .expect("snapshot");
-    assert_eq!(snapshot.presentation_name.unwrap(), "Primer");
-    assert_eq!(snapshot.current.unwrap().main, "Prvá veta");
-}
-
-#[tokio::test]
-async fn stage_resolution_propagates_effective_group() {
-    let state = AppState::in_memory().await.unwrap();
-    super::seed_sample_library(&state).await.unwrap();
-    let libraries = state.songbook().libraries.read_all().await.unwrap();
-    let presentation = libraries[0].presentations[0].clone();
-    let first_group = presentation
-        .slides
-        .first()
-        .and_then(|slide| slide.content.group.as_ref())
-        .map(|group| group.name().to_string())
-        .expect("seed presentation should include group");
-    let second_slide = presentation
-        .slides
-        .get(1)
-        .map(|slide| slide.id)
-        .expect("seed presentation should include multiple slides");
-
-    let resolved = presentation.resolved_slides();
-    assert_eq!(resolved.len(), 2);
-    let second_resolved_group = resolved
-        .get(1)
-        .and_then(|slide| slide.effective_group.as_ref())
-        .map(|group| group.name().to_string());
-    assert_eq!(second_resolved_group, Some(first_group.clone()));
-
-    let resolution = stage_resolution_from_presentation(
-        &presentation,
-        Some(libraries[0].name.clone()),
-        Some(second_slide),
-        None,
-    );
-
-    let current_group = resolution
-        .current
-        .as_ref()
-        .and_then(|slide| slide.group.as_ref())
-        .cloned();
-    assert_eq!(current_group, Some(first_group.clone()));
-
-    let next_group = resolution
-        .next
-        .as_ref()
-        .and_then(|slide| slide.group.as_ref())
-        .cloned();
-    assert_eq!(next_group, None);
-}
-
-#[tokio::test]
-async fn timer_commands_emit_live_event() {
-    let state = AppState::in_memory().await.unwrap();
-    let hub = state.live_hub();
-    let mut rx = hub.subscribe();
-
-    let target = Utc::now() + chrono::Duration::minutes(15);
-    state
-        .execute_timer_command(TimerCommand::SetCountdownTarget { target })
-        .await
-        .unwrap();
-    state
-        .execute_timer_command(TimerCommand::StartCountdown)
-        .await
-        .unwrap();
-
-    let mut seen_running = false;
-    for _ in 0..8 {
-        match rx.recv().await.unwrap() {
-            LiveEvent::Timers { overview }
-                if overview.countdown_to_start.state == TimerState::Running =>
-            {
-                seen_running = true;
-                break;
-            }
-            _ => continue,
-        }
-    }
-
-    assert!(seen_running, "expected running timers event after command");
-}
-
-#[test]
-fn countdown_format_switches_below_minute() {
-    assert_eq!(format_countdown_text(3605), "1h 0m");
-    assert_eq!(format_countdown_text(125), "02:05");
-    assert_eq!(format_countdown_text(59), "59");
-    assert_eq!(format_countdown_text(0), "0");
-    assert_eq!(format_countdown_text(-12), "");
-}
-
-#[tokio::test]
-async fn tick_timers_emits_live_event() {
-    let state = AppState::in_memory().await.unwrap();
-    let mut rx = state.live_hub().subscribe();
-
-    state.tick_timers().await.unwrap();
-
-    let mut saw_timers = false;
-    for _ in 0..3 {
-        if let LiveEvent::Timers { .. } = rx.recv().await.unwrap() {
-            saw_timers = true;
-            break;
-        }
-    }
-
-    assert!(saw_timers, "expected timers live event from tick");
-}
-
-/// The tick that ends the countdown writes the timers, and so does a command.
-/// A tick that began before the command must not write back what it had read.
-#[tokio::test]
-async fn a_tick_never_takes_a_timer_command_back() {
-    let state = AppState::in_memory().await.unwrap();
-    let an_hour_ago = chrono::Utc::now() - chrono::Duration::hours(1);
-    let mut timers = presenter_core::TimersState::default(an_hour_ago);
-    let start = TimerCommand::StartCountdown;
-    timers.apply_command(&start, an_hour_ago).unwrap();
-    let written = state.repository().upsert_timers_state(&timers);
-    written.await.unwrap();
-
-    let limit = state.execute_timer_command(TimerCommand::SetPreachLimit { seconds: 600 });
-    let (limit, tick) = tokio::join!(limit, state.tick_timers());
-    limit.unwrap();
-    tick.unwrap();
-
-    let timers = state.timers_overview().await.unwrap();
-    assert_eq!(timers.countdown_to_start.state, TimerState::Completed);
-    assert_eq!(timers.preach_timer.limit_seconds, Some(600));
-}
-
-#[tokio::test]
 async fn trigger_bible_passage_publishes_event_and_state() {
     let state = AppState::in_memory().await.unwrap();
     let translation = BibleTranslation::new("test", "Test", "en");
@@ -648,14 +295,6 @@ async fn trigger_bible_passage_without_secondary_text_has_no_secondary_reference
     let output = state.active_bible_slide_output().await.unwrap();
     assert_eq!(output.secondary_text, "");
     assert_eq!(output.secondary_reference, "");
-}
-
-#[test]
-fn sanitize_song_names_remove_numeric_prefix() {
-    assert_eq!(sanitize_song_title("001 Amazing Grace"), "Amazing Grace");
-    assert_eq!(sanitize_song_title("001   Song"), "Song");
-    assert_eq!(sanitize_song_title("100"), "100");
-    assert_eq!(sanitize_song_title("No Prefix"), "No Prefix");
 }
 
 #[tokio::test]
@@ -819,8 +458,7 @@ async fn validate_startup_mode_never_checks_the_listening_providers() {
 }
 
 /// Regression for issue #384: the selected stage layout MUST survive a server
-/// restart. Before the fix `set_stage_layout_code` only wrote the in-memory
-/// `RwLock`, so every `presenter.service` restart silently reset the layout to
+/// restart. Before the fix it was kept in memory only, so every `presenter.service` restart silently reset the layout to
 /// `DEFAULT_STAGE_LAYOUT_CODE` — blanking NDI stage displays after every deploy
 /// (found during 2026-06-12 prod testing of PR #382).
 ///
@@ -840,15 +478,16 @@ async fn stage_layout_persists_across_restart() {
             .expect("from_config (first boot)");
         // Sanity: a fresh DB starts on the default layout.
         assert_eq!(
-            state.stage_layout_code().await,
-            DEFAULT_STAGE_LAYOUT_CODE,
+            state.program().shown().layout.code,
+            presenter_core::DEFAULT_STAGE_LAYOUT_CODE,
             "fresh DB must start on the default layout"
         );
         state
-            .set_stage_layout_code("timer")
+            .program()
+            .choose_layout("timer")
             .await
             .expect("set layout to timer");
-        assert_eq!(state.stage_layout_code().await, "timer");
+        assert_eq!(state.program().shown().layout.code, "timer");
     }
 
     // Second "boot" against the SAME DB file — this is the restart.
@@ -856,7 +495,7 @@ async fn stage_layout_persists_across_restart() {
         .await
         .expect("from_config (restart)");
     assert_eq!(
-        restarted.stage_layout_code().await,
+        restarted.program().shown().layout.code,
         "timer",
         "stage layout must persist across restart, not reset to default (#384)"
     );
@@ -877,7 +516,8 @@ async fn stage_layout_load_on_startup_writes_no_audit_rows() {
             .await
             .expect("from_config (first boot)");
         state
-            .set_stage_layout_code("timer")
+            .program()
+            .choose_layout("timer")
             .await
             .expect("set layout to timer");
     }
@@ -910,262 +550,9 @@ async fn stage_layout_load_on_startup_writes_no_audit_rows() {
     );
 }
 
-#[tokio::test]
-async fn api_input_does_not_leak_when_layout_is_worship() {
-    use std::time::Duration;
-    use tokio::time::timeout;
-
-    let state = AppState::in_memory().await.unwrap();
-    state
-        .set_stage_layout_code("worship-snv")
-        .await
-        .expect("set worship-snv");
-
-    let mut rx = state.live_hub().subscribe();
-
-    let api_state = Texts {
-        current_text: "test main".to_string(),
-        current_group: "test group".to_string(),
-        current_song: "test song".to_string(),
-        ..Default::default()
-    };
-    state.show_texts(api_state).await;
-
-    // Drain any non-Stage events for a short window. Assert no
-    // LiveEvent::Stage arrives within the timeout — that's the no-leak invariant.
-    let saw_stage = async {
-        loop {
-            match rx.recv().await {
-                Ok(LiveEvent::Stage { .. }) => return true,
-                Ok(_) => continue,
-                Err(_) => return false,
-            }
-        }
-    };
-    let result = timeout(Duration::from_millis(150), saw_stage).await;
-    assert!(
-        result.is_err(),
-        "expected NO LiveEvent::Stage when layout is worship-snv"
-    );
-
-    // Sanity: the api_stage state IS stored (not silently discarded).
-    let stored = state.api_stage.read().await.clone();
-    assert_eq!(stored.current_text, "test main");
-}
-
-#[tokio::test]
-async fn api_input_publishes_when_layout_is_api() {
-    use std::time::Duration;
-    use tokio::time::timeout;
-
-    let state = AppState::in_memory().await.unwrap();
-    state
-        .set_stage_layout_code("api")
-        .await
-        .expect("set api layout");
-
-    // Subscribe AFTER the layout switch so we don't see leftover events
-    // from set_stage_layout_code.
-    let mut rx = state.live_hub().subscribe();
-
-    let api_state = Texts {
-        current_text: "live api content".to_string(),
-        ..Default::default()
-    };
-    state.show_texts(api_state).await;
-
-    let stage_event = async {
-        loop {
-            match rx.recv().await {
-                Ok(LiveEvent::Stage { snapshot }) => return Some(snapshot),
-                Ok(_) => continue,
-                Err(_) => return None,
-            }
-        }
-    };
-    let snapshot = timeout(Duration::from_millis(500), stage_event)
-        .await
-        .expect("Stage event arrived within timeout")
-        .expect("Stage event payload");
-
-    assert_eq!(
-        snapshot.layout.code, "api",
-        "snapshot must use the api layout"
-    );
-}
-
-#[tokio::test]
-async fn switching_to_api_publishes_stored_api_state() {
-    use std::time::Duration;
-    use tokio::time::timeout;
-
-    let state = AppState::in_memory().await.unwrap();
-    state
-        .set_stage_layout_code("worship-snv")
-        .await
-        .expect("set worship-snv");
-
-    // Pre-store API content while not in api layout (the gate prevents
-    // an event from publishing here).
-    state
-        .show_texts(Texts {
-            current_text: "stored content".to_string(),
-            ..Default::default()
-        })
-        .await;
-
-    // Subscribe AFTER the pre-store, BEFORE the switch.
-    let mut rx = state.live_hub().subscribe();
-
-    state
-        .set_stage_layout_code("api")
-        .await
-        .expect("switch to api");
-
-    // Expect at least one StageLayout event AND one Stage event with api
-    // layout within the timeout.
-    let mut saw_layout = false;
-    let mut saw_stage_with_api = false;
-    let collect = async {
-        for _ in 0..10 {
-            if let Ok(ev) = rx.recv().await {
-                match ev {
-                    LiveEvent::StageLayout { code } if code == "api" => saw_layout = true,
-                    LiveEvent::Stage { snapshot } if snapshot.layout.code == "api" => {
-                        saw_stage_with_api = true;
-                    }
-                    _ => {}
-                }
-                if saw_layout && saw_stage_with_api {
-                    return;
-                }
-            }
-        }
-    };
-    let _ = timeout(Duration::from_millis(500), collect).await;
-
-    assert!(
-        saw_layout,
-        "expected LiveEvent::StageLayout for api after switch"
-    );
-    assert!(
-        saw_stage_with_api,
-        "expected LiveEvent::Stage with api layout after switch"
-    );
-}
-
-#[tokio::test]
-async fn publish_stage_context_emits_camera_crew_snapshot_alongside_operator_layout() {
-    use std::time::Duration;
-    use tokio::time::timeout;
-
-    let state = AppState::in_memory().await.unwrap();
-    state
-        .set_stage_layout_code("worship-snv")
-        .await
-        .expect("set layout");
-    super::seed_sample_library(&state).await.unwrap();
-
-    let mut rx = state.live_hub().subscribe();
-
-    state.broadcast_stage_snapshots().await.expect("broadcast");
-
-    let mut saw_worship = false;
-    let mut saw_camera = false;
-    let collect = async {
-        for _ in 0..20 {
-            match rx.recv().await {
-                Ok(LiveEvent::Stage { snapshot }) => match snapshot.layout.code.as_str() {
-                    "worship-snv" => saw_worship = true,
-                    "camera-crew" => saw_camera = true,
-                    _ => {}
-                },
-                Ok(_) => continue,
-                Err(_) => break,
-            }
-            if saw_worship && saw_camera {
-                return;
-            }
-        }
-    };
-    let _ = timeout(Duration::from_millis(500), collect).await;
-
-    assert!(saw_worship, "expected worship-snv snapshot");
-    assert!(
-        saw_camera,
-        "expected camera-crew snapshot alongside worship-snv"
-    );
-}
-
-#[tokio::test]
-async fn publish_stage_context_emits_camera_crew_snapshot_even_when_api_active() {
-    use std::time::Duration;
-    use tokio::time::timeout;
-
-    let state = AppState::in_memory().await.unwrap();
-    state
-        .set_stage_layout_code("api")
-        .await
-        .expect("set layout");
-    super::seed_sample_library(&state).await.unwrap();
-
-    let mut rx = state.live_hub().subscribe();
-
-    state.broadcast_stage_snapshots().await.expect("broadcast");
-
-    let mut saw_camera = false;
-    let collect = async {
-        for _ in 0..20 {
-            match rx.recv().await {
-                Ok(LiveEvent::Stage { snapshot }) if snapshot.layout.code == "camera-crew" => {
-                    saw_camera = true;
-                    return;
-                }
-                Ok(_) => continue,
-                Err(_) => break,
-            }
-        }
-    };
-    let _ = timeout(Duration::from_millis(500), collect).await;
-
-    assert!(
-        saw_camera,
-        "camera-crew snapshot must publish even when api layout is selected"
-    );
-}
-
-#[tokio::test]
-async fn stage_displays_excludes_camera_crew_from_operator_picker() {
-    let state = AppState::in_memory().await.unwrap();
-    let layouts = state.stage_displays().await.unwrap();
-    let codes: Vec<&str> = layouts.iter().map(|l| l.code.as_str()).collect();
-    assert!(
-        !codes.contains(&"camera-crew"),
-        "camera-crew must not appear in operator picker; got {codes:?}"
-    );
-    // Sanity: regular layouts ARE present.
-    assert!(codes.contains(&"worship-snv"));
-    assert!(codes.contains(&"preach"));
-}
-
-#[tokio::test]
-async fn set_stage_layout_code_rejects_camera_crew() {
-    let state = AppState::in_memory().await.unwrap();
-    let result = state.set_stage_layout_code("camera-crew").await;
-    assert!(
-        result.is_err(),
-        "camera-crew must not be settable as operator layout"
-    );
-    let msg = result.unwrap_err().to_string();
-    assert!(
-        msg.contains("camera-crew") && msg.contains("not"),
-        "error message should explain the rejection; got: {msg}"
-    );
-}
-
 // --- #346 manager-decomposition coverage ------------------------------------
 //
-// The CacheManager / CompanionManager / BibleManager extraction was a pure
+// The CompanionManager / BibleManager extraction was a pure
 // field relocation, but it touched one body line in each of the accessor /
 // cache methods below, pulling them into the diff-scoped mutation gate. These
 // tests pin the behaviors those methods promise so the gate's mutants die —
@@ -1239,37 +626,6 @@ async fn set_companion_settings_updates_enabled_and_port() {
     assert_eq!(
         state.companion_port(),
         super::companion::DEFAULT_COMPANION_PORT
-    );
-}
-
-#[tokio::test]
-async fn group_color_cache_resolves_and_lists() {
-    // Kills resolve_group_color -> {None, Some(""), Some("xyzzy")} and
-    // get_all_group_colors -> {empty / fabricated maps}. resolve_group_color
-    // returns a deterministic palette color and caches it; get_all_group_colors
-    // must then expose exactly that cached entry.
-    let state = AppState::in_memory().await.unwrap();
-
-    let color = state
-        .resolve_group_color("Intro")
-        .await
-        .expect("resolve_group_color must return a color for a group name");
-    assert!(
-        color.starts_with('#') && color.len() == 7,
-        "expected a #RRGGBB palette color, got {color:?}"
-    );
-
-    // Resolving again returns the SAME color (cache + DB are deterministic) —
-    // kills the Some("xyzzy") / Some("") mutants.
-    let again = state.resolve_group_color("Intro").await.unwrap();
-    assert_eq!(again, color, "group color must be stable across calls");
-
-    let all = state.get_all_group_colors().await;
-    assert_eq!(
-        all.get("Intro").map(String::as_str),
-        Some(color.as_str()),
-        "get_all_group_colors must expose the cached Intro color, not an \
-         empty or fabricated map"
     );
 }
 

@@ -77,11 +77,6 @@ pub(super) fn a_clock(text: &str) -> String {
     }
 }
 
-/// How long something took on this machine; no part of the behaviour.
-fn is_measurement(key: &str) -> bool {
-    key.eq_ignore_ascii_case("latencyms") || key.eq_ignore_ascii_case("latency_ms")
-}
-
 /// The moment of the test. A time the test chose itself is in 2099 and stays.
 fn is_time(text: &str) -> bool {
     text.len() >= 20
@@ -97,7 +92,6 @@ pub(super) fn an_answer(answer: &Value, names: &mut Names) -> Value {
             let field = |(key, value): (&String, &Value)| {
                 let known = match value {
                     Value::Null => None,
-                    _ if is_measurement(key) => Some("<measured>"),
                     _ if is_running(key) => Some("<running>"),
                     _ if key == "defaultServiceDate" => Some("<the next Sunday>"),
                     _ => None,
@@ -146,7 +140,6 @@ fn walk(path: &str, value: &Value, names: &mut Names, out: &mut Values) {
                 }
             }
         }
-        _ if is_measurement(key) => {}
         _ if is_running(key) => {
             out.insert(path.to_string(), "<running>".to_string());
         }

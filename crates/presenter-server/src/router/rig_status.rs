@@ -85,7 +85,7 @@ pub(super) async fn rig_status(State(state): State<AppState>) -> Result<Json<Rig
     } = read_rows(&state).await?;
     let statuses = state.android_stage_status_snapshot().await;
     let connections = state.stage_connections_snapshot().await;
-    let selected = state.stage_layout_code().await;
+    let selected = state.program().shown().layout.code;
     let watched = connections.iter().any(|page| wants_video(page, now));
     let snapshots = state.resolume_status_snapshot().await;
     let mut links = links::ndi_links(&sources, watched);
@@ -263,7 +263,7 @@ mod tests {
         let bound = add_display(&state, "stage", Some(page)).await;
         let unbound = add_display(&state, "lobby", None).await;
         let connections = state.stage_connections_handle();
-        let selected = state.stage_layout_code().await;
+        let selected = state.program().shown().layout.code;
         connections.register(page, &selected, Utc::now()).await;
         connections
             .record_heartbeat_ack(page, None, Some(&selected), Utc::now())
@@ -306,7 +306,7 @@ mod tests {
         let old = add_row(&state, "a-old", false, Some(page)).await;
         add_row(&state, "b-stage", true, Some(page)).await;
         let connections = state.stage_connections_handle();
-        let selected = state.stage_layout_code().await;
+        let selected = state.program().shown().layout.code;
         connections.register(page, &selected, Utc::now()).await;
         connections
             .record_heartbeat_ack(page, None, Some(&selected), Utc::now())
@@ -335,7 +335,7 @@ mod tests {
         let lobby = add_display(&state, "lobby", None).await;
         let off = add_row(&state, "attic", false, None).await;
         let connections = state.stage_connections_handle();
-        let selected = state.stage_layout_code().await;
+        let selected = state.program().shown().layout.code;
         connections.register(page, &selected, Utc::now()).await;
         connections
             .record_heartbeat_ack(page, None, Some(&selected), Utc::now())
@@ -371,7 +371,8 @@ mod tests {
     #[tokio::test]
     async fn a_video_tv_reports_its_frames_and_its_launcher() {
         let state = AppState::in_memory().await.unwrap();
-        state.set_stage_layout_code("api-ambient").await.unwrap();
+        let program = state.program();
+        program.choose_layout("api-ambient").await.unwrap();
         let page = Uuid::new_v4();
         add_display(&state, "stage", Some(page)).await;
         let connections = state.stage_connections_handle();

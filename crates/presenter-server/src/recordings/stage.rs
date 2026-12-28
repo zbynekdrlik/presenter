@@ -117,10 +117,9 @@ async fn restart() {
     let mut on = Recorder::start("restart").await;
     let church = on.church.clone();
     on.post(
-        "a slide with a chosen next one is on",
+        "a slide is on",
         "/stage/state",
-        json!({ "presentationId": church.grace.id, "currentSlideId": church.grace.slides[0],
-                "nextSlideId": church.grace.slides[2] }),
+        json!({ "presentationId": church.grace.id, "currentSlideId": church.grace.slides[1] }),
     )
     .await;
     let slide = json!({ "mainText": "One language", "mainReference": "Neh 4:2" });

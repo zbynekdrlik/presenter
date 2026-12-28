@@ -45,7 +45,6 @@ pub(super) struct Tracker {
     client: SetlistClient,
     host: String,
     song_prefix_length: u8,
-    active_id: Option<String>,
     fingerprint: Option<u64>,
     failures: Failures,
 }
@@ -62,7 +61,6 @@ impl Tracker {
             client,
             host,
             song_prefix_length,
-            active_id: None,
             fingerprint: None,
             failures: Failures::default(),
         }
@@ -118,17 +116,12 @@ impl Tracker {
         }
         update_active_song_status(&mut status, setlist, self.song_prefix_length);
         let song = status.song_snapshot();
+        let now_playing = status.now_playing(active_id.clone());
         drop(status);
-        // Before the change signal: whoever hears it reads this.
-        self.inner
-            .watch
-            .succeeded(requested_at, active_id.clone(), song);
+        self.inner.tell_now_playing(now_playing);
+        self.inner.watch.succeeded(requested_at, active_id, song);
         if list_changed {
             let _ = self.inner.setlist_changed_tx.send(());
-        }
-        if active_id != self.active_id {
-            self.active_id = active_id;
-            let _ = self.inner.song_changed_tx.send(());
         }
     }
 
@@ -137,7 +130,9 @@ impl Tracker {
         status.last_song = None;
         status.setlist_songs.clear();
         status.last_error = None;
+        let now_playing = status.now_playing(None);
         drop(status);
+        self.inner.tell_now_playing(now_playing);
         self.inner.watch.succeeded(requested_at, None, None);
         if self.fingerprint.take().is_some() {
             let _ = self.inner.setlist_changed_tx.send(());
