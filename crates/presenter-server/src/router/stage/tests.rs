@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use axum::http::{Method, StatusCode};
 use presenter_api::stage::{
     BroadcastLive, Code, InLayout, ReadBroadcastLive, ReadLayout, ReadLayouts, ReadSnapshot,
@@ -12,10 +10,8 @@ use presenter_core::{
 };
 use sea_orm::ConnectionTrait;
 use serde_json::json;
-use tokio::sync::broadcast::Receiver;
-use tokio::time::timeout;
 
-use crate::live::LiveEvent;
+use crate::live::{Line, LiveEvent};
 use crate::router::asked::{asked, raw};
 use crate::state::{seed_sample_library, AppState};
 
@@ -142,19 +138,16 @@ async fn an_id_that_is_none_is_refused_by_its_name() {
 }
 
 /// The next message for the displays in a layout an operator may select.
-async fn next_snapshot(events: &mut Receiver<LiveEvent>) -> StageDisplaySnapshot {
-    let next = async {
-        loop {
-            match events.recv().await {
-                Ok(LiveEvent::Stage { snapshot }) if snapshot.layout.code != "camera-crew" => {
-                    return snapshot
-                }
-                Ok(_) => {}
-                Err(err) => panic!("{err}"),
+fn next_snapshot(display: &mut Line) -> StageDisplaySnapshot {
+    let next = display
+        .told_since()
+        .into_iter()
+        .find_map(|event| match event {
+            LiveEvent::Stage { snapshot } if snapshot.layout.code != "camera-crew" => {
+                Some(snapshot)
             }
-        }
-    };
-    let next = timeout(Duration::from_millis(500), next).await;
+            _ => None,
+        });
     next.expect("a snapshot for the displays")
 }
 
@@ -162,7 +155,8 @@ async fn next_snapshot(events: &mut Receiver<LiveEvent>) -> StageDisplaySnapshot
 #[tokio::test]
 async fn the_texts_of_another_program_reach_its_layout_with_their_translation() {
     let state = in_layout("api-ambient").await;
-    let mut events = state.live_hub().subscribe();
+    let mut display = state.open_line().await;
+    display.told_since();
     let texts = Texts {
         current_text: "Hallelujah".to_string(),
         current_translation: "Haleluja".to_string(),
@@ -172,7 +166,7 @@ async fn the_texts_of_another_program_reach_its_layout_with_their_translation() 
     };
     asked(&state, ShowTexts, (), texts).await.unwrap();
 
-    let sent = next_snapshot(&mut events).await;
+    let sent = next_snapshot(&mut display);
     let read = asked(&state, ReadSnapshot, (), InLayout::default()).await;
     for snapshot in [sent, read.unwrap()] {
         assert_eq!(snapshot.layout.code, "api-ambient");
@@ -194,12 +188,13 @@ async fn a_switch_between_the_layouts_of_other_programs_keeps_their_texts() {
         ..Texts::default()
     };
     asked(&state, ShowTexts, (), texts).await.unwrap();
-    let mut events = state.live_hub().subscribe();
+    let mut display = state.open_line().await;
+    display.told_since();
 
     let ambient = code("api-ambient");
     asked(&state, SelectLayout, (), ambient).await.unwrap();
 
-    let snapshot = next_snapshot(&mut events).await;
+    let snapshot = next_snapshot(&mut display);
     assert_eq!(snapshot.layout.code, "api-ambient");
     let shown = snapshot.current.map(|slide| slide.main);
     assert_eq!(shown.as_deref(), Some("Stored line"));

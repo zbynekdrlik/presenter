@@ -77,6 +77,21 @@ impl Line {
     }
 }
 
+#[cfg(test)]
+impl Line {
+    /// What the page was told since it looked last, without the pulse.
+    pub(crate) fn told_since(&mut self) -> Vec<LiveEvent> {
+        use futures_util::FutureExt;
+        let mut told = Vec::new();
+        // Unconstrained, or the runtime would end a long reading in its middle.
+        while let Some(next) = tokio::task::unconstrained(self.next()).now_or_never() {
+            told.push(next.expect("the line is open"));
+        }
+        told.retain(|event| !matches!(event, LiveEvent::Heartbeat { .. }));
+        told
+    }
+}
+
 /// What an open sermon follows (#1114): a change of its slides, and the
 /// heartbeat that keeps the socket alive.
 fn is_of_the_study(event: &LiveEvent) -> bool {

@@ -1,16 +1,6 @@
 use std::collections::BTreeSet;
-use std::time::Duration;
 
 use super::*;
-
-/// What the page of `line` was told and has not read yet.
-async fn told_so_far(line: &mut Line) -> Vec<LiveEvent> {
-    let mut told = Vec::new();
-    while let Ok(event) = tokio::time::timeout(Duration::from_millis(20), line.next()).await {
-        told.push(event.expect("the line is open"));
-    }
-    told
-}
 
 fn kind(event: &LiveEvent) -> String {
     let event = serde_json::to_value(event).unwrap();
@@ -18,15 +8,14 @@ fn kind(event: &LiveEvent) -> String {
 }
 
 fn kinds(told: &[LiveEvent]) -> BTreeSet<String> {
-    let kinds = told.iter().map(kind).filter(|kind| kind != "heartbeat");
-    kinds.collect()
+    told.iter().map(kind).collect()
 }
 
 #[tokio::test]
 async fn a_page_is_told_everything_when_it_opens() {
     let state = AppState::in_memory().await.unwrap();
     let mut line = state.open_line().await;
-    let told = kinds(&told_so_far(&mut line).await);
+    let told = kinds(&line.told_since());
     let all = [
         "bible_cleared",
         "bible_suggestions",
@@ -53,13 +42,13 @@ async fn a_page_is_told_everything_when_it_opens() {
 async fn a_change_reaches_the_open_page_and_the_one_opened_after_it() {
     let state = AppState::in_memory().await.unwrap();
     let mut open = state.open_line().await;
-    told_so_far(&mut open).await;
+    open.told_since();
     state.program().set_live(true);
     let layout = state.program().choose_layout("timer").await;
     layout.unwrap();
     let mut late = state.open_line().await;
     for line in [&mut open, &mut late] {
-        let told = told_so_far(line).await;
+        let told = line.told_since();
         let live = told
             .iter()
             .any(|event| matches!(event, LiveEvent::BroadcastLive { enabled: true }));
@@ -75,11 +64,11 @@ async fn a_change_reaches_the_open_page_and_the_one_opened_after_it() {
 async fn a_slow_page_jumps_to_the_newest_picture() {
     let state = AppState::in_memory().await.unwrap();
     let mut line = state.open_line().await;
-    told_so_far(&mut line).await;
+    line.told_since();
     for code in ["timer", "preach", "worship-pp"] {
         state.program().choose_layout(code).await.unwrap();
     }
-    let told = told_so_far(&mut line).await;
+    let told = line.told_since();
     let layouts = told.iter().filter_map(|event| match event {
         LiveEvent::StageLayout { code } => Some(code.as_str()),
         _ => None,
@@ -94,7 +83,7 @@ async fn a_slow_page_jumps_to_the_newest_picture() {
 async fn a_page_that_missed_a_message_loses_its_line() {
     let state = AppState::in_memory().await.unwrap();
     let mut line = state.open_line().await;
-    told_so_far(&mut line).await;
+    line.told_since();
     for number in 0..300 {
         let status = format!("status {number}");
         state
@@ -118,6 +107,6 @@ async fn the_study_hears_nothing_of_the_service() {
     state
         .live_hub()
         .publish(LiveEvent::BibleSlidesChanged { presentation_id });
-    let told = kinds(&told_so_far(&mut line).await);
+    let told = kinds(&line.told_since());
     assert_eq!(told, ["bible_slides_changed".to_string()].into());
 }

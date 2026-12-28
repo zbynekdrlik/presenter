@@ -35,9 +35,10 @@ pub(super) enum Seen {
 
 /// Messages that belong to no command: the pulse of the connection, and what the
 /// listening and the interpreter's page tell whenever the server starts.
-const ON_THEIR_OWN: [&str; 4] = [
+const ON_THEIR_OWN: [&str; 5] = [
     "heartbeat",
     "stage_connection",
+    "stage_connections",
     "transcription_demand",
     "interpreter_tips",
 ];
@@ -61,6 +62,10 @@ const SLOWEST: Duration = Duration::from_secs(10);
 const RELOAD: &str = "the stream page loads again";
 /// The variables of the module.
 const BUTTONS: &str = "buttons";
+const TIMERS: &str = "timers";
+const VERSE: &str = "verse";
+const OLD_VERSE: &str = "verse, old form";
+const SCENES: &str = "stream stream, scenes";
 /// The part of a step that compares with a screen switched on now.
 const LATE: &str = "a screen switched on now";
 
@@ -81,9 +86,8 @@ pub(super) struct Recorder {
     buttons: SplitSink<Socket, Message>,
     /// What each screen shows, as it follows the messages.
     shown: BTreeMap<String, Values>,
-    /// What the buttons showed before the command. They take the newest state
-    /// and may skip one that lasted a moment, so only its end is written.
-    buttons_before: Values,
+    /// What each showed before the command.
+    before: BTreeMap<String, Values>,
     /// How each screen opened now differs from that, as last written.
     late: BTreeMap<String, Vec<String>>,
     /// The stream page was told to load its scenes again.
@@ -111,7 +115,7 @@ impl Recorder {
         let (heard, seen) = unbounded_channel();
         let wall = fake_resolume::start(heard.clone()).await;
         church::add_wall(&http, &base, wall).await;
-        let buttons = follow(&service, &heard).await;
+        let (told, buttons) = follow(&service, &heard).await;
 
         let mut recorder = Self {
             file,
@@ -123,7 +127,7 @@ impl Recorder {
             seen,
             buttons,
             shown: BTreeMap::new(),
-            buttons_before: Values::new(),
+            before: BTreeMap::new(),
             late: BTreeMap::new(),
             stream_reloads: false,
             wall_clock: String::new(),
@@ -133,18 +137,17 @@ impl Recorder {
             written: Vec::new(),
             church,
         };
-        recorder.open_screens().await;
+        recorder.open_screens(told).await;
+        let first = "the screens are switched on";
+        recorder.finish_step(first, Vec::new()).await;
         recorder
     }
 
-    /// The screens load what is on now; that is the first entry.
-    async fn open_screens(&mut self) {
-        for (screen, values) in self.loaded_screens().await {
-            self.step.screen_changed(&screen, &Values::new(), &values);
-            self.shown.insert(screen, values);
+    /// The screens are told what is on now.
+    async fn open_screens(&mut self, told: Vec<Value>) {
+        for (screen, values) in self.opened(told).await {
+            self.show_values(&screen, values);
         }
-        self.finish_step("the screens are switched on", Vec::new())
-            .await;
     }
 
     pub(super) async fn post(&mut self, title: &str, path: &str, body: Value) -> Value {
@@ -223,10 +226,9 @@ impl Recorder {
         self.service.end().await;
         self.service = Service::start(&self.home.path().join("church.db")).await;
         self.base = format!("http://{}", self.service.pages);
-        self.buttons = follow(&self.service, &self.heard).await;
-        for (screen, values) in self.loaded_screens().await {
-            self.show_values(&screen, values);
-        }
+        let (told, buttons) = follow(&self.service, &self.heard).await;
+        self.buttons = buttons;
+        self.open_screens(told).await;
         self.finish_step("the server is restarted", Vec::new())
             .await;
     }
@@ -244,11 +246,8 @@ impl Recorder {
             return;
         };
         let (before, name) = (format!("<{before}>"), format!("<{name}>"));
-        let shown = self
-            .shown
-            .values_mut()
-            .chain([&mut self.buttons_before])
-            .flat_map(|values| values.values_mut());
+        let shown = self.shown.values_mut().chain(self.before.values_mut());
+        let shown = shown.flat_map(|values| values.values_mut());
         for value in shown.chain(self.late.values_mut().flatten()) {
             *value = value.replace(&before, &name);
         }
@@ -272,9 +271,7 @@ impl Recorder {
         if expected.is_some_and(|expected| expected != lines) {
             self.expected = None;
         }
-        if let Some(buttons) = self.shown.get(BUTTONS) {
-            self.buttons_before.clone_from(buttons);
-        }
+        self.before.clone_from(&self.shown);
         let title = title.to_string();
         self.written.push(Written { title, lines });
     }
@@ -327,45 +324,56 @@ impl Recorder {
         }
     }
 
-    fn take_live(&mut self, mut message: Value) {
+    fn take_live(&mut self, message: Value) {
         let kind = message["type"].as_str().unwrap().to_string();
         if ON_THEIR_OWN.contains(&kind.as_str()) {
             return;
         }
-        message.as_object_mut().unwrap().remove("type");
+        let message = without_its_type(message);
         if EVENTS.contains(&kind.as_str()) {
             let values = values_of(&message, &mut self.names);
             let detail: Vec<String> = values.iter().map(|(k, v)| format!("{k} {v}")).collect();
             let what = format!("{kind} {}", detail.join(", "));
             self.step.event("message to the screens", what.trim_end());
             self.stream_reloads |= kind == "stream_config_changed";
-            if kind == "bible_cleared" {
-                self.show("verse", &Value::Null);
-                self.show("verse, old form", &Value::Null);
-            }
-            return;
         }
-        let output = message["output"].as_str().map(ToString::to_string);
-        match (kind.as_str(), output) {
-            ("stage", _) => self.show_tv(&message["snapshot"]),
-            ("timers", _) => self.take_timers(&message["overview"]),
-            ("bible_slide", _) => self.show("verse", &message["output"]),
-            ("bible", _) => self.show("verse, old form", &message["broadcast"]),
-            ("stream_state", Some(output)) => self.show(&format!("stream {output}"), &message),
-            ("stream_nameplate", Some(output)) => {
-                self.show(&format!("stream {output}, nameplate"), &message);
+        for (screen, values) in self.on_the_screens(&kind, &message) {
+            if screen == TIMERS {
+                self.take_timers(&values);
             }
-            _ => self.show(&kind.replace('_', " "), &message),
+            self.show_values(&screen, values);
         }
+    }
+
+    /// Which screens take a message, and what they show then.
+    fn on_the_screens(&mut self, kind: &str, message: &Value) -> Vec<(String, Values)> {
+        if let Some(server) = message["wall"]["serverId"].as_str() {
+            self.names.add(server, "the server");
+        }
+        let output = message["output"].as_str().unwrap_or_default();
+        let (screen, shows) = match kind {
+            "stage" => return vec![tv(&message["snapshot"], &mut self.names)],
+            "bible_cleared" => {
+                return [VERSE, OLD_VERSE]
+                    .map(|screen| (screen.to_string(), Values::new()))
+                    .into()
+            }
+            _ if EVENTS.contains(&kind) => return Vec::new(),
+            "timers" => (TIMERS.to_string(), &message["overview"]),
+            "bible_slide" => (VERSE.to_string(), &message["output"]),
+            "bible" => (OLD_VERSE.to_string(), &message["broadcast"]),
+            "stream_state" => (format!("stream {output}"), message),
+            "stream_nameplate" => (format!("stream {output}, nameplate"), message),
+            _ => (kind.replace('_', " "), message),
+        };
+        vec![(screen, values_of(shows, &mut self.names))]
     }
 
     fn take_buttons(&mut self, message: Value) {
         match message["type"].as_str().unwrap() {
             "variables" => {
                 let values = values_of(&message["values"], &mut self.names);
-                self.step
-                    .screen_ends(BUTTONS, &self.buttons_before, &values);
-                self.shown.insert(BUTTONS.to_string(), values);
+                self.show_values(BUTTONS, values);
             }
             "catalog" => self.show("buttons, lists", &message),
             "nameplates" => self.show("buttons, nameplates", &message),
@@ -378,19 +386,16 @@ impl Recorder {
         }
     }
 
-    fn show_tv(&mut self, snapshot: &Value) {
-        let (screen, values) = tv(snapshot, &mut self.names);
-        self.show_values(&screen, values);
-    }
-
-    /// Every TV puts them into the picture it has.
-    fn take_timers(&mut self, overview: &Value) {
-        self.show("timers", overview);
-        let timers = values_of(&json!({ "timers": overview }), &mut self.names);
-        for (screen, shown) in &mut self.shown {
+    /// Every TV puts them into the picture it has, and nothing else changes on
+    /// it: they have their own lines.
+    fn take_timers(&mut self, timers: &Values) {
+        let in_a_picture =
+            |(path, value): (&String, &String)| (format!("timers.{path}"), value.clone());
+        let timers: Values = timers.iter().map(in_a_picture).collect();
+        for (screen, picture) in self.shown.iter_mut().chain(&mut self.before) {
             if screen.starts_with("TV ") {
-                shown.retain(|path, _| !path.starts_with("timers."));
-                shown.extend(timers.clone());
+                picture.retain(|path, _| !path.starts_with("timers."));
+                picture.extend(timers.clone());
             }
         }
     }
@@ -401,35 +406,36 @@ impl Recorder {
     }
 
     fn show_values(&mut self, screen: &str, values: Values) {
-        let before = self.shown.insert(screen.to_string(), values);
-        let before = before.unwrap_or_default();
-        self.step
-            .screen_changed(screen, &before, &self.shown[screen]);
+        let nothing = Values::new();
+        // The graphics and the lists come one message after the other. All the
+        // rest is the newest picture: a page may skip one that lasted a moment.
+        if screen.starts_with("stream ") || screen.starts_with("buttons, ") {
+            let before = self.shown.get(screen).unwrap_or(&nothing);
+            self.step.screen_changed(screen, before, &values);
+        } else {
+            let before = self.before.get(screen).unwrap_or(&nothing);
+            self.step.screen_ends(screen, before, &values);
+        }
+        self.shown.insert(screen.to_string(), values);
     }
 
-    /// What each screen loads when it is opened now.
-    async fn loaded_screens(&mut self) -> Vec<(String, Values)> {
-        let mut out = Vec::new();
-        for path in ["/stage/snapshot", "/stage/snapshot?layout=camera-crew"] {
-            let snapshot = self.get(path).await;
-            out.push(tv(&snapshot, &mut self.names));
+    /// What each screen shows that is opened now and told this.
+    async fn opened(&mut self, told: Vec<Value>) -> BTreeMap<String, Values> {
+        let mut screens = BTreeMap::new();
+        for message in told {
+            let kind = message["type"].as_str().unwrap().to_string();
+            if !ON_THEIR_OWN.contains(&kind.as_str()) {
+                screens.extend(self.on_the_screens(&kind, &without_its_type(message)));
+            }
         }
-        for (screen, path) in [
-            ("timers", "/timers/overview"),
-            ("verse", "/bible/active-slide"),
-            ("verse, old form", "/bible/active"),
-        ] {
-            let loaded = self.get(path).await;
-            out.push((screen.to_string(), values_of(&loaded, &mut self.names)));
-        }
-        for (screen, message) in self.loaded_stream().await {
-            out.push((screen.to_string(), values_of(&message, &mut self.names)));
-        }
-        out
+        let (scenes, _) = self.loaded_stream().await;
+        screens.insert(SCENES.to_string(), values_of(&scenes, &mut self.names));
+        screens
     }
 
-    /// What a stream page loads, in the form of the messages it follows later.
-    async fn loaded_stream(&self) -> [(&'static str, Value); 3] {
+    /// The scenes a stream page loads, and which of them are on in the form of
+    /// the message it follows later.
+    async fn loaded_stream(&self) -> (Value, Value) {
         let path = "/stream/api/outputs/stream";
         let mut page = self.get(&format!("{path}/def")).await;
         let scenes = page["scenes"].as_array().unwrap().iter();
@@ -439,18 +445,11 @@ impl Recorder {
             .collect();
         let state = json!({ "output": "stream", "active_scene_id": page["activeSceneId"],
             "active_overlay_ids": overlays, "config_revision": page["configRevision"] });
-        let plate = self.get(&format!("{path}/nameplates/active")).await;
-        let plate = json!({ "output": "stream", "active": plate });
         // Which of them are on is in the state.
         for scene in page["scenes"].as_array_mut().unwrap() {
             scene.as_object_mut().unwrap().remove("isActive");
         }
-        let scenes = json!({ "scenes": page["scenes"] });
-        [
-            ("stream stream, scenes", scenes),
-            ("stream stream", state),
-            ("stream stream, nameplate", plate),
-        ]
+        (json!({ "scenes": page["scenes"] }), state)
     }
 
     async fn get(&self, path: &str) -> Value {
@@ -466,7 +465,8 @@ impl Recorder {
             return Vec::new();
         }
         let mut difference = Step::default();
-        for (screen, message) in self.loaded_stream().await {
+        let (scenes, state) = self.loaded_stream().await;
+        for (screen, message) in [(SCENES, scenes), ("stream stream", state)] {
             let loaded = values_of(&message, &mut self.names);
             let before = self.shown.insert(screen.to_string(), loaded);
             difference.screen_changed(screen, &before.unwrap_or_default(), &self.shown[screen]);
@@ -482,7 +482,11 @@ impl Recorder {
     /// show the same. A difference is written when it appears, changes or ends.
     async fn compare_with_a_late_screen(&mut self) -> Vec<String> {
         let mut out = Vec::new();
-        for (screen, loaded) in self.loaded_screens().await {
+        // The small picture of the stage is a page like the others and is not
+        // counted as a display.
+        let mut page = connect(self.service.pages, "/live/ws?surface=stage&preview=1").await;
+        let told = the_opening(&mut page).await;
+        for (screen, loaded) in self.opened(told).await {
             let followed = self.shown.get(&screen).cloned().unwrap_or_default();
             let mut difference = Step::default();
             difference.screen_changed(&screen, &followed, &loaded);
@@ -507,15 +511,39 @@ impl Recorder {
     }
 }
 
-/// A TV and a button box connect to the server. Returns the way to press.
-async fn follow(service: &Service, heard: &UnboundedSender<Seen>) -> SplitSink<Socket, Message> {
-    let live = connect(service.pages, "/live/ws?surface=stage").await;
+/// A TV and a button box connect to the server. Returns what the TV was told at
+/// once and the way to press.
+async fn follow(
+    service: &Service,
+    heard: &UnboundedSender<Seen>,
+) -> (Vec<Value>, SplitSink<Socket, Message>) {
+    let mut live = connect(service.pages, "/live/ws?surface=stage").await;
+    let told = the_opening(&mut live).await;
     listen(live.split().1, heard.clone(), Seen::Live);
-    let (mut buttons, told) = connect(service.buttons, "/companion/ws").await.split();
+    let (mut buttons, messages) = connect(service.buttons, "/companion/ws").await.split();
     let hello = json!({ "type": "hello", "client": "recording" });
     send(&mut buttons, &hello).await;
-    listen(told, heard.clone(), Seen::Buttons);
-    buttons
+    listen(messages, heard.clone(), Seen::Buttons);
+    (told, buttons)
+}
+
+/// All a page is told when it opens. Whether the service is live comes last.
+async fn the_opening(page: &mut Socket) -> Vec<Value> {
+    let mut told: Vec<Value> = Vec::new();
+    while told
+        .last()
+        .is_none_or(|last| last["type"] != "broadcast_live")
+    {
+        if let Message::Text(text) = page.next().await.unwrap().unwrap() {
+            told.push(serde_json::from_str(text.as_str()).unwrap());
+        }
+    }
+    told
+}
+
+fn without_its_type(mut message: Value) -> Value {
+    message.as_object_mut().unwrap().remove("type");
+    message
 }
 
 /// Every message a TV gets from now on.

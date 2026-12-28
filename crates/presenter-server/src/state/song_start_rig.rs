@@ -19,12 +19,11 @@ use presenter_library::Edit;
 use presenter_persistence::SettingsAuditSource;
 use rosc::{encoder, OscMessage, OscPacket, OscType};
 use tokio::net::UdpSocket;
-use tokio::sync::broadcast::error::RecvError;
 
 use super::AppState;
 pub(super) use crate::ableset::fake::{AbleSetHandle, BodyPace, BODY_PARTS};
 use crate::config::ServerConfig;
-use crate::live::LiveEvent;
+use crate::live::{LiveEvent, WsEndReason};
 
 pub(super) const ALPHA: &str = "077 Alpha";
 pub(super) const BETA: &str = "085 Beta";
@@ -161,18 +160,18 @@ impl Rig {
 
     async fn assemble(state: AppState, ableset: AbleSetHandle, songs: Vec<Presentation>) -> Self {
         let frames = Arc::new(Mutex::new(Vec::new()));
-        let mut rx = state.live_hub.subscribe();
+        let mut display = state.open_line().await;
+        display.told_since();
         let sink = frames.clone();
         let recorder = tokio::spawn(async move {
             loop {
-                match rx.recv().await {
+                match display.next().await {
                     Ok(LiveEvent::Stage { snapshot }) => {
                         sink.lock().unwrap().push((Instant::now(), snapshot));
                     }
                     Ok(_) => {}
-                    Err(RecvError::Closed) => break,
-                    // A missed frame could be the wrong one.
-                    Err(RecvError::Lagged(missed)) => panic!("{missed} frames missed"),
+                    Err(WsEndReason::HubClosed) => break,
+                    Err(end) => panic!("the display lost its line: {end:?}"),
                 }
             }
         });
