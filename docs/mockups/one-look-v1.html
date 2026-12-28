@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="sk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Presenter: jeden vzhľad – návrh</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Serif:wght@400;600&display=swap">
+<style>
+:root[data-look=own]{--bg:#0f172a;--bar:#111c33;--panel:#1c2942;--raise:#263653;--line:#3a4c6c;--ink:#eef3fa;--soft:#a7b7cf;--pick:#3b82f6;--pick-ink:#fff;--pick-soft:#223f70;--say:#93c5fd;--live:#e03a3e;--ok:#35c46a;--warn:#f2b63c;--edit:#41587f;--ui:Inter,system-ui,sans-serif;--key:600 15px/1 var(--ui);--title:700 19px/1.2 var(--ui);--sub:600 14px/1.2 var(--ui);--r:10px}
+:root[data-look=family]{--bg:#07070c;--bar:#11111b;--panel:#1a1a28;--raise:#232340;--line:#34345a;--ink:#eaeaf0;--soft:#a6a6c0;--pick:#4ecdc4;--pick-ink:#06201e;--pick-soft:#173b3d;--say:#7fe0d9;--live:#e63946;--ok:#36d67a;--warn:#f5d547;--edit:#2f5560;--ui:Inter,system-ui,sans-serif;--key:600 15px/1 var(--ui);--title:700 19px/1.2 var(--ui);--sub:600 14px/1.2 var(--ui);--r:10px}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:#c9ced6;color:#1b222c;font:16px/1.5 system-ui,sans-serif}
+button,input{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none;touch-action:manipulation}
+button:focus-visible,input:focus-visible{outline:2px solid var(--pick);outline-offset:2px}
+.intro{background:#fff;padding:12px 16px 0}
+.choose{position:sticky;top:0;z-index:9;background:#fff;box-shadow:0 1px 0 #aab1bc;padding:10px 16px}
+.intro p{margin:0 auto;max-width:760px}.choose .two{display:flex;gap:8px;max-width:760px;margin:0 auto}
+.choose .two button{flex:1;min-height:46px;padding:4px 6px;border:2px solid #aab1bc;border-radius:8px;font-weight:650;line-height:1.25;color:#39424f}
+.choose .two button[aria-pressed=true]{border-color:#111;background:#111;color:#fff}
+.all{display:flex;flex-wrap:wrap;justify-content:center;gap:34px 30px;padding:26px 16px 60px}
+figure{margin:0;width:390px;max-width:100%}figcaption{padding:0 2px 8px;font-weight:650}figcaption span{display:block;font-weight:400;color:#465061;font-size:15px}
+.wide{width:1240px}.wide .roll{overflow-x:auto;border-radius:12px}
+.s{position:relative;display:flex;flex-direction:column;height:760px;overflow:hidden;border-radius:14px;background:var(--bg);color:var(--ink);font:500 16px/1.45 var(--ui)}
+.wide .s{width:1240px;height:720px}
+/* the parts, each once */
+.key{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);font:var(--key);white-space:nowrap}
+.key.on{background:var(--pick);border-color:var(--pick);color:var(--pick-ink)}
+.key.do{background:var(--pick);border-color:var(--pick);color:var(--pick-ink)}
+.key.away{color:#ff9a9f;border-color:#71363f}
+.key.bare{border-color:transparent;background:none}
+.key svg{width:21px;height:21px;flex:none}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);overflow:hidden}
+.seg button{min-height:42px;padding:0 13px;font:var(--key)}.seg .on{background:var(--pick);color:var(--pick-ink)}.seg .on.air{background:var(--live);color:#fff}.seg .on.edit{background:var(--edit);color:#fff}
+.bar{flex:none;display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--bar)}
+.bar h2{flex:1;min-width:0;margin:0;font:var(--title);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar h2.long{font-size:16px;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--ok)}
+.field{display:flex;align-items:center;gap:8px;min-height:44px;width:100%;padding:0 12px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg);color:var(--soft)}
+.field svg{width:20px;height:20px;flex:none}.field input{flex:1;min-width:0;border:0;background:none;outline:0;height:42px;color:var(--ink)}.field input::placeholder{color:var(--soft);opacity:1}
+.field.set{color:var(--ink);justify-content:space-between}
+.body{flex:1;min-height:0;overflow:auto;padding:12px}
+.group{display:flex;align-items:center;margin:14px 0 6px;color:var(--soft);font:var(--sub)}.group:first-child{margin-top:0}.group span{flex:1}
+.rows{border:1px solid var(--line);border-radius:var(--r);background:var(--panel);overflow:hidden}
+.row{display:flex;align-items:center;width:100%;min-height:48px;padding:7px 4px 7px 14px;text-align:left}.row+.row{border-top:1px solid var(--line)}
+.row b{flex:1;min-width:0;font-weight:600}.row b small{display:block;color:var(--soft);font-weight:500;font-size:14px;line-height:1.35}.row i{font-style:normal;color:var(--soft);font-size:15px;font-variant-numeric:tabular-nums;padding:0 10px}
+.row.on{background:var(--pick-soft);box-shadow:inset 4px 0 0 var(--pick)}
+.row .tag{color:var(--say);font-weight:600;font-size:14px}
+.tabs{flex:none;display:flex;background:var(--bar);border-top:1px solid var(--line)}
+.tabs button{flex:1;min-width:0;height:54px;padding:0;color:var(--soft);font:600 12.5px/1 var(--ui)}.tabs .on{color:var(--ink);box-shadow:inset 0 3px 0 var(--pick)}
+/* the wall: what the hall sees now, the same on every page that can change it */
+.wall{flex:none;display:flex;align-items:stretch;gap:8px;margin:0 12px 8px;height:64px}
+.wall .led{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;padding:0 12px;border-radius:4px;background:#000;border:1px solid #4b4b4b;color:#fff;text-align:center}
+.led b{font:700 15px/1.25 var(--ui);text-transform:uppercase;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.led small{color:#b8b8b8;font-size:13px;line-height:1.3}
+.wall.none b{text-transform:none;font-weight:500;color:#9c9c9c}
+.wall .key{height:64px;width:74px;padding:0;flex-direction:column;gap:6px;font-size:13px}
+.lead{flex:none;display:flex;gap:8px;padding:0 12px 4px}.lead .key{flex:1}
+.lit .led{border-color:var(--live);box-shadow:0 0 0 1px var(--live)}
+.cards{display:grid;gap:10px}.wide .cards{grid-template-columns:repeat(3,1fr)}
+.card{display:block;width:100%;min-height:96px;padding:12px 12px 8px;border:1px solid var(--line);border-radius:4px;background:#000;color:#fff;text-align:center;font:600 16px/1.35 var(--ui);white-space:pre-line}
+.card small{display:flex;justify-content:space-between;margin-top:10px;color:#b0b0b0;font:500 13px/1.2 var(--ui)}
+.card.on{border-color:var(--live);box-shadow:0 0 0 2px var(--live)}.card.on small:first-child,.card.on small{color:#fff}
+.edit .card{background:var(--edit);border-color:transparent}.edit .card small{color:#e4eaf2}.edit .card.on{border-color:var(--live)}
+.verses{font:400 18px/1.62 "Noto Serif",Georgia,serif;letter-spacing:0;padding:14px 18px}.verses p{margin:0 0 12px}.verses sup{font:600 12px/1 var(--ui);color:var(--say);margin-right:5px}
+.verses u{text-decoration-color:var(--soft);text-decoration-thickness:1px;text-underline-offset:4px}.verses .now{background:var(--pick-soft);border-radius:6px;box-shadow:0 0 0 6px var(--pick-soft)}
+.foot{flex:none;display:flex;gap:8px;padding:8px 12px 12px;background:var(--bar);border-top:1px solid var(--line)}.foot .key{flex:1}
+.pick{display:grid;grid-template-columns:78px 1fr;gap:8px;align-items:center;margin-bottom:8px;color:var(--soft);font:var(--sub)}.pick div{display:flex;gap:6px}.pick .key{flex:1;padding:0 4px}
+.four{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:6px;margin:8px 0}.four label{font:500 14px/1.3 var(--ui);color:var(--soft)}.four .field{padding:0 9px;color:var(--ink)}
+.box{padding:14px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);margin-bottom:12px}.box h3{margin:0 0 4px;font:var(--title)}.box p{margin:0 0 12px;color:var(--soft)}.box .keys{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.state{display:inline-flex;align-items:center;gap:7px;font-weight:600}.state .dot.bad{background:var(--live)}
+.ask{position:absolute;inset:0;display:flex;align-items:flex-end;background:rgba(0,0,0,.62)}.ask>div{width:100%;padding:18px 16px;border-radius:14px 14px 0 0;background:var(--panel)}.ask h3{margin:0 0 6px;font:var(--title)}.ask p{margin:0 0 16px;color:var(--soft)}.ask .keys{display:flex;gap:8px}.ask .key{flex:1}
+.said{position:absolute;left:12px;right:12px;bottom:14px;display:flex;align-items:center;gap:10px;padding:8px 8px 8px 14px;border-radius:var(--r);background:var(--ink);color:var(--bg);font-weight:600}.said span{flex:1}.said button{min-height:40px;padding:0 12px;font:var(--key);text-decoration:underline;text-underline-offset:3px}
+.cols{flex:1;min-height:0;display:flex}.side{flex:none;width:300px;display:flex;flex-direction:column;background:var(--bar);border-right:1px solid var(--line)}.side .body{padding:10px}.side .wall{height:auto;margin:0;padding:10px;border-top:1px solid var(--line);flex-direction:column}.side .led{height:128px;flex:none}.side .led b{white-space:pre-line;font-size:17px}.side .wall .key{width:auto;height:44px;flex-direction:row;font-size:15px}.side .row{min-height:42px;padding-top:4px;padding-bottom:4px}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+[hidden]{display:none!important}
+@media(max-width:350px){.bar{gap:5px;padding:8px}.seg button{padding:0 8px;font-size:14px}.bar .key{padding:0 8px;min-width:40px}.bar h2{font-size:17px}.bar h2.long{font-size:15px}.led b{white-space:normal}}
+@media(max-width:480px){.all{padding:20px 0 50px;gap:30px}figure{width:100%}figcaption{padding:0 16px 8px}.s{border-radius:0;height:700px}.wide .roll{border-radius:0}}
+</style></head><body>
+<div class="intro"><p><b>Presenter: jeden vzhľad pre všetky obrazovky.</b> A a B sa líšia iba farbami. Slajdy, tlačidlá a prepínač Naživo/Úprava reagujú; texty sú vymyslené.</p></div>
+<div class="choose"><div class="two"><button type="button" data-set="own">A: farby Presentera</button><button type="button" data-set="family">B: farby mixpultov</button></div></div>
+<div class="all" id="all"></div>
+<script>
+"use strict";
+const I={find:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>',clear:'<path d="M4 5h16v11H4zM9 20h6M4 5l16 11"/>',more:'<path d="M4 7h16M4 12h16M4 17h16"/>',mark:'<path d="M6 4h12v16l-6-4.5L6 20z"/>',play:'<path d="M8 5v14l11-7z"/>',down:'<path d="m6 9 6 6 6-6"/>',left:'<path d="m15 6-6 6 6 6"/>',right:'<path d="m9 6 6 6-6 6"/>',add:'<path d="M12 5v14M5 12h14"/>',back:'<path d="M20 12H5m6-6-6 6 6 6"/>',gear:'<circle cx="12" cy="12" r="3.2"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.2 2.2m8.4 8.4 2.2 2.2M5.6 18.4l2.2-2.2m8.4-8.4 2.2-2.2"/>'};
+const ic=n=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
+const slides=[["Keď ráno svitá nad mestom,\nspievame novú pieseň","1. sloha"],["Tvoje svetlo k nám prichádza,\nnoc už odchádza","1. sloha"],["Svieť nám, svieť,\nkým je deň","Refrén"],["Svieť nám, svieť,\naž po koniec ciest","Refrén"],["Keď večer ticho prikryje dom,\nostávaš s nami","2. sloha"],["Tvoje slovo nás prevedie\ncez každú z ciest","2. sloha"]];
+let on=2,edit=false;
+const tabs=k=>`<div class="tabs">${["Piesne","Biblia","Časovače","AI","Menovky"].map(t=>`<button type="button" class="${t===k?"on":""}">${t}</button>`).join("")}</div>`;
+const seg=()=>`<div class="seg"><button type="button" class="${edit?"":"on air"}" data-edit="0">Naživo</button><button type="button" class="${edit?"on edit":""}" data-edit="1">Úprava</button></div>`;
+const wall=(t,s)=>`<div class="wall ${t?"lit":"none"}"><div class="led"><b>${t||"Na stene nie je nič"}</b>${s?`<small>${s}</small>`:""}</div><button type="button" class="key" data-clear>${ic("clear")}Zmazať</button></div>`;
+const songWall=()=>on<0?wall(""):wall(slides[on][0].replace("\n"," "),`Nad mestom svitá, ${on+1} zo ${slides.length}`);
+const cards=()=>`<div class="cards">${slides.map((s,i)=>`<button type="button" class="card ${i===on?"on":""}" data-slide="${i}">${s[0]}<small><span>${i+1}</span><span>${s[1]}</span></small></button>`).join("")}</div>`;
+const rows=(l,pick)=>`<div class="rows">${l.map((r,i)=>`<button type="button" class="row ${i===pick?"on":""}"><b>${r[0]}${r[2]?`<small>${r[2]}</small>`:""}</b><i>${r[1]}</i></button>`).join("")}</div>`;
+const fig=(cap,note,html,cls="")=>`<figure class="${cls}"><figcaption>${cap}<span>${note}</span></figcaption><div class="roll"><div class="s ${edit?"edit":""}">${html}</div></div></figure>`;
+const keys=(l,p)=>l.map((t,i)=>`<button type="button" class="key ${i===p?"on":""}">${t}</button>`).join("");
+let ask=false,said=false;
+function draw(){
+ const plain=(h)=>`<div class="bar"><h2>${h}</h2><button type="button" class="key bare" aria-label="Záložky">${ic("mark")}</button><button type="button" class="key bare" aria-label="Ponuka">${ic("more")}</button></div>`;
+ document.getElementById("all").innerHTML=[
+ fig("Telefón: piesne","Hore je vždy vidno, čo svieti na stene. Hľadanie sa dá trafiť prstom.",`<div class="bar"><span class="dot"></span><h2>Piesne</h2>${seg()}<button type="button" class="key" aria-label="Ponuka">${ic("more")}</button></div>${songWall()}<div class="bar" style="padding-top:0;background:none"><label class="field">${ic("find")}<input placeholder="Hľadať pieseň alebo text"></label></div><div class="body" style="padding-top:4px"><div class="group"><span>Playlisty</span><button type="button" class="key bare" aria-label="Nový playlist">${ic("add")}</button></div>${rows([["Nedeľa 3. 1.",7],["Štvrtok 7. 1.",6]],0)}<div class="group"><span>Knižnice</span><button type="button" class="key bare" aria-label="Nová knižnica">${ic("add")}</button></div>${rows([["Kapela Sever",24],["Mládež",31],["Detské",18],["Staré piesne",112],["Vianočné",27]])}</div>${tabs("Piesne")}`),
+ fig("Telefón: otvorená pieseň","Čo je na stene, má červený rám. Skús ťuknúť na iný slajd alebo na Úprava.",`<div class="bar"><button type="button" class="key bare" aria-label="Späť" style="margin:0 -6px">${ic("back")}</button><h2 class="long">Nad mestom svitá</h2>${seg()}</div>${songWall()}<div class="lead"><button type="button" class="key">Ableton vedie</button><button type="button" class="key on">Sledovať slajd</button></div><div class="body">${cards()}</div>${tabs("Piesne")}`),
+ fig("Telefón: Biblia pre operátora","Tá istá stena, tie isté tlačidlá ako pri piesňach.",`<div class="bar"><span class="dot"></span><h2>Biblia</h2><div class="seg"><button type="button" class="on">Verše</button><button type="button">Pripravené</button></div><button type="button" class="key" aria-label="Ponuka">${ic("more")}</button></div>${wall("")}<div class="body"><div class="pick"><span>Preklad</span><div>${keys(["SEB","ROH","SEVP"],1)}<button type="button" class="key" aria-label="Ďalšie preklady">${ic("down")}</button></div></div><div class="pick"><span>Pod ním</span><div>${keys(["žiadny","NLT","KJV"],1)}<button type="button" class="key" aria-label="Ďalšie preklady">${ic("down")}</button></div></div><label class="field">${ic("find")}<input value="ž 23 4"></label><div class="four"><label>Kniha<span class="field set">Žalmy</span></label><label>Kapitola<span class="field set">23</span></label><label>Od<span class="field set">4</span></label><label>Do<span class="field set">4</span></label></div><div class="cards"><div class="card">Vymyslený text verša: aj keď pôjdem tmavým údolím, nebudem sa báť.<small><span>Žalm 23:4</span><span>ROH</span></small></div></div></div><div class="foot"><button type="button" class="key" style="flex:0 0 60px" aria-label="Predošlý">${ic("left")}</button><button type="button" class="key do">Zobraziť</button><button type="button" class="key" style="flex:0 0 60px" aria-label="Ďalší">${ic("right")}</button></div>${tabs("Biblia")}`),
+ fig("Telefón: Biblia na čítanie","Text verša ostáva pätkovým písmom. Čítaný verš má rovnakú farbu ako vybraná vec inde.",`${plain("Lukáš 7")}<div class="bar" style="padding-top:0">${keys(["SEB","ROH","SEVP","KJV"],0).replace(/class="key/g,'style="flex:1;padding:0" class="key')}<button type="button" class="key" aria-label="Hľadať">${ic("find")}</button></div><div class="body verses"><p><sup>1</sup>Vymyslený text: keď dohovoril k ľuďom, vošiel do mesta <u>Kafarnaum</u>.</p><p class="now"><sup>2</sup>Bol tam stotník, ktorý mal chorého sluhu a veľmi si ho vážil.</p><p><sup>3</sup>Počul o tom, čo sa deje, a poslal k nemu starších s prosbou, aby prišiel.</p><p><sup>4</sup>Tí prišli a naliehavo ho prosili: Zaslúži si, aby si mu to urobil.</p><p><sup>5</sup>Má rád náš národ a dal nám postaviť dom modlitby.</p></div><div class="foot"><button type="button" class="key">${ic("left")} 6</button><button type="button" class="key do" style="flex:2">${ic("play")} Čítať</button><button type="button" class="key">8 ${ic("right")}</button></div>`),
+ fig("Telefón: čítací plán","Deň, ktorý sa číta, vyzerá ako každá iná vybraná vec.",`${plain("Čítací plán")}<div class="body"><div class="group"><span>Týždeň 1, 1. až 7. januára</span></div>${rows([["Deň 1, piatok","","Lukáš 1:1-4, Ján 1:1-18, Matúš 1:1-17"],['Deň 2, sobota <span class="tag">číta sa</span>',"","Lukáš 1:5-80, Matúš 1:18-25, Lukáš 2:1-21"],["Deň 3, nedeľa","","Lukáš 3:1-18, Matúš 3:1-12, Marek 1:1-8"],["Deň 4, pondelok","","Marek 1:12-13, Matúš 4:1-11, Lukáš 4:1-13"]],1)}<div class="group"><span>Týždeň 2, 8. až 14. januára</span></div>${rows([["Deň 8, piatok","","Marek 1:32-34, Lukáš 4:40-41"],["Deň 9, sobota","","Matúš 12:1-8, Marek 2:23-28"]])}</div>`),
+ fig("Telefón: nastavenia","Skús ťuknúť na Odstrániť: otázka a správa po nej budú všade takéto.",`<div class="bar"><button type="button" class="key bare" aria-label="Späť" style="margin:0 -6px">${ic("back")}</button><h2>Nastavenia</h2><span style="color:var(--soft);font-size:14px">1.8.0</span></div><div class="body"><div class="box"><h3>LED stena</h3><p>Počítač s Resolume, na ktorý idú texty.</p><span class="state"><span class="dot"></span>Pripojená</span><div class="keys"><button type="button" class="key">Otestovať</button><button type="button" class="key">Upraviť</button><button type="button" class="key away" data-ask>Odstrániť</button></div></div><div class="box"><h3>Piesne na stene</h3><p>Druhý počítač s Resolume.</p><span class="state"><span class="dot bad"></span>Nepripojená, posledná odpoveď o 10:28</span><div class="keys"><button type="button" class="key do">Skúsiť znova</button><button type="button" class="key">Upraviť</button></div></div><div class="box"><h3>Znakov v riadku</h3><p>Slajd s dlhším riadkom dostane značku.</p><label class="field" style="width:110px"><input value="32" inputmode="numeric"></label></div></div>${ask?`<div class="ask"><div><h3>Odstrániť LED stenu?</h3><p>Texty sa na ňu prestanú posielať, kým ju znova nepridáš.</p><div class="keys"><button type="button" class="key" data-no>Nechať</button><button type="button" class="key away" data-yes>Odstrániť</button></div></div></div>`:""}${said?`<div class="said"><span>LED stena je odstránená.</span><button type="button" data-no>Vrátiť</button></div>`:""}`),
+ fig("Počítač: operátor","Rozloženie ostáva ako dnes, rovnaké budú tlačidlá, zoznamy a farby.",`<div class="bar"><span class="dot"></span><div class="seg"><button type="button" class="on">Piesne</button><button type="button">Biblia</button><button type="button">Menovky</button><button type="button">Časovače</button><button type="button">AI</button></div><label class="field" style="flex:1">${ic("find")}<input placeholder="Hľadať pieseň alebo text"></label><button type="button" class="key">Pódium: spev ${ic("down")}</button>${seg()}<button type="button" class="key" aria-label="Nastavenia">${ic("gear")}</button></div><div class="cols"><div class="side"><div class="body"><div class="group"><span>Nedeľa 3. 1.</span></div>${rows([["Ranné svetlo",9],["Nad mestom svitá",6],["Cesta domov",11],["Ticho pred tebou",8]],1)}<div class="group"><span>Knižnice</span></div>${rows([["Kapela Sever",24],["Mládež",31],["Detské",18]])}</div>${songWall().replace(on<0?"":slides[on][0].replace("\n"," "),on<0?"":slides[on][0])}</div><div class="main"><div class="bar" style="background:none"><h2>Nad mestom svitá</h2><button type="button" class="key">Ableton vedie</button><button type="button" class="key on">Sledovať slajd</button></div><div class="body" style="padding-top:4px">${cards()}</div></div></div>`,"wide")].join("");
+ const look=document.documentElement.dataset.look;document.querySelectorAll("[data-set]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.set===look));
+}
+const setLook=l=>{document.documentElement.dataset.look=l;history.replaceState(null,"","#"+(l==="own"?"A":"B"))};
+setLook(location.hash==="#B"?"family":"own");
+document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset,rolls=[...document.querySelectorAll(".body,.roll")].map(x=>[x.scrollTop,x.scrollLeft]);
+ if(d.set)setLook(d.set);else if(d.slide)on=+d.slide;else if(d.edit)edit=d.edit==="1";else if("clear"in d)on=-1;else if("ask"in d){ask=true;said=false}else if("yes"in d){ask=false;said=true}else if("no"in d){ask=said=false}else return;
+ draw();document.querySelectorAll(".body,.roll").forEach((x,i)=>{if(rolls[i])[x.scrollTop,x.scrollLeft]=rolls[i]})});
+draw();
+</script></body></html>

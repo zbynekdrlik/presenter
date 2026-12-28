@@ -51,6 +51,15 @@ that is unnecessary churn; hoist only the `<For each>` closure. (When two derive
 readers must share a closure, a `let` is still handy because a `Copy` closure can be
 moved into several attributes — but that's a convenience, not a parse requirement.)
 
+## A field's `prop:value` is written a microtask later (Leptos 0.8, #367)
+
+`prop:value` is queued (`queueMicrotask`, so Safari 12.1 is the oldest browser), every other
+attribute is written at once. While a list is built again a card can have the new `data-…-id`
+and still the texts of the slide it showed before, and Chrome fires `blur` in between when the
+focused card goes. So a `blur` handler reads the fields from the card of `ev.target()`
+(`closest`), never by a search for the id in the page, and a cursor is placed after the write
+(a `Timeout`), not in the task that set the signal.
+
 ## Keyed `<For>`: key by a UNIQUE id, read changing values REACTIVELY (#496)
 
 `key=|e| e.name.clone()` collides when two rows share a name (e.g. a worship set
@@ -118,7 +127,7 @@ The Menovky hint stayed after its layer was made. Write `memo.get();`; `.track()
 ## Moving focus after a signal change: gate on "enabled", defer the `focus()` (#819)
 
 `Effect` and render effects (the DOM updates of `view!`) are all async tasks woken
-by the signals they read (reactive_graph 0.1.8). A newly woken `Effect` is NOT
+by the signals they read. A newly woken `Effect` is NOT
 ordered against the render effects that the same change queued. So when an Effect
 calls `el.focus()`, the button may still be `disabled`, which makes `focus()` a
 silent no-op, or the element that held focus may still be in the DOM.
@@ -141,7 +150,7 @@ silent no-op, or the element that held focus may still be in the DOM.
 
 ## Never re-enter a `StoredValue` inside its own `update_value` / `with_value` closure (#871)
 
-In reactive_graph 0.1.8 the arena holds only a HANDLE to a `StoredValue`'s value (an
+In reactive_graph the arena holds only a HANDLE to a `StoredValue`'s value (an
 `ArcStoredValue`, i.e. `Arc<RwLock<T>>`). `try_update_value` / `update_value` take the
 arena's READ lock just long enough to clone that handle (`ArenaItem::try_get_value`), then
 run the closure under the value's OWN write lock, taken with a non-blocking `try_write`
@@ -164,24 +173,6 @@ self.saves.try_update_value(|control| control.send_waiting(|id| listed.contains(
 
 A read nested in a read of the same value (`with_value` inside `with_value`) does get the
 lock, but keep those closures pure too.
-
-## A nested reactive branch outlives its parent's owner by one task — read only long-lived values in it (#852)
-
-In leptos 0.7 / reactive_graph 0.1.8 a `<Show>` (or any `move || …` view) is a
-`RenderEffect` whose spawned task holds a clone of the effect's `value` — the branch's whole
-view state, including the branch's own attribute effects. When the PARENT unmounts (the
-inline editor closes), the parent owner is disposed at once, but that branch state is only
-dropped when the `<Show>`'s task polls again. A signal set in the same handler that closed
-the parent (`status.clear()` in `ListEditor::discard`) has already queued the branch's
-attribute effects; they run, read a `Signal::derive` / `Memo` made in the parent's owner,
-and panic: `reactive_graph-0.1.8/src/traits.rs:388:39: Tried to access a reactive value that
-has already been disposed`, then `RuntimeError: unreachable` and `RefCell already borrowed`.
-One panic per stale reader (seen in the microphone form, gone since #1142).
-Direct (non-nested) children never hit it: the parent's rebuild drops them at once.
-
-Rule: inside a nested branch (and in its `when`), read only values that outlive the parent —
-the form's own signals, or signals made under the CARD's owner (`ListEditor::invalid`).
-Never create a `Memo` / `Signal::derive` in the parent render fn for a nested branch to read.
 
 ## The toast `<div>` is ALWAYS mounted — assert visibility via `data-visible`, not DOM presence (#558 W1)
 

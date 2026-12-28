@@ -9,7 +9,7 @@ use presenter_core::bible::resolver::Step;
 
 use super::long_press::LongPress;
 use super::markup_view::{NumbersChip, VerseBody};
-use super::scroll::{save_on_scroll, ScrollPlan};
+use super::scroll::{save_after_scroll, ScrollPlan};
 use super::swipe::SwipeTracker;
 use super::{audio, compare, nav, Chapter, ChapterPlace, Study};
 use crate::components::version_label::VersionLabel;
@@ -234,7 +234,7 @@ pub(super) fn Reader(s: Study) -> impl IntoView {
             class="study-scroll"
             data-role="study-scroll"
             node_ref=s.scroller
-            use:save_on_scroll=(s, save_ticket)
+            on:scroll=move |_| save_after_scroll(s, save_ticket)
             on:wheel=move |_| audio::touched(s)
             on:pointerdown=move |ev| {
                 LONG_PRESS_OPENED.set(false);

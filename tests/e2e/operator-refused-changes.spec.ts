@@ -181,3 +181,40 @@ test("what is being typed stays when the slides are ordered anew", async ({ page
     })
     .toEqual(["práve napísané", "Rozpísaná tretia", "Rozpísaná prvá"]);
 });
+
+test("the last slide keeps its own text when another one goes while the cursor is in it", async ({ page }) => {
+  const { id, songs } = await libraryOf("_E2E Mazaná", ["Skracovaná"]);
+  const [first, second, third] = songs[0].slides.map((slide) => slide.id);
+  await openOperator(page);
+  await openSong(page, id, songs[0]);
+
+  let held: Route | undefined;
+  await page.route(`**/presentations/${songs[0].id}/slides/${first}`, (route) => {
+    if (route.request().method() !== "DELETE") return route.fallback();
+    held = route;
+  });
+  const written: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "PATCH") written.push(request.postData() ?? "");
+  });
+  page.once("dialog", (dialog) => dialog.accept());
+  await cards(page).first().locator('[data-action="delete"]').click();
+  await expect.poll(() => held !== undefined).toBe(true);
+
+  // The answer builds the list again under the cursor: the third card goes, the second one shows
+  // the third slide.
+  const field = page.locator(`[data-slide-id="${third}"] [data-field="main"]`);
+  await field.click();
+  await held!.continue();
+  await expect
+    .poll(() => cards(page).evaluateAll((all) => all.map((card) => card.getAttribute("data-slide-id"))))
+    .toEqual([second, third]);
+  await expect(field).toHaveValue("Skracovaná tretia");
+  await expect(field).toBeFocused();
+  expect(written, "nobody typed, so nothing is written").toEqual([]);
+  const read = await (await fetch(new URL(`/presentations/${songs[0].id}`, app.baseURL))).json();
+  expect(read.presentation.slides.map((slide: Slide) => slide.content.main.value)).toEqual([
+    "Skracovaná druhá",
+    "Skracovaná tretia",
+  ]);
+});

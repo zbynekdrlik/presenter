@@ -216,12 +216,7 @@ pub(super) struct ListEditor<F: EditorForm, Id: RowId> {
     editing: RwSignal<EditTarget<Id>>,
     form: F,
     status: EditorStatus,
-    /// The fields' `aria-invalid` (the message line shows an error). Made here, under
-    /// the CARD's owner, never in `render_editor`: an editor's fields may sit in a
-    /// nested reactive branch (a `<Show>`), and Leptos
-    /// 0.7 keeps such a branch's effects alive one task past the editor's own owner.
-    /// The `status.clear()` that closes the editor wakes them, and a signal made in
-    /// the editor's owner would then be read after it was disposed (a WASM panic).
+    /// The fields' `aria-invalid` (the message line shows an error).
     invalid: Signal<bool>,
     /// What the open editor was filled with; [`is_dirty`] compares against it.
     loaded: RwSignal<F::Values>,
