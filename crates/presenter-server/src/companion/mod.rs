@@ -108,6 +108,9 @@ pub async fn serve_companion_socket(state: AppState, socket: WebSocket) {
                     }
                     Err(RecvError::Lagged(skipped)) => {
                         warn!(skipped, "companion client lagged; resetting variable state");
+                        // What still waits in the line is older than what is
+                        // read now: it would bring old values back (#1142).
+                        live_rx = live_rx.resubscribe();
                         variables = initialise_variable_state(&state).await;
                         if let Err(err) = send_snapshot(&sender, &variables).await {
                             warn!(?err, "failed to send companion snapshot after lag recovery");
