@@ -11,10 +11,9 @@ use super::Repository;
 use crate::entities::{
     presentation as presentation_entity, slide as slide_entity, slide_stage_layout,
 };
-use crate::SyncPresentation;
 use chrono::{DateTime, Utc};
 use presenter_core::search::fold_query;
-use presenter_core::{Slide, SlideContent, SlideText};
+use presenter_core::{Slide, SlideContent, SlideText, SongCopy};
 use sea_orm::{
     sea_query::Expr, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
     TransactionTrait,
@@ -92,7 +91,7 @@ impl Repository {
     #[instrument(skip_all, fields(sync_id = %incoming.sync_id, name = %incoming.name))]
     pub async fn apply_sync_presentation(
         &self,
-        incoming: &SyncPresentation,
+        incoming: &SongCopy,
         peer_sync_ids: &HashSet<String>,
     ) -> anyhow::Result<(SyncApplyOutcome, Option<presenter_core::PresentationId>)> {
         let txn = self.db.begin().await?;
@@ -178,7 +177,7 @@ impl Repository {
     async fn apply_to_existing_by_sync_id(
         txn: &sea_orm::DatabaseTransaction,
         existing: presentation_entity::Model,
-        incoming: &SyncPresentation,
+        incoming: &SongCopy,
     ) -> anyhow::Result<(SyncApplyOutcome, Option<presenter_core::PresentationId>)> {
         let local_updated: DateTime<Utc> = existing.updated_at.into();
         if !sync_should_apply(
@@ -265,7 +264,7 @@ impl Repository {
     #[instrument(skip_all, fields(sync_id = %incoming.sync_id, name = %incoming.name))]
     pub async fn resolve_sync_apply_target(
         &self,
-        incoming: &SyncPresentation,
+        incoming: &SongCopy,
         peer_sync_ids: &HashSet<String>,
     ) -> anyhow::Result<Option<presenter_core::PresentationId>> {
         if let Some(existing) = presentation_entity::Entity::find()
@@ -325,7 +324,7 @@ impl Repository {
     async fn try_adopt_by_name(
         txn: &sea_orm::DatabaseTransaction,
         library_id: &str,
-        incoming: &SyncPresentation,
+        incoming: &SongCopy,
         peer_sync_ids: &HashSet<String>,
     ) -> anyhow::Result<Option<(SyncApplyOutcome, Option<presenter_core::PresentationId>)>> {
         let Some(existing) =
@@ -386,7 +385,7 @@ impl Repository {
     /// no reason to know about.
     async fn apply_unknown_sync_id(
         txn: &sea_orm::DatabaseTransaction,
-        incoming: &SyncPresentation,
+        incoming: &SongCopy,
     ) -> anyhow::Result<(SyncApplyOutcome, Option<presenter_core::PresentationId>)> {
         if !sync_should_apply(incoming.updated_at, incoming.deleted_at.is_some(), None) {
             info!("sync skip (unknown tombstone past prune horizon)");
@@ -458,7 +457,7 @@ impl Repository {
         conn: &C,
         local_id: &str,
         library_id: &str,
-        incoming: &SyncPresentation,
+        incoming: &SongCopy,
         forced_delete: Option<DateTime<Utc>>,
     ) -> anyhow::Result<()> {
         use presentation_entity::Column;
@@ -506,7 +505,7 @@ impl Repository {
     async fn replace_slides<C: sea_orm::ConnectionTrait>(
         conn: &C,
         presentation_id: &str,
-        incoming: &SyncPresentation,
+        incoming: &SongCopy,
         effective_deleted: bool,
     ) -> anyhow::Result<()> {
         // #558 S9 + R4: capture the OLD stage-layout markers BEFORE the

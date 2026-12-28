@@ -96,7 +96,7 @@ pub use stream::{
     STREAM_PLAYBACK_IMAGE_SECONDS_MIN, STREAM_PRESET_NAME_MAX, STREAM_SCENE_NAME_MAX,
     STREAM_SLUG_MAX, STREAM_TRANSITION_MAX_MS,
 };
-pub use sync::{sync_id_for_name, SYNC_ID_NAMESPACE};
+pub use sync::{sync_id_for_name, LibraryMark, SongCopy, SongMark, SYNC_ID_NAMESPACE};
 pub use timer::{
     format_countdown, format_elapsed, CountdownTimer, CountdownTimerSnapshot, PreachTimer,
     PreachTimerSnapshot, TimerCommand, TimerState, TimersOverview, TimersState,

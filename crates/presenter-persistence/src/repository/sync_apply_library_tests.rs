@@ -219,7 +219,7 @@ async fn a_live_presentation_resolved_by_identity_onto_a_tombstoned_library_is_f
     let library_tombstone_at: chrono::DateTime<chrono::Utc> = lib_row.updated_at.into();
 
     let older_than_tombstone = library_tombstone_at - chrono::Duration::minutes(10);
-    let incoming = crate::SyncPresentation {
+    let incoming = presenter_core::SongCopy {
         sync_id: "peer-forced-by-identity".to_string(),
         library_name: "Choir".to_string(),
         library_sync_id: Some(lib_sync_id),
@@ -266,7 +266,7 @@ async fn a_brand_new_tombstone_attaches_to_the_correct_library_by_identity() {
     repo.create_library("Old Name").await.unwrap(); // unrelated collider
 
     let now = chrono::Utc::now();
-    let incoming = crate::SyncPresentation {
+    let incoming = presenter_core::SongCopy {
         sync_id: "peer-fresh-tombstone".to_string(),
         library_name: "Old Name".to_string(),
         library_sync_id: Some(renamed_sync_id),

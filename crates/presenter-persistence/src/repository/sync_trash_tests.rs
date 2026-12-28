@@ -23,7 +23,7 @@ async fn adopt_by_name_never_adopts_a_trashed_candidate() {
     repo.delete_presentation(local.id).await.unwrap();
     let local_sync_id_before = row(&repo, local.id).await.sync_id;
 
-    let peer = crate::SyncPresentation {
+    let peer = presenter_core::SongCopy {
         sync_id: "peer-identity-trashed-case".to_string(),
         library_name: "Songs".to_string(),
         library_sync_id: None,
@@ -74,7 +74,7 @@ async fn apply_never_adopts_a_tombstone_by_name_onto_a_live_same_name_song() {
     // Peer's tombstone for a DIFFERENT song sharing the SAME name, unknown
     // sync_id, clearly newer than the local row.
     let tombstone_at = chrono::Utc::now() + chrono::Duration::seconds(5);
-    let peer_tombstone = crate::SyncPresentation {
+    let peer_tombstone = presenter_core::SongCopy {
         sync_id: "peer-tombstone-unknown".to_string(),
         library_name: "Songs".to_string(),
         library_sync_id: None,
@@ -130,7 +130,7 @@ async fn apply_skips_an_unknown_tombstone_older_than_the_prune_horizon() {
     // pre-filter).
     let repo = repo().await;
     let stale_at = chrono::Utc::now() - crate::PRUNE_HORIZON - chrono::Duration::days(1);
-    let stale_tombstone = crate::SyncPresentation {
+    let stale_tombstone = presenter_core::SongCopy {
         sync_id: "ancient-tombstone".to_string(),
         library_name: "Songs".to_string(),
         library_sync_id: None,
@@ -166,7 +166,7 @@ async fn apply_skips_a_past_horizon_tombstone_for_an_unknown_library_without_cre
     // row.
     let repo = repo().await;
     let stale_at = chrono::Utc::now() - crate::PRUNE_HORIZON - chrono::Duration::days(1);
-    let stale_tombstone = crate::SyncPresentation {
+    let stale_tombstone = presenter_core::SongCopy {
         sync_id: "ancient-unknown-library-tombstone".to_string(),
         library_name: "Never Heard Of It".to_string(),
         library_sync_id: None,
@@ -242,7 +242,7 @@ async fn apply_sync_tombstone_clears_stage_layout_markers_instead_of_remapping_t
 
     let local_sync_id = row(&repo, local.id).await.sync_id;
     let tombstone_at = chrono::Utc::now() + chrono::Duration::seconds(5);
-    let tombstone = crate::SyncPresentation {
+    let tombstone = presenter_core::SongCopy {
         sync_id: local_sync_id,
         library_name: "Songs".to_string(),
         library_sync_id: None,
@@ -578,7 +578,7 @@ async fn ensure_library_picks_the_most_recent_tombstone_when_several_share_a_nam
     // but OLDER than v2's (correctly stays tombstoned when v2 -- the actually
     // relevant, most recent tombstone -- is picked).
     let between = t1 + (t2 - t1) / 2;
-    let peer = crate::SyncPresentation {
+    let peer = presenter_core::SongCopy {
         sync_id: "peer-p2-multi-tombstone".to_string(),
         library_name: "Songs".to_string(),
         library_sync_id: None,
@@ -663,7 +663,7 @@ async fn ensure_library_boundary_is_strict_greater_than_not_greater_or_equal() {
         .expect("library row still exists, tombstoned");
     let tombstoned_at: chrono::DateTime<chrono::Utc> = lib_row.updated_at.into();
 
-    let peer_tied = crate::SyncPresentation {
+    let peer_tied = presenter_core::SongCopy {
         sync_id: "peer-p2-tied-with-tombstone".to_string(),
         library_name: "Songs".to_string(),
         library_sync_id: None,
@@ -756,7 +756,7 @@ async fn ensure_library_tie_breaks_identical_updated_at_tombstones_by_sync_id() 
 
     // A live peer presentation newer than the tied updated_at -- must attach
     // to whichever tombstone wins the SyncId DESC tie-break: "zzzzzzzz...".
-    let peer = crate::SyncPresentation {
+    let peer = presenter_core::SongCopy {
         sync_id: "peer-p2-tied-tombstones".to_string(),
         library_name: "Songs".to_string(),
         library_sync_id: None,
@@ -800,7 +800,7 @@ async fn moving_an_existing_song_onto_a_tombstoned_library_tombstones_the_song_t
     let repo = repo().await;
     repo.create_library("Old").await.unwrap();
 
-    let initial = crate::SyncPresentation {
+    let initial = presenter_core::SongCopy {
         sync_id: "peer-move-test".to_string(),
         library_name: "Old".to_string(),
         library_sync_id: None,
@@ -822,7 +822,7 @@ async fn moving_an_existing_song_onto_a_tombstoned_library_tombstones_the_song_t
     // Peer moved the song to "New": newer than the song's own last-known
     // updated_at (so LWW allows the update to apply) but OLDER than "New"'s
     // own tombstone time (so the tombstone wins -- "New" stays dead).
-    let moved = crate::SyncPresentation {
+    let moved = presenter_core::SongCopy {
         sync_id: "peer-move-test".to_string(),
         library_name: "New".to_string(),
         library_sync_id: None,

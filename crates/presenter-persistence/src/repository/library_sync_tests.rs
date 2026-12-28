@@ -3,8 +3,9 @@
 //! `rename_library`'s updated_at bump.
 use super::Repository;
 use crate::entities::library;
-use crate::{SyncApplyOutcome, SyncLibraryManifestRow};
+use crate::SyncApplyOutcome;
 use chrono::{DateTime, Duration, Utc};
+use presenter_core::LibraryMark;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 
 async fn repo() -> Repository {
@@ -24,14 +25,9 @@ async fn library_row_by_name(repo: &Repository, name: &str) -> library::Model {
         .expect("library row exists")
 }
 
-fn incoming(
-    sync_id: &str,
-    name: &str,
-    minutes_from_now: i64,
-    deleted: bool,
-) -> SyncLibraryManifestRow {
+fn incoming(sync_id: &str, name: &str, minutes_from_now: i64, deleted: bool) -> LibraryMark {
     let ts = Utc::now() + Duration::minutes(minutes_from_now);
-    SyncLibraryManifestRow {
+    LibraryMark {
         sync_id: sync_id.to_string(),
         name: name.to_string(),
         updated_at: ts,
@@ -163,7 +159,7 @@ async fn rename_disambiguation_bumps_updated_at_so_the_rename_converges() {
     .unwrap();
 
     let peer_rename_at = Utc::now() - Duration::minutes(30);
-    let peer_rename = SyncLibraryManifestRow {
+    let peer_rename = LibraryMark {
         sync_id: foo_sid.clone(),
         name: "Bar".to_string(),
         updated_at: peer_rename_at,
@@ -205,7 +201,7 @@ async fn rename_disambiguation_bumps_updated_at_so_the_rename_converges() {
     .await
     .unwrap();
 
-    let our_disambiguated = SyncLibraryManifestRow {
+    let our_disambiguated = LibraryMark {
         sync_id: foo_sid.clone(),
         name: row.name.clone(),
         updated_at: stored_updated_at,

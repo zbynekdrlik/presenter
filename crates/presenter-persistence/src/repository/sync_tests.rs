@@ -121,7 +121,7 @@ async fn apply_adopts_by_name_preserving_the_local_row_id() {
     let local_row_before = row(&repo, local.id).await;
 
     // Peer holds the same-named song under a DIFFERENT sync_id, newer edit.
-    let peer = crate::SyncPresentation {
+    let peer = presenter_core::SongCopy {
         sync_id: "peer-identity".to_string(),
         library_name: "Songs".to_string(),
         library_sync_id: None,
@@ -172,7 +172,7 @@ async fn adopt_by_name_never_guesses_among_multiple_live_candidates() {
     let first_sync_id_before = row(&repo, first.id).await.sync_id;
     let second_sync_id_before = row(&repo, second.id).await.sync_id;
 
-    let peer = crate::SyncPresentation {
+    let peer = presenter_core::SongCopy {
         sync_id: "peer-identity-ambiguous-case".to_string(),
         library_name: "Songs".to_string(),
         library_sync_id: None,
@@ -236,7 +236,7 @@ async fn apply_sync_presentation_remaps_stage_layout_markers_by_position() {
         slide(1, "verse 2 (edited by peer)"),
         slide(2, "verse 3"),
     ];
-    let incoming = crate::SyncPresentation {
+    let incoming = presenter_core::SongCopy {
         sync_id: local_sync_id,
         library_name: "Songs".to_string(),
         library_sync_id: None,
@@ -299,7 +299,7 @@ async fn apply_sync_presentation_remaps_stage_layout_markers_by_content_on_a_pur
         slide(1, "verse 1"),
         slide(2, "verse 3"),
     ];
-    let incoming = crate::SyncPresentation {
+    let incoming = presenter_core::SongCopy {
         sync_id: local_sync_id,
         library_name: "Songs".to_string(),
         library_sync_id: None,
@@ -390,7 +390,7 @@ async fn apply_sync_presentation_remaps_an_oversize_marker_by_content_across_a_r
             ),
         ),
     ];
-    let incoming = crate::SyncPresentation {
+    let incoming = presenter_core::SongCopy {
         sync_id: local_sync_id,
         library_name: "Songs".to_string(),
         library_sync_id: None,
@@ -447,7 +447,7 @@ async fn apply_sync_presentation_remaps_markers_without_a_position_fallback_coll
 
     let local_sync_id = row(&repo, local.id).await.sync_id;
     let peer_slides = vec![slide(0, "chorus"), slide(1, "verse"), slide(2, "chorus")];
-    let incoming = crate::SyncPresentation {
+    let incoming = presenter_core::SongCopy {
         sync_id: local_sync_id,
         library_name: "Songs".to_string(),
         library_sync_id: None,
@@ -513,7 +513,7 @@ async fn apply_sync_presentation_remaps_a_marker_on_an_oversize_legacy_stored_sl
         .unwrap();
 
     let local_sync_id = row(&repo, local.id).await.sync_id;
-    let incoming = crate::SyncPresentation {
+    let incoming = presenter_core::SongCopy {
         sync_id: local_sync_id,
         library_name: "Songs".to_string(),
         library_sync_id: None,
@@ -549,7 +549,7 @@ async fn apply_sync_presentation_truncates_an_oversize_incoming_slide_instead_of
     let repo = repo().await;
 
     let oversize = "x".repeat(4500);
-    let incoming = crate::SyncPresentation {
+    let incoming = presenter_core::SongCopy {
         sync_id: "sid-oversize".to_string(),
         library_name: "Songs".to_string(),
         library_sync_id: None,

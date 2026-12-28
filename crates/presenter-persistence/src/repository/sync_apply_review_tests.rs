@@ -42,7 +42,7 @@ async fn forced_tombstone_pins_deleted_at_to_the_library_clock_and_updated_at_to
     // than "New"'s tombstone (so the tombstone wins) -- and DISTINCT from
     // the library's tombstone time, so a maxed stamp is provably wrong.
     let moved_updated_at = library_tombstone_at - chrono::Duration::minutes(10);
-    let moved = crate::SyncPresentation {
+    let moved = presenter_core::SongCopy {
         sync_id: "peer-pin-stamps".to_string(),
         library_name: "New".to_string(),
         library_sync_id: None,
@@ -100,7 +100,7 @@ async fn forced_tombstone_is_lww_neutral_and_never_beats_a_peers_live_copy() {
     repo.delete_library(new_lib.id).await.unwrap();
 
     let moved_updated_at = chrono::Utc::now() - chrono::Duration::minutes(20);
-    let moved = crate::SyncPresentation {
+    let moved = presenter_core::SongCopy {
         sync_id: "peer-lww-neutral".to_string(),
         library_name: "New".to_string(),
         library_sync_id: None,
@@ -128,7 +128,7 @@ async fn forced_tombstone_is_lww_neutral_and_never_beats_a_peers_live_copy() {
     peer_repo.create_library("New").await.unwrap();
     peer_repo
         .apply_sync_presentation(
-            &crate::SyncPresentation {
+            &presenter_core::SongCopy {
                 sync_id: "peer-lww-neutral".to_string(),
                 library_name: "New".to_string(),
                 library_sync_id: None,
@@ -144,7 +144,7 @@ async fn forced_tombstone_is_lww_neutral_and_never_beats_a_peers_live_copy() {
 
     // Apply OUR forced tombstone (as the peer would receive it via sync)
     // onto the peer's repo.
-    let our_forced = crate::SyncPresentation {
+    let our_forced = presenter_core::SongCopy {
         sync_id: "peer-lww-neutral".to_string(),
         library_name: "New".to_string(),
         library_sync_id: None,
@@ -228,7 +228,7 @@ async fn forced_tombstone_cleans_playlist_entries_and_clears_stage_layout_marker
     let new_lib = repo.create_library("New").await.unwrap();
     repo.delete_library(new_lib.id).await.unwrap();
 
-    let moved = crate::SyncPresentation {
+    let moved = presenter_core::SongCopy {
         sync_id: "peer-cascade".to_string(),
         library_name: "New".to_string(),
         library_sync_id: None,
@@ -303,7 +303,7 @@ async fn genuine_incoming_tombstone_cleans_playlist_entries() {
     // The peer's own, real deletion of this song -- same library, no
     // cascade, `deleted_at: Some(_)` -- strictly newer than the initial
     // apply so it's accepted.
-    let tombstone = crate::SyncPresentation {
+    let tombstone = presenter_core::SongCopy {
         sync_id: "peer-genuine-tombstone".to_string(),
         library_name: "Songs".to_string(),
         library_sync_id: None,

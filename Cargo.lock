@@ -2966,6 +2966,7 @@ dependencies = [
 name = "presenter-kit"
 version = "1.5.0"
 dependencies = [
+ "anyhow",
  "chrono",
  "reqwest",
  "serde",
@@ -2973,6 +2974,22 @@ dependencies = [
  "tokio",
  "tracing",
  "wiremock",
+]
+
+[[package]]
+name = "presenter-library"
+version = "1.5.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "presenter-api",
+ "presenter-core",
+ "presenter-kit",
+ "presenter-persistence",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

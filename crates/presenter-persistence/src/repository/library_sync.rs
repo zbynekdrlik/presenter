@@ -9,32 +9,20 @@ use super::sync_apply::{sync_should_apply, SyncApplyOutcome};
 use super::Repository;
 use crate::entities::library;
 use chrono::{DateTime, Utc};
-use presenter_core::search::fold_query;
+use presenter_core::{search::fold_query, LibraryMark};
 use sea_orm::{
     sea_query::Expr, ColumnTrait, DatabaseTransaction, EntityTrait, QueryFilter, Set,
     TransactionTrait,
 };
 use tracing::{info, instrument};
 
-/// One library manifest row — identity + name + timestamps, ALL libraries
-/// including tombstoned (mirrors `SyncManifestRow` for presentations, so a
-/// tombstone propagates instead of the library silently vanishing from the
-/// wire).
-#[derive(Debug, Clone)]
-pub struct SyncLibraryManifestRow {
-    pub sync_id: String,
-    pub name: String,
-    pub updated_at: DateTime<Utc>,
-    pub deleted_at: Option<DateTime<Utc>>,
-}
-
 impl Repository {
     #[instrument(skip_all)]
-    pub async fn list_library_sync_manifest(&self) -> anyhow::Result<Vec<SyncLibraryManifestRow>> {
+    pub async fn list_library_sync_manifest(&self) -> anyhow::Result<Vec<LibraryMark>> {
         let rows = library::Entity::find().all(&self.db).await?;
         Ok(rows
             .into_iter()
-            .map(|l| SyncLibraryManifestRow {
+            .map(|l| LibraryMark {
                 sync_id: l.sync_id,
                 name: l.name,
                 updated_at: l.updated_at.into(),
@@ -48,7 +36,7 @@ impl Repository {
     #[instrument(skip_all, fields(sync_id = %incoming.sync_id, name = %incoming.name))]
     pub async fn apply_sync_library(
         &self,
-        incoming: &SyncLibraryManifestRow,
+        incoming: &LibraryMark,
     ) -> anyhow::Result<SyncApplyOutcome> {
         let txn = self.db.begin().await?;
 
@@ -193,7 +181,7 @@ impl Repository {
     async fn write_library_row(
         txn: &DatabaseTransaction,
         local_id: &str,
-        incoming: &SyncLibraryManifestRow,
+        incoming: &LibraryMark,
         write_name: &str,
         write_updated_at: DateTime<Utc>,
     ) -> anyhow::Result<()> {

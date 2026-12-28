@@ -10,6 +10,30 @@ const LOG: &str = "presenter::peer";
 /// They stand on one private network: a slow connection is a dead one.
 const CONNECT: Duration = Duration::from_secs(4);
 
+/// Why another server gave no usable answer.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{words}")]
+pub struct NoAnswer {
+    /// It is not there, or it left in the middle. Otherwise it did answer, only
+    /// not with what was asked.
+    pub unreachable: bool,
+    pub words: String,
+}
+
+impl NoAnswer {
+    fn of(unreachable: bool, err: reqwest::Error) -> Self {
+        let words = err.without_url().to_string();
+        Self { unreachable, words }
+    }
+}
+
+/// For who only writes it down.
+impl From<NoAnswer> for String {
+    fn from(why: NoAnswer) -> Self {
+        why.words
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Peer {
     http: Client,
@@ -38,26 +62,38 @@ impl Peer {
     }
 
     /// The whole answer must come `within`. `Ok(None)`: it has nothing at `path`.
-    pub async fn get(&self, path: &str, within: Duration) -> Result<Option<Response>, String> {
+    ///
+    /// # Errors
+    /// It did not answer, or with a failure.
+    pub async fn get(&self, path: &str, within: Duration) -> Result<Option<Response>, NoAnswer> {
         let request = self.http.get(format!("{}{path}", self.base));
-        let response = request.timeout(within).send().await.map_err(said)?;
+        let response = request.timeout(within).send().await;
+        let response = response.map_err(|err| NoAnswer::of(true, err))?;
         match response.status() {
             StatusCode::NOT_FOUND => Ok(None),
             status if status.is_success() => Ok(Some(response)),
-            status => Err(format!("HTTP {}", status.as_u16())),
+            status => Err(NoAnswer {
+                unreachable: false,
+                words: format!("HTTP {}", status.as_u16()),
+            }),
         }
     }
 
     /// The JSON at `path`. `Ok(None)`: it has nothing there.
+    ///
+    /// # Errors
+    /// It did not answer, with a failure, or not with a `T`.
     pub async fn read<T: DeserializeOwned>(
         &self,
         path: &str,
         within: Duration,
-    ) -> Result<Option<T>, String> {
-        match self.get(path, within).await? {
-            Some(response) => response.json().await.map(Some).map_err(said),
-            None => Ok(None),
-        }
+    ) -> Result<Option<T>, NoAnswer> {
+        let Some(response) = self.get(path, within).await? else {
+            return Ok(None);
+        };
+        let read = response.json().await;
+        read.map(Some)
+            .map_err(|err| NoAnswer::of(broke_off(&err), err))
     }
 
     /// The JSON at `path`. `None` for any reason: which one is in the log.
@@ -76,8 +112,12 @@ impl Peer {
     }
 }
 
-fn said(err: reqwest::Error) -> String {
-    err.without_url().to_string()
+/// Whether the answer stopped in the middle. reqwest names that and a text that
+/// is no JSON the same (`is_decode`); only the first has an I/O error inside.
+fn broke_off(err: &reqwest::Error) -> bool {
+    let first = std::error::Error::source(err);
+    let mut inside = std::iter::successors(first, |cause| cause.source());
+    err.is_timeout() || inside.any(|cause| cause.is::<std::io::Error>())
 }
 
 #[cfg(test)]
@@ -121,6 +161,42 @@ mod tests {
         }
         assert!(started.elapsed() < SOON * 10, "it waited for the late one");
         assert!(peer.get("/nothing", SOON).await.unwrap().is_none());
-        assert_eq!(peer.get("/broken", SOON).await.unwrap_err(), "HTTP 500");
+        let broken = peer.get("/broken", SOON).await.unwrap_err();
+        assert_eq!(broken.to_string(), "HTTP 500");
+    }
+
+    /// One server that answers every request with `bytes` and hangs up.
+    async fn saying(bytes: &'static [u8]) -> Peer {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                // An answer before the question would be another failure.
+                let _ = socket.read(&mut [0u8; 1024]).await;
+                let _ = socket.write_all(bytes).await;
+            }
+        });
+        Peer::at(&base).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_server_that_left_is_told_from_one_that_answered_wrong() {
+        let nobody = Peer::at("http://127.0.0.1:1").unwrap();
+        let hung_up = saying(b"").await;
+        let in_the_middle = saying(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{").await;
+        let no_json = saying(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nhmm!").await;
+        let failed = saying(b"HTTP/1.1 500 No\r\nContent-Length: 0\r\n\r\n").await;
+
+        for (left, peer) in [
+            (true, nobody),
+            (true, hung_up),
+            (true, in_the_middle),
+            (false, no_json),
+            (false, failed),
+        ] {
+            let answer = peer.read::<u32>("/number", SOON * 10).await.unwrap_err();
+            assert_eq!(answer.unreachable, left, "{answer}");
+        }
     }
 }

@@ -91,12 +91,11 @@ pub use bible::{
 };
 pub use interpreter_tips::NewInterpreterTip;
 pub use library::TrashedLibrary;
-pub use library_sync::SyncLibraryManifestRow;
 pub use listen_transcript::{ListenTranscriptError, NewTranscriptSentence};
 pub use stored_setting::{StoredSetting, UnreadableSetting};
 pub use stream_assets::NewStreamAsset;
 pub use stream_fonts::NewStreamFont;
-pub use sync::{SyncManifestRow, SyncPresentation, TrashedPresentation};
+pub use sync::TrashedPresentation;
 pub use sync_apply::{sync_should_apply, SyncApplyOutcome, PRUNE_HORIZON};
 pub use ui_usage::{UiUsageControl, UiUsageCount};
 // #584: exposed so the server crate can `downcast_ref` a repository refusal
