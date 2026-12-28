@@ -303,6 +303,26 @@ test("a text is stored even when the preacher leaves the sermon at once", async 
   await finish(opened);
 });
 
+/** The editor waited for the next frame to keep the place on screen, and the
+ * whole page stopped when the sermon was closed by then. */
+test("the page goes on when the preacher leaves right after Upraviť", async ({ browser }) => {
+  const id = await sermons.create("Rýchly odchod", [1]);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, sermonPage(id), null);
+  const { page } = opened;
+  await expect(role(page, "sermon-item")).toBeVisible();
+
+  // Both in one task: no frame comes between them.
+  await page.evaluate(() => {
+    for (const button of ["sermon-edit", "study-sermons"]) {
+      document.querySelector<HTMLElement>(`[data-role="${button}"]`)!.click();
+    }
+  });
+  await expect(role(page, "sermon-list")).toHaveAttribute("data-state", "ready");
+  await openRow(page, id);
+  await expect(role(page, "sermon-item")).toBeVisible();
+  await finish(opened);
+});
+
 test("a save that failed goes out by itself when the preacher comes back", async ({ browser }) => {
   const id = await sermons.create("Návrat", [1]);
   const opened = await openStudy(browser, app.baseURL, PHONE_390, sermonPage(id), null);
