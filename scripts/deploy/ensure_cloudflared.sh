@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # Make a host's Cloudflare tunnel run with the configured token (#1009).
-#   * A running tunnel whose token did not change is LEFT ALONE. Every deploy used to
+#   * A running tunnel whose token is right and in its place is LEFT ALONE. Every deploy used to
 #     reinstall it; on 2026-11-29 the stop hung for 90 s and cut the public hostname.
 #   * The shared tunnel's token is in ONE place, cloudflared's own file ($TOKEN_FILE, root,
 #     0600), and cloudflared reads it there (--token-file, since 2025.4.0). Every user of the
@@ -10,7 +10,7 @@ set -euo pipefail
 #     as it was (running, or being restarted by systemd, is started again), and the deploy
 #     still fails.
 #   * A tunnel systemd is restarting (`activating`, after a lost connection) with the
-#     configured token is never changed: the script waits for it, or starts it, and leaves
+#     configured token in its place is not changed: the script waits for it, or starts it, and leaves
 #     it retrying.
 #   * One run at a time: a root-only lock, taken before any state is read and held until
 #     the end, the way back included.
@@ -38,7 +38,8 @@ set -euo pipefail
 # Drop-ins (service mode) are never deleted. In one that repeats the installed or the
 # configured token, the token is replaced by its file and everything else is kept. One with
 # any other token was set by hand, and nobody here knows which of the two is right: the
-# script stops BEFORE it changes anything and names the file.
+# script stops BEFORE it changes anything and names the file. The same for a token in a form
+# it cannot replace, and for an EnvironmentFile, whose token only the running process shows.
 #
 # The units are `Type=notify`, and cloudflared reports "ready" only once it is connected. So a
 # well-formed but revoked token makes the start fail, and the change is undone.
@@ -136,7 +137,7 @@ first_match() {
 token_source() {
   local quote="[\"']?" found
   for found in \
-    "$(first_match "$1" "--token[=[:space:]]+$quote([A-Za-z0-9+/_-]+=*)")" \
+    "$(first_match "$1" "-token[=[:space:]]+$quote([A-Za-z0-9+/_-]+=*)")" \
     "$(first_match "$2" "TUNNEL_TOKEN=$quote([A-Za-z0-9+/_-]+=*)")"; do
     if [ -n "$found" ]; then
       printf 'token:%s' "$found"
@@ -360,10 +361,11 @@ change() {
   fail "$unit could not be started with the configured token. The change was undone, but the old tunnel is NOT running: the public hostname is down. Check the host's connection, then 'systemctl status $unit' on it."
 }
 
-# The end of every change. `systemctl` waited until the tunnel was connected.
+# The end of every change: does it run as $2 wants, which is what the next deploy will ask?
+# `systemctl` waited until the tunnel was connected.
 check_the_change() {
   sleep "$SETTLE_SECONDS"
-  uses_the_token "$1" || {
+  "$2" "$1" || {
     complain "$1 does not run with the configured token after the change: check its drop-ins on the host ('systemctl cat' shows the token)"
     return 1
   }
@@ -418,7 +420,7 @@ with_the_file() {
 
 apply_service() {
   local n
-  install -d -m 755 "$(dirname -- "$TOKEN_FILE")"
+  mkdir -p -m 755 -- "$(dirname -- "$TOKEN_FILE")"
   rm -f -- "$TOKEN_FILE" # a new file is root's and 0600, whatever the old one was
   write_file "$TOKEN_FILE" "$CLOUDFLARED_TOKEN" 600
   write_file "$SERVICE_UNIT_FILE" "$SERVICE_UNIT" 644
@@ -429,7 +431,7 @@ apply_service() {
   systemctl daemon-reload
   systemctl enable cloudflared
   systemctl restart cloudflared
-  check_the_change cloudflared
+  check_the_change cloudflared service_runs_as_it_should
 }
 
 # Is the token on disk only in a file of root's?
@@ -444,7 +446,7 @@ service_runs_as_it_should() {
 }
 
 ensure_service() {
-  local unit=cloudflared conf text source found installed="" confs=()
+  local unit=cloudflared conf text moved source token installed="" confs=()
   command -v cloudflared >/dev/null 2>&1 || install_cloudflared
   systemctl daemon-reload # `show` below must read what is on disk; it restarts nothing
 
@@ -455,27 +457,31 @@ ensure_service() {
     text=$(<"$SERVICE_UNIT_FILE")
     installed=$(token_of "$(token_source "$text" "$text")")
   fi
-  for conf in "$SYSTEMD_DIR/$unit.service.d"/*.conf; do
-    [ -e "$conf" ] || continue
-    confs+=("$conf")
+  if [ -n "$(systemctl show -p EnvironmentFiles --value "$unit")" ]; then
+    fail "$unit reads an EnvironmentFile, and this script cannot tell whether a tunnel token is in it. The tunnel was not touched and nothing was changed: take the file out of its drop-in, then run the deploy again."
+  fi
+  read -r -a confs <<<"$(systemctl show -p DropInPaths --value "$unit")"
+  for conf in "${confs[@]}"; do
     text=$(<"$conf")
-    source=$(token_source "$text" "$text")
-    # cloudflared's own token file is written by the change.
-    if [ -z "$source" ] || [ "$source" = "file:$TOKEN_FILE" ]; then
-      continue
-    fi
-    found=$(token_of "$source")
-    if [ "$found" != "$CLOUDFLARED_TOKEN" ] &&
-      { [[ "$source" == file:* ]] || [ -z "$installed" ] || [ "$found" != "$installed" ]; }; then
+    moved=$text
+    for token in "$CLOUDFLARED_TOKEN" $installed; do
+      moved=$(with_the_file "$moved" "$token")
+    done
+    for token in "$CLOUDFLARED_TOKEN" $installed; do
+      if [[ "$moved" == *"$token"* ]]; then
+        fail "$conf holds the tunnel token in a form this script does not know. The tunnel was not touched and nothing was changed: write it there as '--token-file $TOKEN_FILE', then run the deploy again."
+      fi
+    done
+    # What is left is not from here: another token, or a token file of its own.
+    source=$(token_source "$moved" "$moved")
+    if [ -n "$source" ] && [ "$source" != "file:$TOKEN_FILE" ] &&
+      { [[ "$source" == token:* ]] || [ "$(token_of "$source")" != "$CLOUDFLARED_TOKEN" ]; }; then
       fail "$conf sets a tunnel token that is neither the configured one nor the installed one, or its own token file. The tunnel was not touched and nothing was changed: put the right token there or in the repository secret, then run the deploy again."
     fi
-    [[ "$source" == token:* ]] || continue
-    text=$(with_the_file "$text" "$found")
-    if [[ "$text" == *"$found"* ]]; then
-      fail "$conf holds the tunnel token in a form this script does not know. The tunnel was not touched and nothing was changed: write it there as '--token-file $TOKEN_FILE', then run the deploy again."
+    if [ "$moved" != "$text" ]; then
+      DROP_INS+=("$conf")
+      DROP_IN_TEXTS+=("$moved")
     fi
-    DROP_INS+=("$conf")
-    DROP_IN_TEXTS+=("$text")
   done
 
   if files_are_right; then
@@ -505,7 +511,7 @@ apply_prba() {
   systemctl daemon-reload
   systemctl enable cloudflared-prba
   systemctl restart cloudflared-prba
-  check_the_change cloudflared-prba
+  check_the_change cloudflared-prba uses_the_token
 }
 
 # The process must also have started after the unit was written: an earlier change may have

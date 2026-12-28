@@ -149,7 +149,10 @@ the PREVIOUS job's alias — SNV prod (10.77.9.205). Harmless only because auth 
     `simple` it counted as started without a connection.
   - A drop-in that repeats the installed or the configured token gets the file in its place and keeps
     everything else. A drop-in with any other token, or with a token file of its own, stops the
-    step before anything is touched and is named. A drop-in is never deleted.
+    step before anything is touched and is named, and so does a token in a form the script cannot
+    replace, or an `EnvironmentFile` (its token shows only in the running process: the change would be
+    undone on every deploy, a cut each time). The drop-ins are systemd's own list (`DropInPaths`), so
+    one in `/run` counts too. A drop-in is never deleted.
   - PRBA had the same defect (`systemctl restart` on every deploy), so it uses the same script
     (`prba` mode, its own unit and EnvironmentFile). It restarts only for a new token or unit, when
     it is not running, or when the unit was written after its process started (a change that
