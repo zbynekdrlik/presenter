@@ -51,6 +51,15 @@ that is unnecessary churn; hoist only the `<For each>` closure. (When two derive
 readers must share a closure, a `let` is still handy because a `Copy` closure can be
 moved into several attributes — but that's a convenience, not a parse requirement.)
 
+## A field's `prop:value` is written a microtask later (Leptos 0.8, #367)
+
+`prop:value` is queued (`queueMicrotask`, so Safari 12.1 is the oldest browser), every other
+attribute is written at once. While a list is built again a card can have the new `data-…-id`
+and still the texts of the slide it showed before, and Chrome fires `blur` in between when the
+focused card goes. So a `blur` handler reads the fields from the card of `ev.target()`
+(`closest`), never by a search for the id in the page, and a cursor is placed after the write
+(a `Timeout`), not in the task that set the signal.
+
 ## Keyed `<For>`: key by a UNIQUE id, read changing values REACTIVELY (#496)
 
 `key=|e| e.name.clone()` collides when two rows share a name (e.g. a worship set

@@ -118,13 +118,12 @@ pub fn AiPage() -> impl IntoView {
             return;
         };
         let html = dt.get_data("text/html").unwrap_or_default();
-        if html.is_empty() {
-            return; // No HTML — let default plain-text paste happen
-        }
-        ev.prevent_default();
-
         // Parse HTML: convert <b>/<strong> contents to ##...## markers
         let converted = convert_html_bold_to_markers(&html);
+        if converted.trim().is_empty() {
+            return; // No words in it (no HTML, a picture): the browser's own paste
+        }
+        ev.prevent_default();
 
         // The browser puts it in place of the selection: it counts the cursor's
         // place in UTF-16 units, not in the bytes of our text.

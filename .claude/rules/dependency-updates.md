@@ -11,7 +11,9 @@ paths:
 
 - **An advisory ignore lives in TWO files.** Every RUSTSEC id is listed in both
   `deny.toml` (`[advisories] ignore`) and `.cargo/audit.toml`. Add or remove an id in both
-  at once, each entry with its ticket number.
+  at once, each entry with its ticket number. Only `cargo audit` reads the interface's own lock
+  too (`--file crates/presenter-ui/Cargo.lock`), so an id that only the interface has stands in
+  `.cargo/audit.toml` alone, with that said beside it: in `deny.toml` it would hide nothing.
 - **Before blaming a transitive parent, run `cargo tree -i <crate>`.** The parent may not
   be the only holder. quick-xml 0.39 was held by gst-plugin-ndi AND by presenter-bible's
   own `quick-xml` dependency (the Strong's lexicon, `presenter-bible/src/lexicon.rs`). A

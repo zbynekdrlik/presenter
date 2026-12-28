@@ -12,6 +12,7 @@ use crate::api::ApiError;
 use crate::state::operator::{OperatorState, SaveStatus};
 use crate::state::show_slide::show_slide;
 use crate::state::slide_fields::{save_fields, typing};
+use crate::state::slide_saves::SlideAt;
 use crate::state::AppContext;
 use crate::utils::color::group_pill_style;
 
@@ -647,7 +648,7 @@ pub fn SlideList() -> impl IntoView {
                                                                 let s = stage_warn_sig.get_untracked();
                                                                 any_warn_sig.set(main_warn_sig.get_untracked() || t || s);
                                                             }
-                                                        on:blur=move |_| save_fields(ctx, op, song, slide)
+                                                        on:blur=move |ev| save_fields(ctx, op, SlideAt { song, slide }, &ev)
                                                         on:focus=move |_| focused(op, slide)
                                                     />
                                                 </label>
@@ -664,7 +665,7 @@ pub fn SlideList() -> impl IntoView {
                                                                 let s = stage_warn_sig.get_untracked();
                                                                 any_warn_sig.set(m || trans_warn_sig.get_untracked() || s);
                                                             }
-                                                        on:blur=move |_| save_fields(ctx, op, song, slide)
+                                                        on:blur=move |ev| save_fields(ctx, op, SlideAt { song, slide }, &ev)
                                                         on:focus=move |_| focused(op, slide)
                                                     />
                                                 </label>
@@ -682,7 +683,7 @@ pub fn SlideList() -> impl IntoView {
                                                                 let t = trans_warn_sig.get_untracked();
                                                                 any_warn_sig.set(m || t);
                                                             }
-                                                        on:blur=move |_| save_fields(ctx, op, song, slide)
+                                                        on:blur=move |ev| save_fields(ctx, op, SlideAt { song, slide }, &ev)
                                                         on:focus=move |_| focused(op, slide)
                                                     />
                                                 </label>
@@ -697,7 +698,7 @@ pub fn SlideList() -> impl IntoView {
                                                         // earlier slide's group save updates this placeholder
                                                         // live instead of only after a reload.
                                                         placeholder=move || group_display.get().edit_placeholder
-                                                        on:blur=move |_| save_fields(ctx, op, song, slide)
+                                                        on:blur=move |ev| save_fields(ctx, op, SlideAt { song, slide }, &ev)
                                                         on:focus=move |_| focused(op, slide)
                                                     />
                                                 </label>
