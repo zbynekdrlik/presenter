@@ -37,7 +37,9 @@ pub fn told(last: Option<&Shown>, next: &Shown) -> Vec<LiveEvent> {
         told.push(LiveEvent::StageTextMode { mode });
     }
     // The same slide chosen again is sent again: a page that missed it has it.
-    let song = differs(|last, next| last.chosen != next.chosen || last.song != next.song);
+    let choice = |shown: &Shown| shown.chosen.as_ref().map(|chosen| chosen.id);
+    let anew = last.is_none_or(|last| choice(last) != choice(next));
+    let song = anew || differs(|last, next| last.song != next.song);
     let mut picture = |layout: StageDisplayLayout| {
         let snapshot = next.in_layout(layout);
         told.push(LiveEvent::Stage { snapshot });
@@ -46,13 +48,13 @@ pub fn told(last: Option<&Shown>, next: &Shown) -> Vec<LiveEvent> {
         picture(crew);
     }
     // The layouts `api` show the other program's texts, the others the song.
-    let anew = if is_api_stage_layout(&next.layout.code) {
+    let picture_differs = if is_api_stage_layout(&next.layout.code) {
         // Also the same texts sent again, like a slide chosen again.
         text_mode || differs(|last, next| !Arc::ptr_eq(&last.texts, &next.texts))
     } else {
         song
     };
-    if layout || anew {
+    if layout || picture_differs {
         picture(next.layout.clone());
     }
     if differs(|last, next| last.wall.changed_at != next.wall.changed_at) {

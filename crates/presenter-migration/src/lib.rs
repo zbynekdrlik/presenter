@@ -49,6 +49,7 @@ mod m20261224_000001_sermon_item_text;
 mod m20261226_000001_create_ai_calls;
 mod m20261227_000001_sermon_text;
 mod m20261228_000001_listen_transcript_words;
+mod m20261228_000002_drop_sermon_items;
 
 pub struct Migrator;
 
@@ -102,6 +103,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261226_000001_create_ai_calls::Migration),
             Box::new(m20261227_000001_sermon_text::Migration),
             Box::new(m20261228_000001_listen_transcript_words::Migration),
+            Box::new(m20261228_000002_drop_sermon_items::Migration),
         ]
     }
 }

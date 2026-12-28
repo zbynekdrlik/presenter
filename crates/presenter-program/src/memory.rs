@@ -90,6 +90,22 @@ impl Memory {
         self.chosen = Some(Arc::new(Chosen { id, song }));
     }
 
+    /// The song that is on was read again: the last choice has the words of its
+    /// slide as they are now. It stays the same choice, so nothing starts again.
+    /// A slide that is gone leaves its words where they are, and after the broom
+    /// there is none to correct.
+    pub(crate) fn correct_chosen(&mut self) {
+        let Some(chosen) = &mut self.chosen else {
+            return;
+        };
+        let (Some(words), Some(now)) = (&chosen.song.current, self.stage.current()) else {
+            return;
+        };
+        if *words != now {
+            Arc::make_mut(chosen).song.current = Some(now);
+        }
+    }
+
     pub(crate) fn to_keep(&self) -> Kept {
         Kept {
             place: self.stage.place(),
@@ -97,6 +113,7 @@ impl Memory {
             layout: self.layout.code.clone(),
             text_mode: self.text_mode,
             timers: self.timers.clone(),
+            verse: self.wall.to_keep(),
         }
     }
 

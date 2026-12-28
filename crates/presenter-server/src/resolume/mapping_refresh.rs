@@ -23,7 +23,7 @@ use super::driver::{FetchReason, HostCommand, HostDriver};
 use super::port_drift::is_resolume_product_body;
 use super::{
     BibleUpdate, MappingRefreshResult, ResolumeConnectionSnapshot, ResolumeRegistry, StageUpdate,
-    TimerFrame,
+    StageWords, TimerFrame,
 };
 use anyhow::{anyhow, Context};
 use presenter_core::ResolumeHostId;
@@ -51,6 +51,7 @@ const MANUAL_REFRESH_REPLY_TIMEOUT: Duration = Duration::from_secs(60);
 #[derive(Debug, Clone)]
 pub(super) enum Push {
     Stage(StageUpdate),
+    Correct(StageWords),
     Bible(BibleUpdate),
     Timer(TimerFrame),
 }
@@ -171,7 +172,10 @@ impl HostDriver {
             self.ensure_mapping().await.map(|_| ())
         };
         match result {
-            Ok(()) => self.mark_connected(status).await,
+            Ok(()) => {
+                self.mark_connected(status).await;
+                self.write_owed_words(status).await;
+            }
             Err(err) => self.record_error(err, status).await,
         }
     }
@@ -262,6 +266,7 @@ impl HostDriver {
     async fn apply_push(&mut self, push: &Push, status: &Status) -> anyhow::Result<()> {
         match push {
             Push::Stage(update) => self.handle_stage(update.clone(), status).await,
+            Push::Correct(words) => self.handle_correction(words, status).await,
             Push::Bible(update) => self.handle_bible(update.clone(), status).await,
             Push::Timer(frame) => self.handle_timer(frame.clone(), status).await,
         }

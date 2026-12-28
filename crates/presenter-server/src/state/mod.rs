@@ -284,10 +284,15 @@ impl AppState {
         // the DB + /healthz.
         if config.startup_mode.starts_integrations() {
             state.spawn_heartbeat_tasks();
-            let walls = state.resolume_registry.clone();
-            tokio::spawn(crate::outputs::wall::follow(state.program.follow(), walls));
         }
         Ok(state)
+    }
+
+    /// From now on the walls follow the program. They have what is on already:
+    /// after a start this comes when that was brought back.
+    fn drive_the_walls(&self) {
+        let walls = self.resolume_registry.clone();
+        tokio::spawn(crate::outputs::wall::follow(self.program.follow(), walls));
     }
 
     // Background task spawning (heartbeats, trash pruning, timer ticking,
@@ -321,6 +326,7 @@ impl AppState {
             return Ok(state);
         }
 
+        state.drive_the_walls();
         state.sync_resolume_hosts().await?;
         // #423: android stage displays are launched from `main` AFTER bind, not here (raced the listener) — see start_android_stage_displays.
 
@@ -425,6 +431,7 @@ impl AppState {
     #[instrument(skip_all)]
     pub async fn in_memory_with(config: &ServerConfig) -> anyhow::Result<Self> {
         let state = Self::new(Repository::connect_in_memory().await?, config)?;
+        state.drive_the_walls();
         state.songbook.playlists.ensure_one().await?;
         state.sync_android_stage_displays().await?;
         state.apply_osc_settings(config.osc.listen_port).await?;

@@ -137,7 +137,9 @@ async fn mount_clips(server: &MockServer, clip_ids: &[i64]) {
 }
 
 /// Build a `HostDriver` + status snapshot pointing at the mock `server`.
-fn build_driver(server: &MockServer) -> (HostDriver, Arc<RwLock<ResolumeConnectionSnapshot>>) {
+pub(super) fn build_driver(
+    server: &MockServer,
+) -> (HostDriver, Arc<RwLock<ResolumeConnectionSnapshot>>) {
     let addr = server.address();
     let now = Utc::now();
     let config = ResolumeHost::new(
@@ -203,7 +205,7 @@ pub(crate) async fn mount_full_composition(server: &MockServer) {
 }
 
 /// Build a stage update with all four lanes filled.
-fn stage_all(main: &str, trans: &str, song: &str, band: &str) -> StageUpdate {
+pub(super) fn stage_all(main: &str, trans: &str, song: &str, band: &str) -> StageUpdate {
     StageUpdate {
         current_main: Some(main.to_string()),
         current_translation: Some(trans.to_string()),

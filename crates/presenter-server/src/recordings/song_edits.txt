@@ -260,6 +260,10 @@ TV worship-snv
 buttons
     stage_current_main = "Amazing grace!"
 message to the screens: bible_slides_changed presentation_id "<001 Amazing Grace>"
+wall main
+    a := "Amazing grace!"
+wall translate
+    a := "Úžasná milosť"
 
 == the text of the next slide
 > PATCH /presentations/<001 Amazing Grace>/slides/<001 Amazing Grace, slide 2> {"group":"Verse 1","main":"How sweet","stage":"","translation":"Úžasná milosť"}

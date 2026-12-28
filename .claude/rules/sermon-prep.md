@@ -75,7 +75,6 @@ paths:
 - **A sermon IS a Bible presentation** (`bible_sermons.presentation_id`, cascade): the title is its name. `save_sermon_change` is
   the one write: its FIRST statement is the conditional `UPDATE … revision = revision + 1 WHERE revision = expected`.
   Never read-then-update: two readers upgrading to writers end in SQLITE_BUSY (500), not in a 409.
-- `bible_sermon_items` and its marks are only history since m20261227: nothing reads or writes the table.
 - Every write names `expectedRevision` and answers the whole `Sermon`. What is not done is a `presenter_kit::Refusal` with the
   words the page shows; the server maps it to a status in one place (`AppError`). A new name moves the revision too.
 - **Secondary language: none unless the preacher picks one** (#937), never the console's preference. It carries the FULL

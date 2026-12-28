@@ -43,12 +43,15 @@ struct Arena {
     seen: UnboundedSender<Seen>,
     /// What the server gave each clip; it reads them back.
     opacities: Arc<Mutex<[Value; CLIPS.len()]>>,
+    /// Which clips were started last, one of each lane.
+    connected: Arc<Mutex<[bool; CLIPS.len()]>>,
 }
 
 pub(super) async fn start(seen: UnboundedSender<Seen>) -> u16 {
     let arena = Arena {
         seen,
         opacities: Arc::new(Mutex::new(std::array::from_fn(|_| json!(1.0)))),
+        connected: Arc::default(),
     };
     let app = Router::new()
         .route("/api/v1/composition", get(composition))
@@ -74,6 +77,7 @@ pub(super) async fn start(seen: UnboundedSender<Seen>) -> u16 {
 
 async fn composition(State(arena): State<Arena>) -> Json<Value> {
     let opacities = arena.opacities.lock().unwrap().clone();
+    let connected = *arena.connected.lock().unwrap();
     let clips: Vec<Value> = CLIPS
         .iter()
         .enumerate()
@@ -81,6 +85,7 @@ async fn composition(State(arena): State<Arena>) -> Json<Value> {
             json!({
                 "id": CLIP + n,
                 "name": { "value": tag },
+                "connected": { "value": if connected[n] { "Connected" } else { "Disconnected" } },
                 "video": {
                     "opacity": { "id": OPACITY + n, "value": opacities[n] },
                     "sourceparams": { "text": { "valuetype": "ParamText", "id": TEXT + n } },
@@ -129,6 +134,13 @@ async fn connect_clip(
     body: String,
 ) -> StatusCode {
     let (lane, side) = lane_of(id - CLIP);
+    let mut connected = arena.connected.lock().unwrap();
+    for (n, is) in connected.iter_mut().enumerate() {
+        if lane_of(n).0 == lane {
+            *is = n == id - CLIP;
+        }
+    }
+    drop(connected);
     let body = if body.is_empty() || body == "null" {
         String::new()
     } else {

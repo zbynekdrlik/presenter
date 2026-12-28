@@ -160,7 +160,7 @@ pub enum WallNews {
         action: Option<TapAction>,
         confirms: Confirms,
     },
-    /// Another device's change, or the empty wall of a restarted server.
+    /// Another device's change, or what a restarted server has on.
     OtherDevice,
 }
 
