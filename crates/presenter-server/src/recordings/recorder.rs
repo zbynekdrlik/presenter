@@ -493,9 +493,11 @@ async fn follow(service: &Service, heard: &UnboundedSender<Seen>) -> SplitSink<S
 
 /// Every message a TV gets from now on.
 pub(super) async fn messages_to_a_tv(pages: SocketAddr) -> UnboundedReceiver<Value> {
-    let (heard, messages) = unbounded_channel();
+    let (heard, mut messages) = unbounded_channel();
     let live = connect(pages, "/live/ws?surface=stage").await;
     listen(live.split().1, heard, |message| message);
+    // The timers come every second: with the first message it is connected.
+    messages.recv().await.unwrap();
     messages
 }
 

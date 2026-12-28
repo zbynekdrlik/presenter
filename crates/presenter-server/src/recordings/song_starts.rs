@@ -32,6 +32,8 @@ const ON_BEFORE: i32 = 3;
 const SIDE_BY_SIDE: usize = 20;
 /// The longest time after which a start still changes the TVs by itself.
 const LATEST: Duration = Duration::from_millis(4500);
+/// Much longer than the longest start takes.
+const TOO_LONG: Duration = Duration::from_secs(120);
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn song_starts() {
@@ -42,7 +44,11 @@ async fn song_starts() {
             .filter(|line| line.starts_with("==") || line.starts_with('>'))
             .map(ToString::to_string)
             .collect();
-        async move { tokio::spawn(play(happened)).await.unwrap() }
+        let title = happened[0].clone();
+        async move {
+            let played = tokio::spawn(tokio::time::timeout(TOO_LONG, play(happened)));
+            played.await.unwrap().expect(&title)
+        }
     });
     let played: Vec<String> = stream::iter(starts).buffered(SIDE_BY_SIDE).collect().await;
     text::finish(FILE, &(played.join("\n\n") + "\n"));
@@ -177,7 +183,9 @@ fn describe(snapshot: &Value) -> String {
         text(&snapshot["songName"]),
         text(&snapshot["current"]["main"]),
     );
-    match (name.as_str(), words.as_str()) {
+    // AbleSet's names have the number of the song.
+    let name = name.trim_start_matches(|one: char| one.is_ascii_digit() || one == ' ');
+    match (name, words.as_str()) {
         ("", "") => "nothing".to_string(),
         (name, "") => format!("{name} without a slide"),
         (name, words) if words.starts_with(name) && !name.is_empty() => words.to_string(),
