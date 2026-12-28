@@ -81,7 +81,7 @@ async fn a_session_that_fell_behind_never_goes_back_to_what_it_missed() {
         });
     }
     while next_frame(&mut buttons).await["type"] != "catalog" {}
-    state.set_broadcast_live(true);
+    state.program().set_live(true);
 
     let mut on_air = Vec::new();
     loop {
