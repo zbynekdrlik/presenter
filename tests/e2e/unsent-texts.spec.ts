@@ -203,19 +203,43 @@ test("a text that goes out again by itself does not write over what somebody els
     stage: "",
   });
   isDown = false;
+  // The window comes back to the front: the field gets its focus again, and the
+  // next click takes it. Nobody typed.
+  const leaveAsItWas = async () => {
+    await field(page, song).focus();
+    await field(page, song).blur();
+  };
+  await leaveAsItWas();
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await page.waitForTimeout(4_000);
+  await leaveAsItWas();
+  await page.waitForTimeout(1_000);
   expect(await stored(song)).toBe("Od niekoho iného");
   await expect(field(page, song)).toHaveValue("Moje");
   await expect(note(page, song)).toHaveAttribute("data-status", "failed");
-  // Whoever wrote it decides: leaving the field once more stores it.
+  // Whoever writes here decides: what he types is stored.
   const before = sent;
-  await field(page, song).focus();
+  await field(page, song).press("End");
+  await field(page, song).pressSequentially(" slová");
   await field(page, song).blur();
-  await expect.poll(() => stored(song)).toBe("Moje");
+  await expect.poll(() => stored(song)).toBe("Moje slová");
   expect(sent).toBe(before + 1);
   await expect(note(page, song)).toHaveCount(0, { timeout: 10_000 });
   await close(operator, ...CUT_OFF);
+});
+
+test("a text still being typed is stored when the edit mode is switched off", async ({ browser }) => {
+  const song = await newSong("Naživo");
+  const operator = await openSong(browser, song);
+  const { page } = operator;
+  await field(page, song).fill("Rozpísané v poli");
+  // A tap on a button leaves the caret in the field on an iPad.
+  await page.evaluate(() =>
+    document.querySelector<HTMLElement>('[data-role="mode-toggle"][data-mode="live"]')!.click(),
+  );
+  await expect(field(page, song)).toHaveCount(0);
+  await expect.poll(() => stored(song)).toBe("Rozpísané v poli");
+  await close(operator);
 });
 
 test("a slide that is moved keeps the note of its unsaved text", async ({ browser }) => {
@@ -333,6 +357,50 @@ test("the newest text of a saved place goes beside its older one that hangs when
   await page.reload();
   await expect.poll(() => placeText(id)).toBe("Novšie slová.");
   expect(hanging).toBe(1);
+  await finish(opened);
+});
+
+test("the page says so when a place with an unsaved text was deleted on another device", async ({ browser, request }) => {
+  const id = await savedPlace(request);
+  const opened = await openStudy(browser, app.baseURL, PHONE_390);
+  const { page } = opened;
+  let isDown = true;
+  await page.route(PLACE_SAVE, (route) => (isDown ? route.abort() : route.continue()));
+  await role(page, "study-bookmarks").tap();
+  await expect(role(page, "bookmarks")).toHaveAttribute("data-state", "ready");
+  await role(page, "bookmarks-edit").tap();
+  const edited = page.locator(`[data-bookmark-id="${id}"] [data-role="bookmark-edit"]`);
+  await edited.fill("Slová, ktoré už nie sú kam uložiť.");
+  await expect(role(page, "study-notice")).toContainText("Úprava sa zatiaľ neuložila");
+  await sermons.json("/bible/study/bookmarks/delete", "POST", { ids: [id] });
+  isDown = false;
+  await expect(role(page, "study-notice")).toContainText("zmazalo iné zariadenie", { timeout: 15_000 });
+  await expect(edited).toHaveCount(0);
+  dropDeliberate(opened, ...CUT_OFF);
+  await finish(opened);
+});
+
+test("what another device wrote is read after a change of the sermon that failed", async ({ browser }) => {
+  const id = await sermons.create("Zmena počas zmeny", [1]);
+  let line: LiveLine | undefined;
+  const opened = await openStudy(browser, app.baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null, async (page) => {
+    line = await routeLive(page);
+  });
+  const { page } = opened;
+  await expect(role(page, "sermon-item")).toBeVisible();
+  let giveUp: (() => Promise<void>) | undefined;
+  await page.route(new RegExp(`/bible/sermons/${id}$`), (route) => {
+    if (route.request().method() !== "PATCH") return route.continue();
+    giveUp = () => route.abort();
+  });
+  await role(page, "sermon-secondary").selectOption({ index: 1 });
+  await expect.poll(() => giveUp !== undefined).toBe(true);
+  const heard = line!.frames;
+  await sermons.write(id, "Napísané na počítači");
+  await expect.poll(() => line!.frames).toBeGreaterThan(heard);
+  await giveUp!();
+  await expect(role(page, "sermon-item-text")).toHaveText("Napísané na počítači", { timeout: 10_000 });
+  dropDeliberate(opened, ...CUT_OFF);
   await finish(opened);
 });
 
