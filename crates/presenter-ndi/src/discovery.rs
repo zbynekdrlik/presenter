@@ -10,8 +10,8 @@ use tracing::{debug, error, info, warn};
 pub struct NdiSourceInfo {
     pub name: String,
     /// The address the finder reports the sender at (`NDIlib_source_t.p_url_address`,
-    /// e.g. `10.77.9.201:5961`). #925: the receiver's address choice and the
-    /// "on the network but sends nothing" diagnosis read it.
+    /// e.g. `10.77.9.201:5961`), the first one of a sender with several. It is for
+    /// the eyes: our library finds its own way to the source by the name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url_address: Option<String>,
 }
@@ -86,6 +86,17 @@ impl SourceList {
 pub struct FinderShutdown {
     stop: Arc<AtomicBool>,
     handle: Option<std::thread::JoinHandle<()>>,
+}
+
+#[cfg(test)]
+impl FinderShutdown {
+    /// For a list that a test publishes itself.
+    pub(crate) fn nothing_runs() -> Self {
+        Self {
+            stop: Arc::new(AtomicBool::new(true)),
+            handle: None,
+        }
+    }
 }
 
 impl Drop for FinderShutdown {

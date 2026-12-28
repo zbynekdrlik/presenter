@@ -77,7 +77,7 @@ repo's scripts refuse to compile locally unless `PRESENTER_ALLOW_LOCAL_CARGO=1` 
   Restoring a backup loses edits, so ask the owner.
 - **Paid AI and transcription are switched on per site** through deploy inputs and secrets. Talk summaries
   never run on PP.
-- **NDI must not use the Dante network** (`DANTE_SUBNET`).
+- **NDI must not use the Dante network** (`NSTACK_KEEP_OFF`).
 - **A feature that needs hardware** (NDI, cameras, audio) is not done on green CI alone. Test the real
   pipeline, and ask the owner first whether the hardware is available.
 - **Read the current official documentation** before you write code against an external API.
@@ -141,7 +141,7 @@ Stage, stream and video
 - Android app signing → `.claude/rules/android-stage-signing.md`
 - stream graphics server → `.claude/rules/stream-graphics.md`
 - stream editor → `.claude/rules/stream-editor-ui.md`
-- NDI connection route → `.claude/rules/ndi-connect-route.md`
+- where an NDI source is, and why it is silent → `.claude/rules/ndi-source-address.md`
 - NDI manager locking → `.claude/rules/ndi-manager-locking.md`
 - NDI encoder timestamps → `.claude/rules/ndi-encoder-timestamps.md`
 - NDI live flag in the page → `.claude/rules/ndi-frames-live-desync.md`

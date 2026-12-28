@@ -170,7 +170,8 @@ async fn the_pages_hear_every_change_of_the_picture_once() {
 }
 
 const SILENT: &str = "broadcaster silent (#448)";
-const UNREACHABLE: &str = "NDI source is on the network but sends no frames";
+const UNREACHABLE: &str = "but this server gets no connection to it";
+const NO_PICTURE: &str = "and answers, but sends no picture";
 
 fn attempt(line: &Captured) -> Option<u32> {
     line.field("attempt")
@@ -208,26 +209,32 @@ async fn a_silent_sender_writes_a_line_ever_more_rarely() {
     assert_eq!(lines(&log, UNREACHABLE), []);
 }
 
-/// The sender is in the network and its address does not answer: a fault of the
-/// network, said once, with the address (#925).
+/// The sender is in the network. That it does not answer is a fault of the
+/// network, that it answers and sends nothing is its own: the one that is true
+/// is said once, with the address (#925).
 #[tokio::test]
-async fn an_address_that_does_not_answer_is_said_once() {
-    let hall = Hall::new().await;
-    let church = hall.source(CHURCH).await;
-    hall.receiver.starts(Start::Silent);
-    hall.receiver.addresses(Some("192.0.2.7:5961"), None);
-    let log = Capture::install();
+async fn why_a_listed_sender_has_no_picture_is_said_once() {
+    for (answers, said, unsaid) in [
+        (false, UNREACHABLE, NO_PICTURE),
+        (true, NO_PICTURE, UNREACHABLE),
+    ] {
+        let hall = Hall::new().await;
+        let church = hall.source(CHURCH).await;
+        hall.receiver.starts(Start::Silent);
+        hall.receiver.listed_at("192.0.2.7:5961", answers);
+        let log = Capture::install();
 
-    hall.on(&church).await;
-    for _ in 2..=6 {
-        hall.cameras.look_after().await;
+        hall.on(&church).await;
+        for _ in 2..=6 {
+            hall.cameras.look_after().await;
+        }
+
+        let once = (Some(SILENT_BUT_ADVERTISED_WARN_ATTEMPT), Level::WARN);
+        assert_eq!(lines(&log, said), [once]);
+        assert_eq!(lines(&log, unsaid), []);
+        let line = &log.events_with_message(said)[0];
+        assert_eq!(line.field("address"), Some("192.0.2.7:5961"));
     }
-
-    let once = (Some(SILENT_BUT_ADVERTISED_WARN_ATTEMPT), Level::WARN);
-    assert_eq!(lines(&log, UNREACHABLE), [once]);
-    let line = &log.events_with_message(UNREACHABLE)[0];
-    assert_eq!(line.field("advertised_address"), Some("192.0.2.7:5961"));
-    assert_eq!(line.field("connect_address"), Some("-"));
 }
 
 /// The same reason every 30 s is one error, not thousands of them.

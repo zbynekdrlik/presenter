@@ -6,9 +6,9 @@
 //! and of the VLANs on them, which are the control LAN and Dante. The addresses
 //! of containers and tunnels are nobody's address on the rig.
 
+use std::net::Ipv4Addr;
 use std::path::Path;
 
-use presenter_ndi::connect_route::{self, InterfaceAddr};
 use serde::{Deserialize, Serialize};
 use tokio::sync::OnceCell;
 use tracing::warn;
@@ -40,7 +40,7 @@ pub(super) async fn machine() -> Option<Machine> {
     let read = match identity.await {
         Ok(Some(identity)) => return Some(identity.clone()),
         Ok(None) => {
-            let this_pc = || this_pc(Path::new("/"), &connect_route::read_interfaces());
+            let this_pc = || this_pc(Path::new("/"), &read_interfaces());
             tokio::task::spawn_blocking(this_pc).await
         }
         Err(err) => Err(err),
@@ -75,6 +75,35 @@ fn read_identity(path: &Path) -> Option<Machine> {
     }
 }
 
+/// An IPv4 address of this PC and the interface it is on.
+struct InterfaceAddr {
+    name: String,
+    addr: Ipv4Addr,
+}
+
+fn read_interfaces() -> Vec<InterfaceAddr> {
+    let addresses = match nix::ifaddrs::getifaddrs() {
+        Ok(addresses) => addresses,
+        Err(err) => {
+            warn!(error = %err, "getifaddrs failed: this PC knows none of its addresses");
+            return Vec::new();
+        }
+    };
+    let ours = addresses.filter_map(|one| {
+        let addr = one.address.as_ref()?.as_sockaddr_in()?.ip();
+        Some(InterfaceAddr {
+            name: one.interface_name,
+            addr,
+        })
+    });
+    ours.collect()
+}
+
+/// The device an address belongs to: a labelled one is told as `enp2s0:1`.
+fn device_name(name: &str) -> &str {
+    name.split_once(':').map_or(name, |(device, _)| device)
+}
+
 /// What the PC whose files are under `root` says of itself.
 fn this_pc(root: &Path, interfaces: &[InterfaceAddr]) -> Option<Machine> {
     let name = std::fs::read_to_string(root.join("proc/sys/kernel/hostname")).ok()?;
@@ -86,7 +115,7 @@ fn this_pc(root: &Path, interfaces: &[InterfaceAddr]) -> Option<Machine> {
     let addresses = interfaces
         .iter()
         .filter(|one| !one.addr.is_loopback() && !one.addr.is_link_local())
-        .filter(|one| is_on_a_card(&net, connect_route::device_name(&one.name)))
+        .filter(|one| is_on_a_card(&net, device_name(&one.name)))
         .map(|one| one.addr.to_string());
     Some(Machine {
         name: name.to_string(),
@@ -151,6 +180,7 @@ mod tests {
         let interfaces = [
             ("lo", "", [127, 0, 0, 1]),
             ("card0", "device", [192, 0, 2, 25]),
+            ("card0:1", "", [192, 0, 2, 26]),
             ("card0.70", "lower_card0", [198, 51, 100, 25]),
             ("card1", "device", [169, 254, 3, 4]),
             ("tunnel0", "", [100, 64, 0, 9]),
@@ -161,7 +191,6 @@ mod tests {
             InterfaceAddr {
                 name: name.to_string(),
                 addr: address.into(),
-                prefix_len: 24,
             }
         });
         folder("sys/class/net/veth1");
@@ -171,7 +200,10 @@ mod tests {
         std::fs::write(root.join("proc/sys/kernel/hostname"), "some-pc\n").unwrap();
         assert_eq!(
             this_pc(root, &interfaces),
-            Some(a_machine("some-pc", &["192.0.2.25", "198.51.100.25"]))
+            Some(a_machine(
+                "some-pc",
+                &["192.0.2.25", "192.0.2.26", "198.51.100.25"]
+            ))
         );
     }
 }

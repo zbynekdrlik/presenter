@@ -702,7 +702,6 @@ class PpReleaseTest(unittest.TestCase):
     def test_every_hardware_site_gets_the_dante_listening_dropins(self) -> None:
         run = run_of("Deploy systemd service")
         hardware_part = run[run.index('if [ "${{ inputs.hardware }}" != "true" ]'):]
-        self.assertIn("Environment=DANTE_SUBNET=10.77.7.0/24", hardware_part)
         self.assertIn("Environment=NSTACK_KEEP_OFF=10.77.7.0/24", hardware_part)
         self.assertIn("Environment=PRESENTER_LISTEN_DANTE_IFACE=enp2s0.70", hardware_part)
 

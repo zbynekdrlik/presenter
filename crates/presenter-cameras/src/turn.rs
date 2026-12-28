@@ -2,7 +2,7 @@
 
 use presenter_core::VideoSource;
 use presenter_kit::worth_a_line;
-use presenter_ndi::manager::should_warn_silent_but_advertised;
+use presenter_ndi::manager::{Listed, SILENT_BUT_ADVERTISED_WARN_ATTEMPT};
 use presenter_ndi::PipelineStartError;
 use tokio::sync::MutexGuard;
 use tracing::{debug, error, info, warn};
@@ -87,12 +87,9 @@ impl<'a> Turn<'a> {
                 Ok(Started::Streams)
             }
             Err(PipelineStartError::SourceSilent {
-                attempt,
-                advertised_address,
-                connect_address,
-                ..
+                attempt, listed, ..
             }) => {
-                log_silent(source, attempt, advertised_address, connect_address);
+                log_silent(source, attempt, listed);
                 self.picture(Picture::Silent);
                 Ok(Started::NotYet)
             }
@@ -129,27 +126,24 @@ fn log_failed(source: &VideoSource, why: &anyhow::Error, new: bool) {
 /// A silent source is tried again every 30 s, for hours between the services, so
 /// the line comes on the attempts 1, 2, 4, 8 … (#858).
 ///
-/// A silent source that is in the network is not switched off: the address it
-/// gives most likely cannot be reached from here. That is said once, with the
+/// A silent source that is in the network has its program running. Whether it
+/// cannot be reached from here or sends no picture is said once, with the
 /// address (#925).
-fn log_silent(
-    source: &VideoSource,
-    attempt: u32,
-    advertised: Option<String>,
-    connect: Option<String>,
-) {
+fn log_silent(source: &VideoSource, attempt: u32, listed: Option<Listed>) {
     let (source_id, ndi_name) = (source.id, &source.ndi_name);
-    if should_warn_silent_but_advertised(attempt, advertised.as_deref()) {
-        warn!(
-            %source_id,
-            %ndi_name,
-            attempt,
-            advertised_address = %advertised.as_deref().unwrap_or("-"),
-            // "-" = connected by its name.
-            connect_address = %connect.as_deref().unwrap_or("-"),
-            "NDI source is on the network but sends no frames — this server most likely cannot \
-             reach the address it advertises (#925)"
-        );
+    let listed = listed.filter(|_| attempt == SILENT_BUT_ADVERTISED_WARN_ATTEMPT);
+    if let Some(Listed { address, connected }) = listed {
+        if connected {
+            warn!(
+                %source_id, %ndi_name, attempt, %address,
+                "NDI source is on the network and answers, but sends no picture"
+            );
+        } else {
+            warn!(
+                %source_id, %ndi_name, attempt, %address,
+                "NDI source is on the network, but this server gets no connection to it (#925)"
+            );
+        }
     }
     let silent = "NDI source activated but not yet producing — broadcaster silent (#448)";
     if worth_a_line(attempt) {

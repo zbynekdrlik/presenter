@@ -27,10 +27,6 @@ const PERIODIC_REAP_INTERVAL: std::time::Duration = std::time::Duration::from_se
 /// well above any healthy-link RTCP gap, so a live consumer is never reaped.
 const PERIODIC_STALE_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// How often a source's supervisor asks who stands at the dialled address
-/// (#1126): the step in which the finder publishes its list.
-const ADDRESS_CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(5);
-
 /// Per-source supervisor bookkeeping: when the last rebuild was attempted,
 /// and how many consecutive failures we've seen.
 ///
@@ -179,8 +175,6 @@ impl NdiManager {
             // observability see the truth) even when no new display joins.
             let mut reap_tick = tokio::time::interval(PERIODIC_REAP_INTERVAL);
             reap_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            let mut address_tick = tokio::time::interval(ADDRESS_CHECK_INTERVAL);
-            address_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 // Wait for the next state change OR one of the periodic ticks.
                 tokio::select! {
@@ -199,10 +193,6 @@ impl NdiManager {
                         // #854: the drift self-heal backstop rides the same
                         // 30 s tick (no new thread, #768 D3).
                         manager.drift_check(&source_id).await;
-                        continue;
-                    }
-                    _ = address_tick.tick() => {
-                        manager.address_check(&source_id, &ndi_name).await;
                         continue;
                     }
                 }
@@ -378,37 +368,6 @@ impl NdiManager {
         }
     }
 
-    /// #1126: end the receiver of ONE source when the finder lists another
-    /// source at the address it dialled. The pictures of that other source look
-    /// healthy, so nothing else would notice. The rebuild asks `route_for` for
-    /// our own source again; without it on the network there is no picture.
-    async fn address_check(&self, source_id: &str, ndi_name: &str) {
-        let pipeline = {
-            let active = self.active.lock().await;
-            match active.get(source_id) {
-                Some(src) => std::sync::Arc::clone(&src.pipeline),
-                None => return,
-            }
-        };
-        let sources = self.source_list.read();
-        let Some(address) = pipeline.route().address_to_check(&sources) else {
-            return;
-        };
-        let Some(other) = crate::connect_route::taken_by(ndi_name, address, &sources) else {
-            return;
-        };
-        let reason = format!("{address} belongs to '{other}' now (#1126)");
-        if pipeline.request_self_heal_rebuild(&reason) {
-            tracing::warn!(
-                source_id = %source_id,
-                %ndi_name,
-                %address,
-                taken_by = %other,
-                "another NDI source stands at the dialled address — looking for our own again (#1126)"
-            );
-        }
-    }
-
     /// #854 drift self-heal backstop for ONE source, on the supervisor's 30 s
     /// tick. Reads the shared encoder's trailing-30s lead — a PIPELINE-level
     /// signal, never consumer drop ratios (join drops and reconnect churn
@@ -507,9 +466,6 @@ impl NdiManager {
         // instead we CARRY FORWARD the removed dead entry's supervisor handle
         // (that same live caller) into the rebuilt slot, so every abort path can
         // still reach it (#745 item c — was `supervisor: None`, the double-watch).
-        // #925: the connect route is decided before the lock (bounded I/O on a
-        // multi-homed host), exactly like `start_pipeline`.
-        let route = self.route_for(ndi_name).await;
         let reserved = {
             let mut active = self.active.lock().await;
             // A TOTAL match (not `if let Idempotent`) — a non-exhaustive `if let`
@@ -541,7 +497,7 @@ impl NdiManager {
                 StateCheckOutcome::RebuildDead(carried) => carried,
             };
             let whep_url = format!("/ndi/whep/{}", source_id);
-            let pipeline = NdiPipeline::build_routed(route, whep_url)?;
+            let pipeline = NdiPipeline::build(ndi_name, whep_url)?;
             pipeline.start().await?;
             let arc = std::sync::Arc::new(pipeline);
             active.insert(

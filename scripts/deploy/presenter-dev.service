@@ -26,7 +26,6 @@ TimeoutStartSec=120
 # Environment
 Environment=PRESENTER_PORT=8080
 # #925: the SNV site's Dante VLAN subnet (dstack two-networks.md §4) — never used for NDI.
-Environment=DANTE_SUBNET=10.77.7.0/24
 Environment=NSTACK_KEEP_OFF=10.77.7.0/24
 # Our own NDI library; the deploy puts it there in the version nstack_pin.json names (#1142).
 Environment=NDI_RUNTIME_DIR_V6=/usr/lib/nstack
