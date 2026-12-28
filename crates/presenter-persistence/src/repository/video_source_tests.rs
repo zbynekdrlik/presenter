@@ -38,32 +38,8 @@ async fn create_writes_the_legacy_label_column_as_the_ndi_name() {
     );
 }
 
-#[tokio::test]
-async fn update_rewrites_the_legacy_label_column_to_the_new_ndi_name() {
-    let repo = Repository::connect_in_memory().await.unwrap();
-    let created = repo
-        .create_video_source(
-            &VideoSourceDraft::new("CAM1 (usb)"),
-            SettingsAuditSource::HttpSetter,
-            "test",
-        )
-        .await
-        .unwrap();
-    let updated = repo
-        .update_video_source(
-            created.id,
-            &VideoSourceDraft::new("CAM2 (hdmi)"),
-            SettingsAuditSource::HttpSetter,
-            "test",
-        )
-        .await
-        .unwrap();
-    assert_eq!(updated.ndi_name, "CAM2 (hdmi)");
-    assert_eq!(stored_label(&repo, created.id).await, "CAM2 (hdmi)");
-}
-
 /// A pre-#789 row whose hand-typed label differs from its NDI name (every
-/// existing SNV/PP source) must still list, activate and edit.
+/// existing SNV/PP source) must still list and activate.
 #[tokio::test]
 async fn legacy_row_with_a_hand_typed_label_still_lists_and_activates() {
     let repo = Repository::connect_in_memory().await.unwrap();

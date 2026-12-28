@@ -8,24 +8,6 @@ use presenter_core::{
     SlideContent, SlideId, SlideText,
 };
 
-/// Regression for #333 item 6: the startup auto-restore branch must skip when
-/// no hardware H264 encoder is registered. Otherwise the host can immediately
-/// re-enter the wedge state that took prod down on 2026-05-24 (encoder probe
-/// succeeded after registry rescan → supervisor activated source → pipeline
-/// melted the N100). The predicate is the single decision point and is
-/// dependency-injected for testability.
-#[test]
-fn should_auto_restore_ndi_requires_manager_and_encoder() {
-    assert!(super::should_auto_restore_ndi(true, true));
-    assert!(
-        !super::should_auto_restore_ndi(true, false),
-        "must skip restore when NDI manager exists but no encoder is registered \
-         (#333 item 6 — prevent immediate re-melt after registry rescan)"
-    );
-    assert!(!super::should_auto_restore_ndi(false, true));
-    assert!(!super::should_auto_restore_ndi(false, false));
-}
-
 /// Regression for #339: cold-reboot verification of PR #334 on prod
 /// (2026-05-24 17:07 CEST) reproduced the boot-time race. Item 1's forced
 /// registry rescan executed (log line emitted) but the resulting registry
@@ -1061,22 +1043,19 @@ async fn ableset_cache_records_library_not_found_error_on_rebuild() {
     );
 }
 
-/// `/healthz` flags a manager it could not read (`ndi_pipelines_busy`), so the
-/// stage's last-resort reload guard does not read the empty list as "source
-/// down" while a source switch holds the manager's lock.
+/// `/healthz` says when it could not read the receivers (`ndi_pipelines_busy`), so
+/// a display does not take the empty list for a source that is gone and load its
+/// page again while a source is being switched.
 #[tokio::test]
-async fn health_endpoint_flags_an_unreadable_ndi_manager() {
-    use super::ndi_control::{FakeNdiControl, NdiManagerHandle, StartOutcome};
+async fn health_endpoint_flags_receivers_it_could_not_read() {
     use serde_json::json;
-    let mut state = AppState::in_memory().await.unwrap();
-    let fake = FakeNdiControl::with_outcome(StartOutcome::Ok);
-    state.set_ndi_handle(NdiManagerHandle::Fake(fake.clone()));
+    let (state, receiver) = AppState::with_a_receiver().await;
 
     let (status, read) = raw(&state, Method::GET, "/healthz", None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(read["ndi_pipelines_busy"], json!(false), "{read}");
 
-    fake.set_snapshots_unreadable();
+    receiver.is_busy(true);
     let (status, busy) = raw(&state, Method::GET, "/healthz", None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(busy["ndi_pipelines_busy"], json!(true), "{busy}");

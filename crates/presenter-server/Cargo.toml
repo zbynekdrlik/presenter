@@ -21,7 +21,10 @@ presenter-library = { path = "../presenter-library" }
 presenter-sermons = { path = "../presenter-sermons" }
 presenter-study = { path = "../presenter-study" }
 presenter-importer = { path = "../presenter-importer" }
+# What is asked of it here: the start of GStreamer, its clock, the network cards.
+# The video source belongs to presenter-cameras.
 presenter-ndi = { path = "../presenter-ndi" }
+presenter-cameras = { path = "../presenter-cameras" }
 bytes = "1"
 chrono.workspace = true
 serde.workspace = true
@@ -71,7 +74,7 @@ wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.8.0", 
 [features]
 default = []
 mock-integrations = []
-test-helpers = ["presenter-listen/test-helpers", "presenter-ndi/test-helpers"]
+test-helpers = ["presenter-cameras/test-helpers", "presenter-listen/test-helpers"]
 # #680: the ai_eval harness driver (src/bin/ai_eval/). Non-default — a plain
 # `cargo build`/`cargo check`/`cargo test` never compiles it. Zero new
 # dependencies: the CLI args are hand-parsed (matching run.sh's own style),
@@ -98,6 +101,7 @@ required-features = ["ai-eval"]
 
 [dev-dependencies]
 axum.workspace = true
+presenter-cameras = { path = "../presenter-cameras", features = ["test-helpers"] }
 serde_json.workspace = true
 # Direct entity queries in sync integration tests (#558 round-4 U1) to
 # corrupt a stored slide's raw column value/id, simulating a legacy row —

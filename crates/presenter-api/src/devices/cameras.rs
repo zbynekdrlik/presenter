@@ -7,7 +7,6 @@ use serde::{Deserialize, Serialize};
 crate::endpoints! {
     ListCameras = Get "/integrations/video-sources" () => Vec<VideoSource>;
     AddCamera = Post "/integrations/video-sources" (ask: VideoSourceDraft) => VideoSource;
-    RenameCamera = Put "/integrations/video-sources/{id}" (at: VideoSourceId, ask: VideoSourceDraft) => VideoSource;
     DeleteCamera = Delete "/integrations/video-sources/{id}" (at: VideoSourceId);
     /// This one goes to the stage, and no other.
     ActivateCamera = Post "/integrations/video-sources/{id}/activate" (at: VideoSourceId) => VideoSource;
@@ -33,7 +32,7 @@ pub struct CameraStatus {
     pub ndi_name: String,
     pub is_active: bool,
     pub state: VideoSourceState,
-    /// The words of the pipeline's error.
+    /// Why, in the words of the pipeline or of the failed start.
     pub detail: Option<String>,
     /// #925: where the source is, but this server cannot connect to; only with
     /// [`VideoSourceState::Unreachable`].
@@ -63,6 +62,9 @@ pub enum VideoSourceState {
     /// Activated, but no stage screen watches it, so its receiver is parked and
     /// no video is pulled (#979). The first screen that opens it starts it again.
     Parked,
+    /// Activated, and this server could not start receiving it: no encoder, a broken
+    /// pipeline. The fault is here and not at the sender; the words are in `detail`.
+    Failed,
     /// Activated and streaming. Video is flowing.
     Live,
 }
@@ -77,6 +79,7 @@ impl VideoSourceState {
             Self::Connecting => "connecting",
             Self::NotBroadcasting => "not-broadcasting",
             Self::Unreachable => "unreachable",
+            Self::Failed => "failed",
             Self::Parked => "parked",
             Self::Live => "live",
         }

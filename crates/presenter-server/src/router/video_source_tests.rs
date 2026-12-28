@@ -68,43 +68,6 @@ async fn legacy_body_with_label_is_accepted_and_the_label_ignored() {
     assert_eq!(status, StatusCode::OK, "body: {created}");
     assert_eq!(created["ndiName"], "CAM1 (usb)");
     assert!(created.get("label").is_none(), "label ignored: {created}");
-
-    // An EMPTY legacy label used to be refused ("label cannot be empty") — it is
-    // simply ignored now.
-    let id = created["id"].as_str().unwrap().to_string();
-    let (status, updated) = raw(
-        &state,
-        Method::PUT,
-        &format!("{BASE}/{id}"),
-        Some(json!({ "label": "", "ndiName": "CAM2 (usb)" })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "body: {updated}");
-    assert_eq!(updated["ndiName"], "CAM2 (usb)");
-    assert!(updated.get("label").is_none(), "label ignored: {updated}");
-}
-
-#[tokio::test]
-async fn update_accepts_ndi_name_alone() {
-    let state = AppState::in_memory().await.unwrap();
-    let (_, created) = raw(
-        &state,
-        Method::POST,
-        BASE,
-        Some(json!({ "ndiName": "CAM1 (usb)" })),
-    )
-    .await;
-    let id = created["id"].as_str().unwrap().to_string();
-
-    let (status, updated) = raw(
-        &state,
-        Method::PUT,
-        &format!("{BASE}/{id}"),
-        Some(json!({ "ndiName": "CAM3 (hdmi)" })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "body: {updated}");
-    assert_eq!(updated["ndiName"], "CAM3 (hdmi)");
 }
 
 #[tokio::test]

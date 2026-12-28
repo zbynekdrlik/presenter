@@ -1,0 +1,29 @@
+[package]
+name = "presenter-cameras"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = []
+# The stand-in for the receiver, and the simulated fault of a real one.
+test-helpers = ["presenter-ndi/test-helpers"]
+
+[dependencies]
+anyhow.workspace = true
+presenter-api = { path = "../presenter-api" }
+presenter-core = { path = "../presenter-core" }
+presenter-kit = { path = "../presenter-kit" }
+presenter-ndi = { path = "../presenter-ndi" }
+presenter-persistence = { path = "../presenter-persistence" }
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+chrono.workspace = true
+presenter-kit = { path = "../presenter-kit", features = ["test-helpers"] }
+sea-orm.workspace = true
+tokio = { workspace = true, features = ["test-util"] }

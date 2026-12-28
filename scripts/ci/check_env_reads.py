@@ -20,6 +20,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 CRATES = ROOT / "crates"
 PARTS = (
     "presenter-ai",
+    "presenter-cameras",
     "presenter-kit",
     "presenter-library",
     "presenter-listen",

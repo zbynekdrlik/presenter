@@ -6,8 +6,8 @@ paths:
   - "crates/presenter-ndi/src/manager/lifecycle.rs"
   - "crates/presenter-ndi/src/manager/supervisor.rs"
   - "crates/presenter-ndi/src/manager/silent_streak.rs"
-  - "crates/presenter-server/src/state/integrations.rs"
-  - "crates/presenter-server/src/state/video_source_status.rs"
+  - "crates/presenter-cameras/src/status.rs"
+  - "crates/presenter-cameras/src/turn.rs"
 ---
 
 # Which address the NDI receiver connects to — multi-homed hosts (#925)
@@ -64,8 +64,8 @@ answered). `~/.ndi/ndi-config.v1.json` `adapters.allowed` did NOT change the cho
   first address the finder lists the name at, and `taken_by` checks that one.
 - **`resolve_with`** takes the host network, the lookup and the probe as arguments — test the
   decision through it, never through real sockets.
-- **Detection:** `SourceSilent { advertised_address }` carries the finder's address; the server
-  logs ONE WARN per silent streak (attempt 2, `should_warn_silent_but_advertised`) for a source the
+- **Detection:** `SourceSilent { advertised_address }` carries the finder's address;
+  `presenter-cameras` logs ONE WARN per silent streak (attempt 2, `should_warn_silent_but_advertised`) for a source the
   finder still sees — "on the network but sends no frames". `/healthz ndi_pipelines[]` has
   `advertisedAddress` + `connectAddress` (null = by name); the `NDI pipeline streaming` INFO line
   has `connect_address` (`-` = by name).
@@ -73,14 +73,14 @@ answered). `~/.ndi/ndi-config.v1.json` `adapters.allowed` did NOT change the cho
   Each silent start records `unreached_address(advertised, connect)` = the advertised address
   when NO address of the sender answered the TCP check (`connect_address == None`, the name-only
   fallback); `NdiManager::silent_streak` → `unreachable_address` (attempt >= the WARN attempt and
-  the LAST attempt unreached) → `video_source_status::with_silence` turns `not-broadcasting` into
+  the LAST attempt unreached) → `status.rs` of `presenter-cameras` turns `not-broadcasting` into
   `unreachable` („Nedá sa pripojiť", hint names `unreachableAddress`). A sender an address DID
   answer stays `not-broadcasting` („Zapni výstup NDI…") — it is reachable, just silent (#448);
   the WARN is broader (any advertised address) on purpose. An errored pipeline keeps
   `not-broadcasting` + its error text. It clears by itself: the streak ends on every promote /
   stop. CI has no multi-homed sender, so the E2E rewrites the real status response in the browser
-  (`video-source-status.spec.ts`); the server half is the FakeNdiControl test
-  (`set_advertised_address` + `set_connect_address`).
+  (`video-source-status.spec.ts`); the server half is the test
+  with the stand-in (`addresses(advertised, dialled)`).
 - **Verify on SNV:** journal `NDI pipeline streaming … connect_address=10.77.9.201:5961`, `ss -tan`
   `ESTAB … 10.77.9.201:5961`. The temporary `nft table ip presenter_ndi_fix` DNAT must be deleted
   only after that, then verify again.

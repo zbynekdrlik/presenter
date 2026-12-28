@@ -24,7 +24,7 @@ use tracing::{info, instrument, warn};
 use uuid::Uuid;
 
 use super::{AppError, VERSION};
-use crate::state::{AppState, VideoSourceStatusEntry};
+use crate::state::AppState;
 use presenter_core::{wants_video, AndroidStageDisplay, ResolumeHost};
 use presenter_kit::FailureStreak;
 
@@ -96,7 +96,7 @@ pub(super) async fn rig_status(State(state): State<AppState>) -> Result<Json<Rig
 /// What of Settings the status speaks of.
 struct Rows {
     displays: Vec<AndroidStageDisplay>,
-    sources: Vec<VideoSourceStatusEntry>,
+    sources: Vec<presenter_cameras::SourceNow>,
     hosts: Vec<ResolumeHost>,
 }
 
@@ -104,7 +104,7 @@ async fn read_rows(state: &AppState) -> Result<Rows, AppError> {
     let read = async {
         anyhow::Ok(Rows {
             displays: state.list_android_stage_displays().await?,
-            sources: state.video_source_status().await?.sources,
+            sources: state.cameras().status().await?.sources,
             hosts: state.list_resolume_hosts().await?,
         })
     };

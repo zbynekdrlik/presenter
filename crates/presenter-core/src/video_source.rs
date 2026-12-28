@@ -44,7 +44,7 @@ impl VideoSource {
     }
 }
 
-/// What a caller supplies to create or rename a source. Deliberately NOT
+/// What a caller supplies to create a source. Deliberately NOT
 /// `deny_unknown_fields`: a pre-#789 caller that still sends `label` keeps
 /// working, and the label is ignored.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

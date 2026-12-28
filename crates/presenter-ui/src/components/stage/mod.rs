@@ -73,12 +73,10 @@ pub fn ndi_overlay_kind(status: &str) -> NdiOverlayKind {
 /// The cover hides the bare `<video>` while a configured source is in a neutral,
 /// non-error state (`connecting` / `no-signal`). But that gray cover must NOT
 /// hide a video that is ALREADY decoding frames. A late-joining stage client
-/// (the operator preview iframe, or any stage box that loads/reloads after the
-/// last broadcast) seeds `ndi_status = "connecting"` and stays there for up to
-/// ~30s until the server's next NDI-status tick, while the WHEP `<video>`
-/// decodes immediately — so the cover would hide live video for ~30s. Gating it
-/// additionally on `!frames_live` makes the cover reflect REALITY (frames on
-/// screen) rather than the lagging server status.
+/// (the operator preview iframe, or any stage box that loads/reloads) can have
+/// the status `"connecting"` while its WHEP `<video>` already decodes: the status
+/// comes on another connection than the picture. Gating the cover additionally on
+/// `!frames_live` makes it reflect REALITY (frames on screen).
 ///
 /// `frames_live` is true while frames are actually presenting (set per presented
 /// frame by `NdiVideo`'s rVFC observer / currentTime proxy, flipped false by the
@@ -90,13 +88,13 @@ pub fn should_show_neutral_cover(ndi_active: bool, status: &str, frames_live: bo
     // (connecting / no-signal), AND no frames are currently presenting. The
     // `!frames_live` term is the #500 fix: a late-joining client whose status is
     // a stale `connecting` but whose `<video>` is already decoding drops the
-    // cover immediately instead of hiding live video for ~30s.
+    // cover immediately instead of hiding live video.
     ndi_active && ndi_overlay_kind(status) == NdiOverlayKind::Neutral && !frames_live
 }
 
 /// Map an `ndi_status` string (from `LiveEvent::NdiConnectionStatus`) to the
 /// user-facing text rendered over the NDI video. The expected values are
-/// produced by `presenter-server`:
+/// produced by `presenter-cameras` (`Picture`):
 /// - `""` / `"connected"` → no NDI activity / a stream is flowing (no text)
 /// - `"no-signal"` → source configured but broadcaster silent/not producing;
 ///   show a calm "Waiting for video source…" placeholder (#448 — NOT an error)
@@ -235,8 +233,8 @@ mod tests {
     /// publish a terminal "connected" / "failed: …" status, the WASM
     /// keeps the initial "connecting" value forever.
     ///
-    /// Asserts here are the exact contract the server-side `state/
-    /// integrations.rs::activate_video_source` is bound to: on success it
+    /// Asserts here are the exact contract the server-side
+    /// `presenter-cameras` (`on_now.rs`) is bound to: on success it
     /// publishes `status="connected"`, on failure it publishes
     /// `status="failed: <reason>"`. Both must yield an empty string OR a
     /// human-readable reason — never the literal `"connecting"` text.

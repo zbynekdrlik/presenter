@@ -7,7 +7,7 @@ paths:
   - "crates/presenter-ndi/src/manager/**"
   - "crates/presenter-ndi/src/pipeline/build.rs"
   - "crates/presenter-ndi/src/pipeline/encoder_timing.rs"
-  - "crates/presenter-server/src/state/integrations.rs"
+  - "crates/presenter-cameras/src/turn.rs"
   - "crates/presenter-server/src/state/background_tasks.rs"
   - "crates/presenter-server/src/android_stage.rs"
 ---
@@ -58,14 +58,15 @@ count has to live where the outcome is decided and travel IN the outcome.
   (`stop_all` → `clear`) and on a switch / leftover reap (`stop_other_pipelines` →
   `retain_only(keep)`, which keeps the kept source's streak).
 - **The gate:** `worth_a_line(attempt)` — INFO on attempts 1,2,4,8,..., DEBUG in between, on every line about a silent attempt (the
-  server's #448 line carries `attempt=N`). A 24 h night is 12 INFO lines, not 14 400.
+  #448 line of `presenter-cameras` carries `attempt=N`). A 24 h night is 12 INFO lines, not 14 400.
 - **Build-time lines are DEBUG** (`pipeline built`, `pinned to system monotonic clock`, `timestamp guard
   installed`): a rebuild that never reaches Streaming has nothing worth an INFO line. The recovery
   line is ONE INFO `NDI pipeline streaming encoder=… timestamp_guard=… silent_attempts_before=N`,
   logged on every promote.
 - **Recovery = ONE INFO line**, the manager's `NDI pipeline streaming`. The ticker's repair line
   (`re-activated the source's pipeline`) is DEBUG and reported only when the repair produced a
-  STREAMING pipeline — `reconnect_active_video_source` returns `Some` only then.
+  STREAMING pipeline.
+- **A start that fails** is an ERROR once, and DEBUG while the reason stays the same (`log_failed`).
 - **Cadence unchanged.** A backoff on the 30 s repair would delay the picture after Resolume starts
   (acceptance: <= 30 s), and keeping a built pipeline waiting past the 8 s budget changes the #741
   reservation state machine — both rejected in #858. One VA-API init per 30 s on an idle box is accepted.
@@ -73,5 +74,5 @@ count has to live where the outcome is decided and travel IN the outcome.
   thread registers the callsite first while only one dispatcher is live (tracing-core caches the
   interest). Use the ONE shared helper, `presenter_kit::capture::Capture::install()`
   (feature `test-helpers`; it keeps the SECOND live `Dispatch` for you) and
-  `events_with_message(needle)` — see `silent_streak_logs` in `state/integrations.rs` tests. Never add
+  `events_with_message(needle)` — see `tests/looking_after.rs` of `presenter-cameras`. Never add
   another capture subscriber.
