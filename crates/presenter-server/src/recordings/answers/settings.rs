@@ -9,20 +9,29 @@ const NOBODY: &str = "00000000-0000-4000-8000-000000000000";
 
 /// Read, add, change and remove a device; the ones added here are switched off.
 async fn devices(on: &mut Answers, path: &str, device: Value, wrong: &[Value]) {
-    on.get(path).await;
-    let made = on.post(path, device.clone()).await;
-    for wrong in wrong {
-        on.post(path, wrong.clone()).await;
-    }
-    let this = format!("{path}/{}", made["id"].as_str().unwrap());
+    let this = added(on, path, &device, wrong).await;
     let nobody = format!("{path}/{NOBODY}");
     on.put(&this, device.clone()).await;
     on.put(&this, json!({})).await;
     on.put(&nobody, device.clone()).await;
     on.put(&format!("{path}/wrong"), device).await;
+    removed(on, path, &this).await;
+}
+
+/// The address of the one that was added.
+async fn added(on: &mut Answers, path: &str, device: &Value, wrong: &[Value]) -> String {
     on.get(path).await;
-    on.delete(&this).await;
-    on.delete(&this).await;
+    let made = on.post(path, device.clone()).await;
+    for wrong in wrong {
+        on.post(path, wrong.clone()).await;
+    }
+    format!("{path}/{}", made["id"].as_str().unwrap())
+}
+
+async fn removed(on: &mut Answers, path: &str, this: &str) {
+    on.get(path).await;
+    on.delete(this).await;
+    on.delete(this).await;
     on.get(path).await;
 }
 
@@ -54,13 +63,9 @@ async fn devices_in_the_settings() {
 
     let cameras = "/integrations/video-sources";
     let wrong = [json!({ "ndiName": " " }), json!({})];
-    devices(
-        &mut on,
-        cameras,
-        json!({ "ndiName": "HALL (Camera 1)" }),
-        &wrong,
-    )
-    .await;
+    let first = json!({ "ndiName": "HALL (Camera 1)" });
+    let this = added(&mut on, cameras, &first, &wrong).await;
+    removed(&mut on, cameras, &this).await;
     on.post(&format!("{cameras}/{NOBODY}/activate"), Value::Null)
         .await;
     on.post(&format!("{cameras}/deactivate"), Value::Null).await;
