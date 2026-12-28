@@ -85,7 +85,6 @@ pub struct Preparation {
     pub sermons: Sermons,
     pub presentations: Presentations,
     scripture: Scripture,
-    tell: Tell,
 }
 
 impl Preparation {
@@ -99,11 +98,10 @@ impl Preparation {
             Arc::clone(&tell),
         );
         Self {
-            presentations: Presentations::new(repository, sermons.clone(), Arc::clone(&tell)),
+            presentations: Presentations::new(repository, sermons.clone(), tell),
             passages,
             sermons,
             scripture,
-            tell,
         }
     }
 
@@ -120,12 +118,7 @@ impl Preparation {
     }
 
     async fn store_preferences(&self, draft: BiblePreferencesDraft) -> anyhow::Result<()> {
-        let told = |stored: &presenter_core::BiblePreferences| {
-            (self.tell)(LiveEvent::BiblePreferencesChanged {
-                character_limit: stored.character_limit,
-            });
-        };
-        let (before, after) = self.scripture.change_preferences(draft, told).await?;
+        let (before, after) = self.scripture.change_preferences(draft).await?;
         if before.character_limit != after.character_limit {
             self.sermons.divide_again_from(local_today()).await;
         }

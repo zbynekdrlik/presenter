@@ -109,6 +109,12 @@ the timer dies with the page navigation (there is no client-side router).
 Reminder: this crate is **excluded from the workspace** — `cargo test -p presenter-ui` fails.
 Run `cd crates/presenter-ui && cargo test --lib`.
 
+## An Effect must READ a `Memo`, never only `.track()` it (#1142)
+
+A `Memo` is computed when somebody reads it and subscribes to its own sources only then. `.track()` subscribes
+to the memo without computing it: when nothing else reads it, the Effect never runs again, and nothing says so.
+The Menovky hint stayed after its layer was made. Write `memo.get();`; `.track()` is right for a plain signal.
+
 ## Moving focus after a signal change: gate on "enabled", defer the `focus()` (#819)
 
 `Effect` and render effects (the DOM updates of `view!`) are all async tasks woken
@@ -492,7 +498,7 @@ drives non-live composition paths (companion / prepared).
 iframe (`data-role="stage-preview-frame"`) is wrapped in `<Show when=is_worship>` — **worship-only**,
 and UNMOUNTED (not `display:none`) off-worship because it is an expensive live stage WS client that
 can carry NDI video. The Bible tab instead shows the text verse preview (`data-role="bible-preview"`,
-reading `ctx.active_bible_broadcast` — updated live by the operator WS `LiveEvent::Bible`), toggled by
+reading `OnNow::passage`, told by the page's line), toggled by
 `style=display:none` (cheap text). #460 had made the iframe render on EVERY view and deleted the
 verse preview; the pre-#460 verse-preview markup + `operator__bible-preview*` CSS were recovered from
 `git show c2e76c44^`. Consequence for tests: `operator-view-isolation.spec.ts` and the

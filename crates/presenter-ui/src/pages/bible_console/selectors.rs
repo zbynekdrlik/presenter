@@ -18,7 +18,7 @@ use crate::state::AppContext;
 #[component]
 pub(super) fn PassageSelectors(console: Console) -> impl IntoView {
     let c = console;
-    let on_air = use_ctx!(AppContext).active_bible_slide;
+    let on_air = use_ctx!(AppContext).on_now.verse;
     let wall = Memo::new(move |_| {
         on_air.with(|slide| {
             slide

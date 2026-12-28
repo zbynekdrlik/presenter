@@ -28,6 +28,11 @@ pub enum LiveEvent {
     StageConnection {
         snapshot: StageClientSnapshot,
     },
+    /// Every display known to the server, told once to a page that opens: what
+    /// is not in it is gone.
+    StageConnections {
+        items: Vec<StageClientSnapshot>,
+    },
     Bible {
         broadcast: BibleBroadcast,
     },
@@ -38,9 +43,6 @@ pub enum LiveEvent {
     BibleCleared,
     StageLayout {
         code: String,
-    },
-    BiblePreferencesChanged {
-        character_limit: u32,
     },
     BroadcastLive {
         enabled: bool,
@@ -187,9 +189,6 @@ pub enum InboundMessage {
         client_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ndi_video: Option<NdiVideoDiag>,
-    },
-    StageDisconnect {
-        client_id: String,
     },
     #[serde(other)]
     Unknown,

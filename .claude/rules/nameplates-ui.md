@@ -258,12 +258,10 @@ paths:
   gone, so no release or cancel would ever reach it).
 - **The store owns the slug.** It holds the editor's `output_slug` signal itself, so an output
   switch reloads the right list; `output_switch.rs` calls `plates.clear()` first (the old
-  output's rows and plate on air go at once), then `reload_list()` / `reload_active()`; a
-  response for a slug that is no longer current is dropped.
-- **Live updates go through `NameplateStore::apply_event`** (`StreamNameplate`,
-  `StreamNameplatesChanged`, `Stage`). Both pages forward their socket's events to it; the
-  operator view also refetches the `stream` def on a newer `StreamConfigChanged` (the
-  no-layer hint, a stale def dropped) and reloads everything after a socket reconnect.
+  output's rows go at once), then `reload_list()`; a response for a slug that is no longer current is dropped.
+- **The plate on air and the song are read from `OnNow`** (`stream/nameplates` of the output, the song of the
+  stage); the store never asks for them. The list is read again on `StreamNameplatesChanged` and after every
+  connect; the operator view reads the `stream` def again when the output's revision grows (the no-layer hint).
 - **The song line** (`song_line`): "title · library", "—" with no song; since #871 a song with
   no library shows its title alone (the pre-#871 editor printed "title · ").
 - **The song row shows what the song plate shows (#956):** `song_texts` =

@@ -109,7 +109,7 @@ type Rig = {
   deaf: Set<WebSocketRoute>;
   /** Deliver everything a deaf socket kept, late. */
   flush: (ws: WebSocketRoute) => void;
-  /** The newest socket has delivered a frame (the hub beats every 1.5 s). */
+  /** The newest socket has told the page everything that is on now. */
   liveFrame: () => Promise<void>;
   /** The tablet gets the next live event of this type. */
   nextEvent: (type: string) => Promise<void>;
@@ -123,6 +123,8 @@ async function withRig(
   count: number,
   run: (rig: Rig) => Promise<void>,
   beforeLoad: (tablet: Page) => Promise<void> = async () => {},
+  /** Live events of these types never reach the tablet. */
+  untold: string[] = [],
 ) {
   const contexts: BrowserContext[] = [];
   const open = async (options: Parameters<Browser["newContext"]>[0]) => {
@@ -172,14 +174,16 @@ async function withRig(
       sockets.push(ws);
       const upstream = ws.connectToServer();
       upstream.onMessage((message) => {
-        const isHeartbeat = message.toString().includes('"type":"heartbeat"');
-        if (deaf.has(ws) && !isHeartbeat) {
+        const { type } = JSON.parse(message.toString()) as { type: string };
+        if (untold.includes(type)) return;
+        if (deaf.has(ws) && type !== "heartbeat") {
           kept.set(ws, [...(kept.get(ws) ?? []), message]);
           return;
         }
         ws.send(message);
-        heard.add(ws);
-        passedOn((JSON.parse(message.toString()) as { type: string }).type);
+        // The last of what the server tells a new socket.
+        if (type === "broadcast_live") heard.add(ws);
+        passedOn(type);
       });
     });
 
@@ -194,7 +198,6 @@ async function withRig(
     // in: it controls nothing. If that ever changes, every tap goes through
     // it, and page.route below cannot see through a worker.
     expect(await tablet.evaluate(() => navigator.serviceWorker.controller)).toBeNull();
-    // A socket counts as connected (and its end as a gap) from its first frame.
     await liveFrame();
 
     const card = (n: number) => tablet.locator(`[data-slide-id="${sermon.slides[n]}"]`);
@@ -691,10 +694,6 @@ test("a tap without any answer ends as a failure that stays visible", async ({ b
 test("the next tap carries the previous tap's time and attempts", async ({ browser }) => {
   await withRig(browser, 2, async ({ tablet, stage, sermon, card }) => {
     const bodies: Record<string, unknown>[] = [];
-    // The page read the wall's revision when it loaded.
-    await tablet.waitForFunction(() =>
-      performance.getEntriesByType("resource").some((read) => read.name.endsWith("/bible/wall")),
-    );
     const held = await holdFirst(tablet, TRIGGER, 1);
     tablet.on("request", (sent) => {
       if (sent.url().includes("/trigger")) bodies.push(sent.postDataJSON());
@@ -803,8 +802,9 @@ test("the first tap of a page that knows nothing yet wins over slow answers", as
       await expectOnWall(card(0));
       await expect(toast(tablet)).toHaveText("Slide triggered");
     },
-    // The read of the wall at the start of the page never comes back.
-    async (tablet) => tablet.route("**/bible/wall", () => {}),
+    undefined,
+    // The page is never told about the wall.
+    ["bible_wall"],
   );
 });
 
@@ -954,29 +954,24 @@ async function expectTapWorks({ tablet, stage, sermon, card }: Rig, n: number) {
   expect(requests).toBeLessThanOrEqual(2);
 }
 
-test("a late answer from before a restart does not stop the taps", async ({ browser }) => {
-  let firstRead: Route[] = [];
-  await withRig(
-    browser,
-    1,
-    async (rig) => {
-      const { tablet, stage, request } = rig;
-      expect(firstRead).toHaveLength(1);
-      // The running server's live event overtakes the old server's answer.
-      const event = rig.nextEvent("bible_wall");
-      await operatorShows(request, stage, "Iné zariadenie");
-      await event;
-      const read = tablet.waitForResponse("**/bible/wall");
-      await firstRead[0].fulfill({ json: otherStart(1) });
-      await read;
-      // The page reads the wall again by itself, with no tap.
-      await expect.poll(() => rig.wallReads()).toBeGreaterThan(1);
-      await expectTapWorks(rig, 0);
-    },
-    async (tablet) => {
-      firstRead = await holdFirst(tablet, "**/bible/wall", 1);
-    },
-  );
+test("an answer about the wall that was overtaken does not stop the taps", async ({ browser }) => {
+  await withRig(browser, 1, async (rig) => {
+    const { tablet, sockets } = rig;
+    const says = (n: number) =>
+      sockets[sockets.length - 1].send(JSON.stringify({ type: "bible_wall", wall: otherStart(n) }));
+    // In doubt which server runs, the page reads the wall, and hears of a
+    // third server before the answer comes: that answer proves nothing.
+    const held = await holdFirst(tablet, "**/bible/wall", 1);
+    says(1);
+    await expect.poll(() => held.length).toBe(1);
+    says(2);
+    const read = tablet.waitForResponse("**/bible/wall");
+    await held[0].fulfill({ json: otherStart(1) });
+    await read;
+    // The page reads the wall again by itself, with no tap.
+    await expect.poll(() => rig.wallReads()).toBeGreaterThan(1);
+    await expectTapWorks(rig, 0);
+  });
 });
 
 test("live events of other servers make the page read the wall, not too often", async ({

@@ -136,7 +136,7 @@ pub fn open(ctx: AppContext, op: OperatorState, id: PresentationId, entry_index:
     // #853: the pick replaces any Follow open still loading.
     ctx.follow_pending.set_value(None);
     // #1010: → may start it.
-    let on_stage = ctx.follow_stage.with_value(|stage| {
+    let on_stage = ctx.on_now.song.with_untracked(|stage| {
         let stage = stage.as_ref()?;
         stage.current_slide_id?;
         stage.presentation_id

@@ -348,7 +348,7 @@ fn PreparedCard(
         };
         leptos::task::spawn_local(async move {
             let answer = call(ShowPreparedSlide, (presentation, id), TapAsk::default()).await;
-            tell_shown(&ctx, answer.map(drop)).await;
+            tell_shown(&ctx, answer.map(drop));
         });
     };
 

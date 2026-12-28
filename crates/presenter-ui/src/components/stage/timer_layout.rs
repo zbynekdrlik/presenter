@@ -6,16 +6,13 @@ use crate::components::stage::ndi_video::NdiVideo;
 use crate::components::stage::{ndi_overlay_kind, ndi_status_text, NdiOverlayKind};
 use crate::state::stage::StageContext;
 use crate::utils::autofit::autofit_text;
-use crate::ws::stage::StageWsState;
 
 const TIMER_MAX_FONT: f64 = 300.0;
 
 #[component]
-pub fn TimerLayout(
-    ws_state: ReadSignal<StageWsState>,
-    latency_ms: ReadSignal<Option<f64>>,
-) -> impl IntoView {
+pub fn TimerLayout() -> impl IntoView {
     let ctx = use_context::<StageContext>().expect("StageContext not provided");
+    let on_now = ctx.on_now;
     let ndi_active = ctx.ndi_active;
     let ndi_active_source_id = ctx.ndi_active_source_id;
     let ndi_status = ctx.ndi_status;
@@ -23,10 +20,10 @@ pub fn TimerLayout(
     let timer_ref = NodeRef::<leptos::html::Div>::new();
 
     let timer_text = move || {
-        ctx.snapshot
-            .get()
-            .map(|s| {
-                presenter_core::format_countdown(s.timers.countdown_to_start.seconds_remaining)
+        on_now
+            .timers_overview()
+            .map(|timers| {
+                presenter_core::format_countdown(timers.countdown_to_start.seconds_remaining)
             })
             .unwrap_or_else(|| "00:00".to_string())
     };
@@ -81,7 +78,7 @@ pub fn TimerLayout(
                     {timer_text}
                 </div>
             </div>
-            <super::status_bar::StatusBar ws_state=ws_state latency_ms=latency_ms />
+            <super::status_bar::StatusBar />
         </div>
     }
 }

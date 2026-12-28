@@ -13,11 +13,11 @@ use crate::api::call::call;
 use crate::api::ApiError;
 use crate::state::interpreter::{
     failure_status, fresh_ids, swipe_decision, swipe_offset, tip_error_text, tip_meta, tip_pair,
-    visible_tips, FetchGuard, SwipeDecision,
+    visible_tips, SwipeDecision,
 };
 use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
-use presenter_api::interpreter::{DismissAllTips, DismissTip, ListTips, OfTips, RestoreTip};
+use presenter_api::interpreter::{DismissAllTips, DismissTip, RestoreTip};
 use presenter_core::interpreter_tips::TipDto;
 use std::collections::HashSet;
 use wasm_bindgen::JsCast;
@@ -38,11 +38,12 @@ struct UndoOffer {
 #[derive(Clone, Copy)]
 pub struct TipsModel {
     tips: RwSignal<Vec<TipDto>>,
+    /// What the server told last.
+    told: StoredValue<Vec<TipDto>>,
     /// The first list arrived (`data-ready`, the E2E settle signal).
     ready: RwSignal<bool>,
     known: StoredValue<HashSet<i64>>,
     fresh: StoredValue<HashSet<i64>>,
-    guard: StoredValue<FetchGuard>,
     undo_offer: RwSignal<Option<UndoOffer>>,
     undo_ticket: StoredValue<u64>,
     error: RwSignal<Option<String>>,
@@ -58,10 +59,10 @@ impl TipsModel {
     pub fn new() -> Self {
         Self {
             tips: RwSignal::new(Vec::new()),
+            told: StoredValue::new(Vec::new()),
             ready: RwSignal::new(false),
             known: StoredValue::new(HashSet::new()),
             fresh: StoredValue::new(HashSet::new()),
-            guard: StoredValue::new(FetchGuard::default()),
             undo_offer: RwSignal::new(None),
             undo_ticket: StoredValue::new(0),
             error: RwSignal::new(None),
@@ -71,12 +72,16 @@ impl TipsModel {
         }
     }
 
-    /// Install a full active list (live event, resync or own write), minus
-    /// the tips being dismissed and capped like the live event. The error
-    /// line is NOT touched here: a refusal must outlive the resync it
-    /// triggers (it clears on the next action or after `ERROR_MS`).
-    fn install(self, list: Vec<TipDto>) {
+    /// The server told all the active tips.
+    pub fn take(self, told: Vec<TipDto>) {
+        self.told.set_value(told);
+        self.show_told();
+    }
+
+    /// Show what the server told last, without the tips being hidden now.
+    fn show_told(self) {
         let first = !self.ready.get_untracked();
+        let list = self.told.get_value();
         let list = self
             .pending_dismiss
             .with_value(|pending| visible_tips(list, pending));
@@ -95,30 +100,6 @@ impl TipsModel {
         self.tips.read_only()
     }
 
-    /// A live `InterpreterTips` list: newer than any resync in flight.
-    pub fn apply_live(self, list: Vec<TipDto>) {
-        self.guard.update_value(FetchGuard::note_newer);
-        self.install(list);
-    }
-
-    /// On load and after every (re)connect; dropped when a live list or an own write overtook it.
-    pub fn resync(self) {
-        let ticket = self
-            .guard
-            .try_update_value(FetchGuard::begin)
-            .unwrap_or_default();
-        leptos::task::spawn_local(async move {
-            match call(ListTips, (), OfTips::default()).await {
-                Ok(list) => {
-                    if self.guard.with_value(|guard| guard.accepts(ticket)) {
-                        self.install(list.tips);
-                    }
-                }
-                Err(err) => leptos::logging::log!("interpreter: tips resync failed: {err}"),
-            }
-        });
-    }
-
     fn is_fresh(self, id: i64) -> bool {
         self.fresh.with_value(|fresh| fresh.contains(&id))
     }
@@ -126,7 +107,6 @@ impl TipsModel {
     /// ✕ / swipe: hide at once, tell the server, offer "Späť" for 5 s.
     fn dismiss(self, id: i64) {
         self.clear_error();
-        self.guard.update_value(FetchGuard::note_newer);
         self.pending_dismiss.update_value(|pending| {
             pending.insert(id);
         });
@@ -195,9 +175,8 @@ impl TipsModel {
 
     fn send_restore(self, id: i64) {
         leptos::task::spawn_local(async move {
-            match call(RestoreTip, id, ()).await {
-                Ok(_) => self.resync(),
-                Err(err) => self.fail("Tip sa nepodarilo vrátiť", &err),
+            if let Err(err) = call(RestoreTip, id, ()).await {
+                self.fail("Tip sa nepodarilo vrátiť", &err);
             }
         });
     }
@@ -217,12 +196,12 @@ impl TipsModel {
         });
     }
 
-    /// Show a Slovak refusal (the raw error goes to the console only), then
-    /// resync so the list shows what the server really has.
+    /// Show a Slovak refusal (the raw error goes to the console only) and the
+    /// tips as the server has them.
     fn fail(self, what: &str, err: &ApiError) {
         leptos::logging::log!("interpreter: {what}: {err}");
         self.show_error(tip_error_text(what, failure_status(err)));
-        self.resync();
+        self.show_told();
     }
 
     /// The line stays for `ERROR_MS`; a newer line owns the timer (ticket).

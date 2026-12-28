@@ -206,7 +206,8 @@ async fn trigger_bible_passage_publishes_event_and_state() {
         .await
         .unwrap();
 
-    let mut rx = state.live_hub().subscribe();
+    let mut page = state.open_line().await.opened().await;
+    page.told_since();
     let broadcast = state
         .trigger_bible_passage(
             "test",
@@ -222,31 +223,26 @@ async fn trigger_bible_passage_publishes_event_and_state() {
     let verse = state.program().shown().verse.unwrap();
     assert_eq!(verse.broadcast, broadcast);
 
-    match rx.recv().await.unwrap() {
-        LiveEvent::Bible { broadcast: evt } => {
-            assert_eq!(evt.passage.translation.code, "test");
-        }
-        other => panic!("unexpected live event: {other:?}"),
-    }
-    match rx.recv().await.unwrap() {
-        LiveEvent::BibleSlide { output } => {
-            assert_eq!(output.main_reference, "John 3:16 (TEST)");
-            assert_eq!(output.main_text, "16. For God so loved");
-            assert_eq!(verse.slide, output);
-        }
-        other => panic!("expected the wall output, got {other:?}"),
-    }
+    let told = page.told_since();
     // #1009: every wall change ends with its time.
-    match rx.recv().await.unwrap() {
-        LiveEvent::BibleWall { wall } => assert_eq!(wall.source, None),
-        other => panic!("expected the time of the change, got {other:?}"),
-    }
+    let [LiveEvent::Bible { broadcast }, LiveEvent::BibleSlide { output }, LiveEvent::BibleWall { wall }] =
+        &told[..]
+    else {
+        panic!("{told:?}");
+    };
+    assert_eq!(broadcast.passage.translation.code, "test");
+    assert_eq!(output.main_reference, "John 3:16 (TEST)");
+    assert_eq!(output.main_text, "16. For God so loved");
+    assert_eq!(verse.slide, *output);
+    assert_eq!(wall.source, None);
 
     state.program().show_verse(None);
-    match rx.recv().await.unwrap() {
-        LiveEvent::BibleCleared => {}
-        other => panic!("expected bible cleared event, got {other:?}"),
-    }
+    let told = page.told_since();
+    let off = matches!(
+        told[..],
+        [LiveEvent::BibleCleared, LiveEvent::BibleWall { .. }]
+    );
+    assert!(off, "{told:?}");
 
     assert_eq!(state.program().shown().verse, None);
 }

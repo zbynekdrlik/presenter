@@ -3,27 +3,29 @@
 //! Phone first; on a laptop the "Dnes" list sits beside the form. The server
 //! is the only validator: its Slovak 422 / 429 text shows inline and the
 //! fields keep their content. The name is remembered per device
-//! (`state::session`, non-throwing localStorage). The list refetches on every
-//! `InterpreterTips` event and after every (re)connect.
+//! (`state::session`, non-throwing localStorage). The list of the day is read
+//! whenever the server tells the active tips: when the page opens and with
+//! every change of them.
 //!
 //! Every tip is rendered as a text node, never as HTML (`<b>` shows as `<b>`).
 
 use crate::api::call::call;
 use crate::api::ApiError;
 use crate::components::version_label::VersionLabel;
+use crate::live;
+use crate::live::line::LineState;
 use crate::state::interpreter::{
     failure_status, note_counter, optional_text, row_states, sepkar_error_text, sepkar_notice,
-    tip_meta, tip_pair, FetchGuard, SepkarRowState,
+    tip_meta, tip_pair, SepkarRowState,
 };
+use crate::state::newest::Newest;
 use crate::state::session;
-use crate::ws::passive::{use_passive_websocket, LiveEventHandler, PassiveWsState};
 use gloo_timers::callback::Timeout;
 use leptos::html::Input;
 use leptos::prelude::*;
 use presenter_api::interpreter::{AddTip, ListTips, OfTips, TipScope};
 use presenter_core::interpreter_tips::{NewTipRequest, TipDto, TipsList};
 use presenter_core::LiveEvent;
-use std::rc::Rc;
 use web_sys::KeyboardEvent;
 
 /// localStorage key (after the `presenter:` prefix `state::session` adds).
@@ -47,9 +49,9 @@ struct SepkarForm {
     /// The first "Dnes" list arrived: before that the list is not "empty",
     /// it is not known yet.
     loaded: RwSignal<bool>,
-    /// The newest "Dnes" fetch failed (the rows shown, if any, may be stale).
+    /// The newest "Dnes" read failed (the rows shown, if any, may be stale).
     list_failed: RwSignal<bool>,
-    today_guard: StoredValue<FetchGuard>,
+    today_answers: StoredValue<Newest>,
 }
 
 /// Empties `field` when it still holds what was sent; false when the šepkár
@@ -88,23 +90,25 @@ impl SepkarForm {
             today: RwSignal::new(TipsList::default()),
             loaded: RwSignal::new(false),
             list_failed: RwSignal::new(false),
-            today_guard: StoredValue::new(FetchGuard::default()),
+            today_answers: StoredValue::new(Newest::default()),
         }
     }
 
-    /// Refetch today's tips; only the newest request may land, and only the
-    /// newest one may say it failed (an older failure was overtaken).
+    /// Read today's tips. An answer, or a failure, that a newer one overtook
+    /// says nothing any more.
     fn reload_today(self) {
-        let ticket = self
-            .today_guard
-            .try_update_value(FetchGuard::begin)
-            .unwrap_or_default();
+        let Some(number) = self.today_answers.try_update_value(Newest::ask) else {
+            return;
+        };
         leptos::task::spawn_local(async move {
             let today = OfTips {
                 scope: TipScope::Today,
             };
             let answer = call(ListTips, (), today).await;
-            if !self.today_guard.with_value(|guard| guard.accepts(ticket)) {
+            let is_newest = self
+                .today_answers
+                .try_update_value(|answers| answers.is_newest(number));
+            if is_newest != Some(true) {
                 return;
             }
             match answer {
@@ -191,21 +195,16 @@ pub fn SepkarPage() -> impl IntoView {
     let form = SepkarForm::new();
     let source_input = NodeRef::<Input>::new();
     let target_input = NodeRef::<Input>::new();
-    let on_event: LiveEventHandler = Rc::new(move |event| {
+    let line = live::events("sepkar", move |event| {
         if matches!(event, LiveEvent::InterpreterTips { .. }) {
             form.reload_today();
         }
     });
-    let ws = use_passive_websocket("sepkar", on_event);
-    // Load on open (connects = 0) and after every (re)connect.
-    Effect::new(move |_| {
-        let _ = ws.connects.get();
-        form.reload_today();
-    });
-    let connection = move || match ws.state.get() {
-        PassiveWsState::Connected => "Spojenie so serverom: v poriadku",
-        PassiveWsState::Connecting => "Spojenie so serverom: pripájam…",
-        PassiveWsState::Reconnecting => "Spojenie so serverom: obnovujem…",
+    let line = line.state();
+    let connection = move || match line.get() {
+        LineState::Connected => "Spojenie so serverom: v poriadku",
+        LineState::Connecting => "Spojenie so serverom: pripájam…",
+        LineState::Reconnecting | LineState::Disconnected => "Spojenie so serverom: obnovujem…",
     };
 
     view! {
@@ -215,7 +214,7 @@ pub fn SepkarPage() -> impl IntoView {
                 <span
                     class="sepkar__dot"
                     data-role="sepkar-ws"
-                    data-ws=move || ws.state.get().as_str()
+                    data-ws=move || line.get().as_str()
                     role="img"
                     aria-label=connection
                     title=connection

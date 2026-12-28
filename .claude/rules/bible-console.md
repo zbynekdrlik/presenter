@@ -43,7 +43,7 @@ paths:
   bring them back"):** four `<select>`s right under the field, always on screen
   (`pages/bible_console/selectors.rs`, pure half `state::bible_console_pick`, host-tested over the
   SEB structure fixture). They show `selector_source`: right after a show (`after_show`) the verse
-  ON THE WALL (`on_air_target` re-reads `active_bible_slide`'s reference with the resolver, so a
+  ON THE WALL (`on_air_target` reads the reference of `OnNow::verse` with the resolver, so a
   Companion / AI show fills them too), else the preview target (never a prepared sermon slide),
   else the wall. Options come from the main translation's `Versification` (books in canonical
   order, chapters with verses, the end list starts at the start verse). A change
@@ -89,11 +89,8 @@ paths:
 - **The inline ZOBRAZIŤ** on the preview card exists only while the field has focus and prevents
   `pointerdown` / `mousedown`'s default: the field keeps focus (the iOS keyboard stays) and the
   button never disappears under a blur re-render before its `click`.
-- **On-air strip = server truth:** `BibleSlide` / `BibleCleared`, the console's own show answer,
-  `GET /bible/active-slide` on mount, on a reconnect and on `visibilitychange` → visible (a locked
-  phone's socket may have missed the event). An answer is dropped when the signal changed while it
-  was on its way; the show's own answer never replaces a later `triggered_at`, and over an empty strip (maybe a clear) it is set and the server re-read. Visibility in E2E: `Object.defineProperty(document,
-  "visibilityState", …)` + a dispatched `visibilitychange`.
+- **On-air strip = server truth:** `OnNow::verse`, which only the page's line writes (`live-events.md`).
+  The console neither reads the wall nor writes there what its own show answered.
 - **Phone layout:** the Live tab hides the slide grid; the bar is `fixed` above the tab bar (a show
   empties the field and the rows go, a sticky bar jumped 180 px under the finger). ◀ / ▶ prevent
   the press default like ZOBRAZIŤ. `overflow: visible` up to `.operator__panel--bible` stays.
@@ -196,7 +193,7 @@ fails. The B2a/B2b reconciliation with the old inputs (`classic_loads`, `console
 
 - Server list, in memory, shared by every device: max 20, one entry per passage (code + chapter + verses, so another translation's name is the same entry), a repeat moves up,
   empty after the local date changes. The program records it before it tells `BibleSlide`,
-  because the console reads `GET /bible/shown-today` when `active_bible_slide` changes (so Companion,
+  because the console reads `GET /bible/shown-today` when `OnNow::verse` changes (so Companion,
   AI and another operator's shows arrive too). No `LiveEvent` carries it.
 - A sermon's slide is never recorded (`BibleShowSource::Sermon`, logged as `prepared`): its text is the
   preacher's cut, a chip would preview the whole verse, and it has its row under "Pripravené kazateľom".

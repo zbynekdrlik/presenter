@@ -10,7 +10,6 @@ paths:
   - "crates/presenter-ui/src/pages/interpreter.rs"
   - "crates/presenter-ui/src/pages/sepkar.rs"
   - "crates/presenter-ui/src/components/interpreter/**"
-  - "crates/presenter-ui/src/ws/passive.rs"
   - "crates/presenter-ui/src/state/interpreter.rs"
   - "crates/presenter-ui/src/state/interpreter_view.rs"
   - "crates/presenter-ui/src/state/interpreter_strip.rs"
@@ -78,12 +77,9 @@ paths:
 
 ## Pages (S1b): /ui/sepkar and /ui/interpreter
 
-- **Socket = `ws::passive::use_passive_websocket`** (per event, presence-free, "connected" on the
-  first frame, 5 s silent → reconnect, back after > 30 s hidden → reconnect, every attempt numbered
-  so an older socket / timer stands down). Never `use_live_websocket` (its latest-value slot
-  coalesces) and never the stage socket (it registers a stage display).
-- **Resync** = `GET /interpreter/tips` on load and on every `connects` change; `FetchGuard` lets only
-  the newest fetch land and drops it when a live list or an own write arrived meanwhile.
+- **Both pages take the tips from their line** (`live::events`, `live-events.md`), which starts with the list
+  of the day. Never use the line of a display: it registers a stage display. The prompter's page reads its
+  list "Dnes" (also the hidden tips, which no message carries) on every `InterpreterTips`; only the newest answer counts.
 - **The interpreter page is not a stage layout.** Areas render only with data:
   `data-transcript="absent"` makes the side column the whole page; every area is a slot of
   `TabletLayout`, never a second page. `?layout=tv` (`components/interpreter/tv.rs`, spec §8.3) shares

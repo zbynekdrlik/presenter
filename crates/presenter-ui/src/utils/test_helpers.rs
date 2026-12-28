@@ -27,10 +27,10 @@ pub fn expose_globals(ctx: &AppContext, op: &OperatorState) {
     getter.forget();
 
     // __presenterTimers
-    let timers_sig = ctx.timers;
+    let timers_sig = ctx.on_now.timers;
     let timers_getter = Closure::wrap(Box::new(move || -> JsValue {
         match timers_sig.get_untracked() {
-            Some(t) => serde_wasm_bindgen::to_value(&t).unwrap_or(JsValue::NULL),
+            Some(told) => serde_wasm_bindgen::to_value(&told.overview).unwrap_or(JsValue::NULL),
             None => JsValue::NULL,
         }
     }) as Box<dyn Fn() -> JsValue>);
@@ -42,7 +42,7 @@ pub fn expose_globals(ctx: &AppContext, op: &OperatorState) {
     timers_getter.forget();
 
     // __presenterStageLayout
-    let layout_sig = ctx.stage_layout_code;
+    let layout_sig = ctx.on_now.layout;
     let layout_getter = Closure::wrap(Box::new(move || -> JsValue {
         JsValue::from_str(&layout_sig.get_untracked())
     }) as Box<dyn Fn() -> JsValue>);
@@ -199,7 +199,7 @@ fn slide_helpers(helpers: &js_sys::Object, ctx: &AppContext) {
 
 /// `stageMonitorCounts()`, `resetStageMonitorBaseline()`
 fn stage_monitor_helpers(helpers: &js_sys::Object, ctx: &AppContext) {
-    let connections = ctx.stage_connections;
+    let connections = ctx.on_now.displays;
     let baseline = ctx.stage_monitor_baseline;
     let counted = move || {
         connections.with_untracked(|clients| {

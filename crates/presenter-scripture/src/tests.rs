@@ -6,9 +6,7 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use presenter_core::bible::{BibleIngestionBatch, BookScope, SearchOrder};
-use presenter_core::{
-    BiblePassage, BiblePreferences, BiblePreferencesDraft, BibleReference, BibleTranslation,
-};
+use presenter_core::{BiblePassage, BiblePreferencesDraft, BibleReference, BibleTranslation};
 use presenter_kit::capture::{quoted, Capture, Captured};
 use presenter_persistence::{Repository, RepositoryError};
 use wiremock::matchers::{path, query_param};
@@ -323,16 +321,13 @@ async fn two_changes_of_the_preferences_at_once_are_both_kept() {
         character_limit: Some(200),
         ..Default::default()
     };
-    let told = std::sync::Mutex::new(Vec::new());
-    let tell = |stored: &BiblePreferences| told.lock().unwrap().push(stored.clone());
     let (first, second) = tokio::join!(
-        scripture.change_preferences(main, tell),
-        scripture.change_preferences(limit, tell),
+        scripture.change_preferences(main),
+        scripture.change_preferences(limit),
     );
     let (before, after) = second.unwrap();
     assert_eq!(first.unwrap().1, before);
     assert_eq!((before.character_limit, after.character_limit), (320, 200));
     assert_eq!(after.main_translation.as_deref(), Some(SEB));
     assert_eq!(scripture.preferences().await.unwrap(), after);
-    assert_eq!(told.into_inner().unwrap(), [before, after]);
 }

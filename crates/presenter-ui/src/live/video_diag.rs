@@ -6,8 +6,8 @@
 //! per-TV WebView + NDI `<video>` runtime state. This module reads that state
 //! straight off the mounted `<video data-role="ndi-video">` element and two
 //! window globals stamped by the existing rVFC frame observer + #568 playback
-//! guard, packages it into a [`NdiVideoDiag`], and the stage WS client
-//! (`ws/stage.rs`) ships it over the presence/heartbeat socket (see the design
+//! guard, packages it into a [`NdiVideoDiag`], and the line of the display
+//! (`live/display.rs`) carries it to the server (see the design
 //! comment on #732).
 //!
 //! Everything is read via `js_sys::Reflect` rather than typed `web_sys`

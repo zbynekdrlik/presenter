@@ -21,7 +21,8 @@ struct Site {
     songbook: Songbook,
     library: LibraryId,
     ableset: watch::Sender<NowPlaying>,
-    told: Arc<Mutex<Vec<LiveEvent>>>,
+    /// The picture of a page that is open all the time.
+    page: Mutex<Shown>,
     program: Program,
 }
 
@@ -34,32 +35,23 @@ impl Site {
         let songbook = Songbook::new(repository.clone(), Arc::new(|_| ()));
         let library = songbook.libraries.add("Hymns").await.unwrap().id;
         let ableset = watch::channel(NowPlaying::default()).0;
-        let told = Arc::new(Mutex::new(Vec::new()));
-        let heard = Arc::clone(&told);
-        let tell: Tell = Arc::new(move |event| heard.lock().unwrap().push(event));
+        let program = Program::new(repository.clone(), songbook.clone(), ableset.subscribe());
         Self {
-            program: Program::new(
-                repository.clone(),
-                songbook.clone(),
-                ableset.subscribe(),
-                tell,
-            ),
+            page: Mutex::new(program.shown()),
+            program,
             repository,
             songbook,
             library,
             ableset,
-            told,
         }
     }
 
     /// The server ends and starts again on the same database.
     async fn restarted(&mut self) {
-        let tell: Tell = Arc::new(|event| panic!("nobody is connected yet: {event:?}"));
         self.program = Program::new(
             self.repository.clone(),
             self.songbook.clone(),
             self.ableset.subscribe(),
-            tell,
         );
         self.program.restore().await;
     }
@@ -96,9 +88,12 @@ impl Site {
         playlists.read(id).await.unwrap().unwrap()
     }
 
-    /// The pictures of the displays and the other messages since the last time.
+    /// What the page is told since the last time: the picture of the displays
+    /// and the other messages.
     fn told(&self) -> Vec<String> {
-        let told = std::mem::take(&mut *self.told.lock().unwrap());
+        let shown = self.program.shown();
+        let last = std::mem::replace(&mut *self.page.lock().unwrap(), shown.clone());
+        let told = told(Some(&last), &shown);
         let told = told.into_iter().filter_map(|event| match event {
             LiveEvent::Stage { snapshot } if snapshot.layout.code == "camera-crew" => None,
             LiveEvent::Stage { snapshot } => Some(words(&snapshot)),
@@ -380,11 +375,9 @@ async fn a_slide_switches_the_layout_it_was_given() {
     let timer = slides.set_layout(grace.id, grace.slides[1].id, Some("timer"));
     timer.await.unwrap();
     site.program.choose(slide_of(&grace, 0)).await.unwrap();
+    assert_eq!(site.told(), ["Grace: one > two"]);
     site.program.choose(slide_of(&grace, 1)).await.unwrap();
-    assert_eq!(
-        site.told(),
-        ["Grace: one > two", "layout timer", "Grace: two > three"]
-    );
+    assert_eq!(site.told(), ["layout timer", "Grace: two > three"]);
     // The next one has none, so the layout stays.
     site.program.choose(slide_of(&grace, 2)).await.unwrap();
     assert_eq!(site.program.shown().layout.code, "timer");
@@ -512,10 +505,11 @@ async fn a_database_that_hangs_does_not_stop_the_timers() {
     });
     for _ in 0..3 {
         site.program.tick();
+        assert_eq!(site.told(), ["timers"]);
         tokio::task::yield_now().await;
     }
-    let ticks = site.told().iter().filter(|told| *told == "timers").count();
-    assert_eq!(ticks, 4);
+    let preach = site.program.shown().timers().preach_timer.state;
+    assert_eq!(preach, presenter_core::TimerState::Running);
     hangs.rollback().await.unwrap();
     started.await.unwrap();
 }

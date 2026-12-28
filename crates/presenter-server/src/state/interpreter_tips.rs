@@ -175,6 +175,13 @@ impl TipsSnapshot {
             .cloned()
             .collect()
     }
+
+    /// What a page shows of them: newest first, capped.
+    fn on_the_page(&self) -> Vec<TipDto> {
+        let mut tips = self.active();
+        tips.truncate(TIP_LIVE_LIST_CAP);
+        tips
+    }
 }
 
 fn ids(tips: &[TipDto]) -> Vec<i64> {
@@ -383,8 +390,7 @@ impl AppState {
                 return Err(err);
             }
         };
-        let mut tips = snapshot.active();
-        tips.truncate(TIP_LIVE_LIST_CAP);
+        let tips = snapshot.on_the_page();
         self.interpreter_tips.set_published_ids(ids(&tips));
         self.live_hub.publish(LiveEvent::InterpreterTips {
             service_date: service_date_string(snapshot.today),
@@ -392,6 +398,24 @@ impl AppState {
         });
         self.interpreter_tips.set_publish_stale(false);
         Ok(())
+    }
+
+    /// The list for a page that is opened now; `None` = it cannot be read.
+    pub(crate) async fn told_tips(&self) -> Option<LiveEvent> {
+        match self.tips_snapshot().await {
+            Ok(snapshot) => Some(LiveEvent::InterpreterTips {
+                service_date: service_date_string(snapshot.today),
+                tips: snapshot.on_the_page(),
+            }),
+            Err(err) => {
+                tracing::warn!(
+                    target: "presenter::interpreter::tip",
+                    ?err,
+                    "a page opened without the šepkár tips"
+                );
+                None
+            }
+        }
     }
 
     async fn publish_interpreter_tips_logged(&self) {
@@ -416,8 +440,7 @@ impl AppState {
             return Ok(());
         }
         let snapshot = self.tips_snapshot().await?;
-        let mut active = snapshot.active();
-        active.truncate(TIP_LIVE_LIST_CAP);
+        let active = snapshot.on_the_page();
         if ids(&active) != published {
             self.publish_interpreter_tips().await?;
         }

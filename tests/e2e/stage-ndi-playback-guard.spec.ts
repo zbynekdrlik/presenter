@@ -385,10 +385,10 @@ test("NdiVideo replays a stalled stream after pause() under real Chrome autoplay
 // BEFORE the WASM bundle boots (page.addInitScript), tracking the NET
 // (adds - removes) count for the guard's 4 event types. Only
 // `ndi_playback_guard.rs` registers "pause"/"ended"/"suspend" anywhere in
-// this crate; "visibilitychange" is ALSO registered once, page-scoped, by
+// this crate; "visibilitychange" is ALSO registered once each, page-scoped, by
 // `wake_lock.rs` (correctly `.forget()`-leaked there — StagePage itself
-// never remounts), which is why the visibilitychange baseline is 1 instead
-// of 0. A leak shows these counts climbing by one every remount cycle
+// never remounts) and by the page's line to the server (`live/line.rs`),
+// which is why the visibilitychange baseline is 2 instead of 0. A leak shows these counts climbing by one every remount cycle
 // instead of returning to their post-first-mount baseline.
 // ─────────────────────────────────────────────────────────────────────────
 
@@ -446,17 +446,17 @@ test("ndi_playback_guard removes its listeners on unmount — no leak across rem
 
   try {
     // After the FIRST mount: one guard listener set installed (+1 each for
-    // pause/ended/suspend), plus wake_lock's own page-level visibilitychange
-    // listener (+1, installed once, correctly never removed) + this guard
-    // mount's own visibilitychange (+1) = 2.
+    // pause/ended/suspend), plus the page-level visibilitychange listeners of
+    // wake_lock and of the line to the server (+1 each, installed once,
+    // correctly never removed) + this guard mount's own (+1) = 3.
     await expect.poll(async () => (await netCounts()).pause, { timeout: 10_000 }).toBe(1);
     let counts = await netCounts();
     expect(counts.ended, "ended listener not installed on first mount").toBe(1);
     expect(counts.suspend, "suspend listener not installed on first mount").toBe(1);
     expect(
       counts.visibilitychange,
-      "visibilitychange net count after first mount should be wake_lock(1) + guard(1)",
-    ).toBe(2);
+      "visibilitychange net count after first mount should be wake_lock(1) + line(1) + guard(1)",
+    ).toBe(3);
 
     for (let cycle = 0; cycle < 3; cycle += 1) {
       // Unmount: deactivate the source → ndi_active flips false → <Show>
@@ -482,12 +482,12 @@ test("ndi_playback_guard removes its listeners on unmount — no leak across rem
         `cycle ${cycle}: suspend listener not removed on unmount (leak)`,
       ).toBe(0);
       // Only THIS guard's own visibilitychange listener must be gone —
-      // wake_lock's page-level one (installed once, at StagePage mount)
-      // correctly remains for the page's lifetime.
+      // the page-level ones (installed once, at StagePage mount) correctly
+      // remain for the page's lifetime.
       expect(
         counts.visibilitychange,
         `cycle ${cycle}: guard's own visibilitychange listener not removed on unmount (leak)`,
-      ).toBe(1);
+      ).toBe(2);
 
       // Remount: reactivate the same source.
       await page.request.post(
@@ -514,7 +514,7 @@ test("ndi_playback_guard removes its listeners on unmount — no leak across rem
       expect(
         counts.visibilitychange,
         `cycle ${cycle}: visibilitychange listener count grew across remount (leak)`,
-      ).toBe(2);
+      ).toBe(3);
     }
 
     expect(consoleMessages).toEqual([]);

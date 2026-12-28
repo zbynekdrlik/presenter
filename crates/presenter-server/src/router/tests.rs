@@ -5,8 +5,9 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use axum::http::{header, Method, StatusCode};
-use futures_util::SinkExt;
+use futures_util::{SinkExt, StreamExt};
 use presenter_api::pages::ReadHealth;
+use presenter_core::{LiveEvent, StageClientStatus};
 use serde_json::json;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
@@ -166,5 +167,62 @@ async fn live_ws_preview_client_is_excluded_from_stage_count() {
 
     display.close(None).await.unwrap();
     preview.close(None).await.unwrap();
+    server.abort();
+}
+
+/// A TV that comes back opens a new socket while the server still holds the old
+/// one. When that one ends, the display is still there (#1142).
+#[tokio::test]
+async fn a_display_that_connected_again_outlives_its_old_socket() {
+    let log = presenter_kit::capture::Capture::install();
+    let state = AppState::in_memory().await.unwrap();
+    let connections = state.stage_connections_handle();
+    let mut told = state.live_hub().subscribe();
+    let (address, server) = on_a_port(state).await;
+    let id = Uuid::new_v4();
+    let mut old = stage_page(address, "surface=stage", id).await;
+    counted_with(&connections, id).await;
+    while told.try_recv().is_ok() {}
+    let new = stage_page(address, "surface=stage", id).await;
+    let registered =
+        async { while !matches!(told.recv().await, Ok(LiveEvent::StageConnection { .. })) {} };
+    let registered = tokio::time::timeout(Duration::from_secs(6), registered).await;
+    assert!(registered.is_ok(), "the new socket is not known");
+
+    old.close(None).await.unwrap();
+    let mut polls = 0;
+    while log
+        .events_with_message("live ws client disconnected")
+        .is_empty()
+    {
+        polls += 1;
+        assert!(polls < 300, "the old socket never ended");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let display = connections.snapshot().await.remove(0);
+    assert_ne!(display.status, StageClientStatus::Disconnected);
+    drop(new);
+    server.abort();
+}
+
+/// A page that was so slow that it missed messages cannot know what it missed.
+/// Its socket ends, so that it connects again and learns what is on (#1142).
+#[tokio::test]
+async fn a_page_that_missed_messages_has_to_connect_again() {
+    let state = AppState::in_memory().await.unwrap();
+    let (hub, connections) = (state.live_hub(), state.stage_connections_handle());
+    let (address, server) = on_a_port(state).await;
+    let id = Uuid::new_v4();
+    let mut page = stage_page(address, "surface=stage", id).await;
+    counted_with(&connections, id).await;
+
+    // There is one thread, so none of them is sent before the last one is told.
+    for number in 0..300 {
+        let status = format!("status {number}");
+        hub.publish(LiveEvent::NdiConnectionStatus { status });
+    }
+    let over = async { while let Some(Ok(_)) = page.next().await {} };
+    let over = tokio::time::timeout(Duration::from_secs(5), over).await;
+    assert!(over.is_ok(), "the page goes on without what it missed");
     server.abort();
 }

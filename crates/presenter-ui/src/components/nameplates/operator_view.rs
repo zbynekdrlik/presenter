@@ -11,21 +11,17 @@
 //!
 //! It mounts the first time the view opens and then stays mounted, like the
 //! other views, so a half-typed plate survives a view switch and an operator
-//! who never opens it costs no request. It keeps itself current from the
-//! operator socket (plate list, plate on air, song, layer) and reloads after a
-//! socket reconnect, when events may have been missed (a deploy restart drops
-//! the plate on air).
+//! who never opens it costs no request. The plate on air and the song come from
+//! `OnNow`; the list and the layer are read again when the server says that they
+//! changed.
 
 use leptos::prelude::*;
 use presenter_api::stream::outputs::{InPreset, ReadOutput};
-use presenter_core::LiveEvent;
-use std::rc::Rc;
 
 use super::numbering::any_beyond_grid;
 use super::plate_list::{NameplateAddForm, NameplateRows, NameplateSongRow, RowOptions};
 use super::{def_has_lower_third, NameplateStore};
 use crate::api::call::call;
-use crate::pages::operator_live::LiveSink;
 use crate::state::AppContext;
 
 /// The operator view id: `/ui/operator/menovky`, `body[data-view]`, the tab.
@@ -44,22 +40,16 @@ const OPTIONS: RowOptions = RowOptions {
 
 /// The Menovky panel body, mounted by `pages/operator.rs`.
 #[component]
-pub fn OperatorNameplates(live_sink: LiveSink, connects: ReadSignal<u32>) -> impl IntoView {
+pub fn OperatorNameplates() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
     let current_view = ctx.view;
-    let (toast_message, toast_variant) = (ctx.toast_message, ctx.toast_variant);
     // Latches: false until the view first opens, then true for good.
     let opened = Memo::new(move |was: Option<&bool>| {
         was.copied().unwrap_or(false) || current_view.get() == MENOVKY_VIEW
     });
     view! {
         <Show when=move || opened.get()>
-            <NameplateList
-                live_sink=live_sink
-                connects=connects
-                toast_message=toast_message
-                toast_variant=toast_variant
-            />
+            <NameplateList />
         </Show>
     }
 }
@@ -87,48 +77,33 @@ fn load_layer(has_layer: RwSignal<Option<bool>>, revision: StoredValue<u64>) {
 }
 
 #[component]
-fn NameplateList(
-    live_sink: LiveSink,
-    connects: ReadSignal<u32>,
-    toast_message: RwSignal<Option<String>>,
-    toast_variant: RwSignal<String>,
-) -> impl IntoView {
+fn NameplateList() -> impl IntoView {
+    let ctx = use_ctx!(AppContext);
     let toast = Callback::new(move |(msg, variant): (String, &'static str)| {
-        crate::state::show_toast_on(toast_message, toast_variant, &msg, variant);
+        ctx.show_toast(&msg, variant);
     });
-    let store = NameplateStore::new(RwSignal::new(OPERATOR_OUTPUT.to_string()), toast);
+    let output = RwSignal::new(OPERATOR_OUTPUT.to_string());
+    let store = NameplateStore::new(output, ctx.on_now, toast);
+    Effect::new(move |_| {
+        ctx.nameplates_version.track();
+        store.reload_list();
+    });
     // `None` until the def has loaded: no hint before we know.
     let has_layer = RwSignal::new(None::<bool>);
     let layer_revision = StoredValue::new(0_u64);
-    store.load();
-    load_layer(has_layer, layer_revision);
-
-    // Live: plate list / plate on air / song through the store; a newer
-    // `stream` config can add or remove the lower-third layer.
-    live_sink.set_value(Some(Rc::new(move |event: LiveEvent| {
-        if let LiveEvent::StreamConfigChanged {
-            output,
-            config_revision,
-        } = &event
-        {
-            if output == OPERATOR_OUTPUT && *config_revision > layer_revision.get_value() {
-                load_layer(has_layer, layer_revision);
-            }
-        }
-        store.apply_event(&event);
-    })));
-    on_cleanup(move || live_sink.set_value(None));
-
-    // A reconnect may have missed events: read everything again. A connect
-    // from before this view mounted is already covered by the load above.
-    let seen = std::cell::Cell::new(connects.get_untracked());
+    // A change of the look can add or remove the lower-third layer.
+    let look = Memo::new(move |_| {
+        ctx.on_now.outputs.with(|outputs| {
+            outputs
+                .get(OPERATOR_OUTPUT)
+                .map(|output| output.config_revision)
+        })
+    });
     Effect::new(move |_| {
-        let now = connects.get();
-        if now != seen.get() {
-            seen.set(now);
-            store.load();
-            load_layer(has_layer, layer_revision);
-        }
+        look.get();
+        // Also with every new line: the reading before it may have failed.
+        ctx.nameplates_version.track();
+        load_layer(has_layer, layer_revision);
     });
 
     let beyond_grid = move || store.plates.with(|list| any_beyond_grid(list.len()));

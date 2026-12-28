@@ -11,6 +11,7 @@ pub mod bible_console_tips;
 pub mod bible_grid;
 pub mod bible_translations;
 pub mod catalog;
+pub mod choice;
 pub mod global_keys;
 pub mod guest;
 pub mod interpreter;
@@ -20,6 +21,7 @@ pub mod interpreter_view;
 pub mod interpreter_words;
 pub mod keyboard_inset;
 pub mod newest;
+pub mod on_now;
 pub mod operator;
 pub mod phone_shell;
 pub mod playlist_edit;
@@ -59,9 +61,8 @@ pub mod wall_tap;
 use leptos::prelude::*;
 use presenter_api::library::playlists::Entry;
 use presenter_core::{
-    AbleSetStatusSnapshot, BibleBroadcast, BibleSlideOutput, PlaylistId, Presentation,
-    PresentationId, SearchResult, StageClientSnapshot, StageDisplayLayout, StageDisplaySnapshot,
-    StageTextMode, TimersOverview,
+    AbleSetStatusSnapshot, PlaylistId, Presentation, PresentationId, SearchResult,
+    StageDisplayLayout,
 };
 
 /// Load stage monitor baseline from persistent storage.
@@ -123,6 +124,8 @@ pub fn is_still_selected(selected: RwSignal<Option<PresentationId>>, id: Present
 pub struct AppContext {
     pub view: RwSignal<String>,
     pub mode: RwSignal<String>,
+    /// The song, the verse, the timers and the rest that is on.
+    pub on_now: on_now::OnNow,
     /// The libraries, the playlists and the one that is open.
     pub catalog: catalog::Catalog,
     pub selected_presentation: RwSignal<Option<Presentation>>,
@@ -139,21 +142,10 @@ pub struct AppContext {
     pub song_to_start: StoredValue<arrow_step::SongToStart>,
     /// The AbleSet Follow open in flight, if any (#853).
     pub follow_pending: StoredValue<Option<FollowPending>>,
-    /// The last stage snapshot Follow acts on: every frame except a
-    /// songplayer push to an API layout (a frame with no song, #799), which
-    /// would otherwise hide the stage song from the catch-up paths.
-    pub follow_stage: StoredValue<Option<StageDisplaySnapshot>>,
     /// The song a Follow open just showed: its slide list lands on the stage
     /// slide, every other newly shown song opens at the top (#271, #853).
     pub follow_landing: StoredValue<Option<PresentationId>>,
-    pub stage_snapshot: RwSignal<Option<StageDisplaySnapshot>>,
-    pub stage_layout_code: RwSignal<String>,
     pub stage_layouts: RwSignal<Vec<StageDisplayLayout>>,
-    /// #799: which lyric text(s) the API stage layouts show.
-    pub stage_text_mode: RwSignal<StageTextMode>,
-    pub timers: RwSignal<Option<TimersOverview>>,
-    pub broadcast_live: RwSignal<bool>,
-    pub stage_connections: RwSignal<Vec<StageClientSnapshot>>,
     pub stage_monitor_baseline: RwSignal<Option<(usize, usize)>>,
     pub toast_message: RwSignal<Option<String>>,
     pub toast_variant: RwSignal<String>,
@@ -163,21 +155,11 @@ pub struct AppContext {
     /// #850 §6.1: the operator renders as a phone (`state::phone_shell`).
     pub phone_shell: RwSignal<bool>,
     pub ableset_status: RwSignal<Option<AbleSetStatusSnapshot>>,
-    /// Active bible broadcast passage
-    pub active_bible_broadcast: RwSignal<Option<BibleBroadcast>>,
-    /// #850 B2a: the slide on the wall right now (`BibleSlide` events, the
-    /// console's own shows, `GET /bible/active-slide`); the on-air strip.
-    pub active_bible_slide: RwSignal<Option<BibleSlideOutput>>,
-    /// Bumped when a BibleSlidesChanged event arrives, so Bible page can re-fetch
+    /// Bumped when the prepared Bible slides may have changed: the lists of
+    /// them are read again.
     pub bible_presentations_version: RwSignal<u64>,
-    /// #852 C4: the verse suggestions heard from the mics (`BibleSuggestions`
-    /// events, `GET /bible/suggestions` on every connect), newest first.
-    pub bible_suggestions:
-        RwSignal<Vec<presenter_core::listen::detect::suggestions::SuggestionDto>>,
-    /// #1043: who needs the transcript (`TranscriptionDemand` events,
-    /// `GET /bible/suggestions/tips` on every connect); this browser's AI-tips
-    /// switch = its operator id in `tips_operators`.
-    pub transcription_demand: RwSignal<presenter_core::listen::ai_tips::TranscriptionDemand>,
+    /// The same for the list of nameplates.
+    pub nameplates_version: RwSignal<u64>,
 }
 
 impl AppContext {
@@ -188,6 +170,7 @@ impl AppContext {
         Self {
             view: RwSignal::new(view),
             mode: RwSignal::new(mode),
+            on_now: on_now::OnNow::new(),
             catalog: catalog::Catalog::of_the_tab(),
             selected_presentation: RwSignal::new(None),
             selected_presentation_id: RwSignal::new(song_load::of_the_tab()),
@@ -195,15 +178,8 @@ impl AppContext {
             shown_entry_index: StoredValue::new(None),
             song_to_start: StoredValue::new(arrow_step::SongToStart::default()),
             follow_pending: StoredValue::new(None),
-            follow_stage: StoredValue::new(None),
             follow_landing: StoredValue::new(None),
-            stage_snapshot: RwSignal::new(None),
-            stage_layout_code: RwSignal::new(String::new()),
             stage_layouts: RwSignal::new(Vec::new()),
-            stage_text_mode: RwSignal::new(StageTextMode::default()),
-            timers: RwSignal::new(None),
-            broadcast_live: RwSignal::new(false),
-            stage_connections: RwSignal::new(Vec::new()),
             stage_monitor_baseline: RwSignal::new(load_baseline_from_storage()),
             toast_message: RwSignal::new(None),
             toast_variant: RwSignal::new("info".to_string()),
@@ -212,11 +188,8 @@ impl AppContext {
             ws_connected: RwSignal::new(false),
             phone_shell: RwSignal::new(false),
             ableset_status: RwSignal::new(None),
-            active_bible_broadcast: RwSignal::new(None),
-            active_bible_slide: RwSignal::new(None),
             bible_presentations_version: RwSignal::new(0),
-            bible_suggestions: RwSignal::new(Vec::new()),
-            transcription_demand: RwSignal::new(Default::default()),
+            nameplates_version: RwSignal::new(0),
         }
     }
 

@@ -30,6 +30,7 @@ use presenter_persistence::Repository;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::RwLock;
+use tracing::warn;
 
 /// In-memory per-output show-state cache with its own lock (ADR §3).
 #[derive(Clone)]
@@ -59,11 +60,9 @@ impl StreamManager {
             }
         }
         let state = repo.get_stream_show_state(slug).await?;
-        self.cache
-            .write()
-            .await
-            .insert(slug.to_string(), state.clone());
-        Ok(state)
+        let mut cache = self.cache.write().await;
+        // Somebody changed it since this was read: theirs is the newer one.
+        Ok(cache.entry(slug.to_string()).or_insert(state).clone())
     }
 
     /// Re-read the authoritative snapshot from the repository after a persisted
@@ -83,6 +82,15 @@ impl StreamManager {
     /// instead of returning a stale entry.
     async fn evict(&self, slug: &str) {
         self.cache.write().await.remove(slug);
+    }
+}
+
+fn on_the_stream(slug: &str, state: &StreamShowState) -> LiveEvent {
+    LiveEvent::StreamState {
+        output: slug.to_string(),
+        active_scene_id: state.active_scene_id,
+        active_overlay_ids: state.active_overlay_ids.clone(),
+        config_revision: state.config_revision,
     }
 }
 
@@ -125,13 +133,37 @@ impl AppState {
     /// or fork, #1022).
     pub(crate) async fn publish_stream_state(&self, slug: &str) -> anyhow::Result<StreamShowState> {
         let state = self.stream.refresh(&self.repository, slug).await?;
-        self.live_hub.publish(LiveEvent::StreamState {
-            output: slug.to_string(),
-            active_scene_id: state.active_scene_id,
-            active_overlay_ids: state.active_overlay_ids.clone(),
-            config_revision: state.config_revision,
-        });
+        self.live_hub.publish(on_the_stream(slug, &state));
         Ok(state)
+    }
+
+    /// What a page that opens now is told of the stream: the scenes and the
+    /// nameplate each output has on.
+    pub(crate) async fn told_of_the_stream(&self) -> Vec<LiveEvent> {
+        match self.stream_now().await {
+            Ok(told) => told,
+            Err(err) => {
+                warn!(%err, "a page opened and the stream's outputs could not be read");
+                Vec::new()
+            }
+        }
+    }
+
+    async fn stream_now(&self) -> anyhow::Result<Vec<LiveEvent>> {
+        let mut told = Vec::new();
+        for output in self.repository.list_stream_outputs().await? {
+            match self.stream_show_state(&output.slug).await {
+                Ok(state) => told.push(on_the_stream(&output.slug, &state)),
+                Err(err) => {
+                    warn!(%err, output = %output.slug, "a page opened and what is on this output could not be read");
+                }
+            }
+            told.push(LiveEvent::StreamNameplate {
+                active: self.nameplates.active(&output.slug).await,
+                output: output.slug,
+            });
+        }
+        Ok(told)
     }
 
     /// Called by the #707 config-mutating handlers AFTER they persist an

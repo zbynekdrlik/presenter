@@ -4,9 +4,8 @@
 use axum::extract::State;
 use axum::Router;
 use presenter_api::stage::{
-    BroadcastLive, ClearStage, ReadBroadcastLive, ReadConnections, ReadLayout, ReadLayouts,
-    ReadSnapshot, ReadTextMode, SelectLayout, Selected, SetBroadcastLive, SetTextMode, ShowSlide,
-    ShowTexts, TextMode,
+    ClearStage, ReadConnections, ReadLayout, ReadLayouts, ReadSnapshot, ReadTextMode, SelectLayout,
+    Selected, SetBroadcastLive, SetTextMode, ShowSlide, ShowTexts, TextMode,
 };
 use presenter_core::{StageClientSnapshot, StageDisplayLayout, StageDisplaySnapshot};
 use tracing::instrument;
@@ -28,7 +27,6 @@ pub(super) fn routes() -> Router<AppState> {
         .serve(ShowSlide, show_slide)
         .serve(ShowTexts, show_texts)
         .serve(ClearStage, clear)
-        .serve(ReadBroadcastLive, broadcast_live)
         .serve(SetBroadcastLive, set_broadcast_live)
         .serve(ReadTextMode, text_mode)
         .serve(SetTextMode, set_text_mode)
@@ -102,15 +100,6 @@ async fn show_texts(State(state): State<AppState>, call: Call<ShowTexts>) -> Res
 #[instrument(skip_all)]
 async fn clear(State(state): State<AppState>, _: Call<ClearStage>) -> Result<(), AppError> {
     Ok(state.program().sweep().await?)
-}
-
-#[instrument(skip_all)]
-async fn broadcast_live(
-    State(state): State<AppState>,
-    _: Call<ReadBroadcastLive>,
-) -> Result<BroadcastLive, AppError> {
-    let enabled = state.program().shown().live;
-    Ok(BroadcastLive { enabled })
 }
 
 #[instrument(skip_all)]

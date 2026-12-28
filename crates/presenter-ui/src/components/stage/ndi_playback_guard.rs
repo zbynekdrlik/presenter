@@ -31,10 +31,10 @@ use super::ndi_watchdog::now_ms;
 
 // #732 diagnostics: window global holding this guard's CUMULATIVE `.play()`
 // replay count, read by the stage-display diagnostics collector
-// (`ws/stage_diag.rs`) so the owner can see how often the guard fired on a
+// (`live/video_diag.rs`) so the owner can see how often the guard fired on a
 // given TV. Cumulative across the page session (survives NdiVideo remounts).
 // The key name is owned by the collector (single source of truth).
-use crate::ws::stage_diag::GUARD_REPLAYS_GLOBAL;
+use crate::live::video_diag::GUARD_REPLAYS_GLOBAL;
 
 fn guard_replays_global() -> Option<f64> {
     js_sys::Reflect::get(&js_sys::global(), &JsValue::from_str(GUARD_REPLAYS_GLOBAL))

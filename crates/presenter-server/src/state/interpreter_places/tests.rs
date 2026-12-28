@@ -1,11 +1,9 @@
 //! #1042 through the transcript hub: the guest's open sentence becomes a
 //! place before it closes (latency measured), only the guest's speech
-//! counts, a translation named later names the place, and
-//! `GET /interpreter/places` serves the list.
+//! counts, and a translation named later names the place.
 
 use std::time::{Duration, Instant};
 
-use axum::http::{Method, StatusCode};
 use chrono::Utc;
 use presenter_core::bible::BibleIngestionBatch;
 use presenter_core::listen::language::SpokenLanguage;
@@ -15,7 +13,6 @@ use presenter_core::{BiblePassage, BiblePreferencesDraft, BibleReference, BibleT
 use tokio::sync::broadcast;
 
 use super::*;
-use crate::router::asked::raw;
 
 /// The server's work from a tail on the hub to the places event: detection
 /// on a probe + the list + the publish. The page's share (the socket and a
@@ -267,7 +264,7 @@ async fn a_translation_named_in_the_next_sentence_names_the_place() {
 }
 
 #[tokio::test]
-async fn get_interpreter_places_serves_the_list() {
+async fn a_place_has_the_fields_the_page_reads() {
     let state = seb_and_kjv().await;
     let mut reader = PlacesReader::new(vec![session("guest", SpokenLanguage::Foreign, true)]);
     state
@@ -276,8 +273,7 @@ async fn get_interpreter_places_serves_the_list() {
             &sentence("guest", "John 3:16 in the NIV.", "en"),
         )
         .await;
-    let (status, value) = raw(&state, Method::GET, "/interpreter/places", None).await;
-    assert_eq!(status, StatusCode::OK);
+    let value = serde_json::to_value(state.interpreter_places()).unwrap();
     assert_eq!(value[0]["label"], "Ján 3:16");
     assert_eq!(value[0]["translation"], "NIV");
     assert_eq!(value[0]["bookCode"], "JHN");

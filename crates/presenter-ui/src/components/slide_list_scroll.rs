@@ -186,14 +186,14 @@ pub(super) fn handle_wheel_event(ev: web_sys::WheelEvent) {
 /// selection id moves): to the top, so a new song starts at its first slide
 /// (#271 concern 3) — or, for a song a Follow open just showed
 /// (`AppContext::follow_landing`), to the stage's current slide when it is in
-/// that song (`AppContext::follow_stage`, never a songless API push) (#853).
+/// that song (#853).
 /// Opening a song by hand, from search, a playlist or a reload always starts
 /// at the top, Follow on or off. On a phone it also brings the slides on the
 /// screen (#1144); a Follow open does not: nobody tapped, and a finger on its
 /// way to a list would hit a slide.
 pub(super) fn setup_scroll_on_song_shown(ctx: AppContext) {
     let selected_presentation = ctx.selected_presentation;
-    let follow_stage = ctx.follow_stage;
+    let stage = ctx.on_now.song;
     let follow_landing = ctx.follow_landing;
     let phone = ctx.phone_shell;
     Effect::new(move |prev_id: Option<Option<PresentationId>>| {
@@ -207,7 +207,7 @@ pub(super) fn setup_scroll_on_song_shown(ctx: AppContext) {
                 super::phone_column::show_slides(phone);
             }
             let stage_slide = if follow_opened {
-                follow_stage.with_value(|snapshot| {
+                stage.with_untracked(|snapshot| {
                     snapshot
                         .as_ref()
                         .filter(|s| s.presentation_id == current_id)

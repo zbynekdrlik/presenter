@@ -2,7 +2,6 @@ use leptos::prelude::*;
 use presenter_api::bible::console::{
     Book, BooksAsk, ConsoleAsk, ListTranslations, ReadBooks, SavePreferences, StartConsole,
 };
-use presenter_api::bible::wall::ReadBroadcast;
 
 use crate::api::call::call;
 use crate::components::stage_preview::{PreviewPlace, StagePreview};
@@ -126,16 +125,6 @@ pub fn BiblePage() -> impl IntoView {
                     web_sys::console::warn_1(&format!("auto-save preferences failed: {e}").into());
                 }
             });
-        });
-    }
-
-    // Load current broadcast state
-    {
-        let active_broadcast = ctx.active_bible_broadcast;
-        leptos::task::spawn_local(async move {
-            if let Ok(broadcast) = call(ReadBroadcast, (), ()).await {
-                active_broadcast.set(broadcast);
-            }
         });
     }
 

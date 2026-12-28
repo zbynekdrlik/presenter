@@ -1,7 +1,7 @@
 use leptos::prelude::*;
 use presenter_api::bible::console::BibleSlide;
 use presenter_api::bible::prepared::SlideText;
-use presenter_api::bible::wall::{ReadBroadcast, ShowSlide};
+use presenter_api::bible::wall::ShowSlide;
 use wasm_bindgen::JsCast;
 
 use crate::api::call::call;
@@ -257,7 +257,7 @@ impl CardFields {
 
     /// Whether the wall shows what this card would send.
     pub(super) fn on_wall(self, ctx: &AppContext) -> Memo<bool> {
-        let on_air = ctx.active_bible_slide;
+        let on_air = ctx.on_now.verse;
         Memo::new(move |_| {
             let (main, main_ref) = (self.main.get(), self.main_ref.get());
             on_air.with(|output| is_on_wall(output.as_ref(), &main, &main_ref))
@@ -423,20 +423,15 @@ fn make_trigger_handler(
         let main = bs_translation.get_untracked().unwrap_or_default();
         let ask = trigger_request(&edited, &main);
         leptos::task::spawn_local(async move {
-            tell_shown(&ctx, call(ShowSlide, (), ask).await.map(drop)).await;
+            tell_shown(&ctx, call(ShowSlide, (), ask).await.map(drop));
         });
     }
 }
 
 /// How a show from the grid ended.
-pub(super) async fn tell_shown(ctx: &AppContext, answer: Result<(), ApiError>) {
+pub(super) fn tell_shown(ctx: &AppContext, answer: Result<(), ApiError>) {
     match answer {
-        Ok(()) => {
-            ctx.show_toast("Zobrazené na stene", "success");
-            if let Ok(broadcast) = call(ReadBroadcast, (), ()).await {
-                ctx.active_bible_broadcast.set(broadcast);
-            }
-        }
+        Ok(()) => ctx.show_toast("Zobrazené na stene", "success"),
         Err(err) => ctx.show_toast(&format!("Zobrazenie zlyhalo: {err}"), "error"),
     }
 }

@@ -534,7 +534,8 @@ body.interpreter *::after {
   background: #22c55e;
 }
 
-.interpreter__dot[data-ws="reconnecting"] {
+.interpreter__dot[data-ws="reconnecting"],
+.interpreter__dot[data-ws="disconnected"] {
   background: #ef4444;
 }
 

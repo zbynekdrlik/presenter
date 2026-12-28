@@ -77,7 +77,7 @@ pub fn PlaybackFields(draft: RwSignal<StreamElementProps>, ctx: StreamEditorCtx)
     // while it reloads.
     Effect::new(move |previous: Option<String>| {
         let url = link.get();
-        revision.track();
+        revision.get();
         if previous.as_deref() != Some(url.as_str()) {
             status.playlist.set(None);
         }

@@ -5,7 +5,6 @@ use crate::state::stage::StageContext;
 use crate::utils::autofit::autofit_effect;
 use crate::utils::color::group_pill_style;
 use crate::utils::text::break_if_long;
-use crate::ws::stage::StageWsState;
 
 const CURRENT_MAX_FONT: f64 = 800.0;
 const NEXT_MAX_FONT: f64 = 500.0;
@@ -29,11 +28,7 @@ fn api_box_text(lines: ApiLines) -> String {
 /// translation / both joined on a new line) — same boxes, same sizes. Every
 /// other layout leaves it off and keeps the stage-text-else-main behaviour.
 #[component]
-pub fn WorshipSnv(
-    ws_state: ReadSignal<StageWsState>,
-    latency_ms: ReadSignal<Option<f64>>,
-    #[prop(optional)] api_text_mode: bool,
-) -> impl IntoView {
+pub fn WorshipSnv(#[prop(optional)] api_text_mode: bool) -> impl IntoView {
     let ctx = use_context::<StageContext>().expect("StageContext not provided");
 
     let current_text_ref = NodeRef::<leptos::html::Div>::new();
@@ -190,7 +185,7 @@ pub fn WorshipSnv(
                 </div>
             </div>
 
-            <super::status_bar::StatusBar ws_state=ws_state latency_ms=latency_ms />
+            <super::status_bar::StatusBar />
         </div>
     }
 }

@@ -16,7 +16,6 @@ async fn stage() {
         "/stage/layout",
         "/stage/connections",
         "/stage/snapshot",
-        "/stage/broadcast-live",
         "/stage/text-mode",
     ] {
         on.get(path).await;
@@ -67,7 +66,6 @@ async fn stage() {
     for live in [json!(true), json!("wrong"), json!(false)] {
         on.patch("/stage/broadcast-live", json!({ "enabled": live }))
             .await;
-        on.get("/stage/broadcast-live").await;
     }
     on.post("/stage/layout", json!({ "code": "worship-snv" }))
         .await;

@@ -5,7 +5,6 @@ use crate::components::stage::ndi_video::NdiVideo;
 use crate::components::stage::status_bar::StatusBar;
 use crate::state::stage::StageContext;
 use crate::utils::autofit::autofit_effect;
-use crate::ws::stage::StageWsState;
 
 /// Largest font the ambient overlay's lines may auto-fit to (px). The boxes
 /// are viewport-relative (see `stage_ambient.css`), so autofit shrinks from
@@ -28,10 +27,7 @@ const SONG_MAX_FONT: f64 = 120.0;
 /// the free middle of that bottom row for as long as the snapshot carries it,
 /// so it stays through a song's blank stretches.
 #[component]
-pub fn ApiAmbient(
-    ws_state: ReadSignal<StageWsState>,
-    latency_ms: ReadSignal<Option<f64>>,
-) -> impl IntoView {
+pub fn ApiAmbient() -> impl IntoView {
     let ctx = use_context::<StageContext>().expect("StageContext not provided");
     let ndi_active = ctx.ndi_active;
     let ndi_active_source_id = ctx.ndi_active_source_id;
@@ -129,7 +125,7 @@ pub fn ApiAmbient(
             </div>
 
             // Same status bar + flags as ndi-fullscreen (owner ruling, #799).
-            <StatusBar ws_state=ws_state latency_ms=latency_ms hide_live=true hide_song_number=true />
+            <StatusBar hide_live=true hide_song_number=true />
         </div>
     }
 }

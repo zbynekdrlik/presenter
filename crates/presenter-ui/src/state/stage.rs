@@ -1,7 +1,8 @@
 use leptos::prelude::*;
-use presenter_core::{BibleSlideOutput, StageDisplaySnapshot};
+use presenter_core::StageDisplaySnapshot;
 use uuid::Uuid;
 
+use super::on_now::OnNow;
 use super::session;
 
 const CLIENT_ID_KEY: &str = "stageClientId";
@@ -42,10 +43,10 @@ pub struct StageHealthReading {
 #[derive(Clone)]
 pub struct StageContext {
     pub client_id: String,
-    pub layout_code: RwSignal<String>,
-    pub snapshot: RwSignal<Option<StageDisplaySnapshot>>,
-    pub broadcast_live: RwSignal<bool>,
-    pub bible_overlay: RwSignal<Option<BibleSlideOutput>>,
+    pub on_now: OnNow,
+    /// The picture this page shows: the layout chosen for the displays, or the
+    /// song on the camera crew's page.
+    pub snapshot: ReadSignal<Option<StageDisplaySnapshot>>,
     pub ndi_active: RwSignal<bool>,
     pub ndi_active_source_id: RwSignal<Option<String>>,
     pub ndi_status: RwSignal<String>,
@@ -92,13 +93,21 @@ pub struct StageContext {
 }
 
 impl StageContext {
-    pub fn new(initial_layout: String) -> Self {
+    pub fn of_a_display() -> Self {
+        let on_now = OnNow::new();
+        Self::showing(on_now, *on_now.stage)
+    }
+
+    pub fn of_the_camera_crew() -> Self {
+        let on_now = OnNow::new();
+        Self::showing(on_now, *on_now.song)
+    }
+
+    fn showing(on_now: OnNow, snapshot: ReadSignal<Option<StageDisplaySnapshot>>) -> Self {
         Self {
             client_id: load_or_create_client_id(),
-            layout_code: RwSignal::new(initial_layout),
-            snapshot: RwSignal::new(None),
-            broadcast_live: RwSignal::new(false),
-            bible_overlay: RwSignal::new(None),
+            on_now,
+            snapshot,
             ndi_active: RwSignal::new(false),
             ndi_active_source_id: RwSignal::new(None),
             ndi_status: RwSignal::new(String::new()),
