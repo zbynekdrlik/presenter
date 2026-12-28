@@ -16,19 +16,24 @@ triggers:
 
 ## SDK Setup
 
-- NDI SDK v6.3.1 installed at `/usr/lib/ndi/libndi.so.6`
-- `avahi-daemon` MUST be running for mDNS source discovery: `sudo systemctl start avahi-daemon`
-- Without avahi-daemon, `discover_sources()` returns empty even when sources exist
-- Known NDI source: `STREAM-SNV (stream)` at `10.77.9.204:5961`; sends BGRX pixel format
-- After installing SDK, presenter service must be restarted to pick it up
-- **Our own library, nstack (#1123), replaces the SDK as the receiver.** It is a machine setting, no code: the
-  release file `libnstack.so` of the PRIVATE repo `zbynekdrlik/nstack` as `/usr/lib/nstack/libndi.so.6`, and the
-  drop-in `<service>.service.d/ndi-library.conf` with `NDI_RUNTIME_DIR_V6=/usr/lib/nstack` (deploys keep it).
-  Never below 0.5.4: an older one that joins a sender on Windows can stop it for a second, for everybody (nstack#31).
-  SNV runs on it since 25.12.2026 (0.5.5; `NDI_CONFIG_DIR=/etc/nstack`), PP does not.
-  Proof it runs: the journal line `nstack <version>`. Way back: delete the drop-in, daemon-reload, restart.
-  A PC with a Dante leg also needs `NDI_CONFIG_DIR` with an `ndi-config.v1.json` whose `adapters.allowed` names the
-  LAN address: presenter runs in `dleg.slice`, so the Dante filter would let NDI through. The CI NDI lane runs on it.
+- **Presenter receives with our own library, nstack** (private repo `zbynekdrlik/nstack`). `scripts/deploy/nstack_pin.json`
+  names the version and its sum; `scripts/deploy/nstack.sh` puts it into `/usr/lib/nstack/libndi.so.6` of SNV, PP and dev
+  before the service is swapped. The NDI lane of the pipeline and `ndi-latency.yml` fetch the same pin, so a new version
+  is tested before a hall gets it. The runner on dev2 reads the private releases with its own `gh` login.
+- **New version:** `version` and `sha256` (the release's `libnstack.so.sha256`) in the pin, push to dev, then
+  `ndi-latency.yml`. Never below 0.5.4: an older one that joins a sender on Windows can stop it for a second, for
+  everybody (nstack#31).
+- **Way back:** the previous pin and `nstack.sh install <host>`, `docs/ops/runbook.md` "NDI Runtime". A rollback of
+  presenter's binary leaves the library as it is.
+- **It never uses the Dante network:** `NSTACK_KEEP_OFF=10.77.7.0/24`, beside `DANTE_SUBNET` in the drop-in
+  `dante-subnet.conf` (dev: in the unit). Presenter runs in `dleg.slice`, so the Dante filter of the PC would let NDI
+  through. No `ndi-config.v1.json`: an address in its `adapters.allowed` closes NDI when the router gives another one.
+- Proof in the journal after a start: `loaded NDI library from /usr/lib/nstack/libndi.so.6`, `nstack <version>` and
+  `NSTACK_KEEP_OFF: nothing goes over …`.
+- `NDI_RUNTIME_DIR_V6` names the folder, and no other place is searched: finding the sources (`ndi_sdk.rs`) and
+  receiving (gst-plugin-ndi) then always run on the same library.
+- The closed SDK (`/usr/lib/ndi`) is only on dev2, for the test sender, because the senders in the halls run on it.
+- `avahi-daemon` must run: the closed SDK's sender announces itself through it.
 
 ## Per-Consumer Pipeline Architecture
 

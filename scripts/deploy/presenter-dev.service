@@ -27,6 +27,9 @@ TimeoutStartSec=120
 Environment=PRESENTER_PORT=8080
 # #925: the SNV site's Dante VLAN subnet (dstack two-networks.md §4) — never used for NDI.
 Environment=DANTE_SUBNET=10.77.7.0/24
+Environment=NSTACK_KEEP_OFF=10.77.7.0/24
+# Our own NDI library; the deploy puts it there in the version nstack_pin.json names (#1142).
+Environment=NDI_RUNTIME_DIR_V6=/usr/lib/nstack
 Environment=PRESENTER_DB_URL=sqlite:///opt/presenter-dev/presenter.db
 # #404: stage URL the launcher opens on every Android stage display (see
 # presenter.service). Dev points at its own /stage on port 8080.

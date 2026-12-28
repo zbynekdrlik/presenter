@@ -250,12 +250,12 @@ jobs:
           echo "ADB version: $(adb --version | head -1)"
           REMOTE_SCRIPT
 
-      - name: Ensure NDI SDK and avahi-daemon are installed
+      # NDI sources announce themselves over mDNS.
+      - name: Ensure avahi-daemon is installed
         if: ${{ inputs.hardware }}
         run: |
           ssh deploy-target << 'REMOTE_SCRIPT'
           set -e
-          # Install avahi-daemon for mDNS (NDI source discovery)
           if ! systemctl is-active --quiet avahi-daemon 2>/dev/null; then
             echo "Installing avahi-daemon..."
             sudo apt-get update -qq
@@ -263,24 +263,12 @@ jobs:
             sudo systemctl enable avahi-daemon
             sudo systemctl start avahi-daemon
           fi
-          # Install NDI SDK if not present
-          if [ ! -f /usr/lib/ndi/libndi.so.6 ]; then
-            echo "Installing NDI SDK v6..."
-            NDI_URL="https://downloads.ndi.tv/SDK/NDI_SDK_Linux/Install_NDI_SDK_v6_Linux.tar.gz"
-            curl -sL "$NDI_URL" -o /tmp/ndi_sdk.tar.gz
-            cd /tmp && tar xzf ndi_sdk.tar.gz
-            echo "y" | PAGER=cat sh /tmp/Install_NDI_SDK_v6_Linux.sh
-            sudo mkdir -p /usr/lib/ndi
-            sudo cp "/tmp/NDI SDK for Linux/lib/x86_64-linux-gnu/libndi.so.6.3.1" /usr/lib/ndi/
-            sudo ln -sf libndi.so.6.3.1 /usr/lib/ndi/libndi.so.6
-            sudo ln -sf libndi.so.6 /usr/lib/ndi/libndi.so
-            rm -rf /tmp/ndi_sdk.tar.gz /tmp/Install_NDI_SDK_v6_Linux.sh "/tmp/NDI SDK for Linux"
-            echo "NDI SDK installed"
-          else
-            echo "NDI SDK already present"
-          fi
-          ls -la /usr/lib/ndi/libndi.so.6
           REMOTE_SCRIPT
+
+      # The running service keeps the file it has open; the swap below starts the new one.
+      - name: Install our NDI library (nstack)
+        if: ${{ inputs.hardware }}
+        run: bash scripts/deploy/nstack.sh install deploy-target
 
       - name: Ensure GStreamer + VA-API are installed
         if: ${{ inputs.hardware }}
@@ -464,11 +452,13 @@ jobs:
           # or permission change would otherwise keep being judged by the old cache.
           # #850 O1: drop two leftover drop-ins — ableset-debug.conf (closed #600) overrides
           # the unit's RUST_LOG with tower_http=info, which hides the request log; noresolume.conf
-          # sets an env var no code reads. rm -f keeps this idempotent.
+          # sets an env var no code reads. ndi-library.conf (#1142) was put there by hand; the unit and
+          # nstack.sh do its work now, and the address it allowed closes NDI after a change by DHCP.
+          # rm -f keeps this idempotent.
           ssh deploy-target "sudo cp /tmp/${{ env.SERVICE_NAME }}.service /etc/systemd/system/ && \
             sudo rm -f ${{ env.DEPLOY_DIR }}/gstreamer-registry.bin && \
             sudo mkdir -p /etc/systemd/system/${{ env.SERVICE_NAME }}.service.d && \
-            sudo rm -f /etc/systemd/system/${{ env.SERVICE_NAME }}.service.d/ableset-debug.conf /etc/systemd/system/${{ env.SERVICE_NAME }}.service.d/noresolume.conf && \
+            sudo rm -f /etc/systemd/system/${{ env.SERVICE_NAME }}.service.d/ableset-debug.conf /etc/systemd/system/${{ env.SERVICE_NAME }}.service.d/noresolume.conf /etc/systemd/system/${{ env.SERVICE_NAME }}.service.d/ndi-library.conf && \
             sudo systemctl daemon-reload"
           # #915: verified Access logins + the remembered device. Both values reach a root-written
           # drop-in, so only a host name and hex tags pass (#1114: the study has an Access app of its own).
@@ -509,8 +499,9 @@ jobs:
           done
           # #925: the hardware site's Dante VLAN subnet (dstack two-networks.md §4) — never
           # used for NDI. Both hardware sites (SNV, PP #1004) have their Dante leg on VLAN 70,
-          # 10.77.7.0/24, interface enp2s0.70.
-          printf '[Service]\nEnvironment=DANTE_SUBNET=10.77.7.0/24\n' |
+          # 10.77.7.0/24, interface enp2s0.70. The second name is for our NDI library, which
+          # leaves every interface in that network alone (nstack#57).
+          printf '[Service]\nEnvironment=DANTE_SUBNET=10.77.7.0/24\nEnvironment=NSTACK_KEEP_OFF=10.77.7.0/24\n' |
             ssh deploy-target "sudo tee /etc/systemd/system/${{ env.SERVICE_NAME }}.service.d/dante-subnet.conf >/dev/null && sudo systemctl daemon-reload"
           # #852: the Dante VLAN interface the in-process Dante device (dlink) uses for a
           # Dante listening mic. No device starts while no Dante mic is configured.
@@ -865,6 +856,21 @@ jobs:
             exit 1
           fi
           echo "Data check passed: libraries endpoint returned data"
+          REMOTE_SCRIPT
+
+      # Without the library no camera reaches a TV, and nothing else of the deploy would notice.
+      - name: Check that the NDI library started
+        if: ${{ inputs.hardware }}
+        run: |
+          ssh deploy-target << 'REMOTE_SCRIPT'
+          set -e
+          STATUS=$(curl -sf http://localhost:${{ env.HTTP_PORT }}/ndi/status)
+          if [ "$STATUS" != '{"available":true}' ]; then
+            echo "::error::the NDI library did not start: $STATUS"
+            sudo journalctl -u ${{ env.SERVICE_NAME }} --since "-10min" --no-pager | grep -iE "NDI library|nstack" | tail -20
+            exit 1
+          fi
+          echo "NDI library: started"
           REMOTE_SCRIPT
 
       - name: Post-deploy smoke test

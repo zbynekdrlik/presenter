@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use libloading::{Library, Symbol};
 use std::ffi::{c_char, CStr};
 use std::path::PathBuf;
-use tracing::{debug, info, warn};
+use tracing::{debug, info};
 
 // ---------------------------------------------------------------------------
 // FFI types
@@ -56,69 +56,34 @@ pub struct NdiLib {
 unsafe impl Send for NdiLib {}
 unsafe impl Sync for NdiLib {}
 
+/// Where the library is looked for: in the named folder and nowhere else, or by its name alone when no
+/// folder is named. It is the order of gst-plugin-ndi (`ndisys.rs`), so finding the sources and
+/// receiving a picture never run on two different libraries, and a missing file of ours does not
+/// bring back the closed one, which would also use the Dante network.
+fn library_paths(folder: Option<PathBuf>) -> [PathBuf; 2] {
+    let folder = folder.unwrap_or_default();
+    ["libndi.so.6", "libndi.so.5"].map(|name| folder.join(name))
+}
+
 impl NdiLib {
-    /// Attempt to locate and load the NDI runtime library.
+    /// Loads the library the video plugin (gst-plugin-ndi) loads too.
     pub fn load() -> Result<Self> {
-        let lib = Self::find_library()?;
-        Self::init_from_library(lib)
+        let folder = std::env::var_os("NDI_RUNTIME_DIR_V6");
+        Self::load_first(&library_paths(folder.map(PathBuf::from)))
     }
 
-    // ------------------------------------------------------------------
-    // Library search
-    // ------------------------------------------------------------------
-
-    fn candidate_dirs() -> Vec<PathBuf> {
-        let mut dirs = Vec::new();
-
-        // Environment-variable hints (NewTek convention)
-        for var in &["NDI_RUNTIME_DIR_V6", "NDI_RUNTIME_DIR_V5"] {
-            if let Ok(val) = std::env::var(var) {
-                dirs.push(PathBuf::from(val));
-            }
-        }
-
-        // Well-known system paths
-        dirs.push(PathBuf::from("/usr/lib/ndi"));
-        dirs.push(PathBuf::from("/usr/local/lib/ndi"));
-        dirs.push(PathBuf::from("/opt/ndi/lib"));
-        dirs.push(PathBuf::from("/usr/lib"));
-        dirs.push(PathBuf::from("/usr/local/lib"));
-
-        dirs
-    }
-
-    fn find_library() -> Result<Library> {
-        let so_names = ["libndi.so.6", "libndi.so.5", "libndi.so"];
-
-        for dir in Self::candidate_dirs() {
-            for name in &so_names {
-                let path = dir.join(name);
-                if path.exists() {
-                    debug!("trying NDI library at {}", path.display());
-                    match unsafe { Library::new(&path) } {
-                        Ok(lib) => {
-                            info!("loaded NDI library from {}", path.display());
-                            return Ok(lib);
-                        }
-                        Err(e) => {
-                            warn!("failed to load {}: {e}", path.display());
-                        }
-                    }
+    fn load_first(paths: &[PathBuf]) -> Result<Self> {
+        let mut why = Vec::new();
+        for path in paths {
+            match unsafe { Library::new(path) } {
+                Ok(lib) => {
+                    info!("loaded NDI library from {}", path.display());
+                    return Self::init_from_library(lib);
                 }
+                Err(e) => why.push(e.to_string()),
             }
         }
-
-        // Last resort — let the dynamic linker search LD_LIBRARY_PATH, etc.
-        for name in &so_names {
-            if let Ok(lib) = unsafe { Library::new(*name) } {
-                info!("loaded NDI library via linker search: {name}");
-                return Ok(lib);
-            }
-        }
-
-        anyhow::bail!(
-            "NDI runtime library not found. Install the NDI SDK or set NDI_RUNTIME_DIR_V6."
-        )
+        anyhow::bail!("{}", why.join("; "))
     }
 
     // ------------------------------------------------------------------
@@ -206,16 +171,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sdk_load_returns_graceful_error_without_library() {
-        // NDI SDK may not be installed on CI. Verify load() returns
-        // a graceful error (not a panic) when the shared library is absent.
-        let result = NdiLib::load();
-        if let Err(ref e) = result {
-            // On CI without NDI SDK: must produce a meaningful error message
-            let msg = format!("{e:?}");
-            assert!(!msg.is_empty(), "Error should have a non-empty description");
-        }
-        // If Ok: SDK loaded — test passes implicitly (didn't panic,
-        // and we can't meaningfully inspect opaque function pointers).
+    fn a_named_folder_is_the_only_place_the_library_comes_from() {
+        assert_eq!(
+            library_paths(Some("/usr/lib/nstack".into())),
+            ["/usr/lib/nstack/libndi.so.6", "/usr/lib/nstack/libndi.so.5"].map(PathBuf::from)
+        );
+        assert_eq!(
+            library_paths(None),
+            ["libndi.so.6", "libndi.so.5"].map(PathBuf::from)
+        );
+    }
+
+    #[test]
+    fn a_library_that_does_not_load_says_which_file_and_why() {
+        let folder = std::env::temp_dir().join(format!("presenter-ndi-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("libndi.so.6"), [b'x'; 4096]).unwrap();
+
+        let loaded = NdiLib::load_first(&library_paths(Some(folder.clone())));
+
+        std::fs::remove_dir_all(&folder).unwrap();
+        let why = loaded.err().expect("no library was there").to_string();
+        assert!(why.contains("libndi.so.6: invalid ELF header"), "{why}");
+        assert!(
+            why.contains("libndi.so.5: cannot open shared object file"),
+            "{why}"
+        );
     }
 }
