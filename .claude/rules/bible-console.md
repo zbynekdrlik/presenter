@@ -52,7 +52,7 @@ paths:
   the PREVIEW; the wall changes on ZOBRAZIŤ. Refused while a show is on its way (as ◀ / ▶). Each
   `<option>` carries `prop:selected` (the #827 async-list rule), a "—" placeholder while there is
   no passage (chapter / verses disabled then). Field look = controls.css (`.console-pick` is in
-  its `:where` list); 16 px under a coarse pointer from phone_shell.css; desktop `order: 1` (with
+  its `:where` list); 16 px under a coarse pointer from operator_frame.css; desktop `order: 1` (with
   the field, before the translation rows). `bible-console-selectors.spec.ts` (phone 360 / 390,
   desktop 1280; plus a legacy `/bible/trigger` filling an idle console). GUI usage when built
   (SNV, 30 days): the console is used almost only on the desktop (`console-field` 27 desktop / 1
