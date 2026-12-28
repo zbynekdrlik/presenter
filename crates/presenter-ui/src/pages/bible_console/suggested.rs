@@ -20,12 +20,12 @@ use presenter_core::listen::detect::suggestions::SuggestionDto;
 
 use super::{Console, Picked, Preview};
 use crate::api::call::call;
+use crate::state::app_context::AppContext;
 use crate::state::bible_console_step::rebase;
 use crate::state::bible_console_suggested::{suggestion_key, suggestion_target, NUMBERING_NOTE};
 use crate::state::bible_console_tips::{
     ago_label, demand_line, heard_text, operator_id, source_chip, split_recent,
 };
-use crate::state::AppContext;
 use gloo_timers::callback::Interval;
 
 /// How often the cards' "pred N min" and the 30-min fold are re-read.

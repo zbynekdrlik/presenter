@@ -21,8 +21,9 @@ use super::ndi_frame_stats::{
     DroppedFramesSetter, FramesLiveReader, FramesLiveSetter, HealthSetter, StageSignalSetters,
     VideoLatencySetter,
 };
-use super::ndi_watchdog::{now_ms, profile_mode_is_compat, ReloadEscalation, Watchdog};
+use super::ndi_watchdog::{profile_mode_is_compat, ReloadEscalation, Watchdog};
 use crate::state::stage::{StageContext, StageHealthReading};
+use crate::utils::window::now_ms;
 
 /// Holds an active WHEP session: the peer connection AND the WHEP resource URL
 /// returned in the `Location` header on POST. The resource URL is used to

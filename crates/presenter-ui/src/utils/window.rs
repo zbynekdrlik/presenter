@@ -24,6 +24,15 @@ pub fn focus_is_free() -> bool {
         .is_none_or(|el| el.tag_name() == "BODY")
 }
 
+/// Monotonic now in milliseconds: `performance.now()`, with a `Date.now()`
+/// fallback when the Performance API is unavailable.
+pub fn now_ms() -> f64 {
+    web_sys::window()
+        .and_then(|w| w.performance())
+        .map(|p| p.now())
+        .unwrap_or_else(js_sys::Date::now)
+}
+
 /// Say `value` under a global name: the page tells about itself to who looks
 /// from outside, the browser tests above all.
 pub fn set_global(name: &str, value: &str) {
@@ -36,25 +45,6 @@ pub fn current_pathname() -> String {
         .location()
         .pathname()
         .unwrap_or_else(|_| "/".to_string())
-}
-
-/// The study at the root of its own address (#1114): the server marks that
-/// shell, because the guests' page stands at `/` too.
-pub fn is_study_site() -> bool {
-    current_pathname() == "/"
-        && document_body()
-            .and_then(|body| body.get_attribute("data-app"))
-            .as_deref()
-            == Some("study")
-}
-
-/// The page this document is, whatever address it stands at.
-pub fn page_path() -> String {
-    if is_study_site() {
-        crate::state::study::PATH.to_string()
-    } else {
-        current_pathname()
-    }
 }
 
 /// Read a query-string parameter's raw string value from the current URL.

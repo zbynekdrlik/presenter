@@ -1,7 +1,3 @@
-:root {
-  color-scheme: dark;
-}
-
 /* Standalone /ui/settings owns the <body> and fills the viewport. The embedded
    operator panel does NOT own the body, so the visual chrome + scroll context
    live on `.settings-layout` (below), which works in both contexts (#462). */

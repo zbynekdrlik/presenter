@@ -33,7 +33,7 @@ before the push (one CI cycle is ~25 min).
   earlier embeds the old (or empty) dist and every spec runs the old UI (#952).
   Check before the run: `grep -a -c '<a data-role your change adds>'
   target/release/presenter-server` must be ≥ 1; if 0, `touch
-  crates/presenter-ui/dist/index.html` (the build script's rerun trigger) and
+  crates/presenter-ui/dist/operator.html` (the build script's rerun trigger) and
   build again. `presenter-dev` can come back up during a long session (another
   lane restarts it): check `ss -ltnp | grep 8091` before each run.
 - **A quick functional UI build (#1080):** a `wasm-opt` shim on `PATH` that only copies its input to

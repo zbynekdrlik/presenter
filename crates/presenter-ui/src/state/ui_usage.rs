@@ -156,7 +156,7 @@ fn count(control: Control) {
     });
 }
 
-fn used_control(kind: Use, ev: &web_sys::Event) -> Option<Control> {
+fn used_control(kind: Use, ev: &web_sys::Event, page: PageName) -> Option<Control> {
     let target = ev.target()?.dyn_into::<web_sys::Element>().ok()?;
     if kind == Use::Submit {
         end_typing();
@@ -176,10 +176,9 @@ fn used_control(kind: Use, ev: &web_sys::Event) -> Option<Control> {
         .ok()??
         .get_attribute("data-role")?;
     let document = target.owner_document()?;
-    let page = crate::utils::window::page_path();
     let shell = document.body()?.get_attribute("data-shell");
     (role.len() <= MAX_NAME).then_some(Control {
-        page,
+        page: page(),
         shell: shell_of(shell.as_deref()),
         role,
         kind,
@@ -206,9 +205,12 @@ fn shell_of(shell: Option<&str>) -> Shell {
     }
 }
 
-/// Once, at the app's start. Before the page's own handlers (capture), so a
+/// What the log calls the page that is open now.
+pub type PageName = fn() -> String;
+
+/// Once, at the program's start. Before the page's own handlers (capture), so a
 /// control that removes itself is still counted. Not in an automated browser.
-pub fn install() {
+pub fn install(page: PageName) {
     let Some(window) = web_sys::window() else {
         return;
     };
@@ -220,7 +222,7 @@ pub fn install() {
     };
     for kind in Use::ALL {
         let on_use = Closure::<dyn FnMut(web_sys::Event)>::new(move |ev: web_sys::Event| {
-            if let Some(control) = used_control(kind, &ev) {
+            if let Some(control) = used_control(kind, &ev, page) {
                 count(control);
             }
         });

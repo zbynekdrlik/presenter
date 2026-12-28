@@ -28,7 +28,7 @@ use super::audio::{
 use super::long_press::LongPress;
 use super::scroll::ScrollPlan;
 use super::{nav, study_error, Study};
-use crate::api::study::load_chapter;
+use crate::api::chapter::load_chapter;
 use crate::state::bible_translations::REMOTE;
 use crate::state::reading_plan::{readable_items, PlayItem};
 use crate::state::study::{chapter_key, StudyRoute, StudySheet};

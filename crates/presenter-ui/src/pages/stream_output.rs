@@ -103,7 +103,7 @@ fn sort_layers_base_first(layers: RwSignal<Vec<SceneLayer>>) {
 
 #[component]
 pub fn StreamOutputPage(slug: String) -> impl IntoView {
-    // OBS alpha: the output must be transparent. `tablet.css` ships a bare global
+    // OBS alpha: the output must be transparent. `base.css` has a bare global
     // `html { background:#1e293b }`, so overriding only `body` is not enough —
     // mark BOTH the body (class) and the html element (data attr) so
     // `stream_output.css` can force each transparent.

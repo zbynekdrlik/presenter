@@ -240,6 +240,9 @@ const PAGES: ({ name: string } & Picture)[] = [
   { name: "study-search", url: "/ui/study?view=search&t=eng-kjv&q=faith", ready: WASM_READY },
   { name: "study-sermons", url: "/ui/study?view=sermons", ready: WASM_READY },
   { name: "interpreter", url: "/ui/sepkar", ready: WASM_READY },
+  { name: "interpreter-tips", url: "/ui/interpreter", ready: WASM_READY },
+  { name: "settings-alone", url: "/ui/settings", ready: WASM_READY },
+  { name: "guest-qr", url: "/ui/guest-qr", ready: WASM_READY },
 ];
 
 for (const { name, ...page } of PAGES) {

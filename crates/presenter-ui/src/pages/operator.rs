@@ -27,11 +27,12 @@ use crate::components::version_label::VersionLabel;
 use crate::pages::ai::AiPage;
 use crate::pages::bible::BiblePage;
 use crate::pages::settings::SettingsPage;
+use crate::state::app_context::AppContext;
 use crate::state::arrow_step::{arrow_target, StageSlide};
 use crate::state::global_keys::{global_key, GlobalKey, KeyScope};
 use crate::state::operator::OperatorState;
 use crate::state::show_slide::show_slide;
-use crate::state::{song_load, AppContext};
+use crate::state::song_load;
 
 /// True from the first time `view` is `name`, for the rest of the page's life.
 fn opened_once(view: RwSignal<String>, name: &'static str) -> Memo<bool> {

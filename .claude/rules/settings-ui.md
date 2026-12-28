@@ -60,8 +60,8 @@ before calling one dead.
 - `operator-labels-h4.spec.ts` pins all of it (operator panel + standalone page).
 
 List rows, status badges and the inline editor live in `settings_lists.css` (split
-so neither file passes 800 lines). Both files must stay listed in
-`crates/presenter-ui/index.html`, settings_lists.css right after settings.css. A new
+so neither file passes 800 lines). A program with a list lists both in
+`crates/presenter-ui/programs.json`, settings_lists.css right after settings.css. A new
 status state needs its `.settings__status--<state>` colour there.
 
 ## Row text contrast — at least 4.5:1, measured on the row background

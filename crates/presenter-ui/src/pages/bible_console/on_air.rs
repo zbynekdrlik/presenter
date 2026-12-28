@@ -8,8 +8,8 @@ use leptos::prelude::*;
 use presenter_api::bible::wall::{ClearWall, TapAsk};
 
 use crate::api::call::call;
+use crate::state::app_context::AppContext;
 use crate::state::bible_console::on_air_parts;
-use crate::state::AppContext;
 
 #[component]
 pub(super) fn OnAirStrip() -> impl IntoView {

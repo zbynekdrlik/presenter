@@ -32,7 +32,7 @@ use wasm_bindgen_futures::{spawn_local, JsFuture};
 use super::ndi_frame_stats::{
     schedule_video_frame_callback, video_supports_rvfc, SharedRvfcClosure, StageSignalSetters,
 };
-use super::ndi_watchdog::now_ms;
+use crate::utils::window::now_ms;
 
 /// How often to attempt a fresh NTP-style round trip (ms). Evaluated on the
 /// rVFC tick, so actual cadence drifts a little with the presented fps —

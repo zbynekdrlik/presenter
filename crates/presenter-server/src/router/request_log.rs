@@ -361,7 +361,7 @@ mod tests {
             "/ndi/time",
             "/ndi/client-stats",
             "/ndi/sessions/6f1a9c52-0d4e/client-stats",
-            "/ui-pkg/presenter_ui.js",
+            "/ui-pkg/tablet-0a1b.js",
             "/ui-pkg/snippets/nested/app_bg.wasm",
         ] {
             assert!(is_quiet_path(path), "{path} must be quiet");
@@ -482,7 +482,7 @@ mod tests {
         );
         assert!(is_quiet_request(&Method::POST, "/ndi/client-stats"));
         assert!(is_quiet_request(&Method::GET, "/healthz"));
-        assert!(is_quiet_request(&Method::GET, "/ui-pkg/presenter_ui.js"));
+        assert!(is_quiet_request(&Method::GET, "/ui-pkg/tablet-0a1b.js"));
     }
 
     #[test]

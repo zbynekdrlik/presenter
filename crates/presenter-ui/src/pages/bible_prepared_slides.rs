@@ -21,11 +21,11 @@ use crate::pages::bible_prepared_list::show_slides_on_phone;
 use crate::pages::bible_slides::{
     card_editor, tell_shown, text_of, trigger_zone_content, CardFields,
 };
+use crate::state::app_context::AppContext;
 use crate::state::bible::BibleState;
 use crate::state::bible_grid::slide_caption;
 use crate::state::newest::Newest;
 use crate::state::sermon_list::sermon_badge;
-use crate::state::AppContext;
 
 /// The open presentation's slides and every change of them.
 #[derive(Clone, Copy)]

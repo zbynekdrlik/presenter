@@ -6,7 +6,7 @@ use leptos::prelude::*;
 use presenter_api::stage::{ShowSlide, SlideOnStage};
 use presenter_core::{PresentationId, SlideId};
 
-use super::AppContext;
+use super::app_context::AppContext;
 use crate::api::call::call;
 
 /// The song goes on from the entry of the playlist it was opened from, also

@@ -8,11 +8,11 @@ use leptos::prelude::*;
 
 use super::sheet::Sheet;
 use super::{add_to_sermon, audio, compare, crossrefs, nav, reader, Chapter, Study};
-use crate::components::timer_panel::copy_to_clipboard;
 use crate::state::study::{copy_text, verse_reference};
 use crate::state::study_range::{
     counted_label, range_len, range_limit, step_range_end, verse_count_text,
 };
+use crate::utils::clipboard::copy_to_clipboard;
 use presenter_api::bible::sermons::SermonPassage;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

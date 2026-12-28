@@ -15,7 +15,7 @@ use super::reader::chapter_settled_untracked;
 use super::scroll::{self, ScrollPlan};
 use super::swipe::SwipeTracker;
 use super::{nav, study_error, ChapterPlace, Study};
-use crate::api::study::load_chapter;
+use crate::api::chapter::load_chapter;
 use crate::state::study::{chapter_key, step_chapter, visible_favourites, StudyRoute, StudyView};
 use crate::state::study_compare::{
     fitted, listed_translations, switch_column, verse_numbers, CompareLayout, MISSING_VERSE,

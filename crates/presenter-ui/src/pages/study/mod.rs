@@ -54,6 +54,7 @@ mod sheet;
 mod sheet_left;
 mod sheet_story;
 mod strongs_view;
+mod subject;
 mod swipe;
 mod talk_summary;
 mod thing_sheet;
@@ -75,7 +76,7 @@ use presenter_core::bible::resolver::Versification;
 use presenter_core::{BiblePassage, BiblePresentationId, BibleTranslation};
 
 use crate::api::call::call;
-use crate::api::study::{load_chapter, ChapterCache};
+use crate::api::chapter::load_chapter;
 use crate::state::bible_console::versification;
 use crate::state::saves::Saves;
 use crate::state::sermon_edit::TextChange;
@@ -86,6 +87,7 @@ use crate::state::study::{
     StudyView, TextSize, KEY_ACTIVE_SERMON, KEY_FAVOURITES, KEY_HISTORY, KEY_TEXT_SIZE, START_BOOK,
     START_CHAPTER,
 };
+use crate::state::study_chapters::ChapterCache;
 use crate::state::study_history::StudyHistory;
 use crate::state::study_word::KEY_NUMBERS;
 
@@ -617,7 +619,8 @@ pub fn StudyPage() -> impl IntoView {
     let narrow = RwSignal::new(false);
     crate::state::phone_shell::watch_media("(max-width: 419px)", move |on| narrow.set(on));
     crate::state::keyboard_inset::install_keyboard_inset();
-    let own_address = crate::utils::window::is_study_site();
+    // At `/` stands the study's own address (#1114); presenter has it at `study::PATH`.
+    let own_address = crate::utils::window::current_pathname() == "/";
     if own_address {
         crate::state::study::stand_at_root();
     }

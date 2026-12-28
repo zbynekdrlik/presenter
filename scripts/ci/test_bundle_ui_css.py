@@ -53,17 +53,17 @@ class BundleTests(unittest.TestCase):
 
 
 class MainTests(unittest.TestCase):
-    def test_writes_the_bundle_removes_the_sources_and_rewrites_the_index(self):
+    def test_writes_the_bundle_removes_the_sources_and_rewrites_the_page(self):
         with tempfile.TemporaryDirectory() as tmp:
             dist = pathlib.Path(tmp)
-            (dist / "index.html").write_text(HTML, encoding="utf-8")
+            (dist / "tablet.html").write_text(HTML, encoding="utf-8")
             (dist / "b-111.css").write_text(".b{}", encoding="utf-8")
             (dist / "a-222.css").write_text(".á{}", encoding="utf-8")
-            self.assertEqual(main([str(dist)]), 0)
+            self.assertEqual(main([str(dist / "tablet.html")]), 0)
             css = sorted(dist.glob("*.css"))
             self.assertEqual(len(css), 1)
             self.assertEqual(css[0].read_text(encoding="utf-8"), ".b{}\n.á{}")
-            self.assertIn(css[0].name, (dist / "index.html").read_text(encoding="utf-8"))
+            self.assertIn(css[0].name, (dist / "tablet.html").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
