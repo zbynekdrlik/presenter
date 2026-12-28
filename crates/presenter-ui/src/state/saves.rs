@@ -19,7 +19,9 @@
 //! - **A failed save** keeps the text. It goes again after 2, 5 and 15 s, and
 //!   when the network, the page or the server is back, or somebody writes. A
 //!   timer belongs to one pause and does nothing once something else happened.
-//!   When no field holds the text any more, the save gives up.
+//!   A page with no line to the server hears nothing of its return, so there
+//!   the tries go on ([`Saves::trying_every`]). When no field holds the text
+//!   any more, the save gives up.
 //! - **A failed save may have been taken all the same** (a lost answer), so what
 //!   the server has is not known after it, and the newest text goes again even
 //!   when it was typed back to what the server had before.
@@ -67,8 +69,8 @@ impl SaveOutcome {
     }
 }
 
-/// The pause before the next try after so many failures in a row; then the
-/// text waits for a sign. A phone that unlocks is "shown" before its Wi-Fi is
+/// The pause before the next try after so many failures in a row; after them
+/// the text waits for a sign. A phone that unlocks is "shown" before its Wi-Fi is
 /// back, so one try is not enough.
 pub fn retry_delay_ms(failures: u32) -> Option<u32> {
     match failures {
@@ -176,6 +178,9 @@ pub struct Saves<K, V> {
     slots: HashMap<K, Slot<V>>,
     /// Another write of these things is on its way; their texts wait for it.
     held: HashSet<K>,
+    /// After the first tries the text is tried again every so many
+    /// milliseconds. `None` = it waits for a sign.
+    then_every_ms: Option<u32>,
     /// The last number given to a save, a pause or a slot.
     last: u64,
 }
@@ -185,12 +190,21 @@ impl<K, V> Default for Saves<K, V> {
         Self {
             slots: HashMap::new(),
             held: HashSet::new(),
+            then_every_ms: None,
             last: 0,
         }
     }
 }
 
 impl<K: Copy + Eq + Hash, V: Clone + PartialEq> Saves<K, V> {
+    /// Nothing will tell this page that the server is back.
+    pub fn trying_every(pause_ms: u32) -> Self {
+        Self {
+            then_every_ms: Some(pause_ms),
+            ..Self::default()
+        }
+    }
+
     fn next(&mut self) -> u64 {
         self.last += 1;
         self.last
@@ -464,9 +478,10 @@ impl<K: Copy + Eq + Hash, V: Clone + PartialEq> Saves<K, V> {
 
     fn wait_for_a_retry(&mut self, key: K) -> Step<V> {
         let pause = self.next();
+        let then_every_ms = self.then_every_ms;
         let delay = self.slots.get_mut(&key).and_then(|slot| {
             slot.pause = Some(pause);
-            retry_delay_ms(slot.failures)
+            retry_delay_ms(slot.failures).or(then_every_ms)
         });
         Step {
             wake_in: delay.map(|delay| (pause, delay)),

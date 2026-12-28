@@ -148,6 +148,20 @@ fn a_failed_save_is_tried_again_three_times_by_itself() {
 }
 
 #[test]
+fn a_page_with_no_line_to_the_server_keeps_trying() {
+    let mut saves = Texts::trying_every(30_000);
+    let mut save = sent(&mut saves, "new");
+    let mut pauses = Vec::new();
+    for _ in 0..5 {
+        let step = answer(&mut saves, save, SaveOutcome::Failed);
+        let (pause, wait_ms) = step.wake_in.unwrap();
+        pauses.push(wait_ms);
+        save = token(&saves.woken(SLIDE, pause), "new");
+    }
+    assert_eq!(pauses, [2_000, 5_000, 15_000, 30_000, 30_000]);
+}
+
+#[test]
 fn a_timer_of_an_older_failure_does_nothing() {
     let mut saves = Texts::default();
     let save = sent(&mut saves, "new");

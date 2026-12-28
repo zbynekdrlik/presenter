@@ -45,8 +45,13 @@ pub trait Kept: Copy + 'static {
         self,
         key: Self::Key,
         sent: Sending<Self::Text>,
-        answer: Self::Answer,
-    ) -> Option<Step<Self::Text>>;
+        _answer: Self::Answer,
+    ) -> Option<Step<Self::Text>> {
+        let finish = |saves: &mut Saves<Self::Key, Self::Text>| {
+            saves.finish(key, sent.token, SaveOutcome::Saved, true)
+        };
+        self.saves().try_update_value(finish).flatten()
+    }
 
     /// Something about the saves of `key` changed; `step` is what comes next.
     /// `error` is why the save that was just answered was not taken.

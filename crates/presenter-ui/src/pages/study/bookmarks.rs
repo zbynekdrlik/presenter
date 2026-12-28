@@ -84,7 +84,7 @@ pub(super) fn load(s: Study, folder: Option<i64>) {
             }
             s.bookmarks.set(match answer {
                 Ok(mut rows) => {
-                    with_unsent(s, &mut rows);
+                    with_unsent(s, folder, &mut rows);
                     BookmarkList::Ready(rows)
                 }
                 Err(err) => BookmarkList::Failed(study_error(&err)),

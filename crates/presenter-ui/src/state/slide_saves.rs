@@ -19,7 +19,7 @@ use presenter_core::{
 
 use super::operator::{OperatorState, SaveStatus};
 use super::saves::run::{self, Kept, SavesOf};
-use super::saves::{End, SaveOutcome, Saves, Sending, Step};
+use super::saves::{End, Saves, Step};
 use super::AppContext;
 use crate::api::call::send;
 use crate::api::ApiError;
@@ -75,14 +75,6 @@ impl Kept for SlideSaves {
         // (#515).
         self.op.slide_edit_seq.update(|seq| *seq += 1);
         send(EditSlide, (at.song, at.slide), texts)
-    }
-
-    fn taken(self, at: SlideAt, sent: Sending<SlideTexts>, _: Slide) -> Option<Step<SlideTexts>> {
-        let saves = self.saves();
-        let finish = |saves: &mut Saves<SlideAt, SlideTexts>| {
-            saves.finish(at, sent.token, SaveOutcome::Saved, true)
-        };
-        saves.try_update_value(finish).flatten()
     }
 
     fn changed(self, at: SlideAt, step: &Step<SlideTexts>, _: Option<&ApiError>) {
