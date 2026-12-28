@@ -10,7 +10,7 @@ use presenter_ndi::pipeline::client_stats::ClientStatsSample;
 use presenter_ndi::pipeline::health::PipelineDropHealth;
 use presenter_ndi::pipeline::PipelineState;
 use presenter_ndi::{NdiManager, PipelineSnapshot, PipelineStartError};
-use tracing::{info, warn};
+use tracing::warn;
 
 #[cfg(any(test, feature = "test-helpers"))]
 pub(crate) mod stand_in;
@@ -35,16 +35,16 @@ macro_rules! ask {
 impl Receiver {
     /// `None` = there is no NDI library here.
     pub(crate) fn of_this_computer() -> Option<Self> {
-        let library = NdiManager::try_new();
-        if library.is_some() {
-            info!("NDI SDK detected and initialized");
-        } else {
-            warn!(
-                target: "presenter::cameras::probe",
-                "NDI SDK not found — NDI video sources will not be available"
-            );
+        match NdiManager::try_new() {
+            Ok(library) => Some(Self::Real(Arc::new(library))),
+            Err(error) => {
+                warn!(
+                    target: "presenter::cameras::probe",
+                    "no video sources here, the NDI library did not start: {error:#}"
+                );
+                None
+            }
         }
-        library.map(|library| Self::Real(Arc::new(library)))
     }
 
     /// Whether the picture can be encoded on the graphics card. Asked anew each
