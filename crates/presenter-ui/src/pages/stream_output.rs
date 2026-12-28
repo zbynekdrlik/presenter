@@ -150,10 +150,11 @@ pub fn StreamOutputPage(slug: String) -> impl IntoView {
     // #779: in preview mode the editor's "Prehrať" button drives the plate via
     // postMessage and a real broadcast must not fight it; an output shows what
     // is on air.
+    let sample = StoredValue::new(None::<RwSignal<Option<ActiveNameplate>>>);
     let nameplate = if preview {
         let plate = RwSignal::new(None::<ActiveNameplate>);
         install_nameplate_preview_listener(plate);
-        load_sample_nameplate(slug.clone(), plate);
+        sample.set_value(Some(plate));
         plate.into()
     } else {
         let slug = slug.clone();
@@ -187,11 +188,17 @@ pub fn StreamOutputPage(slug: String) -> impl IntoView {
         })
     };
     let connects = line.connects();
-    Effect::new(move |_| {
-        if connects.get() > 0 {
-            look.read();
-        }
-    });
+    {
+        let slug = slug.clone();
+        Effect::new(move |_| {
+            if connects.get() > 0 {
+                look.read();
+                if let Some(plate) = sample.get_value() {
+                    load_sample_nameplate(slug.clone(), plate);
+                }
+            }
+        });
+    }
 
     let line_state = line.state();
     let Look { def, on, fonts, .. } = look;

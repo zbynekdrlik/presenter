@@ -115,7 +115,7 @@ impl Wall {
 
     /// A page that has read everything so far.
     async fn page(&self) -> Line {
-        let mut page = self.state.open_line().await;
+        let mut page = self.state.open_line().await.opened().await;
         page.told_since();
         page
     }

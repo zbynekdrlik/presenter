@@ -154,7 +154,7 @@ fn next_snapshot(display: &mut Line) -> StageDisplaySnapshot {
 #[tokio::test]
 async fn the_texts_of_another_program_reach_its_layout_with_their_translation() {
     let state = in_layout("api-ambient").await;
-    let mut display = state.open_line().await;
+    let mut display = state.open_line().await.opened().await;
     display.told_since();
     let texts = Texts {
         current_text: "Hallelujah".to_string(),
@@ -187,7 +187,7 @@ async fn a_switch_between_the_layouts_of_other_programs_keeps_their_texts() {
         ..Texts::default()
     };
     asked(&state, ShowTexts, (), texts).await.unwrap();
-    let mut display = state.open_line().await;
+    let mut display = state.open_line().await.opened().await;
     display.told_since();
 
     let ambient = code("api-ambient");

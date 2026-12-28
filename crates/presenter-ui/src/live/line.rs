@@ -8,13 +8,13 @@
 //! when the device has a network again. The server tells every new line
 //! everything that is on now, so whoever listens has nothing to ask for.
 //!
-//! The attempts to connect are numbered and only the newest one goes on: it
-//! never comes to two open sockets.
+//! The attempts to connect are numbered and only the newest one goes on: the
+//! socket of an older one is closed before the next one is opened.
 
 use std::cell::{Cell, RefCell};
-use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
 
+use futures_channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
 use futures_util::future::{select, Either};
 use futures_util::stream::SplitSink;
 use futures_util::{pin_mut, SinkExt, StreamExt};
@@ -80,8 +80,6 @@ pub struct Settings {
 }
 
 type Listener = Box<dyn Fn(&Line, Heard)>;
-/// What waits to be said on one socket.
-type ToSay = Rc<RefCell<VecDeque<String>>>;
 
 #[derive(Clone)]
 pub struct Line(Rc<Inner>);
@@ -97,8 +95,8 @@ struct Inner {
     /// When the socket spoke last.
     heard_at: Cell<f64>,
     ended: Cell<bool>,
-    /// Of the open socket.
-    to_say: RefCell<Option<ToSay>>,
+    /// What is said on the open socket. Without it, the socket is closed.
+    to_say: RefCell<Option<UnboundedSender<String>>>,
 }
 
 impl Line {
@@ -139,13 +137,15 @@ impl Line {
     /// Say `text` on the open socket. Without one there is nobody to hear it.
     pub fn say(&self, text: String) {
         if let Some(to_say) = &*self.0.to_say.borrow() {
-            to_say.borrow_mut().push_back(text);
+            // Refused by a socket that has just ended.
+            let _ = to_say.unbounded_send(text);
         }
     }
 
     /// Close the line for good.
     pub fn end(&self) {
         self.0.ended.set(true);
+        self.0.to_say.replace(None);
         self.next_attempt();
     }
 
@@ -187,20 +187,22 @@ impl Line {
     /// Listen and speak until the socket ends or falls silent, or a newer
     /// attempt takes over.
     async fn hold(&self, socket: WebSocket, attempt: u32) {
-        let (mut write, mut read) = socket.split();
-        let to_say = ToSay::default();
-        self.0.to_say.replace(Some(Rc::clone(&to_say)));
+        let (write, mut read) = socket.split();
+        let (to_say, waits) = unbounded();
+        self.0.to_say.replace(Some(to_say));
+        // One for the whole life of the socket: a text it has begun to send is
+        // neither lost nor sent again when a message comes in between.
+        let said = say_all(write, waits);
+        pin_mut!(said);
         self.tell(Heard::Opened);
         let opened_at = js_sys::Date::now();
         let mut spoke = false;
         while self.is_current(attempt) {
             let frame = {
                 let next = read.next();
-                // Only here is anything written on the socket.
-                let said = say_all(&mut write, &to_say);
                 let look = TimeoutFuture::new(LOOK_MS);
-                pin_mut!(next, said, look);
-                match select(next, select(said, look)).await {
+                pin_mut!(next, look);
+                match select(next, select(said.as_mut(), look)).await {
                     Either::Left((frame, _)) => frame,
                     Either::Right((Either::Left(_), _)) => None,
                     Either::Right((Either::Right(_), _)) => {
@@ -286,18 +288,13 @@ impl Line {
     }
 }
 
-/// Say what waits, then wait with no end; it ends when nothing can be said.
-/// Whoever stops it in the middle loses nothing: a text leaves the queue once
-/// it is on the socket.
-async fn say_all(write: &mut SplitSink<WebSocket, Message>, to_say: &ToSay) {
-    loop {
-        let Some(text) = to_say.borrow().front().cloned() else {
-            return std::future::pending().await;
-        };
+/// Say everything, one after the other. It ends when nothing can be said any
+/// more: the socket is gone, or the line has no use for it.
+async fn say_all(mut write: SplitSink<WebSocket, Message>, mut waits: UnboundedReceiver<String>) {
+    while let Some(text) = waits.next().await {
         if write.send(Message::Text(text)).await.is_err() {
             return;
         }
-        to_say.borrow_mut().pop_front();
     }
 }
 

@@ -31,12 +31,15 @@ pub fn StageTextModePicker() -> impl IntoView {
         let Ok(mode) = value.parse::<StageTextMode>() else {
             return;
         };
-        text_mode.make(mode);
+        let choice = text_mode.make(mode);
         leptos::task::spawn_local(async move {
-            if let Err(err) = call(SetTextMode, (), TextMode { mode }).await {
-                // The displays still show the one before.
-                text_mode.refused();
-                ctx.show_toast(&format!("Text na pódiu sa nezmenil: {err}"), "error");
+            match call(SetTextMode, (), TextMode { mode }).await {
+                Ok(_) => text_mode.taken(choice),
+                Err(err) => {
+                    // The displays still show the one before.
+                    text_mode.refused();
+                    ctx.show_toast(&format!("Text na pódiu sa nezmenil: {err}"), "error");
+                }
             }
         });
     };

@@ -9,6 +9,7 @@ use crate::components::stage::{
 };
 use crate::live::display;
 use crate::state::stage::{StageContext, StageHealth, StageHealthReading};
+use crate::utils::autofit::provide_measuring;
 use crate::utils::window::set_global;
 
 /// Until the server says which layout the displays have.
@@ -193,6 +194,7 @@ pub fn StagePage() -> impl IntoView {
             take_video(&ctx, &event);
         }
     };
+    provide_measuring();
     provide_context(display::open(
         ctx.client_id.clone(),
         move || layout.get_untracked(),
@@ -253,8 +255,8 @@ fn take_video(ctx: &StageContext, event: &LiveEvent) {
             ctx.ndi_active.set(true);
             ctx.ndi_active_source_id.set(Some(source_id.clone()));
             if resets_gate {
-                // The neutral cover hides the bare `<video>` and its native
-                // play arrow until the first frame is decoded (#448, #500).
+                // Without a word of the server on the source, the page says that
+                // it connects until the first frame is decoded (#448, #500).
                 ctx.ndi_status.set("connecting".to_string());
                 ctx.ndi_frames_live.set(false);
             }

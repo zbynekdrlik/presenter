@@ -212,16 +212,6 @@ mod tests {
     }
 
     #[test]
-    fn inbound_message_disconnect_roundtrip() {
-        let msg = InboundMessage::StageDisconnect {
-            client_id: Uuid::new_v4().to_string(),
-        };
-        let json = serde_json::to_string(&msg).expect("serialize");
-        assert!(json.contains(r#""type":"stage_disconnect""#));
-        let _: InboundMessage = serde_json::from_str(&json).expect("deserialize");
-    }
-
-    #[test]
     fn inbound_message_unknown_variant_handled() {
         let json = r#"{"type":"some_future_message","data":"hello"}"#;
         let msg: InboundMessage = serde_json::from_str(json).expect("deserialize");

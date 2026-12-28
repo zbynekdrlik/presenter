@@ -4,7 +4,9 @@
 //! 16.–27.12.2026: when AbleSet changed the song, when it did not answer, when
 //! the notes came and when the operator chose a slide. The lines with `>` are
 //! what happened, in seconds from the first slide's note (songs are letters).
-//! The line below them is what the TVs showed one after the other.
+//! The line below them is what the TVs showed one after the other; in brackets
+//! what the next picture replaced at once. A page is told the newest picture
+//! only, so it sees such a flash or it does not.
 //!
 //! Every start has a server of its own and takes the time it took, so they are
 //! played side by side.
@@ -32,6 +34,8 @@ const ON_BEFORE: i32 = 3;
 const SIDE_BY_SIDE: usize = 20;
 /// The longest time after which a start still changes the TVs by itself.
 const LATEST: Duration = Duration::from_millis(4500);
+/// Nobody sees a picture that is on for less.
+const FLASH: Duration = Duration::from_millis(100);
 /// Much longer than the longest start takes.
 const TOO_LONG: Duration = Duration::from_secs(120);
 
@@ -45,8 +49,10 @@ async fn song_starts() {
             .map(ToString::to_string)
             .collect();
         let title = happened[0].clone();
+        let recorded = entry.lines().find_map(|line| line.strip_prefix(TVS));
+        let recorded = recorded.unwrap_or_default().to_string();
         async move {
-            let played = tokio::spawn(tokio::time::timeout(TOO_LONG, play(happened)));
+            let played = tokio::spawn(tokio::time::timeout(TOO_LONG, play(happened, recorded)));
             played.await.unwrap().expect(&title)
         }
     });
@@ -79,8 +85,10 @@ impl<'a> Event<'a> {
     }
 }
 
+const TVS: &str = "TVs: ";
+
 /// The lines of one start with what the TVs showed.
-async fn play(happened: Vec<String>) -> String {
+async fn play(happened: Vec<String>, recorded: String) -> String {
     let home = tempfile::tempdir().unwrap();
     let mut service = Service::start(&home.path().join("church.db")).await;
     let base = format!("http://{}", service.pages);
@@ -92,7 +100,7 @@ async fn play(happened: Vec<String>) -> String {
     let mut screens = messages_to_a_tv(service.pages).await;
     ableset.note(ON_BEFORE).await;
     let on = format!("A {ON_BEFORE}");
-    while shown(&screens.recv().await.unwrap()).as_deref() != Some(&on) {}
+    while shown(&screens.recv().await.unwrap().1).as_deref() != Some(&on) {}
 
     let mut events = Vec::new();
     for line in happened.iter().filter_map(|line| line.strip_prefix("> ")) {
@@ -125,11 +133,11 @@ async fn play(happened: Vec<String>) -> String {
 
     let mut lines = happened;
     let tvs = in_order(on, &mut screens);
-    lines.push(format!("TVs: {}", tvs.join(", ")));
+    lines.push(format!("{TVS}{}", as_recorded(&recorded, &tvs)));
     let now = http.get(format!("{base}/stage/snapshot"));
     let now: Value = now.send().await.unwrap().json().await.unwrap();
     let now = describe(&now);
-    if tvs.last() != Some(&now) {
+    if tvs.last().map(|last| &last.what) != Some(&now) {
         lines.push(format!("a screen switched on now: {now}"));
     }
     service.end().await;
@@ -144,26 +152,90 @@ async fn choose(http: &reqwest::Client, base: &str, song: &Song) {
     assert!(request.send().await.unwrap().status().is_success());
 }
 
+/// A picture on the TVs.
+struct Picture {
+    what: String,
+    at: Instant,
+    is_flash: bool,
+}
+
 /// What the TVs showed since `on`, without repeating what stayed. The monitor
 /// of the crew always gets the same.
-fn in_order(on: String, screens: &mut UnboundedReceiver<Value>) -> Vec<String> {
-    let (mut tvs, mut crew) = (vec![on.clone()], vec![on]);
-    while let Ok(message) = screens.try_recv() {
+fn in_order(on: String, screens: &mut UnboundedReceiver<(Instant, Value)>) -> Vec<Picture> {
+    let first = || Picture {
+        what: on.clone(),
+        at: Instant::now(),
+        is_flash: false,
+    };
+    let (mut tvs, mut crew) = (vec![first()], vec![first()]);
+    while let Ok((at, message)) = screens.try_recv() {
         if message["type"] != "stage" {
             continue;
         }
         let snapshot = &message["snapshot"];
-        let screen = match snapshot["layout"]["code"].as_str() {
+        let screen: &mut Vec<Picture> = match snapshot["layout"]["code"].as_str() {
             Some("camera-crew") => &mut crew,
             _ => &mut tvs,
         };
-        let now = describe(snapshot);
-        if screen.last() != Some(&now) {
-            screen.push(now);
+        let what = describe(snapshot);
+        let is_first = screen.len() == 1;
+        if let Some(last) = screen.last_mut().filter(|last| last.what != what) {
+            last.is_flash = !is_first && at.duration_since(last.at) < FLASH;
+            screen.push(Picture {
+                what,
+                at,
+                is_flash: false,
+            });
         }
     }
-    assert_eq!(tvs, crew, "the TVs and the crew's monitor");
+    let names = |screen: &[Picture]| -> Vec<String> {
+        screen.iter().map(|picture| picture.what.clone()).collect()
+    };
+    assert_eq!(names(&tvs), names(&crew), "the TVs and the crew's monitor");
     tvs
+}
+
+/// The line of what was shown. It is the recorded one when nothing else than
+/// some of its flashes is missing.
+fn as_recorded(recorded: &str, shown: &[Picture]) -> String {
+    let names: Vec<&str> = shown.iter().map(|one| one.what.as_str()).collect();
+    if without_some_flashes(recorded).contains(&names) {
+        return recorded.to_string();
+    }
+    let line = shown.iter().map(|one| match one.is_flash {
+        true => format!("({})", one.what),
+        false => one.what.clone(),
+    });
+    line.collect::<Vec<_>>().join(", ")
+}
+
+/// Every way in which a TV can see the recorded line.
+fn without_some_flashes(recorded: &str) -> Vec<Vec<&str>> {
+    let mut ways: Vec<Vec<&str>> = vec![Vec::new()];
+    for one in recorded.split(", ") {
+        let flash = one
+            .strip_prefix('(')
+            .and_then(|flash| flash.strip_suffix(')'));
+        let skipped = flash.map(|_| ways.clone()).unwrap_or_default();
+        for way in &mut ways {
+            // What was between two of the same was skipped.
+            if way.last() != Some(&flash.unwrap_or(one)) {
+                way.push(flash.unwrap_or(one));
+            }
+        }
+        ways.extend(skipped);
+    }
+    ways
+}
+
+#[test]
+fn a_flash_may_be_missing_and_nothing_else() {
+    let ways = without_some_flashes("A 3, (waits), A 3, B 1");
+    assert_eq!(
+        ways,
+        [vec!["A 3", "waits", "A 3", "B 1"], vec!["A 3", "B 1"]]
+    );
+    assert_eq!(without_some_flashes("A 3, B 1"), [vec!["A 3", "B 1"]]);
 }
 
 /// The TVs' slide in a live message; `None` for the crew's monitor.

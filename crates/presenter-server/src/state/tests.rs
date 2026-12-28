@@ -206,7 +206,7 @@ async fn trigger_bible_passage_publishes_event_and_state() {
         .await
         .unwrap();
 
-    let mut page = state.open_line().await;
+    let mut page = state.open_line().await.opened().await;
     page.told_since();
     let broadcast = state
         .trigger_bible_passage(

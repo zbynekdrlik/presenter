@@ -165,6 +165,8 @@ fn log_stage_diag(client_ip: &str, id: Uuid, record: &DiagRecord) {
 struct LiveClientOrigin {
     preview: bool,
     direct: bool,
+    /// This one among all the sockets.
+    socket: Uuid,
 }
 
 /// #1062: the socket's peer IS the client (a LAN device). A loopback peer is
@@ -226,9 +228,6 @@ async fn dispatch_inbound(
         } => {
             handle_stage_diag(client_id, ndi_video, hub, connections, client_ip).await;
         }
-        InboundMessage::StageDisconnect { client_id } => {
-            handle_stage_disconnect(client_id, hub, connections, registered_client).await;
-        }
         InboundMessage::Unknown => {}
     }
 }
@@ -261,6 +260,7 @@ async fn handle_stage_presence(
         Ok(id) => {
             let now = Utc::now();
             let snapshot = connections.register(id, &layout_code, now).await;
+            connections.set_socket(id, origin.socket).await;
             connections.set_user_agent(id, user_agent.clone()).await;
             // #990: the Android keep-alive matches a display to its page by
             // this IP (`anonymous` → None: such a page proves nothing).
@@ -365,26 +365,6 @@ async fn handle_stage_diag(
     }
 }
 
-/// A stage client announcing an intentional disconnect.
-async fn handle_stage_disconnect(
-    client_id: String,
-    hub: &LiveHub,
-    connections: &StageConnections,
-    registered_client: &mut Option<Uuid>,
-) {
-    match Uuid::parse_str(&client_id) {
-        Ok(id) => {
-            if let Some(snapshot) = connections.mark_disconnected(id).await {
-                hub.publish(LiveEvent::StageConnection { snapshot });
-            }
-            if *registered_client == Some(id) {
-                *registered_client = None;
-            }
-        }
-        Err(err) => warn!(?client_id, ?err, "invalid stage disconnect id"),
-    }
-}
-
 /// Read inbound frames until the socket ends (or the forward task — our write
 /// side — ends), dispatching each parsed message, and return WHY it ended
 /// (#793). The forward task is raced ONLY against `receiver.next()` (cancel
@@ -466,6 +446,7 @@ pub(crate) async fn serve_websocket(
     let origin = LiveClientOrigin {
         preview,
         direct: is_direct_peer(peer),
+        socket: Uuid::new_v4(),
     };
     let peer = peer.map_or_else(|| "-".to_string(), |addr| addr.to_string());
     info!(client_ip = %client_ip, peer = %peer, surface = %surface, preview, "live ws client connected");
@@ -494,7 +475,7 @@ pub(crate) async fn serve_websocket(
 
     let stage_client = registered_client;
     if let Some(id) = registered_client {
-        if let Some(snapshot) = connections.mark_disconnected(id).await {
+        if let Some(snapshot) = connections.socket_ended(id, origin.socket).await {
             hub.publish(LiveEvent::StageConnection { snapshot });
         }
     }
@@ -570,6 +551,7 @@ mod tests {
                 LiveClientOrigin {
                     preview: false,
                     direct,
+                    socket: Uuid::new_v4(),
                 },
                 &mut registered,
             )
@@ -635,7 +617,7 @@ mod tests {
     #[tokio::test]
     async fn a_failed_write_ends_the_socket_with_its_error() {
         let state = AppState::in_memory().await.unwrap();
-        let mut line = state.open_line().await;
+        let mut line = state.open_line().await.opened().await;
         match tell_the_page(&mut line, &mut FailSink).await {
             WsEndReason::SendFailed(detail) => assert!(
                 detail.contains("broken pipe"),
@@ -648,7 +630,7 @@ mod tests {
     #[tokio::test]
     async fn a_page_that_fell_behind_loses_its_socket() {
         let state = AppState::in_memory().await.unwrap();
-        let mut line = state.open_line().await;
+        let mut line = state.open_line().await.opened().await;
         for number in 0..300 {
             let status = format!("status {number}");
             let event = LiveEvent::NdiConnectionStatus { status };

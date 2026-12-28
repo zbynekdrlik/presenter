@@ -546,11 +546,15 @@ fn without_its_type(mut message: Value) -> Value {
     message
 }
 
-/// Every message a TV gets from now on.
-pub(super) async fn messages_to_a_tv(pages: SocketAddr) -> UnboundedReceiver<Value> {
+/// Every message a TV gets from now on, and when.
+pub(super) async fn messages_to_a_tv(
+    pages: SocketAddr,
+) -> UnboundedReceiver<(tokio::time::Instant, Value)> {
     let (heard, mut messages) = unbounded_channel();
     let live = connect(pages, "/live/ws?surface=stage").await;
-    listen(live.split().1, heard, |message| message);
+    listen(live.split().1, heard, |message| {
+        (tokio::time::Instant::now(), message)
+    });
     // The timers come every second: with the first message it is connected.
     messages.recv().await.unwrap();
     messages

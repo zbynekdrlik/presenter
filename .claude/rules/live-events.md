@@ -28,9 +28,10 @@ paths:
 - **One client: `presenter-ui/src/live/line.rs`.** Every socket of every page is a `Line` (`live::events` for
   `/live/ws`, `live::display` for the TVs, the listening pages with their own address). Never open a second
   kind of client: five of them had five different answers to a lost connection, and the camera crew's page had none.
-- **The server tells every new line everything that is on now** (`live.rs::open_line`): the displays, the
-  suggestions, the interpreter's places and tips, the video source, the stream's outputs, then the program's
-  picture, whose last message is `broadcast_live`. So a page asks for nothing that is on, neither at the start nor after
+- **The server tells every new line everything that is on now** (`live/line.rs::open_line`): what the memory has
+  (the displays, the suggestions, the interpreter's places) and the program's picture at once, whose last
+  message is `broadcast_live`; the tips, the video source and the stream's outputs when the database has answered.
+  Nothing may wait for the database before the picture: a page gives up on a line that is silent for 5 s. So a page asks for nothing that is on, neither at the start nor after
   a lost connection. **A new message that says a state must be told there too**, or a page that connects
   later never learns it.
 - **What is on lives in `state/on_now.rs` and only the line writes there** (`OnNow::take`). A page that shows the
