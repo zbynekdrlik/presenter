@@ -146,7 +146,7 @@ impl NdiManager {
     /// #979: a start makes this the one active source, so every park ends —
     /// once the start is decided, never before: a source being woken stays
     /// parked until then, so a second stage's POST in the meantime waits for
-    /// that wake (`activation_lock`) instead of finding neither a park nor a
+    /// that wake (its turn in `presenter-cameras`) instead of finding neither a park nor a
     /// pipeline. A failed switch never leaves the old source listed as parked.
     pub async fn start_pipeline(
         self: &std::sync::Arc<Self>,
@@ -349,8 +349,8 @@ impl NdiManager {
     ///
     /// Caveat (#741 review 🔵): when the observed reservation is a supervisor REBUILD
     /// that then dies/times out, this returns `Superseded`/`SourceSilent` and the
-    /// caller (`activate_video_source`) publishes nothing new, so a stale stage status
-    /// can persist until the 30 s auto-reconnect ticker re-drives activation. Accepted
+    /// caller (`Turn::start` of `presenter-cameras`) publishes nothing new, so a stale stage
+    /// status can persist until its look every 30 s starts the source again. Accepted
     /// — the owner (the rebuild's supervisor) owns that source's real recovery.
     ///
     /// A timeout here is a silent outcome of THIS `start_pipeline` call, so it is

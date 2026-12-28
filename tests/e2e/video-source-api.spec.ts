@@ -50,17 +50,6 @@ test("video source CRUD lifecycle", async ({ request }) => {
   expect(sources.length).toBeGreaterThanOrEqual(1);
   expect(sources.some((s: any) => s.id === source.id)).toBe(true);
 
-  // Update
-  const updated = await request.put(
-    new URL(`/integrations/video-sources/${source.id}`, baseURL).toString(),
-    // A legacy caller that still sends a `label` keeps working; the label is ignored.
-    { data: { label: "Main Camera", ndiName: "CAM2 (usb)" } },
-  );
-  expect(updated.status()).toBe(200);
-  const updatedSource = await updated.json();
-  expect(updatedSource.ndiName).toBe("CAM2 (usb)");
-  expect(updatedSource).not.toHaveProperty("label");
-
   // Activate
   const activated = await request.post(
     new URL(

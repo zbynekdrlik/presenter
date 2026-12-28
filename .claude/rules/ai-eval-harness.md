@@ -116,10 +116,8 @@ ingest errors already surface structurally via `Trace.seed_failed`/`error` and `
 `eprintln!`, both independent of tracing level, per #662 defect 1) and NOT to swallow any OTHER
 warning reachable during an actual corpus-case run (grep-verified: no `ai/tools/*` path ever
 touches `AndroidStageRegistry`; `presenter_bible::parsers` has no purpose besides bible-content
-parsing). The `state/mod.rs` NDI line specifically got a single `target: "presenter_server::state::
-ndi_probe"` rename (not a module-wide directive) — `state` is this app's biggest catch-all module,
-and a module-wide directive would risk silently swallowing an unrelated warn! added there later for
-a totally different feature. **If you add a new `tracing::warn!` anywhere under `presenter_bible::
+parsing). The line of `presenter-cameras` about a missing NDI library has a
+target of its own (`presenter::cameras::probe`), so nothing else of that part is hidden. **If you add a new `tracing::warn!` anywhere under `presenter_bible::
 parsers` or `presenter_server::android_stage`, know that it will NOT show up during an `ai_eval`
 run** (module-wide demotion) — everywhere else in the codebase, including the rest of `state/*.rs`,
 is unaffected.

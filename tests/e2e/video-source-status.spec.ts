@@ -202,7 +202,8 @@ test("the row's active state follows the server, not this tab's own actions", as
 // sender with NDI switched off. The server now reports `unreachable` + the finder's
 // address while the silent streak lasts. Neither CI lane has a multi-homed sender, so
 // the server's answer is rewritten in the browser (the real response, one entry
-// changed) — the server half is pinned by the state/integrations unit tests.
+// changed) — the server half is pinned by the tests of presenter-cameras. The same
+// goes for a source this server could not start.
 test("an unreachable source names the address, and clears once it streams", async ({
   page,
   request,
@@ -219,9 +220,14 @@ test("an unreachable source names the address, and clears once it streams", asyn
   );
   expect(real).toHaveProperty("unreachableAddress", null);
 
-  let served: { state: string; unreachableAddress: string | null } = {
+  let served: {
+    state: string;
+    unreachableAddress: string | null;
+    detail: string | null;
+  } = {
     state: "unreachable",
     unreachableAddress: "10.77.7.107:5961",
+    detail: null,
   };
   await page.route("**/integrations/video-sources/status", async (route) => {
     const response = await route.fetch();
@@ -250,8 +256,24 @@ test("an unreachable source names the address, and clears once it streams", asyn
     "Zdroj je v sieti, ale nedá sa pripojiť (adresa 10.77.7.107:5961).",
   );
 
-  // The sender becomes reachable: the next poll says live, the hint goes away.
-  served = { state: "live", unreachableAddress: null };
+  // This server cannot start it: it says so and why, and nobody goes to the sender.
+  served = {
+    state: "failed",
+    unreachableAddress: null,
+    detail: "no hardware encoder",
+  };
+  await expect(badge).toHaveText("Nespustil sa", { timeout: 30_000 });
+  await expect(badge).toHaveClass(/settings__status--failed/);
+  await expect(hint).toContainText("Chyba je v tomto serveri");
+  const row = page.locator(
+    `[data-role="video-source-row"][data-source-id="${source.id}"]`,
+  );
+  await expect(row.locator('[data-role="video-source-detail"]')).toHaveText(
+    "no hardware encoder",
+  );
+
+  // It works again: the next poll says live, the hint goes away.
+  served = { state: "live", unreachableAddress: null, detail: null };
   await expect(badge).toHaveText("Naživo", { timeout: 30_000 });
   await expect(badge).toHaveAttribute("data-state", "live");
   await expect(hint).toHaveCount(0);

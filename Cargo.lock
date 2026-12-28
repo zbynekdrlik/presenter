@@ -2930,6 +2930,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "presenter-cameras"
+version = "1.7.2"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "presenter-api",
+ "presenter-core",
+ "presenter-kit",
+ "presenter-ndi",
+ "presenter-persistence",
+ "thiserror 1.0.69",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "presenter-core"
 version = "1.7.2"
 dependencies = [
@@ -3145,6 +3161,7 @@ dependencies = [
  "ppp",
  "presenter-ai",
  "presenter-api",
+ "presenter-cameras",
  "presenter-core",
  "presenter-importer",
  "presenter-kit",

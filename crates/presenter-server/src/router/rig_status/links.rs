@@ -1,16 +1,14 @@
 //! #1143: the `links` of `GET /api/status` (contract §1.6): the NDI source the
 //! stage TVs play, one line on dcontroller's Map from its sender to presenter.
 //!
-//! What the source does is judged in one place (`state/video_source_status.rs`);
+//! What the source does is judged in one place (`presenter_cameras::Cameras::status`);
 //! here it only gets the contract's words. A picture nobody wants is `off`,
 //! never a fault: between events the sender is off and no TV is on.
 
 use presenter_api::devices::cameras::VideoSourceState;
+use presenter_cameras::{unreachable_address, SourceNow};
 use presenter_core::ndi_name_parts;
-use presenter_ndi::manager::unreachable_address;
 use serde::Serialize;
-
-use crate::state::VideoSourceStatusEntry;
 
 /// The contract's wire is snake_case, like the rest of `/api/status`.
 #[derive(Debug, PartialEq, Serialize)]
@@ -30,7 +28,7 @@ pub(super) struct RigLink {
 
 /// A link for the source that is switched on; the other mapped ones are only
 /// choices in Settings. `watched`: a stage TV wants the picture now.
-pub(super) fn ndi_links(sources: &[VideoSourceStatusEntry], watched: bool) -> Vec<RigLink> {
+pub(super) fn ndi_links(sources: &[SourceNow], watched: bool) -> Vec<RigLink> {
     sources
         .iter()
         .filter(|source| source.camera.is_active)
@@ -38,7 +36,7 @@ pub(super) fn ndi_links(sources: &[VideoSourceStatusEntry], watched: bool) -> Ve
         .collect()
 }
 
-fn ndi_link(source: &VideoSourceStatusEntry, watched: bool) -> RigLink {
+fn ndi_link(source: &SourceNow, watched: bool) -> RigLink {
     let (_, stream) = ndi_name_parts(&source.camera.ndi_name);
     let (state, health, problem) = match fault(source) {
         None if source.camera.state == VideoSourceState::Parked => ("off", "ok", None),
@@ -62,7 +60,7 @@ fn ndi_link(source: &VideoSourceStatusEntry, watched: bool) -> RigLink {
 /// being connected for the first time, or is parked. A silent source is tried
 /// again every 30 s and reads as connecting for some seconds: it is still the
 /// silent one, with the same reason.
-fn fault(source: &VideoSourceStatusEntry) -> Option<(&'static str, String)> {
+fn fault(source: &SourceNow) -> Option<(&'static str, String)> {
     let problem = match source.camera.state {
         VideoSourceState::Live | VideoSourceState::Parked | VideoSourceState::Ready => return None,
         VideoSourceState::Connecting if source.streak.attempts == 0 => return None,
@@ -70,6 +68,14 @@ fn fault(source: &VideoSourceStatusEntry) -> Option<(&'static str, String)> {
             return Some(("warn", "presenter nevidí sieť NDI".to_string()))
         }
         VideoSourceState::NotFound => "zdroj nie je v sieti NDI".to_string(),
+        VideoSourceState::Failed => {
+            let why = source
+                .camera
+                .detail
+                .as_deref()
+                .unwrap_or("bez udania dôvodu");
+            format!("presenter nevie obraz spustiť: {why}")
+        }
         VideoSourceState::Connecting
         | VideoSourceState::NotBroadcasting
         | VideoSourceState::Unreachable => {
@@ -98,20 +104,18 @@ pub(super) fn slug(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::{AppState, FakeNdiControl, NdiManagerHandle, StartOutcome};
+    use crate::state::AppState;
     use chrono::Utc;
     use presenter_api::devices::cameras::CameraStatus;
+    use presenter_cameras::{ReceiverState, SilentStreak, Start};
     use presenter_core::{VideoSourceDraft, VideoSourceId};
-    use presenter_ndi::manager::SilentStreak;
-    use presenter_ndi::pipeline::PipelineState;
-    use presenter_persistence::SettingsAuditSource;
     use serde_json::{json, Value};
     use uuid::Uuid;
 
     const PROGRAM: &str = "RESOLUME-SNV (SP-program)";
 
-    fn source(state: VideoSourceState) -> VideoSourceStatusEntry {
-        VideoSourceStatusEntry {
+    fn source(state: VideoSourceState) -> SourceNow {
+        SourceNow {
             camera: CameraStatus {
                 id: VideoSourceId::new(),
                 ndi_name: PROGRAM.to_string(),
@@ -125,7 +129,7 @@ mod tests {
     }
 
     /// (state, health, problem) of the one link.
-    fn said(source: VideoSourceStatusEntry, watched: bool) -> (&'static str, &'static str, String) {
+    fn said(source: SourceNow, watched: bool) -> (&'static str, &'static str, String) {
         let mut links = ndi_links(&[source], watched);
         assert_eq!(links.len(), 1);
         let link = links.remove(0);
@@ -195,7 +199,7 @@ mod tests {
     /// neither may its reason change.
     #[test]
     fn a_silent_source_stays_bad_for_the_same_reason_while_it_is_tried_again() {
-        let silent = |state, unreached_address: Option<&str>| VideoSourceStatusEntry {
+        let silent = |state, unreached_address: Option<&str>| SourceNow {
             streak: SilentStreak {
                 attempts: 3,
                 unreached_address: unreached_address.map(str::to_string),
@@ -256,30 +260,17 @@ mod tests {
     /// page are really read.
     #[tokio::test]
     async fn the_status_names_the_source_live_parked_and_broken() {
-        let mut state = AppState::in_memory().await.unwrap();
-        let fake = FakeNdiControl::with_outcome(StartOutcome::Ok);
-        state.set_ndi_handle(NdiManagerHandle::Fake(fake.clone()));
+        let (state, receiver) = AppState::with_a_receiver().await;
+        let cameras = state.cameras();
         let mut ids = Vec::new();
         for name in ["RESOLUME-PP (SP-program)", PROGRAM] {
-            let created = state
-                .create_video_source(
-                    VideoSourceDraft::new(name),
-                    SettingsAuditSource::HttpSetter,
-                    "test",
-                )
-                .await
-                .unwrap();
-            ids.push(created.id);
+            let draft = VideoSourceDraft::new(name);
+            ids.push(cameras.add(draft, "test").await.unwrap().id);
         }
-        let program = ids[1].to_string();
-        fake.set_discovered(&[PROGRAM]);
+        receiver.sees(Some(&[PROGRAM]));
         assert_eq!(links(&state).await, json!([]), "no source is switched on");
-        state
-            .activate_video_source(ids[1], SettingsAuditSource::HttpSetter, "test")
-            .await
-            .unwrap();
 
-        fake.set_pipeline(&program, PipelineState::Streaming);
+        cameras.switch_on(ids[1], "test").await.unwrap();
         let live = json!([{
             "id": "ndi-sp-program", "to": "SP-program", "kind": "ndi", "direction": "up",
             "state": "on", "health": "ok", "problems": [], "detail": PROGRAM
@@ -287,15 +278,14 @@ mod tests {
         assert_eq!(links(&state).await, live);
 
         // The TVs are off after the event, then the sender too.
-        fake.set_pipeline(&program, PipelineState::Stopped);
-        fake.set_parked(&program);
-        for discovered in [&[PROGRAM][..], &[]] {
-            fake.set_discovered(discovered);
+        receiver.park(&ids[1].to_string());
+        for network in [&[PROGRAM][..], &[]] {
+            receiver.sees(Some(network));
             let quiet = links(&state).await;
             assert_eq!(
                 (&quiet[0]["state"], &quiet[0]["health"]),
                 (&json!("off"), &json!("ok")),
-                "{discovered:?}"
+                "{network:?}"
             );
         }
 
@@ -324,18 +314,12 @@ mod tests {
     /// fault, and nobody is sent there. The reason stays while it is tried again.
     #[tokio::test]
     async fn a_source_presenter_cannot_start_says_why() {
-        let mut state = AppState::in_memory().await.unwrap();
-        let fake = FakeNdiControl::with_outcome(StartOutcome::HardError);
-        state.set_ndi_handle(NdiManagerHandle::Fake(fake.clone()));
+        let (state, receiver) = AppState::with_a_receiver().await;
+        receiver.sees(Some(&[PROGRAM]));
+        receiver.starts(Start::Fails);
         let draft = VideoSourceDraft::new(PROGRAM);
-        let created = state
-            .create_video_source(draft, SettingsAuditSource::HttpSetter, "test")
-            .await
-            .unwrap();
-        fake.set_discovered(&[PROGRAM]);
-        let started = state
-            .activate_video_source(created.id, SettingsAuditSource::HttpSetter, "test")
-            .await;
+        let source = state.cameras().add(draft, "test").await.unwrap();
+        let started = state.cameras().switch_on(source.id, "test").await;
         started.expect_err("the start fails");
         let connections = state.stage_connections_handle();
         let page = Uuid::new_v4();
@@ -348,7 +332,7 @@ mod tests {
 
         let why = json!(["presenter nevie obraz spustiť: simulated start failure"]);
         assert_eq!(links(&state).await[0]["problems"], why);
-        fake.set_pipeline(&created.id.to_string(), PipelineState::Starting);
+        receiver.has_the_pipeline(&source.id.to_string(), Some(ReceiverState::Starting));
         assert_eq!(links(&state).await[0]["problems"], why, "tried again");
     }
 

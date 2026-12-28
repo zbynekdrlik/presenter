@@ -73,55 +73,16 @@ impl AppState {
         // #1062: stage displays announce themselves; their Android rows follow.
         self.spawn_stage_announce_task();
 
-        // NDI auto-reconnect: if a source is marked active in DB but no stream
-        // is running, retry activation every 30 seconds. Handles the case where
-        // the NDI source comes online after server startup.
-        //
-        // The readiness is asked on every tick (a cheap look-up, #443), so a host
-        // whose plugin registry heals itself reconnects without a restart.
-        if self.ndi_manager().is_some() {
-            every(self, Duration::from_secs(30), |state| async move {
-                if state.ndi_ready_to_restore() {
-                    state.ndi_reconnect_once().await;
-                }
-            });
-        }
-    }
-
-    /// One NDI auto-reconnect attempt: the 30 s ticker's body (#747, #858).
-    ///
-    /// #747: the read (active source) + activate is done atomically under
-    /// `activation_lock` inside `reconnect_active_video_source`, so an operator
-    /// deactivate cannot land in a read→activate gap and get its source revived
-    /// by this ticker.
-    ///
-    /// #858: the repair is reported (at DEBUG) only when it produced a STREAMING
-    /// pipeline (`Some`). The recovery is already marked by the manager's ONE INFO
-    /// `NDI pipeline streaming` line (with `silent_attempts_before`), so this line
-    /// adds nothing at INFO. A silent broadcaster (#448) is repaired every tick for
-    /// hours; that is not a reconnect and its own "not yet producing" line is
-    /// already power-of-two gated.
-    pub(crate) async fn ndi_reconnect_once(&self) {
-        match self
-            .reconnect_active_video_source(
-                presenter_persistence::SettingsAuditSource::StartupDefault,
-                "system",
-            )
-            .await
-        {
-            Ok(Some(source)) => {
-                tracing::debug!(
-                    ndi_name = %source.ndi_name,
-                    "NDI auto-reconnect: re-activated the source's pipeline"
-                );
-            }
-            Ok(None) => {}
-            Err(err) => {
-                tracing::debug!(
-                    ?err,
-                    "NDI auto-reconnect: source not yet available or DB query failed"
-                );
-            }
+        // The video source: started again when its picture went, parked when nobody
+        // watches.
+        if self.cameras.has_library() {
+            every(
+                &self.cameras,
+                Duration::from_secs(30),
+                |cameras| async move {
+                    cameras.look_after().await;
+                },
+            );
         }
     }
 }

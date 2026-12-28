@@ -3,12 +3,9 @@ use std::future::Future;
 use std::time::Duration;
 
 use presenter_core::VideoSourceDraft;
-use presenter_ndi::pipeline::PipelineState;
-use presenter_persistence::SettingsAuditSource;
 use sea_orm::TransactionTrait;
 
 use super::*;
-use crate::state::{FakeNdiControl, NdiManagerHandle, StartOutcome};
 
 fn kind(event: &LiveEvent) -> String {
     let event = serde_json::to_value(event).unwrap();
@@ -166,28 +163,23 @@ async fn a_page_that_missed_a_message_loses_its_line() {
 /// it changes, the open pages hear nothing.
 #[tokio::test]
 async fn a_source_that_goes_on_is_told_once() {
-    let mut state = AppState::in_memory().await.unwrap();
-    let fake = FakeNdiControl::with_outcome(StartOutcome::Ok);
-    state.set_ndi_handle(NdiManagerHandle::Fake(fake.clone()));
+    let (state, _receiver) = AppState::with_a_receiver().await;
     let source = VideoSourceDraft::new("RESOLUME-SNV (SP-program)");
-    let source = state
-        .create_video_source(source, SettingsAuditSource::HttpSetter, "test")
-        .await
-        .unwrap();
+    let source = state.cameras().add(source, "test").await.unwrap();
     let mut line = state.open_line().await.opened().await;
     line.told_since();
-    state
-        .activate_video_source(source.id, SettingsAuditSource::HttpSetter, "test")
-        .await
-        .unwrap();
-    fake.set_pipeline(&source.id.to_string(), PipelineState::Streaming);
+    state.cameras().switch_on(source.id, "test").await.unwrap();
     let told: Vec<_> = line.told_since().iter().map(kind).collect();
     assert_eq!(told, ["ndi_source_activated", "ndi_connection_status"]);
     for _ in 0..2 {
-        state.ndi_reconnect_once().await;
+        state.cameras().look_after().await;
     }
     let told: Vec<_> = line.told_since().iter().map(kind).collect();
     assert!(told.is_empty(), "{told:?}");
+    // A display that is switched on now has the same.
+    let mut late = state.open_line().await;
+    let told = kinds(&late.told_since());
+    assert!(told.contains("ndi_source_activated") && told.contains("ndi_connection_status"));
 }
 
 #[tokio::test]

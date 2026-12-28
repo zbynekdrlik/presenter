@@ -23,7 +23,7 @@ use tracing_subscriber::EnvFilter;
 /// SAFE to silence for its whole target scope by reading (not assuming) every
 /// site inside that scope and every caller that could reach it during an
 /// actual corpus-case run — see the per-directive notes below. Not exhaustive
-/// against every possible future addition; see the `state::ndi_probe` note
+/// against every possible future addition; see the `cameras::probe` note
 /// for why that one is a single-line custom target rather than a module-wide
 /// one.
 ///
@@ -52,18 +52,12 @@ use tracing_subscriber::EnvFilter;
 ///   `set_displays(vec![])`, a no-op that spawns zero device workers) — so
 ///   every OTHER warn! in that module (the per-device launch/install worker
 ///   loop) is structurally unreachable in an eval run too.
-/// - `presenter_server::state::ndi_probe=error` — the ONE line inside
-///   `state/mod.rs` given this narrow custom target (see that file), instead
-///   of demoting the whole (large, shared) `presenter_server::state` module.
-///   `state` is this app's biggest catch-all module — bible.rs,
-///   presentations.rs, slides.rs, integrations.rs, etc. all live under it —
-///   so a module-wide directive would risk silently swallowing an unrelated
-///   WARN some OTHER state submodule adds later. The custom target keeps the
-///   blast radius to exactly the one line that actually fires during
-///   `AppState::in_memory_with()` boot.
+/// - `presenter::cameras::probe=error` — the ONE line of `presenter-cameras`
+///   (`receiver.rs`) with this target: this computer has no NDI library. An eval
+///   run shows no video. The part's other lines keep their own target.
 const EVAL_NOISE_DIRECTIVES: &str = "presenter_bible::parsers=error,\
      presenter_server::android_stage=error,\
-     presenter_server::state::ndi_probe=error";
+     presenter::cameras::probe=error";
 
 /// Build the filter `main()` installs: the caller's own base level (their
 /// `RUST_LOG`, or the harness's "info" default set in `main()`) plus the
@@ -94,7 +88,7 @@ mod tests {
             "android_stage noise directive missing: {rendered}"
         );
         assert!(
-            rendered.contains("presenter_server::state::ndi_probe=error"),
+            rendered.contains("presenter::cameras::probe=error"),
             "ndi_probe noise directive missing: {rendered}"
         );
     }
@@ -111,7 +105,7 @@ mod tests {
         assert!(rendered.contains("warn"), "base level dropped: {rendered}");
         assert!(rendered.contains("presenter_bible::parsers=error"));
         assert!(rendered.contains("presenter_server::android_stage=error"));
-        assert!(rendered.contains("presenter_server::state::ndi_probe=error"));
+        assert!(rendered.contains("presenter::cameras::probe=error"));
     }
 
     #[test]

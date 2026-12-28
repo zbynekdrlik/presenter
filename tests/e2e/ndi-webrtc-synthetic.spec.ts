@@ -1140,8 +1140,8 @@ test("stage keeps NDI video revealed after re-activating the ALREADY-active sour
 // ── Test 7 (#768): the BOOT-RESTORE fan-out drop regression guard.
 //
 // The 2026-09-13 SNV incident: the NDI pipeline the service restored
-// AUTOMATICALLY on startup (restore_active_ndi_source → activate_video_source
-// → start_pipeline) fed every WHEP consumer ~9.5 fps and dropped ~75% of
+// AUTOMATICALLY on startup (Cameras::restore → Turn::start → start_pipeline)
+// fed every WHEP consumer ~9.5 fps and dropped ~75% of
 // encoded frames in the StreamProducer→appsrc bridge, while `state` stayed
 // "streaming". A rebuild via API deactivate/activate produced a healthy 30 fps
 // / 0-drop pipeline. This guard reproduces the RESTORE path (activate, then

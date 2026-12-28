@@ -235,8 +235,8 @@ mod tests {
     /// publish a terminal "connected" / "failed: …" status, the WASM
     /// keeps the initial "connecting" value forever.
     ///
-    /// Asserts here are the exact contract the server-side `state/
-    /// integrations.rs::activate_video_source` is bound to: on success it
+    /// Asserts here are the exact contract the server-side
+    /// `presenter-cameras` (`on_now.rs`) is bound to: on success it
     /// publishes `status="connected"`, on failure it publishes
     /// `status="failed: <reason>"`. Both must yield an empty string OR a
     /// human-readable reason — never the literal `"connecting"` text.

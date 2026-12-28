@@ -32,15 +32,10 @@ pub(crate) mod bible_suggestions;
 mod companion;
 mod companion_manager;
 mod integrations;
-pub(crate) use integrations::VideoSourceStatusEntry;
 pub(crate) mod interpreter_places;
 pub(crate) mod interpreter_tips;
 mod listen;
 mod listen_transcription;
-mod ndi_control;
-mod ndi_park;
-#[cfg(test)]
-pub(crate) use ndi_control::{FakeNdiControl, NdiManagerHandle, StartOutcome, WhepOutcome};
 mod osc;
 mod seed;
 #[cfg(test)]
@@ -72,8 +67,6 @@ mod sync_race_tests;
 mod tests;
 #[cfg(test)]
 mod two_halls;
-mod video_now;
-pub(crate) mod video_source_status;
 
 pub use startup_mode::StartupMode;
 
@@ -89,6 +82,7 @@ use crate::{
     stage_connections::{StageConnections, StageHeartbeatConfig},
     turn::TurnService,
 };
+use presenter_cameras::Cameras;
 use presenter_core::{StageClientSnapshot, Tell};
 use presenter_library::Songbook;
 use presenter_persistence::{DatabaseSettings, Repository};
@@ -132,16 +126,8 @@ pub struct AppState {
     android_stage_registry: AndroidStageRegistry,
     stage_connections: StageConnections,
     heartbeat_config: StageHeartbeatConfig,
-    /// Serializes `activate_video_source` (#745 item a) so two concurrent
-    /// activations cannot interleave their `stop_other_pipelines` reaps
-    /// independently of the DB "last write wins" order — which would leave the
-    /// NDI manager's single-active source out of step with the DB's `is_active`
-    /// flag until the next reconnect cycle (the wrong source on stage). A NEW
-    /// server-side lock, NEVER the NDI manager's `active` mutex, so it does not
-    /// reintroduce the #741 status-poll stall (status readers never take it).
-    /// `Arc<..>` because `AppState` is `Clone` — a per-clone `Mutex` would
-    /// serialize nothing.
-    activation_lock: Arc<tokio::sync::Mutex<()>>,
+    /// The video source of the stage displays (#1142).
+    cameras: Cameras,
     osc_bridge: OscBridge,
     ableset_bridge: AbleSetBridge,
     asked_songs: Arc<ableset::AskedSongs>,
@@ -150,8 +136,6 @@ pub struct AppState {
     /// own #665 idle clear. `Arc` so every `AppState` clone shares them.
     ai_conversations: Arc<crate::ai::conversations::AiConversations>,
     ai: Arc<AiService>,
-    ndi_manager: Option<ndi_control::NdiManagerHandle>,
-    video: video_now::VideoNow,
     pub local_public_ip: Arc<Option<String>>,
     /// Cloudflare Realtime TURN minting (#502). Disabled (no-op) when the
     /// `PRESENTER_TURN_KEY_*` env vars are unset — on-LAN WebRTC is unaffected.
@@ -187,42 +171,12 @@ pub struct AppState {
     startup_mode: StartupMode,
 }
 
-/// May the server start an NDI source by itself? Not without the NDI library,
-/// and not without a hardware H264 encoder: a pipeline built without one errors
-/// at once and the screens' watchdog retries until the host wedges, which took
-/// production down on 2026-05-24 (#333 item 6).
-pub(crate) fn should_auto_restore_ndi(manager_loaded: bool, encoder_available: bool) -> bool {
-    manager_loaded && encoder_available
-}
-
 impl AppState {
     pub(crate) fn new(repository: Repository, config: &ServerConfig) -> anyhow::Result<Self> {
         let android_stage_registry = AndroidStageRegistry::new(&config.android_stage);
         let stage_connections = StageConnections::new();
         // #990: the Android keep-alive reads which displays' pages connect.
         android_stage_registry.attach_stage_connections(stage_connections.clone());
-        let ndi_manager = presenter_ndi::NdiManager::try_new()
-            .map(Arc::new)
-            .map(ndi_control::NdiManagerHandle::Real);
-        if ndi_manager.is_some() {
-            tracing::info!("NDI SDK loaded successfully");
-        } else {
-            // Custom target (#688), not the implicit `presenter_server::state`
-            // module path: this line fires on EVERY `AppState::in_memory()`
-            // boot (30x in a 30-case ai_eval run — no NDI SDK on a headless
-            // eval box, always expected there). Giving it its own narrow
-            // target lets ai_eval's own log filter (`bin/ai_eval/logging.rs`)
-            // demote exactly this one line without risking a module-wide
-            // directive silently swallowing some OTHER, unrelated warning
-            // added later anywhere else in this large, shared `state` module.
-            // Purely additive metadata — level, message and default behavior
-            // for every other consumer (production, existing tests) are
-            // unchanged; nothing today filters on this target explicitly.
-            tracing::warn!(
-                target: "presenter_server::state::ndi_probe",
-                "NDI SDK not found — NDI features disabled"
-            );
-        }
         let provider = config.ai.provider.clone();
         let ai = Arc::new(AiService::new(repository.clone(), provider));
         let scripture = Scripture::new(repository.clone(), config.nlt.clone());
@@ -243,7 +197,7 @@ impl AppState {
             ableset_bridge.follow_now_playing(),
         );
         let state = Self {
-            video: video_now::VideoNow::new(live_hub.clone()),
+            cameras: Cameras::new(repository.clone()),
             repository,
             live_hub,
             scripture,
@@ -257,14 +211,12 @@ impl AppState {
             android_stage_registry,
             stage_connections,
             heartbeat_config: config.heartbeat,
-            activation_lock: Arc::new(tokio::sync::Mutex::new(())),
             osc_bridge: OscBridge::new(&config.osc),
             ableset_bridge,
             asked_songs: Arc::default(),
             ai_config: Arc::new(config.ai.clone()),
             ai_conversations: Arc::default(),
             ai,
-            ndi_manager,
             local_public_ip: Arc::new(config.local_public_ip.clone()),
             turn: TurnService::new(config.turn.clone()),
             access_identity: Arc::new(AccessIdentity::unconfigured()),
@@ -330,10 +282,9 @@ impl AppState {
         state.sync_resolume_hosts().await?;
         // #423: android stage displays are launched from `main` AFTER bind, not here (raced the listener) — see start_android_stage_displays.
 
-        // Restore the active NDI video source from the database on startup
-        // (encoder-gated, #333 item 6). Extracted to keep from_config under the
-        // function-length cap.
-        state.restore_active_ndi_source().await;
+        if let Err(err) = state.cameras.restore().await {
+            tracing::warn!(?err, "the video source that was on could not be read");
+        }
 
         // Auto-detect public IP for LAN/WAN classification via Cloudflare Tunnel.
         // Only runs if PRESENTER_LOCAL_PUBLIC_IP is not set (the env var is an
@@ -364,63 +315,6 @@ impl AppState {
             state.songbook.exchange.start(other_hall);
         }
         Ok(state)
-    }
-
-    /// The one question both automatic starts of an NDI source ask (at startup
-    /// and every 30 s): are the library and a hardware encoder there now?
-    fn ndi_ready_to_restore(&self) -> bool {
-        let manager_loaded = self.ndi_manager().is_some();
-        // `init` is idempotent. main.rs has called it before; a test may not
-        // have, and the encoder lookup panics without it.
-        let encoder_available = manager_loaded
-            && presenter_ndi::init().is_ok()
-            && presenter_ndi::hw_h264_encoder().is_some();
-        should_auto_restore_ndi(manager_loaded, encoder_available)
-    }
-
-    /// Restore the active NDI video source on startup, gated on BOTH the NDI
-    /// manager being available AND a hardware H264 encoder being registered
-    /// (#333 item 6: without the encoder gate a stale GStreamer registry would
-    /// re-trigger the 2026-05-24 wedge the moment auto-restore ran). On
-    /// encoder-missing hosts the saved source is NOT re-activated and a
-    /// structured warning is logged. Extracted from `from_config` to keep that
-    /// constructor under the function-length cap.
-    async fn restore_active_ndi_source(&self) {
-        if self.ndi_ready_to_restore() {
-            match self.repository.get_active_video_source().await {
-                Ok(Some(source)) => {
-                    let ndi_name = source.ndi_name.clone();
-                    if let Err(err) = self
-                        .activate_video_source(
-                            source.id,
-                            presenter_persistence::SettingsAuditSource::StartupDefault,
-                            "system",
-                        )
-                        .await
-                    {
-                        tracing::warn!(
-                            ?err,
-                            ndi_name = %ndi_name,
-                            "NDI source restore deferred — will connect when source appears"
-                        );
-                    } else {
-                        tracing::info!(ndi_name = %ndi_name, "NDI source restored on startup");
-                    }
-                }
-                Ok(None) => {}
-                Err(err) => {
-                    tracing::warn!(?err, "failed to query active video source on startup");
-                }
-            }
-        } else if self.ndi_manager().is_some() {
-            tracing::warn!(
-                "NDI auto-restore skipped: no hardware H264 encoder registered. \
-                 Saved active source will NOT be re-activated on startup. \
-                 Operator must investigate (likely stale GStreamer registry or \
-                 missing VAAPI/NVENC packages) and explicitly re-activate via UI. \
-                 See #333 item 6."
-            );
-        }
     }
 
     // OSC settings application is in osc.rs (Self::apply_osc_settings)
@@ -565,29 +459,21 @@ impl AppState {
         self.access_identity = Arc::new(identity);
     }
 
-    pub(crate) fn ndi_manager(&self) -> Option<&ndi_control::NdiManagerHandle> {
-        self.ndi_manager.as_ref()
+    /// The video source of the stage displays.
+    #[must_use]
+    pub fn cameras(&self) -> &Cameras {
+        &self.cameras
     }
 
-    /// Test-only: replace the NDI manager handle with a recording fake.
-    ///
-    /// Used by the #406 activation-wiring tests to inject a libndi-free
-    /// [`ndi_control::FakeNdiControl`] so the hardware-gated reap branch in
-    /// [`Self::activate_video_source`] is reachable on CI hosts without libndi.
+    /// With a stand-in for the NDI library and the encoder. What the computer of
+    /// the test has makes no difference then.
     #[cfg(test)]
-    pub(crate) fn set_ndi_handle(&mut self, handle: ndi_control::NdiManagerHandle) {
-        self.ndi_manager = Some(handle);
-    }
-
-    /// Test-only: make this state SDK-less on purpose.
-    ///
-    /// `AppState::new` calls `NdiManager::try_new()`, so whether an in-memory state has
-    /// an NDI handle depends on whether the HOST has libndi — dev2 does, the GitHub
-    /// runners do not. A test about the blind-server path must not be at the mercy of
-    /// that (#546).
-    #[cfg(test)]
-    pub(crate) fn clear_ndi_handle(&mut self) {
-        self.ndi_manager = None;
+    pub(crate) async fn with_a_receiver() -> (Self, Arc<presenter_cameras::StandIn>) {
+        let mut state = Self::in_memory().await.expect("a state");
+        let receiver = presenter_cameras::StandIn::new();
+        let stand_in = Some(Arc::clone(&receiver));
+        state.cameras = Cameras::on_a_test(state.repository.clone(), stand_in);
+        (state, receiver)
     }
 
     pub fn stage_connections_handle(&self) -> StageConnections {

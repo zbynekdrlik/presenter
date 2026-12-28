@@ -1,9 +1,7 @@
 ---
 paths:
   - "crates/presenter-ndi/src/manager/**"
-  - "crates/presenter-server/src/state/integrations.rs"
-  - "crates/presenter-server/src/state/background_tasks.rs"
-  - "crates/presenter-server/src/state/mod.rs"
+  - "crates/presenter-cameras/src/**"
 ---
 
 # NdiManager active-map locking + the reservation activation pattern (#741)
@@ -46,52 +44,40 @@ stayed green that way). The router side maps the typed refusals in pure fns
 (`client_stats_error`, `snapshot_error` in `router/integrations/ndi.rs`) so the status is tested
 without libndi.
 
-## The 30 s reconnect ticker repairs; it never re-activates a streaming source
+## `presenter-cameras` owns the source that is on (#1142)
 
-`reconnect_active_video_source` (`state/integrations.rs`, driven by `background_tasks.rs`) decides
-via `ReconnectAction` from `pipeline_snapshots_checked("NDI reconnect ticker")`:
+`Cameras` is the one place that switches the stage's source on and off. Its row in the database, what
+the displays are told and the receiver change together, by whoever has the `Turn` (`turn.rs`):
 
-- **Repair** — no pipeline, errored or stopped: full re-activation. A silent broadcaster (#448) lands
-  here every tick for hours (SNV between events). `reconnect_active_video_source` returns `Some`
-  ONLY when the repair left the source STREAMING (`NdiActivation::Streaming`); the ticker body
-  `AppState::ndi_reconnect_once` reports "re-activated the source's pipeline" (DEBUG, #858 — the
-  recovery's one INFO line is the manager's `NDI pipeline streaming`) only then, so the log never
-  says "restored" and a silent repair reports nothing there (its #448 line is gated, below).
-- **Heartbeat** — streaming: NO re-activation, only the state re-announcement
-  `NdiSourceActivated` + `NdiConnectionStatus "connected"`. `Heartbeat { leftovers }` additionally
-  reaps (WARN) any other pipeline still up.
-- **Wait** — starting or busy: nothing.
-- **Parked (#979)** — `Heartbeat { parked: true }`: the source has no pipeline ON PURPOSE (no stage
-  viewer). Never a Repair (that rebuilt the receiver every 30 s and undid the saving). A streaming
-  source (`parked: false`) is checked each tick by `park_if_no_viewer` → `NdiManager::park_if_idle`
-  (`manager/park.rs`): consumers = live sessions + `joining` (POSTs still inside `add_consumer`);
-  0 for `PARK_AFTER_IDLE` (60 s, so 60–90 s with the tick) → `take_for_park` under the second
-  `active` lock: kept if the slot holds another `Arc` or `has_consumers_now()` (a POST takes its
-  `JoinTicket` UNDER the same lock in `joining_pipeline`, so the count→remove gap can't strand a
-  viewer); else `mark_parked` BEFORE the remove (a POST that finds no slot always finds the park),
-  supervisor aborted, pipeline stopped OUTSIDE the lock, INFO `NDI source parked`. The WHEP POST
-  goes through `AppState::post_whep_waking` (`state/ndi_park.rs`): wake first
-  (`wake_parked_ndi_source`, under `activation_lock`, re-checks the park + the DB's active source,
-  runs only `start_active_video_source_locked` — no DB write, no audit row), then the POST; a
-  `SourceNotActive` while parked = raced a park → wake + ONE retry. `start_pipeline` clears the park
-  book only AFTER the start is decided (a second POST during a wake waits on `activation_lock`);
-  `stop_*` end it at once (mirrored by `FakeNdiControl` `set_idle` / `set_parked`). A parked
-  heartbeat announces the source but never "connected". `/healthz` `ndi_parked[]`, Settings row
-  `parked` („Čaká na obrazovku"), read from the park book even while `active` is busy.
+- **Every change takes the turn first** (`switch_on`, `switch_off`, `remove`, `restore`, `look_after`, the
+  waking of a parked source), and reads what is on only after it has it. Without it, a source switched off
+  during another one's 8 s start ended as "off in the database, on the stage for ever" (#745), and the 30 s
+  look brought back a source just switched off (#747). `Turn::new` wants the guard, so a new method cannot
+  forget it.
+- **Order: the turn, then the manager's `active`, never the other way.** Nobody who only reads takes the turn.
+- **A change goes on when its page has left** (`presenter_kit::to_the_end`): a request dropped in the middle
+  of a start would leave the old receiver running.
+- **What is on is a `watch` (`follow`)**, and each page's line tells the difference (`told` in `on_now.rs`). A
+  page that missed a change gets it from its own line, so the 30 s look says nothing again.
+- **After every start the other receivers are stopped**, also when it failed: one picture is ever encoded
+  (#370).
 
-It used to re-activate on every tick, so SNV logged a false "NDI auto-reconnect: source restored"
-every 30 s. Two things depended on that re-activation and must stay:
+### The look every 30 s (`look_after`) repairs; it never starts a source that streams
 
-- **The re-announcement.** The live hub never replays, a lagging socket skips events, and
-  `sync_ndi_source_state` resets status only on a source-id change. So a stage that missed a switch
-  learns the source here, and a stale `failed: …`/`no-signal` overlay heals from "connected".
-- **The leftover reap.** A switch whose HTTP handler is dropped mid-start never runs its #370
-  `stop_other_pipelines`, and the leaked encoder is otherwise cleaned up only on the next operator
-  switch.
-
-Tests (FakeNdiControl `set_pipeline` / `set_snapshots_unreadable`) cover streaming, streaming with
-a leftover, starting, busy, and the repairs (none, errored, stopped). They assert both
-`fake.calls()` and the drained live hub.
+- **No receiver, or one that ended:** it is started again. A silent sender (#448) comes here every time for
+  hours, so its lines are rare (`log-flood-backoff.md`), and "re-activated" is DEBUG and only when it streams.
+- **Streams, or is parked on purpose:** left alone; any other receiver is stopped with a WARN.
+- **Starts, or the receivers cannot be read in time:** nothing.
+- **Parked (#979):** `NdiManager::park_if_idle` (`manager/park.rs`) stops a receiver that nobody has watched for
+  `PARK_AFTER_IDLE` (60 s, so 60–90 s with the look). Consumers = live sessions + `joining` (POSTs still
+  inside `add_consumer`) → `take_for_park` under the second `active` lock: kept if the slot holds another
+  `Arc` or `has_consumers_now()` (a POST takes its `JoinTicket` UNDER the same lock in `joining_pipeline`, so
+  the count→remove gap can't strand a viewer); else `mark_parked` BEFORE the remove (a POST that finds no
+  slot always finds the park), supervisor aborted, pipeline stopped OUTSIDE the lock, INFO `NDI source
+  parked`. The step that opens a display's connection (`Cameras::connect`) wakes it first, with no write to
+  the database; `SourceNotActive` while parked = parked meanwhile → woken + ONE more try. `start_pipeline`
+  clears the park only AFTER the start is decided; `stop_*` end it at once. `/healthz` `ndi_parked[]` and the
+  Settings row „Čaká na obrazovku" are read from the park even while `active` is busy.
 
 ## The reservation pattern (`manager/activation.rs`, #741)
 
@@ -111,10 +97,7 @@ any removed/orphaned pipeline OUTSIDE the lock).
   gap — then abort the just-spawned supervisor and stop the orphan). `rebuild_pipeline`
   re-inserts `supervisor: None` (its calling supervisor re-subscribes via `state_watcher_for`).
 - `PipelineStartError::Superseded` means "a concurrent deactivate/switch owns the outcome" →
-  `activate_video_source` returns `Ok(source)` and publishes NOTHING (no stray status, no
-  sibling reap). It has an exhaustive-match cost: adding it broke `Display` (lifecycle.rs)
-  AND `ndi_status_for_start_error` (server integrations.rs) — grep `PipelineStartError::`
-  before pushing any new variant.
+  `Turn::start` changes nothing and stops no other receiver.
 - `PipelineStartError::SourceSilent { ndi_name, attempt }` (#858): `attempt` is the source's
   consecutive silent-start streak, kept in `NdiManager.silent_streaks`
   (`manager/silent_streak.rs`; a std mutex held only for the count, never across an await).
@@ -122,8 +105,8 @@ any removed/orphaned pipeline OUTSIDE the lock).
   (`start_pipeline` AND a supervisor `rebuild_pipeline` — `note_streaming`, which also logs the one
   INFO `NDI pipeline streaming` line), `stop_pipeline(id)` (even with no active entry — a silent
   start leaves only the streak), `stop_all` (clear) and `stop_other_pipelines(keep)` (`retain_only`:
-  it runs after EVERY silent activation and MUST keep that source's streak). The server's
-  `FakeNdiControl` mirrors these rules in its `silent_attempts` map; `Display` ignores `attempt`.
+  it runs after EVERY silent start and MUST keep that source's streak). The stand-in of
+  `presenter-cameras` keeps these rules too; `Display` ignores `attempt`.
 
 ## Testing the seam without libndi
 
@@ -135,13 +118,10 @@ and `finalize_reservation` / `check_active_entry` / `retain_only_active` against
 "lock released during the wait" property is verified by design + a fresh-context review, not
 by a libndi integration test.
 
-**Deterministic concurrency tests use a per-source START-GATE on `FakeNdiControl`, NOT sleeps
-(#745a).** `FakeNdiControl::gate_start(source_id)` parks that source's `start_pipeline` (after
-recording its call, so the DB row is already written) and returns `(release, parked)` Notify
-handles: `await parked` to know the activation is parked mid-flight, then race a second
-activation, then `release.notify_one()`. Bound every wait in the test (`tokio::time::timeout`,
-500 ms probe / 5 s join) so a lock regression fails loudly instead of hanging. tokio `Notify`
-permits are stored, so there is no lost-wakeup even if `notify_one` fires before `notified()`.
+**The part above is tested with `presenter_cameras::StandIn`** (feature `test-helpers`), which stands in for
+the library and the encoder: `Hall` in `fixture.rs` inside the crate, `AppState::with_a_receiver()` in the
+server. Two changes at once are tested without sleeps: `receiver.hold_the_start_of(id)` gives
+`(reached, go)`; wait for `reached`, start the second change, let `go`, and bound every wait with a timeout.
 
 ## Supervisor ownership: the entry's `supervisor` is ALWAYS the live owner (#745c)
 
@@ -155,86 +135,12 @@ owner)` after every promote AND every rebuild**, `None` only transiently during 
 - `rebuild_pipeline` on `RebuildDead(carried)` RE-INSERTS `supervisor: carried` (was `None`, the
   double-watch bug); on `Vacant` it returns `Ok(())` WITHOUT building (source gone →
   `resubscribe_after_rebuild`'s `state_watcher_for` finds no entry → `SupervisorStep::Exit`; the
-  30 s reconnect ticker owns recovery per the DB). `start_pipeline` on `RebuildDead(Some h)`
+  30 s look owns recovery). `start_pipeline` on `RebuildDead(Some h)`
   ABORTS `h` before building (operator reactivate → no double-watch).
 - A FAILED rebuild (`Err`) exits the supervisor (`handle_dead_state` → `SupervisorStep::Exit`),
   never loops — retrying off the old watcher's unseen `Stopped` echo could re-attach the orphaned
-  supervisor to a concurrently-promoted pipeline. The ticker re-drives per the DB.
+  supervisor to a concurrently-promoted pipeline. The 30 s look starts it again.
 - **TRAP:** matching `StateCheckOutcome` with `if let StateCheckOutcome::Idempotent = …`
   compiles UNCHANGED when the enum is later widened and SILENTLY DROPS the new variant's payload
   (the carried handle). ALWAYS a total `match`, never `if let`, on this enum. (See the general
   `if let` trap in `quality-gates.md`.)
-
-Pre-existing activation concurrency edge cases: #745 fixed (a) reap-vs-DB ordering (an
-`AppState.activation_lock` serializing `activate_video_source`) + (c) the rebuilt-entry
-double-watch (above); (b) was descoped (the 30 s reconnect ticker IS the backstop, conditional
-on `hw_h264_encoder()`); the reconnect-ticker-vs-deactivate revive TOCTOU was #747 (FIXED).
-
-## Server-side `activation_lock` must cover EVERY DB↔manager mutation site, not just activate (#745a)
-
-Separate from the manager's `active` map lock above, `AppState` holds a `activation_lock:
-Arc<Mutex<()>>` (`state/mod.rs`) that serializes the SERVER-side DB↔manager transitions so the
-DB's `is_active` flag and the NDI manager's single-active source cannot drift. It is NEVER the
-manager's `active` mutex (taking that across the 8 s wait is the #741 stall) — it is a distinct
-server lock the status readers never touch.
-
-**The invariant is only as strong as its LEAST-covered mutation site.** `activate_video_source`
-took the lock from day one, but `deactivate_video_sources` (`stop_all`) and `delete_video_source`
-(`stop_pipeline`) did NOT — so a teardown could land in the window between a concurrent
-activation's DB flip and its manager-lock acquisition: the stop no-ops (nothing in the map yet),
-the activation then promotes and supervises a pipeline, and the final state is **DB says inactive
-but the source streams to the stage forever**, never reconciled (the reconnect ticker's `Ok(None)`
-arm does nothing for it). On a live church system that is the wrong-source-on-stage class the lock
-exists to kill. Fix: take `activation_lock` at the TOP of every method that flips `is_active`
-OR tears a pipeline down, not just activate.
-
-- **Lock order is strictly `activation_lock` → manager `active`, never inverted** (activate takes
-  `activation_lock` then `start_pipeline` takes `active`; deactivate/delete take `activation_lock`
-  then `stop_*` takes `active`). Keep it that way — an inversion deadlocks.
-- **Test the seam WITHOUT libndi via the `FakeNdiControl` gate.** `fake.gate_start(&id)` parks an
-  activation mid-`start_pipeline` (its DB row already written); spawn a racing
-  deactivate/delete and assert (500 ms window) it did NOT record its `StopAll`/`StopPipeline`
-  while the activation held the lock, then release and confirm it runs after. `FakeNdiControl`
-  records `StopAll`/`StopPipeline`/`StopOtherPipelines` in its `NdiCall` ledger for exactly this.
-- When adding ANY new server method that activates/deactivates/deletes a video source, grep
-  `activation_lock` first and take it — a new uncovered mutation site silently reopens this hole.
-
-## The reconnect ticker's read+activate is ONE critical section (#747)
-
-`activation_lock` (a server-side `Arc<Mutex<()>>` in `AppState`, NOT the manager's `active`
-map) covers `activate_video_source` / `deactivate_video_sources` / `delete_video_source`. But
-the 30 s NDI auto-reconnect ticker (`state/background_tasks.rs`) used to **read**
-`get_active_video_source()` OUTSIDE that lock and then activate the stale id — so an operator
-deactivate committing in the read→activate gap was undone: the ticker revived the source the
-operator just turned off (~within one tick). `repository.activate_video_source`'s #375
-idempotency guard does NOT absorb it — it only early-returns when the row is ALREADY active, so
-post-deactivate it re-flips the row to active.
-
-The fix routes the ticker through `AppState::reconnect_active_video_source`, which takes
-`activation_lock` FIRST and holds it across BOTH the DB re-read AND the activation. To take the
-non-reentrant tokio `Mutex` exactly once, `activate_video_source` is split into a public
-lock-taking wrapper + a private `activate_video_source_locked` (assumes the lock is held);
-`reconnect_active_video_source` and the public wrapper both call `_locked`.
-
-- **Re-read the ACTIVE SOURCE under the lock, never re-check a caller-supplied id.** Re-reading
-  `get_active_video_source()` also makes a concurrent SWITCH correct (reconnect the NEW winner,
-  never the stale one); a per-id `is_active` re-check would only handle deactivate.
-- **The re-check is TICKER-ONLY, never baked into `activate_video_source` for all callers** —
-  the operator's own activate deliberately targets an INACTIVE source (turning it ON), so a
-  blanket skip-if-inactive would no-op the operator's explicit activate.
-- **The one-shot startup restore (`restore_active_ndi_source`, `state/mod.rs`) is deliberately
-  NOT routed through this** — it runs during AppState construction before the router serves any
-  request, so no concurrent operator deactivate is possible and the TOCTOU cannot occur there.
-
-## TOCTOU test technique: hold `activation_lock` in the test
-
-A TOCTOU can only be shown with concurrency. The `FakeNdiControl` start-gate parks at
-`start_pipeline`, which is AFTER the read+lock — too late to expose a read-that-raced-the-lock.
-Instead, the test HOLDS `activation_lock` directly (white-box — the `state::integrations::tests`
-module is a descendant of `crate::state`, so the private field is in scope), spawns the
-reconnect, lets it reach its steady blocking state, commits the operator's deactivate at the
-**repository** level while the lock is held (the state-level `deactivate_video_sources` would
-DEADLOCK on the held lock), then releases. Pre-fix the reconnect's read raced ahead of the lock
-and revived the source; post-fix its read is under the lock, sees the source inactive, returns
-`Ok(None)`. Assert on committed DB state after the join; bound every wait with
-`tokio::time::timeout`.
