@@ -5,7 +5,9 @@
  * list (today's day when the plan covers today); a day shows its passages in
  * order under their headings; "▶ Počúvať deň" reads the day's verse ranges one
  * after another over the #1051 chapter recordings — the verses between two
- * ranges are skipped, a range of the chapter already loaded is a seek.
+ * ranges are skipped, a range of the chapter already loaded is a seek. Before a
+ * chapter's first range the voice says the passage's place (#1171), and the
+ * list marks the day being read, or read last, and its week.
  *
  * The server talks to a FAKE Soniox (`PRESENTER_STUDY_TTS_URL`) answering
  * silent MP3 frames: 30 frames of 24 ms = 0.72 s per verse. Nothing here
@@ -331,8 +333,8 @@ test("phone 390: each range is its own recording from its first verse; the VERSE
   await expect(passages(page).nth(1)).toHaveAttribute("data-reading", "now", { timeout: 30_000 });
   const urls = await sources(page);
   // No seek and no end detection: the server cuts each range as its own file.
-  expect(urls[0]).toMatch(/\/bible\/study\/audio\/file\/[0-9a-f]{64}\.mp3\?from=18&to=35$/);
-  expect(urls[1]).toMatch(/\.mp3\?from=36&to=50$/);
+  expect(urls[0]).toMatch(/\/bible\/study\/audio\/file\/[0-9a-f]{64}\.mp3\?from=18&to=35&place=[0-9a-f]{64}$/);
+  expect(urls[1]).toMatch(/\.mp3\?from=36&to=50&place=[0-9a-f]{64}$/);
   // The bar names what is read: the passage's range and the verse.
   await expect(role(page, "study-player-place")).toHaveText("Lukáš 7:36-50");
   // The soft fade runs through Web Audio: routed, running, at full gain mid-range.
@@ -402,6 +404,95 @@ test("phone 390: a tap on a plan verse reads the day from that verse on", async 
   await finish(opened);
 });
 
+// ---- #1171 owner request (28.12.2026): "citaci audio hlas mi necita aj miesto
+// v biblii … nesvieti tyzden ktory som mal spustene citanie" -----------------
+
+test("phone 390: the voice says the place before the verses, once for a chapter, over its first verse", async ({
+  browser,
+}) => {
+  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?view=plan&t=slk-seb&day=1", null);
+  const { page } = opened;
+  await expect(day(page, 1)).toHaveAttribute("data-state", "ready");
+  await watchSources(page);
+  // When each verse was marked first, on the clock of the file playing.
+  await page.evaluate(() => {
+    const marks: Array<{ verse: string; time: number }> = [];
+    (window as unknown as { __marks: typeof marks }).__marks = marks;
+    new MutationObserver(() => {
+      const verse = document.querySelector('[data-role="plan-verse"][data-reading="now"]')?.getAttribute("data-verse");
+      const media = document.querySelector('[data-role="study-audio"]') as HTMLAudioElement;
+      if (verse && marks[marks.length - 1]?.verse !== verse) marks.push({ verse, time: media.currentTime });
+    }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-reading"] });
+  });
+  await role(page, "plan-listen").tap();
+  await expect(role(page, "study-player")).toHaveAttribute("data-state", "ready");
+  // Luke 1:1-4 with its place: 4 verses, the sentence and half a second of silence.
+  const length = () =>
+    role(page, "study-audio").evaluate((el) => (el as HTMLAudioElement).duration);
+  const place = 0.72 + 21 * 0.024;
+  await expect.poll(length, { timeout: 5_000 }).toBeCloseTo(place + 4 * 0.72, 1);
+  // John 1:1-5, 9-14, 16-18: one place for the three ranges.
+  const sixteen = passages(page).nth(1).locator('[data-role="plan-verse"][data-verse="16"]');
+  await expect(sixteen).toHaveAttribute("data-reading", "now", { timeout: 45_000 });
+  // Its first verse is marked while the place is said, the second after both.
+  const marks = await page.evaluate(
+    () => (window as unknown as { __marks: Array<{ verse: string; time: number }> }).__marks,
+  );
+  expect(marks.slice(0, 4).map((mark) => mark.verse)).toEqual(["1", "2", "3", "4"]);
+  expect(marks[1].time).toBeGreaterThan(place + 0.72 - 0.15);
+  const urls = await sources(page);
+  expect(urls[0]).toMatch(/\.mp3\?from=1&to=4&place=[0-9a-f]{64}$/);
+  expect(urls[1]).toMatch(/\.mp3\?from=1&to=5&place=[0-9a-f]{64}$/);
+  expect(urls[2]).toMatch(/\.mp3\?from=9&to=14$/);
+  expect(urls[3]).toMatch(/\.mp3\?from=16&to=18$/);
+  const texts = asked.map((body) => body.text);
+  expect(texts).toContain("Lukáš, kapitola 1, verše 1 až 4.");
+  expect(texts).toContain("Ján, kapitola 1, verše 1 až 5, 9 až 14 a 16 až 18.");
+  await role(page, "study-player-close").tap();
+  await finish(opened);
+});
+
+test("phone 390: the list marks the day being read and its week, then the day read last, and opens at it", async ({
+  browser,
+}) => {
+  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?view=plan&t=slk-seb&day=36", null);
+  const { page } = opened;
+  await page.clock.setFixedTime(new Date("2027-01-05T07:30:00"));
+  await expect(day(page, 36)).toHaveAttribute("data-state", "ready");
+  await role(page, "plan-listen").tap();
+  await expect(role(page, "study-player")).toHaveAttribute("data-state", "ready");
+  await role(page, "plan-all-days").tap();
+  const here = page.locator('[data-role="plan-day-open"][data-here]');
+  const week = page.locator('[data-role="plan-week"][data-here="true"]');
+  await expect(here).toHaveCount(1);
+  await expect(here).toHaveAttribute("data-day", "36");
+  await expect(here).toHaveAttribute("data-here", "now");
+  await expect(here).toContainText("Číta sa");
+  await expect(here).toBeInViewport();
+  // Its week is lit, that week only (days 36-42).
+  await expect(week).toHaveCount(1);
+  await expect(week).toContainText("Týždeň 6");
+  await expect(week).toContainText("Tu si");
+  const wash = await week.locator("h2").evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(wash).not.toBe("rgba(0, 0, 0, 0)");
+  // The reading ended: the day read last keeps the mark.
+  await role(page, "study-player-close").tap();
+  await expect(here).toHaveAttribute("data-here", "last");
+  await expect(here).toContainText("Naposledy");
+  // Also in a new visit, although today is day 5.
+  await page.goto("/ui/study?view=plan&t=slk-seb");
+  await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached", timeout: 30_000 });
+  await expect(here).toHaveAttribute("data-day", "36");
+  await expect(here).toBeInViewport();
+  await expect(week).toHaveCount(1);
+  await expect(page.locator('[data-role="plan-day-open"][data-today="true"]')).toHaveAttribute("data-day", "5");
+  // A day opened from it starts at its top.
+  await here.tap();
+  await expect(day(page, 36)).toHaveAttribute("data-state", "ready");
+  await expect(role(page, "plan-day-title")).toBeInViewport();
+  await finish(opened);
+});
+
 test("phone 390: holding a plan verse opens the verse menu as in the reader", async ({ browser }) => {
   const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?view=plan&t=slk-seb&day=1", null);
   const { page } = opened;
@@ -459,7 +550,7 @@ test("phone 390: with Pokračovať ďalším dňom on, the day's end opens the n
   await expect.poll(async () => (await sources(page)).length, { timeout: 60_000 }).toBeGreaterThanOrEqual(2);
   const urls = await sources(page);
   expect(urls[0]).toMatch(/\.mp3\?from=58&to=58$/);
-  expect(urls[1]).toMatch(/\.mp3\?from=35&to=38$/);
+  expect(urls[1]).toMatch(/\.mp3\?from=35&to=38&place=[0-9a-f]{64}$/);
   // It plays: through the same Web Audio fade, the context running.
   await expect(role(page, "study-player-toggle")).toHaveAttribute("data-playing", "true");
   await expect(role(page, "study-audio")).toHaveAttribute("data-fade", "on");
