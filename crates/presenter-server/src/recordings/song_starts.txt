@@ -23,7 +23,7 @@ TVs: A 3, waits, A 1, B without a slide, B 1, waits, B 1
 
 == 17.12. 13:38:11, a start
 > before: AbleSet plays A
-> -2.43 AbleSet plays B
+> -2.83 AbleSet plays B
 > -2.22 AbleSet is silent
 > -2.17 note 1
 > +0.00 note 1
@@ -41,7 +41,7 @@ TVs: A 3, waits, A 3, A 1, A 2
 
 == 17.12. 17:46:59, a start, 2 like it
 > before: AbleSet plays A
-> -0.39 AbleSet plays B
+> -0.65 AbleSet plays B
 > -0.05 AbleSet is silent
 > +0.00 note 1
 > +2.20 AbleSet answers
@@ -165,7 +165,7 @@ TVs: A 3, waits, A 1, B without a slide, B 1
 
 == 19.12. 13:43:30, a start
 > before: AbleSet plays A
-> -0.17 AbleSet plays B
+> -0.05 AbleSet plays B
 > -0.05 AbleSet is silent
 > +0.00 note 1
 > +1.38 note 2
@@ -364,8 +364,8 @@ TVs: A 3, B without a slide, B 1
 > -2.35 AbleSet plays A
 > -1.52 AbleSet plays B
 > -0.97 AbleSet plays A
-> -0.15 AbleSet plays B
-> +0.14 AbleSet plays A
+> -0.36 AbleSet plays B
+> +0.24 AbleSet plays A
 TVs: A 3, B without a slide, A 3, B without a slide, A 3, B without a slide, A 3
 
 == 23.12. 12:16:45, a start, 12 like it
