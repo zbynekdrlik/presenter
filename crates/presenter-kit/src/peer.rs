@@ -167,6 +167,11 @@ mod tests {
 
     /// One server that answers every request with `bytes` and hangs up.
     async fn saying(bytes: &'static [u8]) -> Peer {
+        saying_and_staying(bytes, Duration::ZERO).await
+    }
+
+    /// The same, but it hangs up only after `stays`.
+    async fn saying_and_staying(bytes: &'static [u8], stays: Duration) -> Peer {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -175,6 +180,7 @@ mod tests {
                 // An answer before the question would be another failure.
                 let _ = socket.read(&mut [0u8; 1024]).await;
                 let _ = socket.write_all(bytes).await;
+                tokio::time::sleep(stays).await;
             }
         });
         Peer::at(&base).unwrap()
@@ -197,6 +203,26 @@ mod tests {
         ] {
             let answer = peer.read::<u32>("/number", SOON * 10).await.unwrap_err();
             assert_eq!(answer.unreachable, left, "{answer}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_server_that_froze_in_the_middle_is_one_that_left() {
+        let half = b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{";
+        let frozen = saying_and_staying(half, SOON * 20).await;
+        let answer = frozen.read::<u32>("/number", SOON).await.unwrap_err();
+        assert!(answer.unreachable, "{answer}");
+    }
+
+    /// The journal is all there is of it the day after.
+    #[tokio::test]
+    async fn the_words_say_what_went_wrong() {
+        let nobody = Peer::at("http://127.0.0.1:1").unwrap();
+        let no_number = saying(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n\"7\" ").await;
+        for (peer, cause) in [(nobody, "refused"), (no_number, "expected u32")] {
+            let answer = peer.read::<u32>("/number", SOON * 10).await.unwrap_err();
+            assert!(answer.words.contains(cause), "{answer}");
+            assert!(!answer.words.contains("/number"), "{answer}");
         }
     }
 }

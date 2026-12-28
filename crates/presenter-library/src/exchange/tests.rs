@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
 
+use presenter_kit::capture::Capture;
 use presenter_kit::Peer;
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -145,6 +146,47 @@ async fn a_hall_that_left_is_not_asked_for_every_song() {
     let songs = site.songbook.exchange.songs().await.unwrap();
     assert_eq!(songs.len(), 1, "what came before stays");
     assert!(site.songbook.names_version() > before);
+}
+
+/// #1142: AbleSet's next note reads all the songs again when a name is new, and
+/// a word corrected in the other hall during the service is none.
+#[tokio::test]
+async fn a_word_from_the_other_hall_is_no_new_name() {
+    let site = Site::empty().await;
+    site.song("Song", &["A"]).await;
+    let exchange = &site.songbook.exchange;
+    let sync_id = exchange.songs().await.unwrap()[0].sync_id.clone();
+    let from_there = async |name: &str, later: i64| {
+        let mut song = mark(&sync_id);
+        song["name"] = json!(name);
+        song["updatedAt"] = json!(*CHANGED + chrono::TimeDelta::minutes(later));
+        song["slides"] = json!([]);
+        let address = format!("/sync/presentations/{sync_id}");
+        let other = Other::with(HashMap::from([
+            ("/sync/manifest".to_string(), Answer::Json(json!([song]))),
+            (address, Answer::Json(song)),
+        ]));
+        let before = site.songbook.names_version();
+        let round = exchange.pull(&other.await.peer).await.unwrap();
+        assert_eq!(round.applied, 1);
+        site.songbook.names_version() - before
+    };
+
+    assert_eq!(from_there("Song", 0).await, 0, "other words");
+    assert_eq!(from_there("Another", 1).await, 1, "another name");
+}
+
+/// Its turn could not be taken: there was none yet.
+#[tokio::test]
+async fn a_song_that_is_new_here_is_no_warning() {
+    let site = Site::empty().await;
+    let other = Other::having(vec![song("0")]).await;
+    let log = Capture::install();
+    let round = site.songbook.exchange.pull(&other.peer).await.unwrap();
+    assert_eq!(round.applied, 1);
+    let told = log.events("presenter_library::exchange");
+    let levels: Vec<_> = told.iter().map(|line| line.level).collect();
+    assert_eq!(levels, [tracing::Level::INFO, tracing::Level::INFO]);
 }
 
 /// Whoever answers is there, also when the answer is no good.

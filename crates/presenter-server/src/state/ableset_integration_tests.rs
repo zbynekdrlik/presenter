@@ -74,6 +74,16 @@ async fn a_title_disagreement_is_in_the_status() {
     assert_eq!(status.mismatches[0].number, "017");
     assert_eq!(status.mismatches[0].ableset_title, "017 Different Title");
     assert_eq!(status.mismatches[0].presenter_title, "017 Real Title");
+
+    // Whoever corrects the name must not read the old report.
+    let songs = &state.songbook().songs;
+    let renamed = songs.rename(presentation.id, "017 Different Title").await;
+    renamed.unwrap();
+    let status = state.ableset_status_snapshot().await;
+    assert_eq!((status.mismatch_count, status.cache_size), (0, Some(0)));
+    state.resolve_ableset_presentation("017").await.unwrap();
+    let status = state.ableset_status_snapshot().await;
+    assert_eq!((status.mismatch_count, status.cache_size), (0, Some(1)));
 }
 
 /// #655 F16: a resolution attempt while AbleSet is disabled must still be
