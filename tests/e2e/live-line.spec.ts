@@ -53,11 +53,16 @@ const COMES_BACK: [string, () => void][] = [
 
 for (const [sign, comesBack] of COMES_BACK) {
   test(`a page that waits for its next try connects at once when ${sign}`, async ({ page }) => {
-    let [refuses, tries] = [true, 0];
+    const errors: string[] = [];
+    attachConsoleErrorCollector(page, errors);
+    let [refuses, tries, heard] = [true, 0, 0];
     await page.routeWebSocket(LIVE, (ws: WebSocketRoute) => {
       tries += 1;
       if (refuses) return void ws.close({ code: 4000, reason: "restart" });
-      ws.connectToServer();
+      ws.connectToServer().onMessage((told) => {
+        heard += 1;
+        ws.send(told);
+      });
     });
     await page.goto(new URL("/ui/tablet", app.baseURL).toString());
     await ready(page);
@@ -66,7 +71,8 @@ for (const [sign, comesBack] of COMES_BACK) {
     refuses = false;
     await page.evaluate(comesBack);
     await expect.poll(() => tries, { timeout: 2_000 }).toBe(5);
-    await page.waitForFunction(() => (window as any).__presenterLiveConnected?.() === true, undefined, { timeout: 5_000 });
+    await expect.poll(() => heard, { timeout: 5_000 }).toBeGreaterThan(0);
+    expect(errors).toEqual([]);
   });
 }
 
@@ -104,7 +110,7 @@ test("the hint about the missing layer comes with the next line when it could no
   await page.goto(new URL("/ui/operator", app.baseURL).toString());
   await ready(page);
   const refused = page.waitForEvent("requestfailed");
-  await openView(page, "nameplates");
+  await openView(page, "menovky");
   await refused;
   const hint = page.locator('[data-role="operator-nameplates-no-layer"]');
   await expect(hint).toHaveCount(0);

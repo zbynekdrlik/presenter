@@ -607,7 +607,7 @@ test("two devices: a show or a clear from elsewhere reaches this phone's on-air 
   }
 });
 
-test("a locked phone that missed the live event catches up when it is visible again", async ({
+test("a phone whose socket died without a word has the verse a moment later", async ({
   browser,
   request,
 }) => {
@@ -625,15 +625,8 @@ test("a locked phone that missed the live event catches up when it is visible ag
     await request.post(new URL("/bible/trigger-slide", app.baseURL).toString(), {
       data: { mainText: "Viera je podstatou", mainReference: "Hebrejom 11:1 (SEB)" },
     });
-    await page.evaluate(() => {
-      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
-      document.dispatchEvent(new Event("visibilitychange"));
-    });
     await expect(page.locator('[data-role="console-on-air"]')).toHaveText("Na stene: nič");
-    await page.evaluate(() => {
-      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
-      document.dispatchEvent(new Event("visibilitychange"));
-    });
+    // Nobody touches the phone: a socket that says nothing is replaced.
     await expect(page.locator('[data-role="console-on-air-reference"]')).toHaveText("Hebrejom 11:1", {
       timeout: 15_000,
     });

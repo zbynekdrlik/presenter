@@ -87,13 +87,13 @@ async function openEditor(page: Page, output?: string): Promise<void> {
 
 /**
  * `openEditor` on `slug`, and wait until the editor's own mount requests for
- * it (def, plate list, active plate) were answered. A test that changes the
+ * it (def, plate list) were answered. A test that changes the
  * output behind the editor's back must not race those reads: a late one would
  * 404 with a URL of its own, or a "Načítanie zlyhalo" toast would replace the
  * toast under test.
  */
 async function openEditorSettled(page: Page, slug: string): Promise<void> {
-  const answered = ["def", "nameplates", "nameplates/active"].map((tail) =>
+  const answered = ["def", "nameplates"].map((tail) =>
     page.waitForResponse(
       (res) =>
         res.url() === `${app.baseURL}/stream/api/outputs/${slug}/${tail}` &&
