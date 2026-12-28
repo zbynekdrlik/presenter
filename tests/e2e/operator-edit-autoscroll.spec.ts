@@ -427,6 +427,60 @@ test("Follow: switching to Edit while the stage song is still loading keeps Edit
   }
 });
 
+test("Follow: a song whose edit is still being saved is opened with the edit", async ({ page }) => {
+  const consoleMessages: string[] = [];
+  attachConsoleErrorCollector(page, consoleMessages);
+  await resetStage();
+  await send("POST", "/integrations/ableset/follow", { enabled: true });
+  const [mine, onStage] = [presIds[16], presIds[17]];
+  const shown = (song: string) => page.locator(`.operator__slides [data-slide-id="${slideIds[song][0]}"]`);
+  const open = (label: string) =>
+    page.locator('[data-role="presentation-item"]', { hasText: label }).first().click();
+  const mode = (name: string) => page.locator(`[data-role="mode-toggle"][data-mode="${name}"]`).first().click();
+  try {
+    await openOperator(page);
+    await followReady(page);
+    await openTestLibrary(page);
+    await open("Churn Song 18");
+    await expect(shown(onStage)).toBeAttached();
+    await mode("edit");
+
+    // The save reaches the server late; a song read before it has the older text, and its answer comes after the save's.
+    let release = () => {};
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let answered = () => {};
+    const isAnswered = new Promise<void>((resolve) => (answered = resolve));
+    let isSent = false;
+    await page.route(`**/presentations/${onStage}/slides/*`, async (route) => {
+      isSent = true;
+      await released;
+      const response = await route.fetch();
+      await route.fulfill({ response });
+      answered();
+    });
+    await page.route(`**/presentations/${onStage}`, async (route) => {
+      const response = await route.fetch();
+      await isAnswered;
+      await settle(page);
+      await route.fulfill({ response });
+    });
+    await shown(onStage).locator('textarea[data-field="main"]').fill("Prepísané");
+    await open("Churn Song 17");
+    await expect.poll(() => isSent).toBe(true);
+    await expect(shown(mine)).toBeAttached();
+    await mode("live");
+    await send("POST", "/stage/state", { presentationId: onStage, currentSlideId: slideIds[onStage][0] });
+    // Follow has asked by now, if it does not wait for the save.
+    await page.waitForTimeout(700);
+    release();
+    await expect(shown(onStage), "Follow opens the stage song").toBeAttached();
+    await expect(shown(onStage)).toContainText("Prepísané");
+    expect(consoleMessages).toEqual([]);
+  } finally {
+    await send("POST", "/integrations/ableset/follow", { enabled: false });
+  }
+});
+
 test("Follow: a song the operator clicks while the stage song's library is loading stays open", async ({ page }) => {
   const consoleMessages: string[] = [];
   attachConsoleErrorCollector(page, consoleMessages);
