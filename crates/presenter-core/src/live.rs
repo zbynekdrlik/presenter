@@ -39,9 +39,6 @@ pub enum LiveEvent {
     StageLayout {
         code: String,
     },
-    BiblePreferencesChanged {
-        character_limit: u32,
-    },
     BroadcastLive {
         enabled: bool,
     },

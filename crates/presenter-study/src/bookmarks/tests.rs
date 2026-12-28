@@ -63,7 +63,7 @@ async fn main_translation(site: &Site, code: &str) {
         main_translation: Some(code.to_string()),
         ..Default::default()
     };
-    let changed = site.scripture.change_preferences(draft, |_| {}).await;
+    let changed = site.scripture.change_preferences(draft).await;
     changed.expect("preferences");
 }
 

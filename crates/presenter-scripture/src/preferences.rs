@@ -14,20 +14,17 @@ impl Scripture {
         Ok(stored.unwrap_or_default())
     }
 
-    /// Stores what the draft changes and hands the result to `stored` before
-    /// another change can come: two quick saves of different fields keep both
-    /// (#921), and nobody hears of them in the other order. Answers the
-    /// preferences before and after.
+    /// Stores what the draft changes, one change after another: two quick saves
+    /// of different fields keep both (#921). Answers the preferences before and
+    /// after.
     pub async fn change_preferences(
         &self,
         draft: BiblePreferencesDraft,
-        stored: impl FnOnce(&BiblePreferences),
     ) -> anyhow::Result<(BiblePreferences, BiblePreferences)> {
         let _alone = self.changing_preferences.lock().await;
         let before = self.preferences().await?;
         let after = draft.apply(before.clone());
         self.repository.store_setting(&PREFERENCES, &after).await?;
-        stored(&after);
         Ok((before, after))
     }
 }

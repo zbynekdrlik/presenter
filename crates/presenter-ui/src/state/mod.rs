@@ -152,7 +152,6 @@ pub struct AppContext {
     /// #799: which lyric text(s) the API stage layouts show.
     pub stage_text_mode: RwSignal<StageTextMode>,
     pub timers: RwSignal<Option<TimersOverview>>,
-    pub broadcast_live: RwSignal<bool>,
     pub stage_connections: RwSignal<Vec<StageClientSnapshot>>,
     pub stage_monitor_baseline: RwSignal<Option<(usize, usize)>>,
     pub toast_message: RwSignal<Option<String>>,
@@ -202,7 +201,6 @@ impl AppContext {
             stage_layouts: RwSignal::new(Vec::new()),
             stage_text_mode: RwSignal::new(StageTextMode::default()),
             timers: RwSignal::new(None),
-            broadcast_live: RwSignal::new(false),
             stage_connections: RwSignal::new(Vec::new()),
             stage_monitor_baseline: RwSignal::new(load_baseline_from_storage()),
             toast_message: RwSignal::new(None),

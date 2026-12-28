@@ -72,7 +72,6 @@ fn apply_event(ctx: AppContext, gens: &SyncGenerations, event: LiveEvent) {
                 }
             })
         }
-        LiveEvent::BroadcastLive { enabled } => ctx.broadcast_live.set(enabled),
         LiveEvent::StageLayout { code } => {
             bump(&gens.layout);
             ctx.stage_layout_code.set(code);
@@ -104,12 +103,6 @@ fn apply_event(ctx: AppContext, gens: &SyncGenerations, event: LiveEvent) {
         }
         LiveEvent::BibleSlidesChanged { .. } => {
             ctx.bible_presentations_version.update(|v| *v += 1);
-        }
-        LiveEvent::BiblePreferencesChanged { character_limit } => {
-            // BibleState may not be mounted; the Bible page reads it from body.
-            if let Some(body) = crate::utils::window::document_body() {
-                let _ = body.set_attribute("data-bible-char-limit", &character_limit.to_string());
-            }
         }
         _ => {}
     }

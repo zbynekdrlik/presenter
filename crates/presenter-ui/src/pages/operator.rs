@@ -1,8 +1,7 @@
 use leptos::prelude::*;
 use presenter_api::devices::ableton::ReadSongPlayed;
 use presenter_api::stage::{
-    InLayout, ReadBroadcastLive, ReadConnections, ReadLayout, ReadLayouts, ReadSnapshot,
-    ReadTextMode,
+    InLayout, ReadConnections, ReadLayout, ReadLayouts, ReadSnapshot, ReadTextMode,
 };
 use presenter_api::timers::ReadTimers;
 use wasm_bindgen::closure::Closure;
@@ -267,14 +266,6 @@ fn load_initial_data(ctx: AppContext) {
     leptos::task::spawn_local(async move {
         if let Ok(status) = call(ReadSongPlayed, (), ()).await {
             ableset_status.set(Some(status));
-        }
-    });
-
-    // Broadcast live
-    let broadcast_live = ctx.broadcast_live;
-    leptos::task::spawn_local(async move {
-        if let Ok(resp) = call(ReadBroadcastLive, (), ()).await {
-            broadcast_live.set(resp.enabled);
         }
     });
 }

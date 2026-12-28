@@ -138,16 +138,6 @@ mod tests {
     }
 
     #[test]
-    fn live_event_bible_preferences_changed_roundtrip() {
-        let event = LiveEvent::BiblePreferencesChanged {
-            character_limit: 500,
-        };
-        let json = serde_json::to_string(&event).expect("serialize");
-        assert!(json.contains(r#""type":"bible_preferences_changed""#));
-        let _: LiveEvent = serde_json::from_str(&json).expect("deserialize");
-    }
-
-    #[test]
     fn live_event_broadcast_live_roundtrip() {
         let event = LiveEvent::BroadcastLive { enabled: true };
         let json = serde_json::to_string(&event).expect("serialize");
@@ -350,10 +340,6 @@ mod tests {
         let events = vec![
             serde_json::to_string(&LiveEvent::BibleCleared).unwrap(),
             serde_json::to_string(&LiveEvent::BroadcastLive { enabled: false }).unwrap(),
-            serde_json::to_string(&LiveEvent::BiblePreferencesChanged {
-                character_limit: 100,
-            })
-            .unwrap(),
             serde_json::to_string(&LiveEvent::BibleSlidesChanged {
                 presentation_id: "x".into(),
             })

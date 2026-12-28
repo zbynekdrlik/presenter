@@ -84,8 +84,6 @@ fn apply_camera_event(ctx: &StageContext, event: LiveEvent) {
         LiveEvent::Stage { snapshot } if snapshot.layout.code == CAMERA_LAYOUT => {
             ctx.snapshot.set(Some(snapshot));
         }
-        LiveEvent::BibleSlide { output } => ctx.bible_overlay.set(Some(output)),
-        LiveEvent::BibleCleared => ctx.bible_overlay.set(None),
         LiveEvent::BroadcastLive { enabled } => ctx.broadcast_live.set(enabled),
         LiveEvent::Timers { overview } => {
             ctx.snapshot.update(|snap| {
