@@ -71,20 +71,15 @@ back a `ReadSignal<Option<LiveEvent>>`.
 
 Layout reconciliation (`pages/stage_events.rs::stage_snapshot_action`): the server publishes ONLY
 the selected layout's snapshot plus the always-on `camera-crew` one (api snapshot only while an
-API layout — `api`/`api-ambient`, #799 — is selected, stamped with THAT layout —
-`broadcasting.rs::publish_stage_context`, `api_stage.rs`). So on `/stage` a snapshot
+API layout — `api`/`api-ambient`, #799 — is selected — `presenter-program/src/screens.rs::told`). So
+on `/stage` a snapshot
 for another layout means "this is the active layout" → adopt it; `camera-crew` → ignore. If the
 server ever starts publishing snapshots for non-selected layouts, this invariant breaks — update
 `stage_snapshot_action` in the same PR. `/ui/camera` stays pinned to `camera-crew`.
 
-**Server ordering invariant (load-bearing for adoption):** `switch_stage_layout` publishes
-`StageLayout` INSIDE the `stage_layout` write-lock block; every `LiveEvent::Stage` publisher reads
-the selected code and publishes under the READ lock with no await in between (build/enrich FIRST):
-`publish_stage_context`, `update_api_stage`, and the switch's own api-snapshot publish. So layout
-events are totally ordered and a snapshot for the previous layout can never follow a switch's
-`StageLayout`. Any NEW `Stage` publisher must follow the same rule, or a late stale snapshot flips
-every display back. Never await while holding the guard (tokio RwLock is write-preferring — a
-nested read behind a queued writer deadlocks).
+**Server ordering invariant (load-bearing for adoption):** the program is the only publisher of
+`StageLayout` and `Stage`, and publishes both inside its one lock, so a snapshot for the previous layout
+can never follow a switch. A second publisher would flip every display back.
 
 The live hub does NOT replay: anything published while a display's socket is resetting is lost.
 `pages/stage.rs::resync_stage_state` re-reads layout + snapshot + broadcast + Bible overlay on page
@@ -263,7 +258,7 @@ readiness reads every rig thing's verdict from its own project, through the rig-
   songs wall has them only in the decks of some songs. Hosts are set by name (`resolume-snv.lan`).
 - **Each TV that is switched on has a line too (#1154):** `links` entry `stage-<row id>` (never the page's id, which changes
   when a TV is paired anew), `to` = its address in Settings, the verdict of its entry (`router/rig_status/displays.rs`).
-- **No new probe:** the route reads the tracker, `stage_layout_code`, the launcher's and the Resolume
+- **No new probe:** the route reads the tracker, the program's layout, the launcher's and the Resolume
   workers' snapshots.
   `/api/status` is a quiet GET (`is_quiet_get_path`): dcontroller reads it every round, so a failed
   read of the Android rows WARNs on the 1st failure and every power of two, then one INFO when it

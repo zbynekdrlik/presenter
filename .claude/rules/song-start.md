@@ -4,9 +4,9 @@ paths:
   - "crates/presenter-server/src/ableset.rs"
   - "crates/presenter-server/src/ableset/**"
   - "crates/presenter-server/src/state/song_start*.rs"
-  - "crates/presenter-server/src/state/stage_state.rs"
-  - "crates/presenter-server/src/state/stage_display.rs"
-  - "crates/presenter-server/src/state/broadcasting.rs"
+  - "crates/presenter-program/src/start.rs"
+  - "crates/presenter-program/src/start/**"
+  - "crates/presenter-program/src/playing.rs"
   - "crates/presenter-persistence/src/repository/pool_tests.rs"
   - "crates/presenter-ui/src/state/arrow_step.rs"
   - "tests/e2e/stage-song-start.spec.ts"
@@ -23,18 +23,12 @@ start was a PARKED song: AbleSet stood on 077, not played for an hour, and 085 w
 
 ## 1. A snapshot describes ONE song
 
-- `enrich_stage_context` uses AbleSet's name AND next name (one `stage_song_names()` read, never two)
-  only when `shows_ableset_song` says the slide's presentation IS AbleSet's song, or no presentation
-  is on the stage. Any other slide: its presentation's own name, next name only from its playlist,
-  after the TRIGGERED occurrence (`active_entry_index`). The check never reads the DB (it runs for
-  every snapshot).
+- `song::draw` uses AbleSet's name AND next name (one `NowPlaying`, never two reads) only when the
+  slide's song IS AbleSet's song, or no song is on the stage. Any other slide: its song's own name,
+  next name only from its playlist, after the TRIGGERED occurrence (`entry`).
 - An active song without a number (or not in the setlist) is NO song: `last_song = None`.
-- Everything that changes the stage state, or re-reads it to publish it, holds `stage_trigger_lock`.
-  It is not re-entrant: a holder uses `broadcast_stage_snapshots_locked`. A snapshot reads the wait
-  flag and the stored row TOGETHER under it (`read_stage_source_locked`) and builds the rest outside.
-- A click and the broom run in their own task (`finish_stage_change`): a request dropped between the
-  write and the broadcast left the displays empty. A step that fails after the write publishes the
-  stored state. A dead listener ends its wait (`WaitGuard`).
+- The slide, the wait and the names change together under the program's one lock and are published as
+  one `Shown` (`program.md`), so nothing can mix them. A dead listener ends its wait (`WaitGuard`).
 
 ## 2. Who owns the stage decides what a song change may do
 
@@ -46,13 +40,13 @@ start was a PARKED song: AbleSet stood on 077, not played for an hour, and 085 w
 - **The broom keeps the owner**: what a note showed and was swept takes the next song's name; what
   the operator showed and swept stays theirs.
 - The owner is saved (`feature.stage.driver`, only when it changes): Manual BEFORE the slide, AbleSet
-  AFTER it, so a crash in between errs towards keeping the slide. Nothing saved = `Unknown` =
+  AFTER it (`kept.rs`), so a crash in between errs towards keeping the slide. Nothing saved = `Unknown` =
   AbleSet's only when the stage shows exactly the song AbleSet left.
 - **A → B → A:** what a change cleared comes back when AbleSet names that song id again in LESS than
   `STEADY` (1.5 s), with no note, click or broom in between, the stage still as it was cleared, and
   both slides (current, next) equal by id and content. Exactly 1.5 s = a real change. `SongWatch`
   uses the same limit (`before`): a moment's song is no change, so the next first note still waits.
-- While a wait blanks the stage, `settle_stage_for_song` does nothing: `settled` (the song that was
+- While a wait blanks the stage, a change of the song settles nothing: `settled` (the song that was
   left) must survive it. The shown note or the end of the wait settles it.
 
 ## 3. Index 0 waits, every other note does not
@@ -74,11 +68,12 @@ it queue in order and are all replayed; a note that fails does not cost the ones
   restarts a running read (`read_now`); every note doing it meant no read ever finished.
 - `ReadPace::Waiting` = 100 ms, ONLY while a start waits. Set the pace BEFORE `read_now`: a read that
   fails at once would be followed by the back-off.
-- During the wait the stage shows NO song (`StageResolution::undecided()`, `songStartPending` in the
+- During the wait the stage shows NO song (`SongOnStage::waits`, `songStartPending` in the
   snapshot). It is blanked only when AbleSet owns the stage or Presenter has AbleSet's song: a first
   note of any other song may show nothing, and it blanked the operator's slide every time. Not
   blanked either when the change came just before the note (the name must not blink).
-- Every show checks under the lock that AbleSet still names the note's song (`SongMoved`).
+- Every show checks under the lock that AbleSet still names the note's song (`SongMoved`). So `tracker.rs`
+  sends `NowPlaying` to the program BEFORE the observation the notes wait for.
 
 ### The correction, for every slide (#1095)
 
@@ -133,8 +128,8 @@ the first note already named the new song, so AbleSet is not late. `STEADY` (1.5
 - `actions` (slide, broom): an older note or correction is refused (`ManualNewer`). A note AFTER the
   click still waits: the click decides what is shown, not which song AbleSet plays.
 - `layouts`: an older note still shows its slide, only its layout MARKER is skipped. Counted and
-  compared under the `stage_layout` write lock, for every `set_stage_layout_code` (operator, API,
-  Companion), also when the chosen layout is already on.
+  compared under the lock, for every `choose_layout` (operator, API, Companion), also when the chosen
+  layout is already on.
 
 **Arrow keys** (`state/arrow_step.rs`, host-tested): opening a song and pressing → starts it, also
 over another song. From an EMPTY stage (cleared, swept) → starts only a song the operator opened,
@@ -157,8 +152,8 @@ that starts.
   304, a slow or stopping body (`BodyPace`) and `failing` = the connection closed without an answer;
   servers on a database file for restarts. Every published frame is recorded; a missed frame fails the
   test. Test files: `song_start_tests.rs`, `_operator_tests.rs`, `_robust_tests.rs`, `_lossy_tests.rs`.
-- **Exact times belong in the pure tests** (`osc/song_start.rs`, `song_watch.rs`, `tracker.rs`, the
-  `ClearedSlide` ones). A rig test checks content and order; its upper bound is `SOON`, over a second
+- **Exact times belong in the pure tests** (`osc/song_start.rs`, `song_watch.rs`, `tracker.rs`,
+  `presenter-program/src/start/tests.rs`). A rig test checks content and order; its upper bound is `SOON`, over a second
   more than needed. A wait of a known length = a slow answer (`latency`), never a delay close to
   `SETTLE`. Whether a note waited = the logged `reason`. That a mid-song note never waits for AbleSet
   = it is shown while AbleSet answers nothing.
