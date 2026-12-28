@@ -527,12 +527,17 @@ async fn follow(
     (told, buttons)
 }
 
-/// All a page is told when it opens. Whether the service is live comes last.
+/// All a page is told when it opens: what the program has, which ends with
+/// whether the service is live, and what is read from the database, which ends
+/// with the nameplate of the last output. Either may come first.
 async fn the_opening(page: &mut Socket) -> Vec<Value> {
     let mut told: Vec<Value> = Vec::new();
-    while told
-        .last()
-        .is_none_or(|last| last["type"] != "broadcast_live")
+    let is_told = |told: &[Value], kind: &str, output: Option<&str>| {
+        let is_it = |event: &Value| event["type"] == kind && event["output"].as_str() == output;
+        told.iter().any(is_it)
+    };
+    while !is_told(&told, "broadcast_live", None)
+        || !is_told(&told, "stream_nameplate", Some("timer"))
     {
         if let Message::Text(text) = page.next().await.unwrap().unwrap() {
             told.push(serde_json::from_str(text.as_str()).unwrap());
