@@ -31,7 +31,7 @@ and access from outside need it.
 | `presenter-study` | The study page: a chapter with what is marked in it, the original's words, places, people and things, bookmarks, what the AI writes, summaries of talks, the Bible read aloud. The server gives it a folder, the other hall, a key and the AI | core, api, kit, persistence, ai, scripture |
 | `presenter-sermons` | What is prepared for the wall before a service: a passage divided into slides, the preachers' sermons, the presentations with verses. The one place that writes them | core, api, kit, persistence, scripture |
 | `presenter-library` | The church's songs: libraries, songs and their slides, playlists, what the two halls take from each other. Says that something changed to whoever follows it | core, api, kit, persistence |
-| `presenter-program` | What is on the screens now: the song and its slide, the song start from AbleSet, the layout of the displays, the texts of another program, the timers. The one place that changes it | core, api, kit, persistence, library |
+| `presenter-program` | What is on the screens now: the song and its slide, the song start from AbleSet, the layout of the displays, the texts of another program, the timers, the verse on the wall and the order of its changes. The one place that changes it | core, api, kit, persistence, library |
 | `presenter-server` | The process: HTTP, live socket, state, integrations, the AI chat with its tools | all of the above |
 | `presenter-ui` | All pages, WebAssembly. Outside the workspace, with its own lock file and build (`scripts/build-ui.sh`) | core, api |
 
@@ -39,8 +39,8 @@ and access from outside need it.
 
 - `router/` turns HTTP into calls on `AppState`; one module per area. `router/contract.rs` serves the requests
   of `presenter-api`; `presenter-ui/src/api/call.rs` makes them.
-- `state/` is `AppState`: what connects the parts, and the verse that is on now.
-- `outputs/` draws the program on what is not a page of ours: the LED wall.
+- `state/` is `AppState`: what connects the parts.
+- `outputs/` draws the program on what is not a page of ours: the LED wall. (`companion/` does it for buttons.)
 - `live.rs` is the hub of live messages; `/live/ws` sends them to the pages.
 - `companion/`, `resolume/`, `osc/`, `ableset/`, `android_stage/` each talk to one thing outside.
 - `ai/` is the chat of the operator with its tools and the settings of the AI, a paid service.
@@ -65,12 +65,13 @@ and access from outside need it.
 
 1. A tap on a page, a Companion button or the AI chat calls `Program::choose`. A note from Ableton is first
    decided in `osc/song_start.rs` (which song it belongs to) and then calls `Program::note`.
-2. The program changes its one picture, `Shown`, and tells the live hub (TVs, pages, stream, Companion) in the
-   same step. The wall follows the newest picture (`outputs/wall.rs`) and sends the texts to Resolume.
+2. The program changes its one picture, `Shown`, and tells the live hub (TVs, pages, stream) in the same step.
+   The wall (`outputs/wall.rs`, which sends the texts to Resolume) and Companion follow the newest picture.
 3. What is on is stored in the database for the next start. The screens never wait for that.
 
-A verse takes a path of its own (`BibleManager`): it is kept in memory, published as `BibleSlide`, and sent
-to Resolume. A verse tapped on the tablet must be on the wall in about 300 ms.
+A verse goes the same way: `state/bible.rs` makes it ready (its passage, the second language, the labels) and
+`Program::show_verse` puts it on. The program also keeps the order of the tablet's taps. A verse tapped on the
+tablet must be on the wall in about 300 ms.
 
 NDI video does not pass through the state: `presenter-ndi` encodes one source once and sends the same stream
 to every TV; the state only chooses the source.
@@ -95,9 +96,6 @@ stays local: settings, playlists, stream scenes, sermons, what is on the screens
 
 The layers above are sound. What is wrong is ownership, and #1142 repairs it step by step:
 
-- **The verse is not in the program yet.** The song, the layout and the timers are; the verse and the wall's
-  order are still kept beside it (`BibleManager`). Target: one *program* published as one state; every output
-  only draws it.
 - **`AppState` has no inner borders.** Any part can call any other. Target: contexts that own their data
   (songs, Bible, sermons, program, stream, study, listening, cues, sync, platform) and are reached only
   through their interface, which the compiler enforces. There is no target for their number.

@@ -1,7 +1,7 @@
 ---
 paths:
   - "crates/presenter-core/src/bible/wall_*.rs"
-  - "crates/presenter-server/src/state/bible_manager.rs"
+  - "crates/presenter-program/src/verse.rs"
   - "crates/presenter-server/src/state/bible.rs"
   - "crates/presenter-server/src/state/bible/wall_tap*.rs"
   - "crates/presenter-server/src/router/bible/wall.rs"
@@ -102,16 +102,13 @@ with another device's.
 
 ## The server side
 
-- **Every wall change goes through `AppState::change_wall` with `BibleManager::wall_order` held**
-  across the store, the live events and the Resolume hand-over: show, Clear, tapped or not. A path
-  around it breaks the order AND lets a late tap win. It is taken first; nothing that holds another
-  lock may wait for it, and **nothing under it may wait for a device**: `set_hosts` once held the
-  Resolume hosts lock while it waited for a full queue, which stopped every verse change. A save
-  of the hosts is now ONE spawned task under `host_changes`, which no push takes
+- **Every change of the verse goes through the program** (`Program::show_verse`, `tap_verse`): show, Clear,
+  tapped or not. The order is judged, the verse changed and the pages told under its one lock, which waits
+  for nothing. So a tap that hyper drops (the tablet gave up) is shown whole or not at all, and its retry
+  counts. The clock is read under the lock.
+- **A wall gets the newest verse** (`outputs/wall.rs`), so nothing here waits for a device. A save of the
+  Resolume hosts is ONE spawned task under `host_changes`, which no push takes
   (`ResolumeRegistry::change_hosts`, `resolume-port-drift.md`).
-- **A tapped change runs in its own task (`change_wall_if_newest`).** An abort makes hyper drop the
-  handler: a tap recorded but not shown would be confirmed on its retry. The clock is read under
-  the lock.
 - **Memory:** 64 pages, and only an APPLIED tap takes a place, so a page is forgotten only after 64
   others changed the wall and its late taps fail the "anyone else" rule.
 - **An older server's answer is final** (after a rollback): exactly `{"success":true,…}` (200) to a
