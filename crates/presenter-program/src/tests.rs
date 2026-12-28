@@ -693,6 +693,19 @@ async fn the_verse_that_is_on_survives_a_restart() {
     let verses = site.program.verses_today().into_iter();
     let verses: Vec<_> = verses.map(|verse| verse.label).collect();
     assert_eq!(verses, ["Žalm 23:1"]);
+    let tap = |wall: &WallState| WallTap {
+        page_id: "11111111-2222-4333-8444-555555555555".to_string(),
+        seq: 1,
+        server_id: wall.server_id.clone(),
+        tapped_after: i64::try_from(wall.now).unwrap(),
+    };
+    let next = verse("Ďalší");
+    let old = site.program.tap_verse(Some(next.clone()), &tap(&before));
+    assert!(matches!(old, Tapped::Not(_)));
+    let new = site
+        .program
+        .tap_verse(Some(next), &tap(&site.program.wall()));
+    assert!(matches!(new, Tapped::Now(_)));
 
     site.program.show_verse(None);
     site.program.stored().await;

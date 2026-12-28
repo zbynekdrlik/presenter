@@ -48,9 +48,15 @@ impl HostDriver {
 
 #[cfg(test)]
 mod tests {
+    use super::super::mapping_refresh::Push;
     use super::super::tests::{build_driver, mount_full_composition, stage_all};
     use super::*;
-    use wiremock::MockServer;
+    use std::time::Duration;
+    use tokio::time::Instant;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    type Status = Arc<RwLock<ResolumeConnectionSnapshot>>;
 
     /// What the server wrote and started since the last look, in its order.
     async fn done(server: &MockServer) -> Vec<String> {
@@ -95,6 +101,57 @@ mod tests {
             let done = done(&server).await.split_off(before);
             assert_eq!(done, [once.clone(), once].concat());
         }
+    }
+
+    /// A host that did not take the word: with a slide on it, and what it was
+    /// told until then.
+    async fn missed(server: &MockServer) -> (HostDriver, Status, usize) {
+        mount_full_composition(server).await;
+        let (mut driver, status) = build_driver(server);
+        let slide = stage_all("One", "Jedna", "Song", "Library");
+        driver.handle_stage(slide, &status).await.unwrap();
+        Mock::given(method("PUT"))
+            .and(path("/api/v1/parameter/by-id/1"))
+            .respond_with(ResponseTemplate::new(500))
+            .up_to_n_times(1)
+            .with_priority(1)
+            .mount(server)
+            .await;
+        let word = Push::Correct(words("One!", "Jedna"));
+        driver.dispatch_push(word, &status).await;
+        assert!(driver.in_backoff(), "the write failed");
+        let told = done(server).await.len();
+        (driver, status, told)
+    }
+
+    #[tokio::test]
+    async fn a_corrected_word_a_failing_host_missed_is_written_when_it_answers() {
+        let server = MockServer::start().await;
+        let (mut driver, status, told) = missed(&server).await;
+        // A newer one while nothing is sent to the host.
+        let word = Push::Correct(words("One!!", "Jedna"));
+        driver.dispatch_push(word, &status).await;
+        driver.tick(&status).await;
+        assert_eq!(done(&server).await.len(), told, "the host is left alone");
+
+        driver.next_retry_at = Some(Instant::now() - Duration::from_millis(1));
+        for _ in 0..2 {
+            driver.tick(&status).await;
+        }
+        let once = ["parameter/by-id/1 One!!", "parameter/by-id/10 Jedna"];
+        assert_eq!(done(&server).await.split_off(told), once);
+    }
+
+    #[tokio::test]
+    async fn a_missed_word_of_an_older_slide_is_never_written() {
+        let server = MockServer::start().await;
+        let (mut driver, status, _) = missed(&server).await;
+        driver.next_retry_at = None;
+        let slide = stage_all("Two", "Dva", "Song", "Library");
+        driver.handle_stage(slide, &status).await.unwrap();
+        let told = done(&server).await.len();
+        driver.tick(&status).await;
+        assert_eq!(done(&server).await.len(), told);
     }
 
     #[tokio::test]

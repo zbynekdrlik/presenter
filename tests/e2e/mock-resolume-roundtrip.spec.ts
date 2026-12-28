@@ -158,10 +158,17 @@ test("a corrected word is written on the wall and starts no clip", async ({ page
   const field = slide.locator('textarea[data-field="main"]');
   const before = ((await (await request.get("http://127.0.0.1:8091/__mock/log")).json()) as Entry[]).length;
   await field.fill("Opravené");
+  // Longer than a pause in the typing.
+  await page.waitForTimeout(1_000);
   expect(written(await told(before), "Opravené"), "never in the middle of a word").toEqual([]);
   await field.blur();
 
   await expect.poll(async () => written(await told(before), "Opravené")).toEqual([filled]);
-  expect(started(await told(before))).toEqual([]);
+  // The first clip that starts after it is the next slide's.
+  await post("/stage/state", { presentationId: song.id, currentSlideId: song.slides[1].id });
+  await expect.poll(async () => started(await told(before)).length).toBeGreaterThan(0);
+  const since = await told(before);
+  const start = since.findIndex((entry) => entry.path.endsWith("/connect"));
+  expect(written(since.slice(0, start), "Dvojka")).toHaveLength(1);
   expect(errors).toEqual([]);
 });
