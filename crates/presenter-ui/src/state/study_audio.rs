@@ -162,9 +162,33 @@ pub fn end_of(verses: &[VerseStart], to: u16) -> Option<f64> {
         .map(|verse| verse.start)
 }
 
-/// The server's cut of verses `from..=to` of a chapter recording, its own MP3.
-pub fn slice_url(url: &str, from: u16, to: u16) -> String {
-    format!("{url}?from={from}&to={to}")
+/// The server's cut of verses `from..=to` of a chapter recording, its own MP3,
+/// after the recording `place` of where they are (#1171).
+pub fn slice_url(url: &str, from: u16, to: u16, place: Option<&str>) -> String {
+    let place = place.map_or_else(String::new, |place| format!("&place={place}"));
+    format!("{url}?from={from}&to={to}{place}")
+}
+
+/// Where a file being played stands in its chapter's recording (seconds).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct FileClock {
+    /// The place said before the first verse (#1171).
+    pub lead: f64,
+    /// Where the first verse of the file starts in the chapter.
+    pub start: f64,
+}
+
+impl FileClock {
+    /// The chapter's time when the file is at `time`: its first verse's start
+    /// while the place is being said.
+    pub fn chapter_time(self, time: f64) -> f64 {
+        self.start + (time - self.lead).max(0.0)
+    }
+
+    /// Where the file has the chapter's `at`; `None` = before its first verse.
+    pub fn file_time(self, at: f64) -> Option<f64> {
+        (at + 1e-6 >= self.start).then_some(at - self.start + self.lead)
+    }
 }
 
 /// The verse read at `time` (the chapter's clock) inside a range ending with
@@ -195,6 +219,26 @@ pub fn fade_out_window(now: f64, wall: f64) -> (f64, f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_that_starts_with_its_place_is_read_on_the_chapters_clock() {
+        // Verse 4 starts at 9 s in the chapter; the voice says the place for 3 s.
+        let clock = FileClock {
+            lead: 3.0,
+            start: 9.0,
+        };
+        let verse = |time| verse_in_range(&starts(), clock.chapter_time(time), Some(5));
+        assert_eq!([0.0, 2.9, 3.0].map(verse), [Some(4); 3], "its first verse");
+        assert_eq!(verse(9.0), Some(5));
+        assert_eq!(clock.file_time(15.0), Some(9.0));
+        assert_eq!(clock.file_time(9.0), Some(3.0), "after the place");
+        assert_eq!(clock.file_time(4.0), None, "not in this file");
+        let whole = FileClock::default();
+        assert_eq!(
+            (whole.chapter_time(4.0), whole.file_time(4.0)),
+            (4.0, Some(4.0))
+        );
+    }
 
     fn starts() -> Vec<VerseStart> {
         [(1, 0.0), (2, 4.0), (4, 9.0), (5, 15.0)]
@@ -314,7 +358,11 @@ mod tests {
         assert_eq!(end_of(&starts(), 2), Some(9.0));
         assert_eq!(end_of(&starts(), 3), Some(9.0));
         assert_eq!(end_of(&starts(), 5), None);
-        assert_eq!(slice_url("/f/k.mp3", 9, 14), "/f/k.mp3?from=9&to=14");
+        assert_eq!(slice_url("/f/k.mp3", 9, 14, None), "/f/k.mp3?from=9&to=14");
+        assert_eq!(
+            slice_url("/f/k.mp3", 9, 14, Some("p")),
+            "/f/k.mp3?from=9&to=14&place=p"
+        );
     }
 
     #[test]

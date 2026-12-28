@@ -59,12 +59,20 @@ the Gospel named above every passage, MIL, read aloud.
     404 for a range with no recorded verse, 422 for only one of `from` / `to`. Every verse start is
     a frame boundary (each verse is its own synthesis, joined frame by frame).
   - **Client:** a range = `play_range` (`slice_url`), played from 0: no seek, and its `ended` IS
-    the range's end (never `timeupdate`). Times inside it are the chapter's minus
-    `Player::offset`; `verse_in_range` never shows the verse after the range. Another chapter is
+    the range's end (never `timeupdate`). Times inside it go through the player's `FileClock`
+    (`lead` = the place, `start` = the first verse); `verse_in_range` never shows the verse after the
+    range. Another chapter is
     the usual `start` first (cached, never paid twice), the element PAUSED meanwhile; `play` sees
     the playlist's range for that chapter (`range_for`) and plays the range's file. `ended` moves on
     ONLY for the range's own recording (never the unlock clip's, never a file left while the next
     is prepared), never the reader's next-chapter continue.
+  - **The place is said first (#1171, owner 28.12.2026: "citaci audio hlas mi necita aj miesto v
+    biblii"):** `PlayItem::place` (`reading_plan::place_said`) is set on a chapter's FIRST range of a
+    passage, for all its ranges; the next ranges of that chapter follow without a word, the
+    passage's next chapter says only itself (`goes_on`). An item with a place always goes through
+    `start` (the ask carries it); a tap on a verse inside a range drops it (`read_from`). It is in
+    the SAME file as the verses (`&place=<key>`): a locked phone starts no extra file. The words are
+    in `study-audio.md`. Bookmark folders say theirs too.
   - **Fade** (`audio/fade.rs`, 60 ms in and out): Web Audio — `element.volume` is ignored on iOS.
     The element is routed `MediaElementAudioSourceNode → GainNode → destination` ONCE per page,
     only inside a tap that starts a day (a context made outside a gesture starts suspended, and a
@@ -100,6 +108,10 @@ the Gospel named above every passage, MIL, read aloud.
     `plan::continue_after` (accepted coupling; a callback on `Playlist` would be the next step if
     another list ever chains). A day chained on a LOCKED iPhone starts outside a gesture after a
     fetch, like the reader's next chapter: NOT verified on a device.
+- **The list shows where the reader is (#1171):** the day whose reading aloud was started last is
+  kept per browser (`study.planRead` = `<plan>:<day>`, `plan::install`), its row says "Číta sa" or
+  "Naposledy" (`data-here=now|last`), its week is lit with "Tu si", and the list opens at it, else at
+  today. Only reading aloud moves it: opening a day to look does not.
 - **The VERSE read is marked** (`plan-verse[data-reading=now]`, `reading_verse` = passage +
   chapter + verse, so the same verse in two passages is not both marked) and **followed**: it is
   scrolled into the middle of `study-plan` when off screen, unless the reader touched / scrolled

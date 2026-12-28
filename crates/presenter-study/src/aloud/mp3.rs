@@ -6,6 +6,8 @@
 //! one verse long. What is left are plain audio frames, so a verse lasts
 //! exactly `frames × samples per frame ÷ sample rate` seconds.
 
+use std::time::Duration;
+
 use thiserror::Error;
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -186,6 +188,29 @@ pub(super) fn join(verses: Vec<Mp3Audio>) -> Result<(Vec<f64>, Mp3Audio), Mp3Err
     Ok((starts, joined))
 }
 
+/// `audio` and at least this long a silence: frames like its first one whose
+/// side information is all zero, which every decoder plays as nothing.
+pub(super) fn then_silence(mut audio: Mp3Audio, silence: Duration) -> Mp3Audio {
+    let Some([b0, b1, b2, b3]) = audio.bytes.first_chunk::<4>().copied() else {
+        return audio;
+    };
+    // The same bitrate, no CRC, no padding.
+    let silent = [b0, b1 | 1, b2 & !0b10, b3];
+    let Some(frame) = header(&silent) else {
+        return audio;
+    };
+    let mut missing = silence.as_secs_f64() * f64::from(frame.sample_rate);
+    while missing > 0.0 {
+        audio.bytes.extend_from_slice(&silent);
+        audio
+            .bytes
+            .extend(std::iter::repeat_n(0_u8, frame.length - silent.len()));
+        audio.samples += u64::from(frame.samples);
+        missing -= f64::from(frame.samples);
+    }
+    audio
+}
+
 /// Side-information bytes of a Layer III frame.
 fn side_info(header: FrameHeader) -> usize {
     match (header.mpeg1, header.mono) {
@@ -259,6 +284,23 @@ pub(super) fn seekable(joined: &Mp3Audio) -> Vec<u8> {
 /// exactly on it; a time between two frames goes to the nearer boundary.
 /// `None` when the span holds no frame.
 pub(super) fn slice(file: &[u8], start: f64, end: Option<f64>) -> Option<Vec<u8>> {
+    Some(seekable(&cut(file, start, end)?))
+}
+
+/// The same cut with the whole file `before` in front of it (#1171: the place
+/// of the verses). `None` also when the two cannot be one file.
+pub(super) fn slice_after(
+    before: &[u8],
+    file: &[u8],
+    start: f64,
+    end: Option<f64>,
+) -> Option<Vec<u8>> {
+    let parts = vec![audio_frames(before).ok()?, cut(file, start, end)?];
+    let (_, joined) = join(parts).ok()?;
+    Some(seekable(&joined))
+}
+
+fn cut(file: &[u8], start: f64, end: Option<f64>) -> Option<Mp3Audio> {
     let audio = audio_frames(file).ok()?;
     let rate = f64::from(audio.sample_rate);
     let first = (start.max(0.0) * rate).round() as u64;
@@ -284,12 +326,11 @@ pub(super) fn slice(file: &[u8], start: f64, end: Option<f64>) -> Option<Vec<u8>
         samples += u64::from(frame.samples);
     }
     let begin = begin.filter(|begin| *begin < finish)?;
-    let part = Mp3Audio {
+    Some(Mp3Audio {
         bytes: audio.bytes[begin..finish].to_vec(),
         samples: kept,
         sample_rate: audio.sample_rate,
-    };
-    Some(seekable(&part))
+    })
 }
 
 /// `count` silent MPEG-2 Layer III frames, 24 kHz mono 32 kbps
@@ -413,6 +454,39 @@ mod tests {
         let read = audio_frames(&file).unwrap();
         assert_eq!(read.samples, joined.samples);
         assert_eq!(read.bytes, joined.bytes);
+    }
+
+    #[test]
+    fn a_silence_is_whole_frames_of_the_same_kind_after_the_audio() {
+        let audio = audio_frames(&silent_frames(10)).unwrap();
+        let quiet = then_silence(audio.clone(), Duration::from_millis(500));
+        // 0.5 s is 20.8 frames of 24 ms: the next whole one.
+        assert_eq!(quiet.samples, (10 + 21) * 576);
+        assert_eq!(audio_frames(&quiet.bytes).unwrap(), quiet);
+        assert_eq!(then_silence(audio.clone(), Duration::ZERO), audio);
+        // MPEG-1, 128 kbps, 44.1 kHz, with padding: silent frames carry none.
+        let mut padded = vec![0xFF, 0xFB, 0x92, 0x44];
+        padded.resize(418, 7);
+        let quiet = then_silence(audio_frames(&padded).unwrap(), Duration::from_millis(30));
+        assert_eq!(quiet.samples, 3 * 1152);
+        assert_eq!(quiet.bytes.len(), 418 + 2 * 417);
+        assert_eq!(audio_frames(&quiet.bytes).unwrap(), quiet);
+    }
+
+    #[test]
+    fn a_slice_after_a_place_starts_with_the_whole_place() {
+        let verse = |frames| audio_frames(&silent_frames(frames)).unwrap();
+        let (starts, joined) = join(vec![verse(25), verse(50), verse(10)]).unwrap();
+        let chapter = seekable(&joined);
+        let place = seekable(&verse(7));
+        let file = slice_after(&place, &chapter, starts[1], Some(starts[2])).unwrap();
+        assert_eq!(audio_frames(&file).unwrap().samples, (7 + 50) * 576);
+        assert_eq!(&file[13..17], b"Xing", "one header, of the whole file");
+        assert_eq!(slice_after(&place, &chapter, starts[2] + 9.0, None), None);
+        assert_eq!(slice_after(b"no audio", &chapter, 0.0, None), None);
+        let mut other_rate = vec![0xFF, 0xFB, 0x90, 0x44];
+        other_rate.resize(417, 0);
+        assert_eq!(slice_after(&other_rate, &chapter, 0.0, None), None);
     }
 
     #[test]

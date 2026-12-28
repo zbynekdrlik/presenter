@@ -3770,10 +3770,25 @@ body[data-shell="phone"] .study-scopes .study-chip {
   background: var(--study-chip);
 }
 
+/* Where the reader is in the plan (#1171): the blue of the verse being read. */
+.study-plan__week[data-here="true"] .study-plan__week-title {
+  margin: 0 -8px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: rgba(59, 130, 246, 0.16);
+  box-shadow: inset 3px 0 0 var(--study-blue);
+}
+
+.study-plan__day[data-here] {
+  border-color: var(--study-blue);
+  background: rgba(59, 130, 246, 0.16);
+}
+
 .study-plan__day-title {
   font-weight: 600;
 }
 
+.study-plan__week-title em,
 .study-plan__day-title em {
   margin-left: 8px;
   padding: 1px 6px;
@@ -3783,6 +3798,12 @@ body[data-shell="phone"] .study-scopes .study-chip {
   font-size: 12px;
   font-style: normal;
   font-weight: 700;
+}
+
+.study-plan__week-title .study-plan__here,
+.study-plan__day-title .study-plan__here {
+  background: var(--study-blue);
+  color: #fff;
 }
 
 .study-plan__day-refs {

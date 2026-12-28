@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::time::Duration;
 
 use serde_json::json;
 use wiremock::matchers::{body_string_contains, header, method, path};
@@ -55,6 +56,7 @@ fn chapter(verses: &[(u16, &str)]) -> ChapterSource {
                 text: (*text).to_string(),
             })
             .collect(),
+        silence_after: Duration::ZERO,
     }
 }
 
@@ -121,6 +123,32 @@ async fn a_chapter_is_read_verse_by_verse_joined_and_paid_once() {
     assert!(again.cached);
     assert_eq!(again.key, first.key);
     assert_eq!(used(&audio), 17);
+}
+
+/// #1171: the place of the verses is a recording like a chapter's, with one
+/// sentence and a silence after it.
+#[tokio::test]
+async fn a_place_is_recorded_once_with_its_silence() {
+    let soniox = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(body_string_contains("\"text\":\"0123456789\""))
+        .respond_with(answer)
+        .expect(1)
+        .mount(&soniox)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let audio = Recordings::shared(config(dir.path(), &soniox.uri(), key_credential(), 1_000));
+    let mut source = chapter(&[(36, "0123456789")]);
+    source.silence_after = Duration::from_millis(480);
+    let place = audio.chapter(source.clone(), None).await.unwrap();
+    assert!((place.timing.duration - 30.0 * 0.024).abs() < 1e-9);
+    let file = audio.recording(&place.key).await.unwrap().unwrap();
+    assert_eq!(
+        super::mp3::audio_frames(&file).unwrap().bytes,
+        silent_frames(30)
+    );
+    assert!(audio.chapter(source, None).await.unwrap().cached);
+    assert_eq!(used(&audio), 10, "a silence costs nothing");
 }
 
 #[tokio::test]

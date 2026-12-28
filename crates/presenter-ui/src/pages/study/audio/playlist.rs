@@ -5,15 +5,16 @@
 //! is approximate in an MP3 on iOS) and its `ended` is the range's end (no
 //! `timeupdate` end detection, ~4 Hz, which let the next verse be heard). A
 //! short gain fade in and out (`fade.rs`) softens each cut. Another chapter is
-//! the usual `start` first (cached on the server, never paid twice).
+//! the usual `start` first (cached on the server, never paid twice). A range
+//! that says its place first (#1171) has it at the start of the same file.
 
 use leptos::prelude::*;
-use presenter_api::study::audio::ChapterAudio;
+use presenter_api::study::audio::{ChapterAudio, PlaceAsk, PlaceAudio};
 
 use super::super::{ChapterPlace, Study};
 use super::{element, fade, on_time, play_now, start, unlock, untouch, Track, UNLOCK_CLIP};
 use crate::state::reading_plan::PlayItem;
-use crate::state::study_audio::{end_of, slice_url, start_of, FADE_ARM_SECONDS};
+use crate::state::study_audio::{end_of, slice_url, start_of, FileClock, FADE_ARM_SECONDS};
 
 /// The day being read: `key` names it (`<plan>:<day>`), `index` the range.
 /// `plan_day` = the reading-plan day it is (a bookmark folder has none): only
@@ -63,7 +64,7 @@ pub(in crate::pages::study) fn play_day_from_verse(
     }) else {
         return false;
     };
-    items[index].from = verse;
+    items[index].read_from(verse);
     play_from(s, key, items, index, plan_day)
 }
 
@@ -106,6 +107,12 @@ pub(in crate::pages::study) fn stop_if_stale(s: Study, family: &str, key: &str) 
     }
 }
 
+/// The reading-plan day being read aloud.
+pub(in crate::pages::study) fn plan_day(s: Study) -> Option<u16> {
+    let playlist = s.audio.playlist;
+    playlist.with(|list| list.as_ref().and_then(|list| list.plan_day))
+}
+
 /// The passage of the day `key` being read, for its heading's mark.
 pub(in crate::pages::study) fn reading_passage(s: Study, key: &str) -> Option<usize> {
     s.audio.playlist.with(|list| {
@@ -127,13 +134,24 @@ pub(in crate::pages::study) fn reading_verse(s: Study, key: &str) -> Option<(usi
     Some((passage, chapter, verse))
 }
 
+/// The range being read, when it is one of `place`'s chapter.
+fn item_of<T>(s: Study, place: &ChapterPlace, of: impl FnOnce(&PlayItem) -> T) -> Option<T> {
+    s.audio.playlist.with_untracked(|list| {
+        let list = list.as_ref()?;
+        let item = list.items.get(list.index)?;
+        (place_of(item) == *place).then(|| of(item))
+    })
+}
+
 /// The range `place`'s recording is to play as, when the day being read is on
 /// a range of that chapter: (from, to).
 pub(super) fn range_for(s: Study, place: &ChapterPlace) -> Option<(u16, u16)> {
-    s.audio.playlist.with_untracked(|list| {
-        let item = list.as_ref()?.items.get(list.as_ref()?.index)?;
-        (place_of(item) == *place).then_some((item.from, item.to))
-    })
+    item_of(s, place, |item| (item.from, item.to))
+}
+
+/// What the voice says before that range.
+pub(super) fn place_said(s: Study, place: &ChapterPlace) -> Option<PlaceAsk> {
+    item_of(s, place, |item| item.place.clone()).flatten()
 }
 
 /// The last verse of the range playing (a verse after it is never shown).
@@ -156,11 +174,11 @@ fn start_item(s: Study, index: usize) {
         Track::Ready(held, audio) if *held == place => Some(audio.clone()),
         _ => None,
     });
-    match loaded {
-        Some(audio) => play_range(s, &audio, item.from, item.to),
+    match loaded.filter(|_| item.place.is_none()) {
+        Some(audio) => play_range(s, &audio, None, item.from, item.to),
         None => {
-            // Another chapter: the one playing stops now, not when the next
-            // recording is ready.
+            // Another chapter, or a place to say: what plays stops now, not
+            // when the next recording is ready.
             if let Some(media) = element(s) {
                 let _ = media.pause();
             }
@@ -170,18 +188,27 @@ fn start_item(s: Study, index: usize) {
 }
 
 /// Plays the range `from..=to` of a loaded chapter recording as its own file
-/// from 0. Times inside it are the chapter's minus `offset`.
-pub(super) fn play_range(s: Study, audio: &ChapterAudio, from: u16, to: u16) {
+/// from 0, led by its `place`.
+pub(super) fn play_range(
+    s: Study,
+    audio: &ChapterAudio,
+    place: Option<&PlaceAudio>,
+    from: u16,
+    to: u16,
+) {
     let Some(media) = element(s) else {
         return;
     };
-    let offset = start_of(&audio.verses, from);
-    s.audio.offset.set_value(offset);
+    s.audio.clock.set_value(FileClock {
+        lead: place.map_or(0.0, |place| place.duration),
+        start: start_of(&audio.verses, from),
+    });
     s.audio.seek_to.set_value(None);
     s.audio.fade_armed.set_value(false);
     fade::silence(s);
     on_time(s, 0.0);
-    media.set_src(&slice_url(&audio.url, from, to));
+    let place = place.map(|place| place.key.as_str());
+    media.set_src(&slice_url(&audio.url, from, to, place));
     media.set_playback_rate(s.audio.speed.get_untracked());
     play_now(s, &media);
 }
@@ -216,10 +243,10 @@ pub(super) fn on_range_time(s: Study, time: f64) {
 /// element knows its duration).
 fn current_length(s: Study) -> Option<f64> {
     let to = range_end(s)?;
-    let offset = s.audio.offset.get_value();
+    let clock = s.audio.clock.get_value();
     s.audio.track.with_untracked(|track| match track {
         Track::Ready(_, audio) => {
-            Some(end_of(&audio.verses, to).unwrap_or(audio.duration) - offset)
+            clock.file_time(end_of(&audio.verses, to).unwrap_or(audio.duration))
         }
         _ => None,
     })

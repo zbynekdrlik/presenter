@@ -45,6 +45,12 @@ credit), voice **Adrian** for every translation (owner pick).
   the chapter fails later. Logs `presenter::study::audio`: one INFO per synthesis (characters, ms,
   outcome), WARN on cap / failure with Soniox's `error_message (error_type)`. Never the key, never
   the verse text (licensed translations).
+- **A place is a recording of its own (#1171)**, one sentence with 0.5 s of silence after it, made,
+  counted, cached and copied from the other site like a chapter (`aloud/place.rs`). Heard on
+  28.12.2026: "Lukáš 7:36-50." loses the word "verše", "1 Korinťanom" is read as a number, and a
+  recording has no silence at its end; so numbers are words ("Prvý Korinťanom") and the parts have
+  commas ("Lukáš, kapitola 7, verše 36 až 50."). A place that cannot be recorded (the month's
+  limit, Soniox) is a WARN and the verses are read without it: `ChapterAudio.place` is then empty.
 - **API** (`router/study/aloud.rs`): `GET /bible/study/audio`, `POST …/chapter`
   `{translation, bookCode, chapter, voice?}` (a POST: a prefetch never pays),
   `GET …/file/<64 hex>.mp3` Range-aware (`stream_playback::parse_range`; Safari needs 206).
@@ -83,7 +89,7 @@ credit), voice **Adrian** for every translation (owner pick).
   (`s=citanie`), the keys ← → and the lock screen's ⏮ ⏭ still step. A reader tap on a verse while
   the player is on reads from that verse (its chapter's recording, a seek when it is the one
   playing); with the player off a tap only highlights (#913). **"Počúvať" from verse N (N > first)
-  plays the server's cut from N to the chapter's end** (`from_verse`, `slice_url`, `Player::offset`) —
+  plays the server's cut from N to the chapter's end** (`from_verse`, `slice_url`, `FileClock`) —
   the same frame-exact start as a plan range (#1067: a seek into the MP3 is approximate on iOS); still
   ONE file to the chapter's end (lock screen, `ended` → next chapter unchanged). A seek to a verse
   before the cut's start reads that verse anew (`seek_chapter`). Every play goes through `play_now`

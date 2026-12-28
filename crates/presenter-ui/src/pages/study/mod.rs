@@ -685,6 +685,7 @@ pub fn StudyPage() -> impl IntoView {
     word_sheet::install(s);
     strongs_view::install(s);
     audio::install(s);
+    plan::install(s);
     fetch_translations(s);
 
     let place = Memo::new(move |_| s.place());

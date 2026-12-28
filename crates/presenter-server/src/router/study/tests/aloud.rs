@@ -269,6 +269,81 @@ async fn a_verse_range_is_served_as_its_own_file_of_exactly_its_frames() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
+fn matthew_1_saying(verses: Value) -> Value {
+    let mut ask = matthew_1();
+    ask["place"] = json!({"verses": verses, "goesOn": false});
+    ask
+}
+
+/// #1171: the place of the verses is said in front of them, in their own file.
+#[tokio::test]
+async fn a_range_is_served_after_its_place() {
+    let soniox = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(answer)
+        .expect(3)
+        .mount(&soniox)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let state = site(Some(&soniox), dir.path(), 1_000).await;
+    let ask = matthew_1_saying(json!([{"from": 2, "to": 2}]));
+    let (status, audio) = raw(&state, Method::POST, CHAPTER, Some(ask.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{audio}");
+    let asked = soniox.received_requests().await.unwrap();
+    let first: Value = serde_json::from_slice(&asked[0].body).unwrap();
+    let sentence = "Matthew, verse 2.";
+    assert_eq!(first["text"], sentence, "a book of one chapter here");
+    // The sentence and half a second of silence, in whole frames of 24 ms.
+    let frames = sentence.len() + 21;
+    let seconds = audio["place"]["duration"].as_f64().unwrap();
+    assert!((seconds - frames as f64 * 0.024).abs() < 1e-9, "{audio}");
+
+    let url = audio["url"].as_str().unwrap();
+    let place = audio["place"]["key"].as_str().unwrap();
+    let said = format!("{url}?from=2&to=2&place={place}");
+    let (status, bytes, _) = file(&state, &said, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let read = audio_frames(&bytes).unwrap();
+    assert_eq!(read.bytes, silent_frames(frames + 8));
+    let (status, part, _) = file(&state, &said, Some("bytes=0-9")).await;
+    assert_eq!(status, StatusCode::PARTIAL_CONTENT);
+    assert_eq!(part, bytes[..10].to_vec());
+    for unknown in ["0".repeat(64), "usage.json".to_string()] {
+        let (status, ..) = file(&state, &format!("{url}?from=2&to=2&place={unknown}"), None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{unknown}");
+    }
+
+    // Asked again it is paid no more, and without a place there is none.
+    let (_, again) = raw(&state, Method::POST, CHAPTER, Some(ask)).await;
+    assert_eq!(again["place"], audio["place"]);
+    let (_, plain) = raw(&state, Method::POST, CHAPTER, Some(matthew_1())).await;
+    assert_eq!(plain["place"], Value::Null);
+    let wrong = matthew_1_saying(json!([{"from": 2, "to": 3}]));
+    let (status, _) = raw(&state, Method::POST, CHAPTER, Some(wrong)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+/// #1171: a day never stops because a place could not be recorded.
+#[tokio::test]
+async fn the_verses_are_read_without_a_place_that_cannot_be_recorded() {
+    let soniox = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(answer)
+        .expect(2)
+        .mount(&soniox)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    // The chapter's 12 characters spend the month.
+    let state = site(Some(&soniox), dir.path(), 12).await;
+    let (status, _) = raw(&state, Method::POST, CHAPTER, Some(matthew_1())).await;
+    assert_eq!(status, StatusCode::OK);
+    let ask = matthew_1_saying(json!([{"from": 1, "to": 2}]));
+    let (status, audio) = raw(&state, Method::POST, CHAPTER, Some(ask)).await;
+    assert_eq!(status, StatusCode::OK, "{audio}");
+    assert_eq!(audio["place"], Value::Null);
+    assert_eq!(audio["verses"][1]["verse"], 2);
+}
+
 /// #1067: a chapter synthesis can take 120 s and the Cloudflare tunnel cuts a
 /// request at 100 s, so an ask never waits for a whole synthesis: past a
 /// short wait it answers 202 "preparing", the synthesis goes on, and the page

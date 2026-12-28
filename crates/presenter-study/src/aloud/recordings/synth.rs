@@ -3,7 +3,7 @@
 //! way keeps them, so asking again pays only the missing verses), the parts
 //! joined into one seekable file, the billed characters counted.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use futures_util::stream::{self, StreamExt};
 use presenter_api::study::audio::VerseStart;
@@ -63,7 +63,8 @@ impl Recordings {
             .flat_map(|(_, keys, _)| keys.clone())
             .collect();
         let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        let (file, timing) = match finish(&verses, voice, characters, results) {
+        let silence = source.silence_after;
+        let (file, timing) = match finish(&verses, voice, characters, results, silence) {
             Ok(done) => done,
             Err(message) => {
                 tracing::warn!(
@@ -194,12 +195,14 @@ fn finish(
     voice: &str,
     characters: u64,
     results: Vec<VerseOutcome>,
+    silence_after: Duration,
 ) -> Result<(Vec<u8>, ChapterTiming), String> {
     let audio = results
         .into_iter()
         .map(|(_, _, audio)| audio)
         .collect::<Result<Vec<_>, _>>()?;
     let (starts, joined) = mp3::join(audio).map_err(|err| err.to_string())?;
+    let joined = mp3::then_silence(joined, silence_after);
     let timing = ChapterTiming {
         voice: voice.to_string(),
         duration: joined.seconds(),

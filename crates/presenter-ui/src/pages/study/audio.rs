@@ -28,7 +28,7 @@ use crate::state::session;
 use crate::state::study::{StudyRoute, StudySheet};
 use crate::state::study_audio::{
     chosen_voice, parse_continue, parse_speed, parse_voices, position_text, slice_url, start_of,
-    step, unavailable, verse_in_range, KEY_CONTINUE, KEY_SPEED, KEY_VOICES,
+    step, unavailable, verse_in_range, FileClock, KEY_CONTINUE, KEY_SPEED, KEY_VOICES,
 };
 
 mod fade;
@@ -38,7 +38,8 @@ mod playlist;
 pub(super) use listen_sheet::{listen_summary, ListenSheet};
 use lock_screen::{install_media_session, media_session, update_lock_screen};
 pub(super) use playlist::{
-    play_day, play_day_from_verse, reading_passage, reading_verse, stop_if_stale, Playlist,
+    plan_day, play_day, play_day_from_verse, reading_passage, reading_verse, stop_if_stale,
+    Playlist,
 };
 
 /// A chapter still synthesising on the server is asked again this often.
@@ -93,9 +94,9 @@ pub(super) struct Player {
     element: StoredValue<Option<HtmlMediaElement>, LocalStorage>,
     /// A reading-plan day being read, range by range (#1067).
     playlist: RwSignal<Option<Playlist>>,
-    /// Where the file playing starts in its chapter's recording (seconds): a
-    /// plan range is its own file, cut from the chapter (#1067); 0 otherwise.
-    offset: StoredValue<f64>,
+    /// Where the file playing stands in its chapter's recording: a plan range
+    /// is its own file, cut from the chapter (#1067) and led by its place (#1171).
+    clock: StoredValue<FileClock>,
     /// The Web Audio gain of the plan ranges' fades (#1067), once routed.
     fade: StoredValue<Option<fade::Fade>, LocalStorage>,
     /// The playing range's fade out is scheduled.
@@ -121,7 +122,7 @@ impl Player {
             asked: StoredValue::new(1),
             element: StoredValue::new_local(None),
             playlist: RwSignal::new(None),
-            offset: StoredValue::new(0.0),
+            clock: StoredValue::new(FileClock::default()),
             fade: StoredValue::new_local(None),
             fade_armed: StoredValue::new(false),
         }
@@ -279,14 +280,13 @@ fn create_element(s: Study) -> Option<HtmlMediaElement> {
     Some(audio)
 }
 
-/// `time` = the playing FILE's clock; a plan range's file starts `offset`
-/// into its chapter, so the verse is looked up at `time + offset`.
+/// `time` = the playing FILE's clock; the verse is looked up at the chapter's.
 fn on_time(s: Study, time: f64) {
     let ranged = s.audio.playlist.with_untracked(Option::is_some);
     if ranged {
         playlist::on_range_time(s, time);
     }
-    let time = time + s.audio.offset.get_value();
+    let time = s.audio.clock.get_value().chapter_time(time);
     s.audio.time.set(time);
     let to = if ranged { playlist::range_end(s) } else { None };
     let verse = s.audio.track.with_untracked(|track| match track {
@@ -346,7 +346,8 @@ pub(super) fn listen_from_selection(s: Study) -> bool {
     true
 }
 
-/// Asks for the chapter's recording and plays it from `verse`.
+/// Asks for the chapter's recording (and the place said before the range being
+/// read, if it says one) and plays it from `verse`.
 fn start(s: Study, place: ChapterPlace, verse: u16) {
     let ticket = s.audio.ticket.try_update_value(|n| {
         *n = n.wrapping_add(1);
@@ -361,6 +362,7 @@ fn start(s: Study, place: ChapterPlace, verse: u16) {
         book_code: place.book.clone(),
         chapter: place.chapter,
         voice: voice_for(s, &place.translation),
+        place: playlist::place_said(s, &place),
     };
     leptos::task::spawn_local(async move {
         for _ in 0..PREPARING_POLLS {
@@ -402,14 +404,14 @@ fn play(s: Study, place: ChapterPlace, audio: ChapterAudio, verse: u16) {
     // A plan day on a range of this chapter: the range's own file.
     if let Some((from, to)) = playlist::range_for(s, &place) {
         s.audio.track.set(Track::Ready(place, audio.clone()));
-        playlist::play_range(s, &audio, from, to);
+        playlist::play_range(s, &audio, audio.place.as_ref(), from, to);
         return;
     }
     // #1067: from a verse, the server's cut from that verse to the chapter's
     // end (still ONE file to the end: the lock screen and `ended` → next
     // chapter as before), never a seek into the whole file.
-    let (url, offset) = from_verse(&audio, verse);
-    s.audio.offset.set_value(offset);
+    let (url, start) = from_verse(&audio, verse);
+    s.audio.clock.set_value(FileClock { lead: 0.0, start });
     s.audio.seek_to.set_value(None);
     s.audio.track.set(Track::Ready(place, audio));
     on_time(s, 0.0);
@@ -425,7 +427,7 @@ fn from_verse(audio: &ChapterAudio, verse: u16) -> (String, f64) {
     let first = audio.verses.iter().find(|v| v.verse >= verse);
     match (first, audio.verses.last()) {
         (Some(first), Some(last)) if at > 0.0 => {
-            (slice_url(&audio.url, first.verse, last.verse), at)
+            (slice_url(&audio.url, first.verse, last.verse, None), at)
         }
         _ => (audio.url.clone(), 0.0),
     }
@@ -516,16 +518,15 @@ fn step_verse(s: Study, direction: i32) {
 
 /// Goes to `at` (the chapter's clock) in the file playing: a seek when the
 /// file holds it (full gain again), else that verse read anew — a cut file
-/// starts `offset` into its chapter.
+/// starts inside its chapter.
 fn seek_chapter(s: Study, at: f64) {
     let Some(media) = element(s) else {
         return;
     };
-    let offset = s.audio.offset.get_value();
-    if at + 1e-6 >= offset {
-        media.set_current_time(at - offset);
+    if let Some(time) = s.audio.clock.get_value().file_time(at) {
+        media.set_current_time(time);
         fade::full(s);
-        on_time(s, at - offset);
+        on_time(s, time);
         return;
     }
     let ready = s.audio.track.with_untracked(|track| match track {

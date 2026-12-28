@@ -50,6 +50,8 @@ pub(super) struct ChapterSource {
     pub(super) book_code: String,
     pub(super) chapter: u16,
     pub(super) verses: Vec<VerseText>,
+    /// The silence after the last verse.
+    pub(super) silence_after: Duration,
 }
 
 /// A recording ready to play.
@@ -485,6 +487,9 @@ pub(super) fn chapter_key(
     for verse in verses {
         let spoken = spoken_text(&verse.text);
         hash.update(format!("{}\t{}\n", verse.verse, spoken).as_bytes());
+    }
+    if !source.silence_after.is_zero() {
+        hash.update(format!("silence\t{}\n", source.silence_after.as_millis()).as_bytes());
     }
     hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }

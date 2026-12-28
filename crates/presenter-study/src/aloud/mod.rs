@@ -9,16 +9,20 @@ mod client;
 mod config;
 pub(crate) mod mp3;
 mod peer;
+mod place;
 mod recordings;
 #[cfg(test)]
 mod tests;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{anyhow, Context};
-use presenter_api::study::audio::{Audio, ChapterAudio, Preparing, ReadAloudAsk, Recording};
-use presenter_api::study::reading::ChapterAsk;
+use presenter_api::study::audio::{
+    Audio, ChapterAudio, PlaceAsk, PlaceAudio, Preparing, ReadAloudAsk, Recording,
+};
+use presenter_api::study::reading::{Chapter, ChapterAsk};
 use presenter_kit::{Refusal, Why};
 use presenter_scripture::{is_remote, Scripture};
 
@@ -59,8 +63,9 @@ impl Aloud {
         self.recordings.offer().await
     }
 
-    /// The recording of a chapter, or that it is being made: the synthesis runs
-    /// on in its own task (#1067: never one request past the tunnel's 100 s).
+    /// The recording of a chapter and of the asked place, or that one is being
+    /// made: a synthesis runs on in its own task (#1067: never one request past
+    /// the tunnel's 100 s).
     pub async fn chapter(&self, ask: &ReadAloudAsk) -> anyhow::Result<Recording> {
         if is_remote(&ask.translation) {
             let words = format!("{NO_VOICE} (NLT sa nikdy neukladá)");
@@ -73,6 +78,19 @@ impl Aloud {
         };
         let text = self.reader.chapter(&chapter).await?;
         let translation = self.scripture.translation(&ask.translation).await?;
+        let voice = ask.voice.as_deref().map(str::trim);
+        let voice = voice.filter(|voice| !voice.is_empty());
+        let place = match &ask.place {
+            None => None,
+            Some(place) => match self
+                .place(&text, &translation.language, place, voice)
+                .await?
+            {
+                Some(Outcome::Ready(made)) => Some(made),
+                Some(Outcome::Preparing) => return Ok(preparing()),
+                None => None,
+            },
+        };
         let verses = text.verses.into_iter();
         let source = ChapterSource {
             translation: text.translation,
@@ -85,15 +103,48 @@ impl Aloud {
                     text: verse.text,
                 })
                 .collect(),
+            silence_after: Duration::ZERO,
         };
-        let voice = ask.voice.as_deref().map(str::trim);
-        let voice = voice.filter(|voice| !voice.is_empty());
         Ok(match self.recordings.ask(source, voice).await? {
-            Outcome::Ready(made) => Recording::Ready(playable(made)),
-            Outcome::Preparing => Recording::Preparing(Preparing {
-                preparing: true,
-                message: PREPARING.to_string(),
-            }),
+            Outcome::Ready(made) => Recording::Ready(playable(made, place)),
+            Outcome::Preparing => preparing(),
+        })
+    }
+
+    /// The place of the verses said (#1171): a recording like a chapter's, with
+    /// one sentence. `None` = the verses are read without it: a day never stops
+    /// because its place could not be recorded.
+    async fn place(
+        &self,
+        text: &Chapter,
+        language: &str,
+        ask: &PlaceAsk,
+        voice: Option<&str>,
+    ) -> Result<Option<Outcome>, Refusal> {
+        let Some(sentence) = place::said(language, text, ask)? else {
+            return Ok(None);
+        };
+        let source = ChapterSource {
+            translation: text.translation.clone(),
+            language: language.to_string(),
+            book_code: text.book_code.clone(),
+            chapter: text.chapter,
+            verses: vec![VerseText {
+                verse: ask.verses.first().map_or(1, |span| span.from),
+                text: sentence.clone(),
+            }],
+            silence_after: place::SILENCE_AFTER,
+        };
+        Ok(match self.recordings.ask(source, voice).await {
+            Ok(outcome) => Some(outcome),
+            Err(refusal) => {
+                tracing::warn!(
+                    target: LOG_TARGET,
+                    place = %sentence, error = %refusal,
+                    "the place is not recorded: the verses are read without it"
+                );
+                None
+            }
         })
     }
 
@@ -111,11 +162,12 @@ impl Aloud {
     }
 
     /// The verses `from..=to` of a stored recording as their own file, cut at
-    /// their frames (#1067).
+    /// their frames (#1067), after the recording `place` when there is one (#1171).
     pub async fn verses(
         &self,
         key: &str,
         range: (Option<u16>, Option<u16>),
+        place: Option<&str>,
     ) -> anyhow::Result<Vec<u8>> {
         let missing = || Refusal::not_there("Taký úsek nahrávka nemá");
         let path = self.file(key).await?;
@@ -125,27 +177,48 @@ impl Aloud {
         let timing = self.recordings.stored_timing(key).await?;
         let timing = timing.ok_or_else(missing)?;
         let (start, end) = range_times(&timing.verses, from, to).ok_or_else(missing)?;
-        let file = tokio::fs::read(&path)
-            .await
-            .map_err(|err| anyhow!("study audio unreadable: {err}"))?;
-        let cut = tokio::task::spawn_blocking(move || mp3::slice(&file, start, end))
-            .await
-            .context("study audio cut failed")?;
+        let file = read(&path).await?;
+        let before = match place {
+            Some(place) => Some(read(&self.file(place).await?).await?),
+            None => None,
+        };
+        let cut = tokio::task::spawn_blocking(move || match before {
+            Some(before) => mp3::slice_after(&before, &file, start, end),
+            None => mp3::slice(&file, start, end),
+        })
+        .await
+        .context("study audio cut failed")?;
         tracing::debug!(
             target: LOG_TARGET,
-            key, from, to, start, end = ?end, bytes = cut.as_ref().map(Vec::len),
+            key, from, to, place, start, end = ?end, bytes = cut.as_ref().map(Vec::len),
             "verse range cut"
         );
         Ok(cut.ok_or_else(missing)?)
     }
 }
 
-fn playable(made: Made) -> ChapterAudio {
+async fn read(path: &Path) -> anyhow::Result<Vec<u8>> {
+    let bytes = tokio::fs::read(path).await;
+    bytes.map_err(|err| anyhow!("study audio unreadable: {err}"))
+}
+
+fn preparing() -> Recording {
+    Recording::Preparing(Preparing {
+        preparing: true,
+        message: PREPARING.to_string(),
+    })
+}
+
+fn playable(made: Made, place: Option<Made>) -> ChapterAudio {
     ChapterAudio {
         url: format!("/bible/study/audio/file/{}.mp3", made.key),
         voice: made.timing.voice,
         duration: made.timing.duration,
         cached: made.cached,
         verses: made.timing.verses,
+        place: place.map(|place| PlaceAudio {
+            key: place.key,
+            duration: place.timing.duration,
+        }),
     }
 }
