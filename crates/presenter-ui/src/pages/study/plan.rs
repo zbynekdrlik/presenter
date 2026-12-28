@@ -80,9 +80,15 @@ pub(super) fn install(s: Study) {
     });
 }
 
+/// The day being read aloud, also while its next chapter is prepared; not one
+/// whose recording failed.
+fn read_now(s: Study) -> Option<u16> {
+    super::audio::plan_day(s).filter(|_| !super::audio::has_failed(s))
+}
+
 /// Where the reader is in the plan: the day being read aloud, else read last.
 fn here(s: Study) -> Option<u16> {
-    super::audio::plan_day(s).or_else(|| s.plan.read_last.get())
+    read_now(s).or_else(|| s.plan.read_last.get())
 }
 
 /// The switch turned on or off: kept for this browser.
@@ -303,10 +309,6 @@ fn groups(plan: &BoundPlan) -> Vec<(Option<PlanWeek>, u16, u16)> {
         .collect()
 }
 
-fn is_read(s: Study) -> bool {
-    super::audio::plan_day(s).is_some()
-}
-
 fn day_rows(s: Study, plan: &BoundPlan, today: Option<u16>, first: u16, last: u16) -> AnyView {
     plan.days
         .iter()
@@ -314,7 +316,7 @@ fn day_rows(s: Study, plan: &BoundPlan, today: Option<u16>, first: u16, last: u1
         .map(|day| {
             let number = day.day;
             let is_today = today == Some(number);
-            let mark = move || (here(s) == Some(number)).then(|| is_read(s));
+            let mark = move || (here(s) == Some(number)).then(|| read_now(s).is_some());
             view! {
                 <button
                     type="button"
