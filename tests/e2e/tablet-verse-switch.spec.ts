@@ -915,8 +915,9 @@ test("a restarted server shows the tap and is not another device", async ({
       changedAt: number;
     };
     expect(after.serverId).not.toBe(before.serverId);
-    expect(after.changedAt, "the wall starts empty").toBe(0);
-    expect(await wallText(request)).toBeNull();
+    // The verse stays on, and it is no change the tap could be older than.
+    expect(after.changedAt).toBe(0);
+    expect(await wallText(request)).toBe(sermon.texts[0]);
 
     const taps: { serverId: string }[] = [];
     tablet.on("request", (sent) => {

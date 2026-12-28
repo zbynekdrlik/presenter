@@ -11,7 +11,7 @@
  */
 
 import { test, expect } from "@playwright/test";
-import { useTestServer } from "./support";
+import { attachConsoleErrorCollector, useTestServer } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
@@ -103,6 +103,65 @@ test("dev resolume calls hit the mock, not real arena", async ({
   const resolumeEntries = newEntries.filter((e) => e.mock === "resolume");
   expect(resolumeEntries.length).toBeGreaterThan(0);
 
+  // The next test has a wall of its own.
+  const removed = await request.delete(
+    new URL(`/integrations/resolume/hosts/${hostId}`, app.baseURL).toString(),
+  );
+  expect(removed.ok()).toBeTruthy();
+
   // Console must be clean.
   expect(consoleMessages).toEqual([]);
+});
+
+type Entry = { method: string; path: string; bodyPreview: string | null };
+
+/**
+ * The owner, 28.12.2026 (#1142): a word corrected in the slide that is on is on
+ * the wall at once, like on the TVs, and the wall does not blend to it.
+ */
+test("a corrected word is written on the wall and starts no clip", async ({ page, request }) => {
+  const errors: string[] = [];
+  attachConsoleErrorCollector(page, errors);
+  const at = (path: string) => new URL(path, app.baseURL).toString();
+  const post = async <T>(path: string, data: unknown): Promise<T> => {
+    const answer = await request.post(at(path), { data });
+    expect(answer.ok(), `${path}: ${answer.status()}`).toBeTruthy();
+    return (answer.status() === 204 ? undefined : await answer.json()) as T;
+  };
+  /** What the wall was told since `from`, without what only reads. */
+  const told = async (from: number) => {
+    const log = (await (await request.get("http://127.0.0.1:8091/__mock/log")).json()) as Entry[];
+    return log.slice(from).filter((entry) => entry.method !== "GET");
+  };
+  const written = (entries: Entry[], words: string) =>
+    entries.filter((entry) => (entry.bodyPreview ?? "").includes(words)).map((entry) => entry.path);
+  const started = (entries: Entry[]) => entries.filter((entry) => entry.path.endsWith("/connect"));
+
+  await post("/integrations/resolume/hosts", { label: "Stena", host: "127.0.0.1", port: 8091, isEnabled: true });
+  const library = await post<{ id: string }>("/libraries", { name: "Oprava na stene" });
+  const { presentation: song } = await post<{ presentation: { id: string; slides: { id: string }[] } }>(
+    `/libraries/${library.id}/presentations`,
+    { name: "Oprava", slides: [{ main: "Jednotka" }, { main: "Dvojka" }] },
+  );
+  await post("/stage/state", { presentationId: song.id, currentSlideId: song.slides[0].id });
+  await expect.poll(async () => started(await told(0)).length).toBeGreaterThan(0);
+  const [filled] = written(await told(0), "Jednotka");
+  expect(filled).toMatch(/by-id\/100[12]$/);
+
+  await page.addInitScript((id) => {
+    sessionStorage.setItem("presenter:currentPresentationId", JSON.stringify(id));
+  }, song.id);
+  await page.goto(at("/ui/operator"));
+  const slide = page.locator(`[data-slide-id="${song.slides[0].id}"]`);
+  await expect(slide).toBeVisible({ timeout: 30_000 });
+  await page.locator('[data-role="mode-toggle"][data-mode="edit"]').click();
+  const field = slide.locator('textarea[data-field="main"]');
+  const before = ((await (await request.get("http://127.0.0.1:8091/__mock/log")).json()) as Entry[]).length;
+  await field.fill("Opravené");
+  expect(written(await told(before), "Opravené"), "never in the middle of a word").toEqual([]);
+  await field.blur();
+
+  await expect.poll(async () => written(await told(before), "Opravené")).toEqual([filled]);
+  expect(started(await told(before))).toEqual([]);
+  expect(errors).toEqual([]);
 });
