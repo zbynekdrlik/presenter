@@ -24,7 +24,10 @@ use tracing::{info, instrument, warn};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncApplyOutcome {
     Created,
+    /// Another name, another library, or to or from the bin.
     Updated,
+    /// The same song under the same name: only its slides are other ones.
+    Rewritten,
     AdoptedByName,
     SkippedNotNewer,
 }
@@ -33,6 +36,12 @@ impl SyncApplyOutcome {
     /// Did this apply WRITE to the DB? (Drives the no-echo/audit counts.)
     pub fn wrote(self) -> bool {
         !matches!(self, SyncApplyOutcome::SkippedNotNewer)
+    }
+
+    /// Whether a song is found under another name now, or came or went. One that
+    /// was adopted had this very name and keeps its id.
+    pub fn changed_names(self) -> bool {
+        matches!(self, SyncApplyOutcome::Created | SyncApplyOutcome::Updated)
     }
 }
 
@@ -200,9 +209,18 @@ impl Repository {
             .await?
         };
         Self::write_synced_row(txn, &existing.id, &library_id, incoming, forced_delete).await?;
-        info!("sync updated");
+        let deleted = forced_delete.or(incoming.deleted_at).is_some();
+        let same = existing.name == incoming.name
+            && existing.library_id == library_id
+            && existing.deleted_at.is_some() == deleted;
+        let outcome = if same {
+            SyncApplyOutcome::Rewritten
+        } else {
+            SyncApplyOutcome::Updated
+        };
+        info!(?outcome, "sync updated");
         let id = presenter_core::PresentationId::from_uuid(uuid::Uuid::parse_str(&existing.id)?);
-        Ok((SyncApplyOutcome::Updated, Some(id)))
+        Ok((outcome, Some(id)))
     }
 
     /// The single LIVE (non-trashed) local presentation row matching

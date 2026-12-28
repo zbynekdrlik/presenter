@@ -111,7 +111,7 @@ async fn presentation_update_joins_by_library_identity_never_a_stale_current_nam
         .apply_sync_presentation(&stale_name_update, &HashSet::new())
         .await
         .unwrap();
-    assert_eq!(outcome, crate::SyncApplyOutcome::Updated);
+    assert_eq!(outcome, crate::SyncApplyOutcome::Rewritten);
 
     let pres_row = row(&repo, pres_id).await;
     assert_eq!(

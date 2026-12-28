@@ -79,13 +79,13 @@ async fn apply_creates_unknown_updates_newer_skips_older() {
         .unwrap();
     assert_eq!(outcome, crate::SyncApplyOutcome::Created);
 
-    // Newer peer edit → updated, and the PEER timestamp is stored verbatim.
+    // Newer words from the peer → rewritten, and the PEER timestamp is stored verbatim.
     let newer = peer_song("sid-1", "Peer Song", "v2", 5);
     let (outcome, _id) = repo
         .apply_sync_presentation(&newer, &std::collections::HashSet::new())
         .await
         .unwrap();
-    assert_eq!(outcome, crate::SyncApplyOutcome::Updated);
+    assert_eq!(outcome, crate::SyncApplyOutcome::Rewritten);
     let manifest = repo.list_sync_manifest().await.unwrap();
     let row = manifest.iter().find(|r| r.sync_id == "sid-1").unwrap();
     assert_eq!(

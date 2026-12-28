@@ -161,13 +161,19 @@ impl AppState {
     /// AbleSet connection/tracking fields; the cache layer contributes
     /// `cache_size`, `cache_last_updated`, `cache_last_error`, the recent
     /// resolution attempts, and `mismatches`. This merged snapshot is what
-    /// `GET /integrations/ableset/status` returns.
+    /// `GET /integrations/ableset/status` returns. An old table is told as an
+    /// empty one: the next note reads the songs again.
     pub async fn ableset_status_snapshot(&self) -> AbleSetStatusSnapshot {
         let mut snapshot = self.ableset_bridge.status_snapshot().await;
+        let version = self.songbook.names_version();
         let cache = self.caches.ableset.read().await;
-        snapshot.cache_size = Some(cache.songs.entries.len());
+        let (library, length) = (&snapshot.library_name, snapshot.song_prefix_length);
+        let old = SongTable::default();
+        let current = cache.is_current(library, length, version);
+        let songs = if current { &cache.songs } else { &old };
+        snapshot.cache_size = Some(songs.entries.len());
         snapshot.cache_last_updated = cache.last_updated;
-        snapshot.cache_last_error = cache.songs.error.clone();
+        snapshot.cache_last_error = songs.error.clone();
         snapshot.recent_attempts = cache
             .recent_attempts
             .iter()
@@ -177,7 +183,7 @@ impl AppState {
                 found: a.found,
             })
             .collect();
-        let (mismatches, mismatch_count) = cap_mismatches_for_status(&cache.songs.mismatches);
+        let (mismatches, mismatch_count) = cap_mismatches_for_status(&songs.mismatches);
         snapshot.mismatches = mismatches;
         snapshot.mismatch_count = mismatch_count;
         snapshot

@@ -1,6 +1,7 @@
 //! Another server of ours asked over HTTP: the other hall's, or the
 //! development one. What it does not give is made here.
 
+use std::error::Error;
 use std::time::Duration;
 
 use reqwest::{Client, Response, StatusCode};
@@ -22,8 +23,13 @@ pub struct NoAnswer {
 
 impl NoAnswer {
     fn of(unreachable: bool, err: reqwest::Error) -> Self {
-        let words = err.without_url().to_string();
-        Self { unreachable, words }
+        let err = err.without_url();
+        // Its own words are only "error sending request": why is in the causes.
+        let words: Vec<_> = causes(&err).map(ToString::to_string).collect();
+        Self {
+            unreachable,
+            words: words.join(": "),
+        }
     }
 }
 
@@ -115,9 +121,14 @@ impl Peer {
 /// Whether the answer stopped in the middle. reqwest names that and a text that
 /// is no JSON the same (`is_decode`); only the first has an I/O error inside.
 fn broke_off(err: &reqwest::Error) -> bool {
-    let first = std::error::Error::source(err);
-    let mut inside = std::iter::successors(first, |cause| cause.source());
-    err.is_timeout() || inside.any(|cause| cause.is::<std::io::Error>())
+    err.is_timeout() || causes(err).any(|cause| cause.is::<std::io::Error>())
+}
+
+/// The error itself, then what caused it.
+fn causes(err: &reqwest::Error) -> impl Iterator<Item = &(dyn Error + 'static)> {
+    std::iter::successors(Some(err as &(dyn Error + 'static)), |cause| {
+        (*cause).source()
+    })
 }
 
 #[cfg(test)]

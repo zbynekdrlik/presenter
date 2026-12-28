@@ -13,7 +13,7 @@ use anyhow::Context;
 use chrono::{DateTime, Utc};
 use presenter_core::{LibraryMark, SongCopy, SongMark};
 use presenter_kit::{every, NoAnswer, Peer};
-use presenter_persistence::{sync_should_apply, Repository};
+use presenter_persistence::{sync_should_apply, Repository, SyncApplyOutcome};
 use serde::{Deserialize, Serialize};
 
 use crate::names::Names;
@@ -260,9 +260,11 @@ impl Exchange {
         if !outcome.wrote() {
             return Ok(false);
         }
-        self.names.changed();
+        if outcome.changed_names() {
+            self.names.changed();
+        }
         let (sync_id, name) = (&mark.sync_id, &mark.name);
-        if stored.is_some() && stored != target {
+        if outcome != SyncApplyOutcome::Created && stored != target {
             // The song that would match changed between the two questions. It is
             // stored right either way; only its turn was another one's.
             tracing::warn!(%sync_id, %name, ?target, ?stored, "sync: stored in another song than locked");
