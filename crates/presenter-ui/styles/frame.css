@@ -1,0 +1,1009 @@
+/* What stands around every section of the operator's page: the bar with its
+   menus, what the search found, the tabs and the sheet "Viac" of a phone, and
+   the messages. Tones are the theme's variables, the parts `ws-…` are wstack's
+   (`docs/mockups/look-songs-v1.html` is the picture this follows).
+
+   `data-shell` says phone or computer (`state/phone_shell.rs`). A phone on its
+   side is wider than wstack's own limit for a finger, so its sizes are here.
+   Safari 12 opens this page too: no `inset`, and no `gap` in a flex box. */
+
+body.operator {
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  /* The sections not yet drawn anew count on it. */
+  line-height: normal;
+  --operator-line-limit-ch: 32;
+  --operator-line-line-height: 1.35;
+}
+
+body.operator[data-shell="phone"] {
+  height: 100vh;
+  height: 100dvh;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
+  white-space: nowrap;
+}
+
+.icon {
+  display: block;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ── A new version is out: above everything, also an open dialog ── */
+
+.new-version {
+  position: relative;
+  z-index: 2000;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 16px;
+  background: var(--warn);
+  color: var(--on-warn);
+  font: 600 14px/1.4 var(--ui);
+}
+
+.new-version .ws-button {
+  margin-left: 14px;
+  background: var(--on-warn);
+  color: var(--warn);
+}
+
+/* ── The bar ── */
+
+.bar {
+  position: relative;
+  z-index: 100;
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 56px;
+  padding: 0 12px 0 20px;
+  background: var(--bar);
+  font: 500 14px/1.4 var(--ui);
+}
+
+.bar-sections {
+  flex: none;
+  display: flex;
+  height: 100%;
+}
+
+.bar-sections button {
+  position: relative;
+  height: 100%;
+  margin: 0 22px 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: 500 15px/1 var(--ui);
+  transition: color 0.15s;
+}
+
+.bar-sections button[aria-current] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.bar-sections button[aria-current]::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--accent);
+}
+
+.bar-menus {
+  flex: none;
+  display: flex;
+  margin-right: 10px;
+}
+
+.bar-find.ws-field {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 150px;
+  max-width: 460px;
+  margin: 0 auto;
+}
+
+/* The browser's own cross would stand beside ours. */
+.bar-find input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.bar-find-clear {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin: 0 -8px 0 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--muted);
+}
+
+.bar-find-clear[hidden] {
+  display: none;
+}
+
+.bar-find-clear svg.icon {
+  margin: 0;
+}
+
+/* Its text is seen, the browser's own list lies over it. */
+.pick {
+  position: relative;
+  flex: none;
+}
+
+.pick b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.pick select {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.pick:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.pick option {
+  background: var(--panel);
+  color: var(--text);
+}
+
+.bar-stage {
+  flex: none;
+  display: flex;
+  align-items: center;
+  margin-left: 6px;
+}
+
+.bar-stage .displays {
+  margin-right: 6px;
+}
+
+.bar-modes {
+  flex: none;
+  margin: 0 8px 0 10px;
+}
+
+.bar > .ws-icon {
+  flex: none;
+}
+
+/* AbleSet plays another song than the one shown (#1095). It hangs under the
+   bar while there is no room in it, and never takes a click. */
+.bar-warning {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 9px;
+  background: var(--panel);
+  box-shadow: var(--lifted);
+  color: var(--warn);
+  font-weight: 600;
+  font-size: 13.5px;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+@media (min-width: 1360px) {
+  body.operator:not([data-shell="phone"]) .bar-warning {
+    position: static;
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-left: 10px;
+    overflow: hidden;
+    background: var(--hi);
+    box-shadow: none;
+    transform: none;
+  }
+}
+
+/* ── How something is connected ── */
+
+.status-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.status-dot[data-state="green"],
+[data-state="ok"] > .status-dot {
+  background: var(--ok);
+}
+
+.status-dot[data-state="yellow"] {
+  background: var(--warn);
+}
+
+.status-dot[data-state="red"],
+[data-state="down"] > .status-dot {
+  background: var(--red);
+}
+
+.status-dot + span {
+  margin-left: 9px;
+}
+
+.ws-row > .status-dot {
+  flex: none;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 10px;
+  color: var(--soft);
+  font: 500 14px/1.4 var(--ui);
+}
+
+/* How many displays are connected. */
+.displays {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--soft);
+  font: 600 12.5px/1 var(--ui);
+  font-variant-numeric: tabular-nums;
+}
+
+.displays .icon {
+  width: 15px;
+  height: 15px;
+  margin-right: 6px;
+}
+
+.displays-issues {
+  color: var(--warn);
+}
+
+.displays[data-alert="true"] {
+  background: var(--warn);
+  color: var(--on-warn);
+}
+
+.displays[data-alert="true"] .displays-issues {
+  color: inherit;
+}
+
+/* ── A menu ── */
+
+.menu {
+  position: relative;
+}
+
+.menu > .ws-button[aria-expanded="true"] {
+  background: var(--hi);
+  color: var(--text);
+}
+
+.menu > .ws-button[data-active="true"] {
+  color: var(--text);
+}
+
+.menu-panel {
+  position: absolute;
+  top: calc(100% + 12px);
+  left: 0;
+  z-index: 1;
+  min-width: 230px;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow:
+    0 0 0 1px var(--line),
+    var(--lifted);
+}
+
+.menu-panel[hidden] {
+  display: none;
+}
+
+.ws-row > .icon {
+  order: -1;
+  margin: 0 10px 0 0;
+  color: var(--muted);
+}
+
+.menu-version {
+  display: block;
+  padding: 8px 10px 6px;
+  color: var(--muted);
+  font: 400 12.5px/1.4 var(--ui);
+}
+
+/* ── What the search found: under the bar, over the page ── */
+
+.found-anchor {
+  position: relative;
+  z-index: 90;
+  flex: none;
+  height: 0;
+}
+
+.found {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  display: none;
+  width: 640px;
+  max-width: calc(100vw - 24px);
+  max-height: 70vh;
+  max-height: calc(100vh - 92px);
+  padding: 8px;
+  overflow-y: auto;
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow:
+    0 0 0 1px var(--line),
+    var(--lifted);
+  color: var(--text);
+  font: 400 14px/1.4 var(--ui);
+  transform: translateX(-50%);
+}
+
+.found[data-visible="true"] {
+  display: block;
+}
+
+.found h3 {
+  margin: 0;
+  padding: 8px 12px 6px;
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 12.5px;
+}
+
+.found-none {
+  margin: 0;
+  padding: 16px 12px;
+  color: var(--muted);
+}
+
+.found-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  align-items: baseline;
+  padding: 9px 12px;
+  border-radius: 9px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.found-row b {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.found-row i {
+  color: var(--muted);
+  font-style: normal;
+  font-size: 12.5px;
+}
+
+.found-row span {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  color: var(--soft);
+  font-size: 13.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.found-row span:empty {
+  display: none;
+}
+
+@media (hover: hover) {
+  .bar-sections button:hover {
+    color: var(--text);
+  }
+  .displays:hover {
+    background: var(--hi);
+    color: var(--text);
+  }
+  .displays[data-alert="true"]:hover {
+    background: var(--warn);
+    color: var(--on-warn);
+  }
+  .found-row:hover {
+    background: var(--hi);
+  }
+  .bar-find-clear:hover {
+    background: var(--line);
+    color: var(--text);
+  }
+}
+
+/* ── A computer with little room: a small notebook or a tablet ── */
+
+@media (max-width: 1240px) {
+  body.operator:not([data-shell="phone"]) .bar {
+    padding: 0 8px 0 16px;
+  }
+  body.operator:not([data-shell="phone"]) .bar-sections button {
+    margin-right: 16px;
+  }
+  body.operator:not([data-shell="phone"]) .bar .ws-quiet {
+    padding: 0 8px;
+  }
+  body.operator:not([data-shell="phone"]) .bar .ws-quiet > .icon {
+    display: none;
+  }
+  .bar-modes {
+    margin: 0 4px 0 6px;
+  }
+  .bar-modes.ws-modes > button {
+    padding: 0 10px;
+  }
+  /* The sections with the count and Zmazať in the bar need the room. */
+  .bar-find.ws-field {
+    min-width: 80px;
+  }
+}
+
+/* ── The sections: one is shown ── */
+
+.operator__main {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+[data-view-panel] {
+  display: none;
+}
+
+[data-view="worship"] > main > [data-view-panel="worship"] {
+  display: grid;
+}
+
+[data-view="bible"] > main > [data-view-panel="bible"],
+[data-view="timers"] > main > [data-view-panel="timers"],
+[data-view="ai"] > main > [data-view-panel="ai"],
+[data-view="menovky"] > main > [data-view-panel="menovky"],
+[data-view="settings"] > main > [data-view-panel="settings"] {
+  display: block;
+}
+
+/* ── The version, small in the corner, and messages ── */
+
+.operator__toast {
+  position: fixed;
+  right: 24px;
+  bottom: 28px;
+  z-index: 1600;
+  max-width: 420px;
+  padding: 12px 16px;
+  border-radius: 11px;
+  background: var(--line);
+  box-shadow: var(--lifted);
+  color: var(--text);
+  font: 500 14px/1.4 var(--ui);
+  opacity: 0;
+  transform: translateY(8px);
+  transition:
+    opacity 0.2s,
+    transform 0.2s var(--ease);
+  pointer-events: none;
+}
+
+.operator__toast[data-visible="true"] {
+  opacity: 1;
+  transform: none;
+}
+
+.operator__toast[data-variant="success"] {
+  background: var(--said-ok);
+}
+
+.operator__toast[data-variant="error"] {
+  background: var(--said-bad);
+}
+
+/* ── A phone ── */
+
+[data-shell="phone"] .bar {
+  flex-wrap: wrap;
+  height: auto;
+  padding: 6px 8px 6px 14px;
+  padding: max(6px, env(safe-area-inset-top)) 8px 6px 14px;
+}
+
+.bar-title {
+  flex: 1 1 0;
+  min-width: 96px;
+  display: flex;
+  align-items: center;
+}
+
+.bar-title h1 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font: 650 20px/1.3 var(--ui);
+  letter-spacing: -0.012em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bar-title .bar-back {
+  flex: none;
+  margin-left: -12px;
+}
+
+.bar-back .icon {
+  width: 22px;
+  height: 22px;
+}
+
+.bar-more .icon {
+  width: 22px;
+  height: 22px;
+}
+
+.ws-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: 0 8px;
+  border-radius: 50%;
+  background: var(--red);
+}
+
+/* Nothing to say while all is well. */
+.ws-dot[data-connected="true"] {
+  background: var(--ok);
+}
+
+[data-shell="phone"] .bar-modes {
+  order: 1;
+  margin: 0;
+}
+
+[data-shell="phone"] .bar-more {
+  order: 2;
+}
+
+[data-shell="phone"] .bar-find.ws-field {
+  order: 3;
+  flex: 1 1 100%;
+  max-width: none;
+  height: 44px;
+  margin: 6px 6px 4px 0;
+  font-size: 16px;
+}
+
+[data-shell="phone"] .bar-find-clear {
+  width: 44px;
+  height: 44px;
+  margin-right: -12px;
+}
+
+[data-shell="phone"] .bar .ableton {
+  order: 4;
+}
+
+.strip {
+  order: 6;
+  flex: 1 1 100%;
+  display: flex;
+  min-width: 0;
+  margin: 4px 6px 4px 0;
+}
+
+.strip-now {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 56px;
+  margin-right: 8px;
+  padding-right: 6px;
+  border-radius: 10px;
+  background: var(--wall);
+  color: var(--wall-text);
+}
+
+.strip-now::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  width: 9px;
+  height: 9px;
+  margin-top: -4.5px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.strip-now[data-live="true"]::before {
+  background: var(--live);
+}
+
+.strip-song {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0 6px 0 34px;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+
+.strip-song b,
+.strip-song small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.strip-song b {
+  font: 600 15px/1.35 var(--ui);
+}
+
+.strip-song small {
+  color: var(--soft);
+  font: 400 12.5px/1.35 var(--ui);
+}
+
+.strip-now .displays {
+  height: 44px;
+}
+
+.strip .key-clear {
+  flex: none;
+  height: 56px;
+  padding: 0 16px;
+  color: var(--text);
+}
+
+/* The song lies over the lists: its own keys take the place of the search. */
+[data-shell="phone"][data-view="worship"][data-song="open"] .bar-title {
+  flex-basis: calc(100% - 60px);
+}
+
+[data-shell="phone"][data-view="worship"][data-song="open"] .bar-find,
+[data-shell="phone"][data-view="worship"]:not([data-song="open"]) .bar .ableton {
+  display: none;
+}
+
+[data-shell="phone"][data-view="worship"][data-song="open"] .bar-modes {
+  order: 5;
+  margin: 4px 6px 4px auto;
+}
+
+[data-shell="phone"] .bar-warning {
+  top: calc(100% + 6px);
+}
+
+/* What was found covers the lists, down to the tabs. */
+[data-shell="phone"] .found {
+  top: 0;
+  right: 0;
+  left: 0;
+  width: auto;
+  max-width: none;
+  max-height: calc(100vh - 230px);
+  border-radius: 0 0 14px 14px;
+  transform: none;
+}
+
+[data-shell="phone"] .found-row {
+  padding: 12px;
+  font-size: 16px;
+}
+
+/* wstack makes its parts bigger up to 760 px; a phone on its side is wider. */
+[data-shell="phone"] .ws-button.ws-button {
+  height: 44px;
+}
+
+[data-shell="phone"] .ws-button.ws-icon {
+  width: 44px;
+}
+
+[data-shell="phone"] .ws-modes > button {
+  height: 38px;
+}
+
+[data-shell="phone"] .ws-row.ws-row {
+  height: 48px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 16px;
+}
+
+[data-shell="phone"] .strip .key-clear.ws-button {
+  height: 56px;
+}
+
+/* ── Its tabs: at the bottom, on its side at the left ── */
+
+.phone-tabs {
+  z-index: 50;
+  flex: none;
+  display: flex;
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--bar);
+}
+
+.phone-tabs button {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 56px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: 500 11.5px/1.2 var(--ui);
+  touch-action: manipulation;
+}
+
+.phone-tabs .icon {
+  width: 22px;
+  height: 22px;
+  margin-bottom: 3px;
+}
+
+.phone-tabs button[aria-current] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+[data-shell="phone"] .operator__toast {
+  right: 12px;
+  bottom: calc(68px + env(safe-area-inset-bottom));
+  left: 12px;
+  max-width: none;
+}
+
+/* The width too: with the keyboard up a small upright phone is wider than tall. */
+@media (orientation: landscape) and (min-width: 560px) {
+  body.operator[data-shell="phone"] {
+    padding-left: calc(64px + env(safe-area-inset-left));
+  }
+  .phone-tabs {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    flex-direction: column;
+    width: calc(64px + env(safe-area-inset-left));
+    padding: 0 0 env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .phone-tabs button {
+    height: auto;
+    min-height: 44px;
+  }
+  [data-shell="phone"] .operator__toast {
+    bottom: 12px;
+    left: calc(76px + env(safe-area-inset-left));
+  }
+  /* One row, and the lists and the song are both seen: the row of the open
+     song has its name. */
+  [data-shell="phone"][data-view="worship"][data-song] .bar-title {
+    display: none;
+  }
+  [data-shell="phone"][data-view="worship"][data-song] .bar-find.ws-field {
+    display: flex;
+    flex: 1 1 0;
+    order: 1;
+    margin: 0 8px 0 6px;
+  }
+  [data-shell="phone"][data-view="worship"][data-song] .bar .ableton {
+    display: flex;
+    order: 2;
+  }
+  [data-shell="phone"][data-view="worship"][data-song] .bar-modes {
+    order: 3;
+    margin: 0 0 0 8px;
+  }
+  [data-shell="phone"][data-view="worship"][data-song] .bar-more {
+    order: 4;
+  }
+  [data-shell="phone"] .bar-back {
+    display: none;
+  }
+  [data-shell="phone"] .strip-now,
+  [data-shell="phone"] .strip .key-clear.ws-button {
+    height: 44px;
+  }
+  [data-shell="phone"] .found {
+    max-height: calc(100vh - 120px);
+  }
+}
+
+/* ── The sheet "Viac" of a phone ── */
+
+.more-sheet {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1500;
+  display: none;
+}
+
+.more-sheet[data-open="true"] {
+  display: block;
+}
+
+/* The tap that closed the sheet falls on nothing under it. */
+.more-sheet-shield {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1500;
+}
+
+.more-sheet-shield[hidden] {
+  display: none;
+}
+
+.more-sheet__backdrop {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: var(--behind);
+}
+
+.more-sheet__panel {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  max-height: 88vh;
+  padding: 8px 10px calc(12px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  border-radius: 18px 18px 0 0;
+  background: var(--panel);
+}
+
+.more-sheet__panel > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: 12px;
+}
+
+.more-sheet__panel h2 {
+  margin: 0;
+  font: 650 18px/1.3 var(--ui);
+}
+
+.more-sheet__panel > * + * {
+  margin-top: 10px;
+}
+
+.more-sheet .pick {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  height: 48px;
+  margin: 0 0 6px;
+  padding: 0 14px;
+  border-radius: 10px;
+  background: var(--hi);
+  font-size: 16px;
+}
+
+.more-sheet .status {
+  height: 40px;
+  padding: 0 12px;
+  font-size: 15px;
+}
+
+.more-sheet .menu-version {
+  padding: 10px 12px 0;
+}
+
+/* The displays change for everybody in the hall, so a phone asks once more. */
+.stage-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0 0 6px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--hi);
+  font: 500 15px/1.4 var(--ui);
+}
+
+.stage-confirm p {
+  flex: 1 1 100%;
+  margin: 0 0 10px;
+}
+
+.stage-confirm .ws-button {
+  flex: 1;
+}
+
+.stage-confirm .ws-button:first-of-type {
+  margin-right: 8px;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar-sections button,
+  .operator__toast {
+    transition: none;
+  }
+}

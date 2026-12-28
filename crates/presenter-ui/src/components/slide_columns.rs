@@ -1,10 +1,12 @@
 //! #832: the slides-per-row stepper of the operator slide toolbars (worship
 //! and Bible) and the `body` sync that applies the choice to every
-//! `.operator__slides` grid. The decision helpers live in the host-tested
+//! grid of slides. The decision helpers live in the host-tested
 //! `state::slide_columns`.
 
 use leptos::prelude::*;
 
+use super::icon::{icon, MINUS, PLUS};
+use crate::state::app_context::AppContext;
 use crate::state::operator::OperatorState;
 use crate::state::session;
 use crate::state::slide_columns::{
@@ -37,14 +39,6 @@ pub fn apply_slide_columns(body: &web_sys::HtmlElement, choice: Option<u8>) {
     );
 }
 
-/// The viewport width in CSS px; unreadable counts as a desktop.
-fn viewport_width() -> f64 {
-    web_sys::window()
-        .and_then(|window| window.inner_width().ok())
-        .and_then(|width| width.as_f64())
-        .unwrap_or(f64::MAX)
-}
-
 /// "− N +" — slides per row for every slide grid on the page, remembered in
 /// this browser only. Without a choice it shows (and steps from) what the grid
 /// shows: 2 on a phone, 3 otherwise. A click past 1 or 8 keeps the bound.
@@ -52,19 +46,15 @@ fn viewport_width() -> f64 {
 pub fn SlideColumnsControl() -> impl IntoView {
     let op = use_ctx!(OperatorState);
     let slide_columns = op.slide_columns;
-    let width = RwSignal::new(viewport_width());
-    // Removed on unmount; `WindowListenerHandle` is `Send`, so `on_cleanup`
-    // accepts it in the host build too.
-    let resize = window_event_listener_untyped("resize", move |_| width.set(viewport_width()));
-    on_cleanup(move || resize.remove());
+    let phone = use_ctx!(AppContext).phone_shell;
 
     let shown = move || {
         slide_columns
             .get()
-            .unwrap_or_else(|| default_slide_columns(width.get()))
+            .unwrap_or_else(|| default_slide_columns(phone.get()))
     };
     let change = move |delta: i8| {
-        let default = default_slide_columns(width.get_untracked());
+        let default = default_slide_columns(phone.get_untracked());
         let next = step_slide_columns(slide_columns.get_untracked(), default, delta);
         slide_columns.set(Some(next));
         // Unavailable storage (private mode, blocked site data) only means
@@ -74,30 +64,28 @@ pub fn SlideColumnsControl() -> impl IntoView {
 
     view! {
         <div
-            class="operator__slide-columns"
+            class="step"
             data-role="slide-columns-control"
-            title="Snímok v riadku (pamätá si to tento prehliadač)"
+            title="Slajdov v riadku (pamätá si to tento prehliadač)"
         >
-            // #875 mockup v3: the label beside the stepper (desktop only).
-            <span class="operator__slide-columns-label">"Snímok v riadku"</span>
             <button
                 type="button"
+                class="ws-button ws-quiet ws-icon"
                 data-role="slide-columns-decrease"
-                aria-label="Menej snímok v riadku"
+                aria-label="Menej slajdov v riadku"
                 on:click=move |_| change(-1)
             >
-                "\u{2212}"
+                {icon(MINUS)}
             </button>
-            <span class="operator__slide-columns-value" data-role="slide-columns-value">
-                {shown}
-            </span>
+            <output data-role="slide-columns-value">{shown}</output>
             <button
                 type="button"
+                class="ws-button ws-quiet ws-icon"
                 data-role="slide-columns-increase"
-                aria-label="Viac snímok v riadku"
+                aria-label="Viac slajdov v riadku"
                 on:click=move |_| change(1)
             >
-                "+"
+                {icon(PLUS)}
             </button>
         </div>
     }

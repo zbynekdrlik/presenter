@@ -1,5 +1,7 @@
 use leptos::prelude::*;
 
+use crate::components::icon::{icon, OUTSIDE};
+
 /// (data-target, label, href) of every other surface.
 const TARGETS: [(&str, &str, &str); 5] = [
     ("Stage", "Pódium", "/stage"),
@@ -16,22 +18,18 @@ const TARGETS: [(&str, &str, &str); 5] = [
 #[component]
 pub fn SurfaceNav() -> impl IntoView {
     view! {
-        <nav
-            class="operator__surface-nav"
-            data-role="surface-nav"
-            aria-label="Otvoriť ďalšie obrazovky na novej karte"
-        >
+        <nav data-role="surface-nav" aria-label="Otvoriť ďalšie obrazovky na novej karte">
             {TARGETS.into_iter().map(|(target, label, href)| view! {
                 <a
-                    class="operator__surface-nav-link"
+                    class="ws-row"
                     data-role="surface-nav-link"
                     data-target=target
                     href=href
                     target="_blank"
                     rel="noopener"
                 >
-                    {label}
-                    <span class="operator__surface-nav-icon" aria-hidden="true">"\u{2197}"</span>
+                    <span>{label}</span>
+                    {icon(OUTSIDE)}
                 </a>
             }).collect_view()}
         </nav>

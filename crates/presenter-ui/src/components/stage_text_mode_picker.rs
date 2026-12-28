@@ -3,6 +3,7 @@ use presenter_api::stage::{SetTextMode, TextMode};
 use presenter_core::{is_api_stage_layout, StageTextMode};
 
 use crate::api::call::call;
+use crate::components::icon::{icon, CARET};
 use crate::state::app_context::AppContext;
 use crate::state::choice::Choice;
 
@@ -15,8 +16,8 @@ pub fn text_mode_label(mode: StageTextMode) -> &'static str {
     }
 }
 
-/// Operator control for the API layouts' text mode (#799), rendered next to
-/// the "Stage Output" layout picker. Visible only while an API layout (`api`
+/// Operator control for the API layouts' text mode (#799), next to the choice
+/// of the layout. Visible only while an API layout (`api`
 /// / `api-ambient`) is selected — the mode affects nothing else. The change
 /// shows here at once; the server persists it and tells every display and
 /// every operator.
@@ -46,13 +47,12 @@ pub fn StageTextModePicker() -> impl IntoView {
 
     view! {
         <Show when=move || is_api_stage_layout(&layout_code.get())>
-            <div class="operator__stage-layout" aria-label="Text na pódiu">
-                <label class="operator__stage-layout-label" for="stage-text-mode-select">
-                    "Text na pódiu"
-                </label>
+            <div class="ws-button ws-quiet pick">
+                <span>"Text: "<b>{move || text_mode_label(text_mode.get())}</b></span>
+                {icon(CARET)}
                 <select
-                    id="stage-text-mode-select"
                     data-role="stage-text-mode-select"
+                    aria-label="Text na pódiu"
                     title="Text na pódiu"
                     on:change=on_change
                 >

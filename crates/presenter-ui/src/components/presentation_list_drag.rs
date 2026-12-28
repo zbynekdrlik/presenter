@@ -145,7 +145,7 @@ impl DropOn {
 pub(super) fn render_list_spacer(role: &'static str, drop_on: DropOn) -> impl IntoView {
     view! {
         <li
-            class="operator__list-spacer"
+            class="list-spacer"
             data-role=role
             on:dragover=move |ev| drop_on.over(&ev)
             on:dragleave=move |ev| drop_on.left(&ev)

@@ -1,5 +1,6 @@
 pub mod autofit;
 pub mod clipboard;
+pub mod clock;
 pub mod color;
 pub mod dom_attr;
 pub mod keyboard;

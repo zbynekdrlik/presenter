@@ -10,6 +10,29 @@
   --operator-muted: var(--muted);
   --operator-accent: var(--accent);
   --operator-accent-dark: var(--link);
+
+  /* What wstack does not name; the same in both themes. */
+
+  /* On the red of "it is on the wall", and that red as a quiet ground. */
+  --on-live: #fff;
+  --live-soft: #3b1418;
+  --on-warn: #1b1503;
+  /* The wall is black, and a slide of the page looks as it does there. */
+  --wall: #000;
+  --wall-text: #fff;
+  --wall-rest: #c9ccd4;
+  --wall-quiet: #979daa;
+  --wall-stage: #a99fc4;
+  --wall-edge: rgba(255, 255, 255, 0.08);
+  --wall-veil: rgba(0, 0, 0, 0.66);
+  /* On a slide whose texts are fields. */
+  --on-field: #dbe4f0;
+  --shade: rgba(0, 0, 0, 0.26);
+  /* A message; what lies over the page, and the page under it. */
+  --said-ok: #14532d;
+  --said-bad: #8f1620;
+  --lifted: 0 16px 48px rgba(0, 0, 0, 0.5);
+  --behind: rgba(2, 6, 16, 0.66);
 }
 
 html {

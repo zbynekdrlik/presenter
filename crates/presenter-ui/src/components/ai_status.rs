@@ -184,12 +184,6 @@ pub fn AiStatusChip(#[prop(optional)] report: Option<RwSignal<&'static str>>) ->
     if let Some(report) = report {
         Effect::new(move |_| report.set(state()));
     }
-    let dot_class = move || {
-        format!(
-            "operator__ai-dot operator__ai-dot--{}",
-            ai_chip_dot(state())
-        )
-    };
     let label = move || ai_chip_label(state());
     // #764/#784: for a failure state, surface the concrete backend `error` in
     // the tooltip so the operator sees WHY. `unavailable` (a confirmed outage)
@@ -217,14 +211,14 @@ pub fn AiStatusChip(#[prop(optional)] report: Option<RwSignal<&'static str>>) ->
 
     view! {
         <a
-            class="operator__ai-chip"
+            class="ws-row status"
             data-role="ai-status-chip"
             data-state=state
             title=tooltip
             href="/ui/operator/ai"
         >
-            <span class=dot_class aria-hidden="true"></span>
-            <span class="operator__ai-chip-label">{label}</span>
+            <span class="status-dot" data-state=move || ai_chip_dot(state()) aria-hidden="true"></span>
+            <span>{label}</span>
         </a>
     }
 }

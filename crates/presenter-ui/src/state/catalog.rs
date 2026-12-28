@@ -144,15 +144,6 @@ impl Catalog {
         })
     }
 
-    /// The songs of what is open; the separators of a playlist are none.
-    pub fn number_of_songs(self) -> usize {
-        self.listed.with(|listed| match listed {
-            Some(Listed::Library(library)) => library.presentations.len(),
-            Some(Listed::Playlist(playlist)) => songs_in(playlist),
-            None => 0,
-        })
-    }
-
     pub async fn read_libraries(self) -> Result<(), ApiError> {
         let opened = self.opened.get_untracked();
         let libraries = call(ListLibraries, (), Filter::default()).await?;

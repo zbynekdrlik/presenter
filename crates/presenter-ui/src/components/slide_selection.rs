@@ -10,6 +10,7 @@ use presenter_core::{PresentationId, SlideId};
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
 
+use super::icon::{icon, HANDLE};
 use crate::api::call::call;
 use crate::state::app_context::AppContext;
 use crate::state::operator::{ClipboardMode, OperatorState, SlideClipboard};
@@ -64,7 +65,7 @@ fn text_entry_focused() -> bool {
 }
 
 /// Per-card `Memo`: is this slide currently selected? Copy + `PartialEq`, so
-/// the checkbox `checked` and the `--selected` class update WITHOUT a list
+/// the checkbox `checked` and the `is-picked` class update WITHOUT a list
 /// rebuild.
 pub(super) fn selected_memo(op: OperatorState, slide_id: SlideId) -> Memo<bool> {
     let selected = op.selected_slide_ids;
@@ -97,7 +98,7 @@ pub(super) fn render_select_checkbox(
     view! {
         <input
             type="checkbox"
-            class="operator__slide-select"
+            class="slide-pick"
             data-role="slide-select-checkbox"
             data-slide-select-index=index
             prop:checked=move || checked.get()
@@ -109,7 +110,7 @@ pub(super) fn render_select_checkbox(
                 // AFTER Leptos's queued `prop:checked` effect (above)
                 // already wrote the new value. The revert wins, so native
                 // `.checked` desyncs from app state forever while the
-                // reactive UI (selection count, `--selected` card class)
+                // reactive UI (selection count, `is-picked` card class)
                 // stays correct. `on:click` itself is kept — Shift+click
                 // needs `shift_key()`, which `on:change` cannot see.
                 let ids = current_slide_ids(ctx);
@@ -171,7 +172,7 @@ pub(super) fn render_insertion_bar(
     let dragging_clipboard = op.dragging_clipboard;
     view! {
         <div
-            class="operator__slide-insert-bar"
+            class="slides-gap"
             data-role="slide-insert-bar"
             data-insert-index=gap
             on:mouseenter=move |_| paste_target_gap.set(Some(gap))
@@ -188,7 +189,7 @@ pub(super) fn render_insertion_bar(
             }
             on:click=move |_| paste_at_gap(ctx, op, gap)
         >
-            <span class="operator__slide-insert-hint">"Vložiť sem"</span>
+            <span>"Vložiť sem"</span>
         </div>
     }
 }
@@ -513,44 +514,35 @@ pub fn SlideSelectionPanel() -> impl IntoView {
 
     view! {
         <Show when=visible fallback=|| ()>
-            <div class="operator__slide-selection" data-role="slide-selection-panel">
-                <span
-                    class="operator__slide-selection-count"
-                    data-role="slide-selection-count"
-                >
+            <div class="picked" data-role="slide-selection-panel">
+                <span class="picked-count" data-role="slide-selection-count">
                     {move || format!("Vybrané: {}", selected_slide_ids.with(|s| s.len()))}
                 </span>
                 <button
                     type="button"
-                    class="operator__list-action"
+                    class="ws-button"
                     data-action="copy"
                     data-role="slide-copy"
-                    title="Kopírovať vybrané snímky (Ctrl+C)"
+                    title="Kopírovať vybrané slajdy (Ctrl+C)"
                     on:click=move |_| copy_selection(ctx, op)
                 >
-                    "Kopírovať "
-                    <span
-                        class="operator__slide-selection-shortcut"
-                        data-role="slide-selection-shortcut"
-                    >"Ctrl+C"</span>
+                    <span>"Kopírovať"</span>
+                    <kbd data-role="slide-selection-shortcut">"Ctrl+C"</kbd>
                 </button>
                 <button
                     type="button"
-                    class="operator__list-action"
+                    class="ws-button"
                     data-action="cut"
                     data-role="slide-cut"
-                    title="Vystrihnúť vybrané snímky (Ctrl+X)"
+                    title="Vystrihnúť vybrané slajdy (Ctrl+X)"
                     on:click=move |_| cut_selection(ctx, op)
                 >
-                    "Vystrihnúť "
-                    <span
-                        class="operator__slide-selection-shortcut"
-                        data-role="slide-selection-shortcut"
-                    >"Ctrl+X"</span>
+                    <span>"Vystrihnúť"</span>
+                    <kbd data-role="slide-selection-shortcut">"Ctrl+X"</kbd>
                 </button>
                 <button
                     type="button"
-                    class="operator__list-action"
+                    class="ws-button"
                     data-action="paste"
                     data-role="slide-paste"
                     // F3: this activation may just be ARMING the
@@ -569,32 +561,26 @@ pub fn SlideSelectionPanel() -> impl IntoView {
                     prop:disabled=move || clipboard.get().is_none()
                     on:click=move |_| paste_at_target_or_rearm(ctx, op)
                 >
-                    "Vložiť "
-                    <span
-                        class="operator__slide-selection-shortcut"
-                        data-role="slide-selection-shortcut"
-                    >"Ctrl+V"</span>
+                    <span>"Vložiť"</span>
+                    <kbd data-role="slide-selection-shortcut">"Ctrl+V"</kbd>
                 </button>
                 <button
                     type="button"
-                    class="operator__list-action"
+                    class="ws-button"
                     data-action="clear"
                     data-role="slide-clear"
                     title="Zrušiť výber a schránku (Esc)"
                     on:click=move |_| clear_selection_and_clipboard(op)
                 >
-                    "Zrušiť "
-                    <span
-                        class="operator__slide-selection-shortcut"
-                        data-role="slide-selection-shortcut"
-                    >"Esc"</span>
+                    <span>"Zrušiť"</span>
+                    <kbd data-role="slide-selection-shortcut">"Esc"</kbd>
                 </button>
                 <Show when=move || clipboard.get().is_some() fallback=|| ()>
                     {
                         let dragging_clipboard = op.dragging_clipboard;
                         view! {
                             <span
-                                class="operator__slide-selection-drag"
+                                class="ws-button picked-block"
                                 data-role="clipboard-drag"
                                 draggable="true"
                                 title="Pretiahni blok na medzeru"
@@ -606,7 +592,7 @@ pub fn SlideSelectionPanel() -> impl IntoView {
                                     dragging_clipboard.set(true);
                                 }
                                 on:dragend=move |_| dragging_clipboard.set(false)
-                            >"\u{2195} Presunúť blok"</span>
+                            >{icon(HANDLE)}<span>"Presunúť blok"</span></span>
                         }
                     }
                 </Show>

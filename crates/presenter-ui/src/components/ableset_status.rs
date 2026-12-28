@@ -38,8 +38,8 @@ fn unconfirmed(status: &AbleSetStatusSnapshot) -> Option<Unconfirmed> {
 fn tooltip(warning: &Unconfirmed) -> String {
     let seconds = warning.seconds;
     let under = match &warning.song {
-        Some(song) => format!("Snímky idú pod poslednou známou piesňou: {song}."),
-        None => "Posledná pieseň nie je známa, snímky sa nezobrazia.".to_string(),
+        Some(song) => format!("Slajdy idú pod poslednou známou piesňou: {song}."),
+        None => "Posledná pieseň nie je známa, slajdy sa nezobrazia.".to_string(),
     };
     format!("AbleSet už {seconds} s nepotvrdil, ktorá pieseň hrá. {under}")
 }
@@ -86,13 +86,13 @@ pub fn AbleSetStatusChip() -> impl IntoView {
     view! {
         <Show when=move || warning.with(Option::is_some)>
             <span
-                class="operator__ableset-chip"
+                class="bar-warning"
                 data-role="ableset-status-chip"
                 role="status"
                 title=move || warning.with(|w| w.as_ref().map(tooltip).unwrap_or_default())
             >
-                <span class="operator__ableset-dot" aria-hidden="true"></span>
-                <span class="operator__ableset-label">"AbleSet: pieseň neoverená"</span>
+                <span class="status-dot" data-state="yellow" aria-hidden="true"></span>
+                <span>"AbleSet: pieseň neoverená"</span>
             </span>
         </Show>
     }

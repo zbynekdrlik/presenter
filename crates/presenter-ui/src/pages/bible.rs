@@ -4,7 +4,7 @@ use presenter_api::bible::console::{
 };
 
 use crate::api::call::call;
-use crate::components::stage_preview::{PreviewPlace, StagePreview};
+use crate::components::stage_now::VerseNow;
 use crate::state::app_context::AppContext;
 use crate::state::bible::BibleState;
 
@@ -218,11 +218,9 @@ pub fn BiblePage() -> impl IntoView {
                 <BiblePreparedTab />
                 <BibleSettingsTab />
             </div>
-            // #875 H2: the verse on the wall, the counter and the broom at the
-            // bottom of the left column (desktop; a phone keeps them in the
-            // header). Mounted only while Biblia is shown: one copy at a time.
+            // A phone has the verse and its "Zhasnúť" in the console.
             <Show when=move || !ctx.phone_shell.get() && ctx.view.get() == "bible">
-                <StagePreview place=PreviewPlace::Bible />
+                <VerseNow />
             </Show>
         </aside>
         <BibleSlidesColumn />

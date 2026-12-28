@@ -8,6 +8,7 @@ use presenter_api::stage::{Code, SelectLayout};
 use wasm_bindgen::JsCast;
 
 use crate::api::call::call;
+use crate::components::icon::{icon, CARET};
 use crate::state::app_context::AppContext;
 use crate::state::choice::Choice;
 
@@ -58,14 +59,23 @@ pub fn StageLayoutSelect(#[prop(optional)] confirm: bool) -> impl IntoView {
         })
     };
 
+    let shown_name = move || {
+        let code = current.get();
+        let name = layouts.with(|all| {
+            let shown = all.iter().find(|layout| layout.code == code);
+            shown.map(|layout| layout.name.clone())
+        });
+        name.unwrap_or(code)
+    };
+
     view! {
-        <div class="operator__stage-layout" aria-label="Rozloženie na pódiových obrazovkách">
-            <label class="operator__stage-layout-label" for="stage-layout-select">
-                "Rozloženie na pódiových obrazovkách"
-            </label>
+        // What is seen is the text; the browser's own list lies over it.
+        <div class="ws-button ws-quiet pick">
+            <span>"Pódium: "<b data-role="stage-layout-name">{shown_name}</b></span>
+            {icon(CARET)}
             <select
-                id="stage-layout-select"
                 data-role="stage-layout-select"
+                aria-label="Rozloženie na pódiových obrazovkách"
                 title="Rozloženie na pódiových obrazovkách"
                 on:change=on_change
             >
@@ -90,7 +100,7 @@ pub fn StageLayoutSelect(#[prop(optional)] confirm: bool) -> impl IntoView {
                 <p>{move || format!("Prepnúť stage na {}?", pending_name().unwrap_or_default())}</p>
                 <button
                     type="button"
-                    class="stage-confirm__yes"
+                    class="ws-button"
                     data-role="stage-layout-confirm-yes"
                     on:click=move |_| {
                         if let Some(code) = pending.get_untracked() {
@@ -103,7 +113,7 @@ pub fn StageLayoutSelect(#[prop(optional)] confirm: bool) -> impl IntoView {
                 </button>
                 <button
                     type="button"
-                    class="stage-confirm__no"
+                    class="ws-button ws-quiet"
                     data-role="stage-layout-confirm-no"
                     on:click=move |_| pending.set(None)
                 >

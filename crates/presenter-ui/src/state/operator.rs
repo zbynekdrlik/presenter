@@ -130,13 +130,13 @@ pub struct OperatorState {
 /// #944: localStorage keys of the desktop section sizes (the list heights).
 pub const LIBRARIES_HEIGHT_KEY: &str = "catalogLibrariesHeight";
 pub const PLAYLISTS_HEIGHT_KEY: &str = "catalogPlaylistsHeight";
-/// Desktop list rows are 30 px, 4 px apart: n rows = 34 n - 4 px. Libraries
+/// A row of a computer's list is 34 px. Libraries
 /// are the least used section (`/ui/usage`, 2026-11-13): 3 rows.
-pub const LIBRARIES_DEFAULT_HEIGHT: f64 = 98.0;
+pub const LIBRARIES_DEFAULT_HEIGHT: f64 = 102.0;
 /// The playlists get real room: 5 rows.
-pub const PLAYLISTS_DEFAULT_HEIGHT: f64 = 166.0;
+pub const PLAYLISTS_DEFAULT_HEIGHT: f64 = 170.0;
 /// A list never goes below one row (its heading stays above it).
-pub const LIST_MIN_HEIGHT: f64 = 30.0;
+pub const LIST_MIN_HEIGHT: f64 = 34.0;
 pub const LIST_MAX_HEIGHT: f64 = 800.0;
 
 /// A list height the bounds allow: anything else (a typo, NaN) is clamped.
@@ -250,9 +250,7 @@ mod tests {
 
     #[test]
     fn defaults_are_three_library_rows_and_five_playlist_rows() {
-        // Rows are 30 px, 4 px apart.
-        let rows = |n: f64| 34.0 * n - 4.0;
-        assert_eq!(LIBRARIES_DEFAULT_HEIGHT, rows(3.0));
-        assert_eq!(PLAYLISTS_DEFAULT_HEIGHT, rows(5.0));
+        assert_eq!(LIBRARIES_DEFAULT_HEIGHT, 3.0 * LIST_MIN_HEIGHT);
+        assert_eq!(PLAYLISTS_DEFAULT_HEIGHT, 5.0 * LIST_MIN_HEIGHT);
     }
 }

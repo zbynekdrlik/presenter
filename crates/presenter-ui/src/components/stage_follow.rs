@@ -5,7 +5,7 @@
 //! destroy the textarea being typed into, so they leave the selection alone; on
 //! the switch back to Live the operator catches up with the stage at once, so an
 //! arrow key never sends a slide of the song that was being edited. An explicit
-//! Follow ON click (`stage_preview.rs`) syncs in Edit mode too (`forced`).
+//! Follow ON click (`stage_now.rs`) syncs in Edit mode too (`forced`).
 //!
 //! An open is recorded in `AppContext::follow_pending` while its song loads;
 //! Follow never moves the selection ahead of the song's content. Anything that

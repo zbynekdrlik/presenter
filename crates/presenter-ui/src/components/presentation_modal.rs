@@ -6,7 +6,8 @@ use presenter_api::library::songs::{
 use presenter_core::{LibraryId, PresentationId};
 use wasm_bindgen::JsCast;
 
-use super::modal::{confirm, submit, Dialog};
+use super::icon::{icon, CARET};
+use super::modal::{confirm, submit, Dialog, DialogBox};
 use crate::api::call::{call, upload};
 use crate::state::app_context::AppContext;
 use crate::state::catalog::Catalog;
@@ -172,177 +173,191 @@ pub fn PresentationModals() -> impl IntoView {
     };
 
     view! {
-        // Presentation edit (rename) modal
-        <div class="operator__library-edit operator__presentation-edit" data-role="presentation-edit-modal"
-            data-mode="presentation"
-            data-open=move || if is_edit_open() { "true" } else { "false" }
-            style:display=move || if is_edit_open() { "flex" } else { "none" }
+        <DialogBox
+            role="presentation-edit-modal"
+            open=Signal::derive(is_edit_open)
+            title="Upraviť pieseň"
+            title_role="presentation-edit-title"
         >
-            <div class="operator__library-edit-panel">
-                <form class="operator__library-edit-form" data-role="presentation-edit-form"
-                    on:submit=on_edit_save
-                >
-                    <header class="operator__library-edit-header">
-                        <h3 data-role="presentation-edit-title">"Premenovať pieseň"</h3>
-                    </header>
-                    <div class="operator__library-edit-body">
-                        <label>
-                            <span data-role="presentation-edit-label">"Názov piesne"</span>
-                            <input
-                                type="text"
-                                data-role="presentation-edit-name"
-                                autocomplete="off"
-                                required
-                                minlength="1"
-                                maxlength="160"
-                                prop:value=move || edit_name.get()
-                                on:input=move |ev| edit_name.set(event_target_value(&ev))
-                            />
-                        </label>
-                        // #570: copy this presentation into another library.
-                        <div class="operator__presentation-copy-row" data-role="presentation-copy-row">
-                            <label>
-                                <span data-role="presentation-copy-label">"Kopírovať do knižnice"</span>
-                                <select
-                                    data-role="presentation-copy-target"
-                                    prop:value=move || copy_target.get().map(|id| id.to_string()).unwrap_or_default()
-                                    on:change=move |ev| copy_target.set(event_target_value(&ev).parse().ok())
-                                >
-                                    <For
-                                        each=move || catalog.libraries.get()
-                                        key=|library| (library.id, library.name.clone())
-                                        children=move |library| {
-                                            view! { <option value=library.id.to_string()>{library.name}</option> }
-                                        }
-                                    />
-                                </select>
-                            </label>
-                            <button
-                                type="button"
-                                data-role="presentation-copy-confirm"
-                                prop:disabled=move || op.submitting.get()
-                                on:click=on_copy
-                            >"Kopírovať"</button>
+            <form class="ask-form" data-role="presentation-edit-form" on:submit=on_edit_save>
+                <label class="ask-field">
+                    <span>"Názov piesne"</span>
+                    <input
+                        type="text"
+                        class="ws-field"
+                        data-role="presentation-edit-name"
+                        autocomplete="off"
+                        required
+                        minlength="1"
+                        maxlength="160"
+                        prop:value=move || edit_name.get()
+                        on:input=move |ev| edit_name.set(event_target_value(&ev))
+                    />
+                </label>
+                // #570: copy this song into another library.
+                <div class="ask-with" data-role="presentation-copy-row">
+                    <label class="ask-field">
+                        <span>"Kopírovať do knižnice"</span>
+                        <div class="ask-select">
+                            <select
+                                class="ws-field"
+                                data-role="presentation-copy-target"
+                                prop:value=move || copy_target.get().map(|id| id.to_string()).unwrap_or_default()
+                                on:change=move |ev| copy_target.set(event_target_value(&ev).parse().ok())
+                            >
+                                <For
+                                    each=move || catalog.libraries.get()
+                                    key=|library| (library.id, library.name.clone())
+                                    children=move |library| {
+                                        view! { <option value=library.id.to_string()>{library.name}</option> }
+                                    }
+                                />
+                            </select>
+                            {icon(CARET)}
                         </div>
-                    </div>
-                    <footer class="operator__library-edit-footer">
+                    </label>
+                    <button
+                        type="button"
+                        class="ws-button"
+                        data-role="presentation-copy-confirm"
+                        prop:disabled=move || op.submitting.get()
+                        on:click=on_copy
+                    >"Kopírovať"</button>
+                </div>
+                <footer class="ask-foot">
+                    <button
+                        type="button"
+                        class="ws-button bad"
+                        data-role="presentation-edit-delete"
+                        prop:disabled=move || op.submitting.get()
+                        on:click=on_edit_delete
+                    >"Zmazať pieseň"</button>
+                    <button
+                        type="button"
+                        class="ws-button"
+                        data-role="presentation-edit-cancel"
+                        on:click=move |_| dialog.set(None)
+                    >"Zrušiť"</button>
+                    <button
+                        type="submit"
+                        class="ws-button go"
+                        data-role="presentation-edit-save"
+                        prop:disabled=move || op.submitting.get()
+                    >"Uložiť"</button>
+                </footer>
+            </form>
+        </DialogBox>
+
+        <DialogBox
+            role="presentation-create-modal"
+            open=Signal::derive(is_create_open)
+            title="Nová pieseň"
+        >
+            <div class="ask-form" data-role="presentation-create-form">
+                <label class="ask-field" hidden=move || create_step.get() == Step::Paste>
+                    <span>"Názov piesne"</span>
+                    <input
+                        type="text"
+                        class="ws-field"
+                        data-role="presentation-create-name"
+                        autocomplete="off"
+                        maxlength="160"
+                        placeholder="Nová pieseň"
+                        prop:value=move || create_name.get()
+                        on:input=move |ev| create_name.set(event_target_value(&ev))
+                    />
+                </label>
+
+                <div
+                    class="ask-ways"
+                    data-role="presentation-create-options"
+                    hidden=move || create_step.get() != Step::Choice
+                >
+                    <button
+                        type="button"
+                        data-role="presentation-create-blank"
+                        prop:disabled=move || op.submitting.get()
+                        on:click=on_create_blank
+                    >
+                        <b>"Prázdna"</b>
+                        <span>"Slajdy doplníš v Úprave"</span>
+                    </button>
+                    <button
+                        type="button"
+                        data-role="presentation-create-paste"
+                        on:click=move |_| create_step.set(Step::Paste)
+                    >
+                        <b>"Vložiť text"</b>
+                        <span>"Text sa rozdelí na slajdy"</span>
+                    </button>
+                    <button
+                        type="button"
+                        data-role="presentation-create-import"
+                        on:click=move |_| create_step.set(Step::Import)
+                    >
+                        <b>"Import"</b>
+                        <span>"Súbor .pro z ProPresentera"</span>
+                    </button>
+                </div>
+
+                <div
+                    data-role="presentation-create-paste-area"
+                    hidden=move || create_step.get() != Step::Paste
+                >
+                    <textarea
+                        class="ask-text"
+                        data-role="presentation-create-paste-text"
+                        rows="10"
+                        placeholder="Sem vlož text piesne…"
+                        prop:value=move || paste_text.get()
+                        on:input=move |ev| paste_text.set(event_target_value(&ev))
+                    ></textarea>
+                    <footer class="ask-foot">
                         <button
                             type="button"
-                            class="operator__library-edit-delete"
-                            data-role="presentation-edit-delete"
+                            class="ws-button"
+                            data-role="presentation-create-paste-back"
+                            on:click=move |_| create_step.set(Step::Choice)
+                        >"Späť"</button>
+                        <button
+                            type="button"
+                            class="ws-button go"
+                            data-role="presentation-create-paste-confirm"
                             prop:disabled=move || op.submitting.get()
-                            on:click=on_edit_delete
-                        >"Zmazať pieseň"</button>
-                        <div class="operator__library-edit-actions">
-                            <button type="button" data-role="presentation-edit-cancel"
-                                on:click=move |_| dialog.set(None)
-                            >"Zrušiť"</button>
-                            <button type="submit" data-role="presentation-edit-save"
-                                prop:disabled=move || op.submitting.get()
-                            >"Uložiť"</button>
-                        </div>
+                            on:click=on_paste_confirm
+                        >"Vytvoriť"</button>
                     </footer>
-                </form>
-            </div>
-        </div>
+                </div>
 
-        // Presentation create modal
-        <div class="operator__library-edit operator__presentation-create" data-role="presentation-create-modal"
-            data-open=move || if is_create_open() { "true" } else { "false" }
-            style:display=move || if is_create_open() { "flex" } else { "none" }
-        >
-            <div class="operator__library-edit-panel">
-                <div class="operator__library-edit-form" data-role="presentation-create-form">
-                    <header class="operator__library-edit-header">
-                        <h3>"Nová pieseň"</h3>
-                    </header>
-                    <div class="operator__library-edit-body">
-                        <label style:display=move || if create_step.get() == Step::Paste { "none" } else { "block" }>
-                            <span>"Názov piesne"</span>
-                            <input
-                                type="text"
-                                data-role="presentation-create-name"
-                                autocomplete="off"
-                                maxlength="160"
-                                placeholder="Nová pieseň"
-                                prop:value=move || create_name.get()
-                                on:input=move |ev| create_name.set(event_target_value(&ev))
-                            />
-                        </label>
-
-                        // Options panel
-                        <div class="operator__presentation-create-options" data-role="presentation-create-options"
-                            style:display=move || if create_step.get() == Step::Choice { "flex" } else { "none" }
-                        >
-                            <button type="button" class="operator__create-option" data-role="presentation-create-blank"
-                                prop:disabled=move || op.submitting.get()
-                                on:click=on_create_blank
-                            >
-                                <span class="operator__create-option-label">"Prázdna"</span>
-                                <span class="operator__create-option-desc">"Prázdna pieseň"</span>
-                            </button>
-                            <button type="button" class="operator__create-option" data-role="presentation-create-paste"
-                                on:click=move |_| create_step.set(Step::Paste)
-                            >
-                                <span class="operator__create-option-label">"Vložiť text"</span>
-                                <span class="operator__create-option-desc">"Vlož text piesne"</span>
-                            </button>
-                            <button type="button" class="operator__create-option" data-role="presentation-create-import"
-                                on:click=move |_| create_step.set(Step::Import)
-                            >
-                                <span class="operator__create-option-label">"Import"</span>
-                                <span class="operator__create-option-desc">".pro súbor"</span>
-                            </button>
-                        </div>
-
-                        // Paste area
-                        <div class="operator__presentation-create-paste-area" data-role="presentation-create-paste-area"
-                            style:display=move || if create_step.get() == Step::Paste { "block" } else { "none" }
-                        >
-                            <textarea
-                                data-role="presentation-create-paste-text"
-                                rows="10"
-                                placeholder="Sem vlož text piesne…"
-                                prop:value=move || paste_text.get()
-                                on:input=move |ev| paste_text.set(event_target_value(&ev))
-                            ></textarea>
-                            <div class="operator__presentation-create-sub-actions">
-                                <button type="button" data-role="presentation-create-paste-back"
-                                    on:click=move |_| create_step.set(Step::Choice)
-                                >"Späť"</button>
-                                <button type="button" data-role="presentation-create-paste-confirm"
-                                    prop:disabled=move || op.submitting.get()
-                                    on:click=on_paste_confirm
-                                >"Vytvoriť"</button>
-                            </div>
-                        </div>
-
-                        // Import area
-                        <div class="operator__presentation-create-import-area" data-role="presentation-create-import-area"
-                            style:display=move || if create_step.get() == Step::Import { "block" } else { "none" }
-                        >
-                            <input type="file" data-role="presentation-create-import-file" accept=".pro" node_ref=import_file />
-                            <div class="operator__presentation-create-sub-actions">
-                                <button type="button" data-role="presentation-create-import-back"
-                                    on:click=move |_| create_step.set(Step::Choice)
-                                >"Späť"</button>
-                                <button type="button" data-role="presentation-create-import-confirm"
-                                    prop:disabled=move || op.submitting.get()
-                                    on:click=on_import_confirm
-                                >"Import"</button>
-                            </div>
-                        </div>
-                    </div>
-                    <footer class="operator__library-edit-footer">
-                        <div class="operator__library-edit-actions">
-                            <button type="button" data-role="presentation-create-cancel"
-                                on:click=move |_| dialog.set(None)
-                            >"Zrušiť"</button>
-                        </div>
+                <div
+                    data-role="presentation-create-import-area"
+                    hidden=move || create_step.get() != Step::Import
+                >
+                    <input
+                        type="file"
+                        class="ask-file"
+                        data-role="presentation-create-import-file"
+                        accept=".pro"
+                        node_ref=import_file
+                    />
+                    <footer class="ask-foot">
+                        <button
+                            type="button"
+                            class="ws-button"
+                            data-role="presentation-create-import-back"
+                            on:click=move |_| create_step.set(Step::Choice)
+                        >"Späť"</button>
+                        <button
+                            type="button"
+                            class="ws-button go"
+                            data-role="presentation-create-import-confirm"
+                            prop:disabled=move || op.submitting.get()
+                            on:click=on_import_confirm
+                        >"Importovať"</button>
                     </footer>
                 </div>
             </div>
-        </div>
+        </DialogBox>
     }
 }
 

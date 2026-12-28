@@ -6,6 +6,7 @@ use crate::live::display::Display;
 use crate::live::line::LineState;
 use crate::state::stage::{StageContext, StageHealth};
 use crate::utils::autofit::autofit_effect_tabular;
+use crate::utils::clock::time_of_day;
 
 const STATUS_MAX_FONT: f64 = 200.0;
 
@@ -27,9 +28,9 @@ pub fn StatusBar(
     let song_number_ref = NodeRef::<leptos::html::Div>::new();
     let video_latency_ref = NodeRef::<leptos::html::Div>::new();
 
-    let (clock_text, set_clock_text) = signal(current_time_string());
+    let (clock_text, set_clock_text) = signal(time_of_day());
     let _clock_interval = Interval::new(1_000, move || {
-        set_clock_text.set(current_time_string());
+        set_clock_text.set(time_of_day());
     });
     _clock_interval.forget();
 
@@ -158,16 +159,6 @@ pub fn StatusBar(
             <VersionLabel />
         </div>
     }
-}
-
-fn current_time_string() -> String {
-    let now = js_sys::Date::new_0();
-    format!(
-        "{:02}:{:02}:{:02}",
-        now.get_hours(),
-        now.get_minutes(),
-        now.get_seconds()
-    )
 }
 
 /// Pure format helper for the `.stage__video-latency` readout text (#532):

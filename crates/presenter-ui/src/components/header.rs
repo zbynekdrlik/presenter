@@ -1,351 +1,238 @@
-use leptos::prelude::*;
-use presenter_api::pages::ReadHealth;
+//! The bar over every section. A computer has the sections, the menus, the
+//! search and the stage in it; a phone the name of what is shown, "Viac" and,
+//! on Piesne, the search and what is on the stage (its sections are at the
+//! bottom, `phone_tab_bar.rs`). Each control exists once: the chips and the
+//! stage ask the server on their own, and two copies would ask twice.
 
-use crate::api::call::call;
+use leptos::prelude::*;
+
 use crate::components::ableset_status::AbleSetStatusChip;
 use crate::components::header_menus::{HeaderMenus, DIRECT_VIEWS, SETTINGS_VIEW};
+use crate::components::icon::{icon, BACK, CROSS, MORE, SEARCH, SETTINGS};
 use crate::components::more_sheet::open_more_sheet;
+use crate::components::new_version::NewVersion;
 use crate::components::stage_layout_select::StageLayoutSelect;
-use crate::components::stage_preview::{desktop_place, PreviewPlace, StagePreview};
+use crate::components::stage_now::{AbletonKeys, ClearKey, DisplayCount, StageStrip};
 use crate::components::stage_text_mode_picker::StageTextModePicker;
 use crate::state::app_context::AppContext;
 use crate::state::operator::OperatorState;
+use crate::state::phone_song;
 use crate::state::slide_fields::save_what_is_typed;
-use crate::state::view_nav::{set_view, VIEWS};
-
-/// #640: what a `/healthz` version-poll observation should do to this tab's
-/// captured baseline. Pure decision logic (no I/O — no `web_sys`/fetch), so
-/// it's testable on the HOST target without a real browser/WASM runtime (run
-/// via `cd crates/presenter-ui && cargo test --lib`).
-///
-/// Before this, `known_version` was set ONLY by the one-shot mount fetch — a
-/// single failed `/healthz` call (a transient blip) permanently disabled
-/// version-drift detection for the tab's whole lifetime, because the
-/// periodic poll only ever COMPARED against the baseline, it never seeded
-/// it. Routing every poll observation (mount AND periodic) through this
-/// function means the baseline self-heals on the NEXT successful call,
-/// whenever that happens — not just the very first one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum VersionPollOutcome {
-    /// No baseline yet — seed it. Not a mismatch: this IS the first real
-    /// observation, there is nothing to compare it against.
-    SeedBaseline,
-    /// Baseline known and this observation differs — the server was
-    /// redeployed underneath this open tab.
-    Mismatch,
-    /// Baseline known and matches — nothing changed.
-    Unchanged,
-}
-
-fn classify_version_poll(observed: &str, baseline: &str) -> VersionPollOutcome {
-    if baseline.is_empty() {
-        VersionPollOutcome::SeedBaseline
-    } else if observed != baseline {
-        VersionPollOutcome::Mismatch
-    } else {
-        VersionPollOutcome::Unchanged
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn empty_baseline_seeds_regardless_of_observed_value() {
-        assert_eq!(
-            classify_version_poll("1.2.3", ""),
-            VersionPollOutcome::SeedBaseline
-        );
-    }
-
-    #[test]
-    fn known_baseline_matching_observed_is_unchanged() {
-        assert_eq!(
-            classify_version_poll("1.2.3", "1.2.3"),
-            VersionPollOutcome::Unchanged
-        );
-    }
-
-    #[test]
-    fn known_baseline_differing_observed_is_mismatch() {
-        assert_eq!(
-            classify_version_poll("1.2.4", "1.2.3"),
-            VersionPollOutcome::Mismatch
-        );
-    }
-}
+use crate::state::view_nav::{label_of, set_view, VIEWS};
+use crate::utils::dom_attr::bool_attr;
 
 #[component]
 pub fn Header() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
     let op = use_ctx!(OperatorState);
+    let phone = ctx.phone_shell;
+    let version = RwSignal::new(String::new());
+    let on = move |view: &'static str| ctx.view.with(|now| now == view);
 
-    // Search form handlers (songs and libraries; Biblia has no header
-    // search since #850 B2c, the verse console searches the text).
-    let on_search_submit = move |ev: leptos::ev::SubmitEvent| {
-        ev.prevent_default();
+    view! {
+        <NewVersion label=version />
+        <header class="bar" data-role="bar">
+            <Show when=move || !phone.get()>
+                <Sections />
+                <HeaderMenus version=version />
+            </Show>
+            <Show when=move || phone.get()>
+                <PhoneTitle />
+            </Show>
+            // In both shells, so a warning never waits behind a menu (#1095).
+            <AbleSetStatusChip />
+            // Biblia on a phone searches in its own field (#850).
+            <Show when=move || !phone.get() || on("worship")>
+                <SearchField />
+            </Show>
+            <Show when=move || !phone.get()>
+                <StageLayoutSelect />
+                <StageTextModePicker />
+            </Show>
+            // Piesne and Biblia have the stage under their lists.
+            <Show when=move || !phone.get() && !on("worship") && !on("bible")>
+                <div class="bar-stage" data-role="stage-status">
+                    <DisplayCount />
+                    <ClearKey />
+                </div>
+            </Show>
+            <Show when=move || phone.get() && on("worship")>
+                <AbletonKeys />
+            </Show>
+            <Modes />
+            <Show when=move || !phone.get()>
+                <button
+                    type="button"
+                    class="ws-button ws-icon"
+                    data-role="view-toggle"
+                    data-view=SETTINGS_VIEW
+                    data-active=move || bool_attr(on(SETTINGS_VIEW))
+                    aria-pressed=move || bool_attr(on(SETTINGS_VIEW))
+                    aria-label=label_of(SETTINGS_VIEW)
+                    title=label_of(SETTINGS_VIEW)
+                    on:click=move |_| set_view(ctx.view, SETTINGS_VIEW)
+                >
+                    {icon(SETTINGS)}
+                </button>
+            </Show>
+            <Show when=move || phone.get()>
+                <button
+                    type="button"
+                    class="ws-button ws-icon bar-more"
+                    data-role="more-toggle"
+                    aria-haspopup="dialog"
+                    aria-label="Viac"
+                    on:click=move |_| open_more_sheet(&op)
+                >
+                    {icon(MORE)}
+                </button>
+            </Show>
+            <Show when=move || phone.get() && on("worship")>
+                <StageStrip />
+            </Show>
+        </header>
+    }
+}
+
+/// Piesne and Biblia; the other sections are in the menu Stránky.
+#[component]
+fn Sections() -> impl IntoView {
+    let view = use_ctx!(AppContext).view;
+    let sections = VIEWS
+        .into_iter()
+        .filter(|(id, _)| DIRECT_VIEWS.contains(id));
+    let buttons = sections.map(|(id, label)| {
+        let is_shown = move || view.with(|now| now == id);
+        view! {
+            <button
+                type="button"
+                data-role="view-toggle"
+                data-view=id
+                data-active=move || bool_attr(is_shown())
+                aria-current=move || is_shown().then_some("page")
+                on:click=move |_| set_view(view, id)
+            >
+                {label}
+            </button>
+        }
+    });
+    view! { <nav class="bar-sections" aria-label="Sekcie">{buttons.collect_view()}</nav> }
+}
+
+/// What a phone shows: the section, or the song that lies over the lists.
+#[component]
+fn PhoneTitle() -> impl IntoView {
+    let ctx = use_ctx!(AppContext);
+    let song_open = move || ctx.song_open.get() && ctx.view.with(|view| view == "worship");
+    let title = move || {
+        let song = ctx
+            .selected_presentation
+            .with(|song| song.as_ref().map(|song| song.name.clone()));
+        song.filter(|_| song_open())
+            .unwrap_or_else(|| ctx.view.with(|view| label_of(view).to_string()))
     };
+    let is_connected = ctx.ws_connected;
+    view! {
+        <div class="bar-title">
+            <Show when=song_open>
+                <button
+                    type="button"
+                    class="ws-button ws-icon bar-back"
+                    data-role="song-close"
+                    aria-label="Späť na zoznam"
+                    on:click=move |_| phone_song::close(ctx)
+                >
+                    {icon(BACK)}
+                </button>
+            </Show>
+            <h1 data-role="phone-title">{title}</h1>
+            <span
+                class="ws-dot"
+                data-role="ws-dot"
+                data-connected=move || bool_attr(is_connected.get())
+                title=move || if is_connected.get() { "Pripojené" } else { "Nepripojené" }
+            ></span>
+        </div>
+    }
+}
 
-    let on_search_input = move |ev| {
-        let val: String = event_target_value(&ev);
-        op.search_query.set(val.clone());
-        op.search_open.set(!val.is_empty());
+/// Songs and libraries, from any section of a computer.
+#[component]
+fn SearchField() -> impl IntoView {
+    let ctx = use_ctx!(AppContext);
+    let op = use_ctx!(OperatorState);
+    let on_input = move |ev| {
+        let asked: String = event_target_value(&ev);
+        op.search_open.set(!asked.is_empty());
+        op.search_query.set(asked);
     };
-
-    let on_search_clear = move |_| {
+    let on_clear = move |_| {
         op.search_query.set(String::new());
         op.search_open.set(false);
         ctx.search_results.set(Vec::new());
     };
+    view! {
+        <form
+            class="ws-field bar-find"
+            data-role="global-search-form"
+            role="search"
+            autocomplete="off"
+            on:submit=|ev: leptos::ev::SubmitEvent| ev.prevent_default()
+        >
+            {icon(SEARCH)}
+            <input
+                type="search"
+                placeholder="Hľadať pieseň alebo text"
+                data-role="global-search-query"
+                aria-label="Hľadať pieseň alebo text"
+                autocomplete="off"
+                prop:value=move || op.search_query.get()
+                on:input=on_input
+            />
+            <button
+                type="button"
+                class="bar-find-clear"
+                data-role="global-search-clear"
+                aria-label="Vymazať hľadanie"
+                hidden=move || op.search_query.with(String::is_empty)
+                on:click=on_clear
+            >
+                {icon(CROSS)}
+            </button>
+        </form>
+    }
+}
 
-    // Mode toggle
-    let set_mode = move |mode: &str| {
-        // A tap on a button leaves the focus in the field (iOS Safari).
-        save_what_is_typed(ctx, op);
-        let m = mode.to_string();
-        ctx.mode.set(m.clone());
-        crate::state::session::set("mode", &m);
-    };
-
-    // #850 §6.3: on a phone the chips, surfaces and Stage Output live in the
-    // "Viac" sheet; mounting them here too would double their 5 s polls.
-    let phone = ctx.phone_shell;
-    let settings_label = VIEWS
-        .into_iter()
-        .find(|(id, _)| *id == SETTINGS_VIEW)
-        .map_or("Nastavenia", |(_, label)| label);
-    let on_more = move |_| open_more_sheet(&op);
-
-    // #574: version-drift detection. An operator tab left open across a
-    // deploy must recover on its own instead of silently misbehaving with
-    // stale WASM until someone manually reloads (2026-07-24 SNV incident).
-    //
-    // NOTE: `presenter-ui` is workspace-EXCLUDED with its OWN unrelated
-    // Cargo.toml version (0.1.x — see the deploy skill) — `env!("CARGO_PKG_VERSION")`
-    // would therefore NEVER match the real server version and would show
-    // this banner on every single page load. The only baseline that is
-    // actually comparable to a later poll is the version THIS tab's own
-    // first `/healthz` response reported.
-    const VERSION_POLL_INTERVAL_MS: u32 = 15_000;
-
-    let version_text = RwSignal::new(String::new());
-    let known_version = RwSignal::new(String::new());
-    let new_version_available = RwSignal::new(false);
-    {
-        leptos::task::spawn_local(async move {
-            if let Ok(health) = call(ReadHealth, (), ()).await {
-                version_text.set(health.label());
-                // #640 review: route through the SAME classifier as the
-                // periodic poll below — normally this is always
-                // `SeedBaseline` (baseline is empty at mount), but if the
-                // periodic poll's tick already seeded a DIFFERENT baseline
-                // before an unusually slow mount fetch finally resolves,
-                // this must classify the observation too, not blindly
-                // overwrite `known_version`.
-                let baseline = known_version.get_untracked();
-                match classify_version_poll(&health.version, &baseline) {
-                    VersionPollOutcome::SeedBaseline => known_version.set(health.version),
-                    VersionPollOutcome::Mismatch => new_version_available.set(true),
-                    VersionPollOutcome::Unchanged => {}
+/// Naživo: a tap on a slide puts it on the wall. Úprava: it writes in it.
+#[component]
+fn Modes() -> impl IntoView {
+    let ctx = use_ctx!(AppContext);
+    let op = use_ctx!(OperatorState);
+    let button = move |mode: &'static str, class: &'static str, label: &'static str| {
+        let is_on = move || ctx.mode.with(|now| now == mode);
+        view! {
+            <button
+                type="button"
+                class=class
+                data-role="mode-toggle"
+                data-mode=mode
+                data-active=move || bool_attr(is_on())
+                aria-pressed=move || bool_attr(is_on())
+                on:click=move |_| {
+                    // A tap on a button leaves the focus in the field (iOS Safari).
+                    save_what_is_typed(ctx, op);
+                    ctx.mode.set(mode.to_string());
+                    crate::state::session::set("mode", mode);
                 }
-            }
-        });
-    }
-
-    // #640: expose whether this tab has captured its version-poll baseline
-    // yet, so E2E can gate the "start simulating a new version" switch on
-    // the app's OWN state instead of a wall-clock guess — a slow WASM boot
-    // (up to 30s) could otherwise race a hardcoded few-second grace window.
-    // Mirrors the existing `__presenterLiveConnected`/`__presenterTabletReady`
-    // test-helper pattern already used elsewhere in this crate.
-    {
-        use wasm_bindgen::prelude::*;
-
-        let getter = Closure::wrap(Box::new(move || -> JsValue {
-            JsValue::from_bool(!known_version.get_untracked().is_empty())
-        }) as Box<dyn Fn() -> JsValue>);
-        let _ = js_sys::Reflect::set(
-            &crate::utils::window::window(),
-            &JsValue::from_str("__presenterVersionBaselineKnown"),
-            getter.as_ref(),
-        );
-        getter.forget();
-    }
-
-    // Poll periodically. #640: every observation — including this one, not
-    // just the mount fetch above — routes through `classify_version_poll` so
-    // an empty baseline (the mount fetch failed, or hasn't resolved yet)
-    // self-heals here instead of silently skipping forever.
-    {
-        let interval = gloo_timers::callback::Interval::new(VERSION_POLL_INTERVAL_MS, move || {
-            leptos::task::spawn_local(async move {
-                if let Ok(health) = call(ReadHealth, (), ()).await {
-                    let baseline = known_version.get_untracked();
-                    match classify_version_poll(&health.version, &baseline) {
-                        VersionPollOutcome::SeedBaseline => known_version.set(health.version),
-                        VersionPollOutcome::Mismatch => new_version_available.set(true),
-                        VersionPollOutcome::Unchanged => {}
-                    }
-                }
-            });
-        });
-        interval.forget();
-    }
-
-    let reload_now = move |_| {
-        if let Some(w) = web_sys::window() {
-            let _ = w.location().reload();
+            >
+                {label}
+            </button>
         }
     };
-
     view! {
-        // #574: prominent, dismiss-free "new version" banner. Never yanks
-        // the page mid-action on its own — the operator clicks Reload when
-        // ready.
-        <Show when=move || new_version_available.get() fallback=|| ()>
-            <div class="operator__version-banner" data-role="version-update-banner">
-                <span>"Je k dispozícii nová verzia."</span>
-                <button
-                    type="button"
-                    data-role="version-update-reload"
-                    on:click=reload_now
-                >"Načítať znova"</button>
-            </div>
-        </Show>
-        <header class="operator__header">
-            <div class="operator__header-left">
-                <div class="operator__header-brand">
-                    <h1>"Presenter"</h1>
-                    // #850 §6.3: the live connection at a glance (phone shell).
-                    <span
-                        class="operator__ws-dot"
-                        data-role="ws-dot"
-                        data-connected=move || if ctx.ws_connected.get() { "true" } else { "false" }
-                        title=move || if ctx.ws_connected.get() { "Pripojené" } else { "Nepripojené" }
-                    ></span>
-                    <span class="operator__version-badge">{move || version_text.get()}</span>
-                </div>
-                // #850 B2c: on a phone Biblia has no header search (the verse
-                // console's field searches the text). The desktop keeps the
-                // song search on every section, Biblia too (mockup v3, #875).
-                <Show when=move || !phone.get() || ctx.view.get() != "bible">
-                    <form class="operator__search" data-role="global-search-form" role="search" autocomplete="off"
-                        on:submit=on_search_submit
-                    >
-                        <span class="operator__search-icon" aria-hidden="true"></span>
-                        <input
-                            type="search"
-                            placeholder="Hľadať pieseň alebo text"
-                            data-role="global-search-query"
-                            aria-label="Hľadať v Presenteri"
-                            autocomplete="off"
-                            prop:value=move || op.search_query.get()
-                            on:input=on_search_input
-                        />
-                        <button
-                            type="button"
-                            data-role="global-search-clear"
-                            aria-label="Vymazať hľadanie"
-                            hidden=move || op.search_query.with(String::is_empty)
-                            on:click=on_search_clear
-                        >
-                            <span aria-hidden="true">{"\u{00d7}"}</span>
-                            <span class="sr-only">"Vymazať hľadanie"</span>
-                        </button>
-                    </form>
-                </Show>
-            </div>
-            // #875 H1: Piesne and Biblia keep their own buttons; the other
-            // sections are in the Stránky menu, Nastavenia behind ⚙.
-            <nav class="operator__view-nav">
-                {VIEWS.into_iter().filter(|(id, _)| DIRECT_VIEWS.contains(id)).map(|(id, label)| {
-                    view! {
-                        <button
-                            type="button"
-                            data-role="view-toggle"
-                            data-view=id
-                            data-active=move || if ctx.view.get() == id { "true" } else { "false" }
-                            on:click=move |_| set_view(ctx.view, id)
-                        >
-                            {label}
-                        </button>
-                    }
-                }).collect_view()}
-            </nav>
-            // On a phone the surfaces and chips live in the "Viac" sheet;
-            // mounting them here too would double their 5 s polls (#850 §6.3).
-            <Show when=move || !phone.get()>
-                <HeaderMenus version=version_text />
-            </Show>
-            // #1095: in both shells, so a warning never waits behind a menu.
-            <AbleSetStatusChip />
-            <div class="operator__header-right">
-                <Show when=move || !phone.get()>
-                    <StageLayoutSelect />
-                    // #799: text mode for the API layouts, only while one is selected.
-                    <StageTextModePicker />
-                </Show>
-                // #875 H2: one stage preview at a time. A phone keeps it here
-                // (no mirror); a desktop shows it under the Piesne / Biblia
-                // left column and here only on the other sections (counter +
-                // broom).
-                <Show when=move || phone.get()>
-                    <StagePreview place=PreviewPlace::Phone />
-                </Show>
-                <Show when=move || {
-                    !phone.get() && ctx.view.with(|v| desktop_place(v) == PreviewPlace::Header)
-                }>
-                    <StagePreview place=PreviewPlace::Header />
-                </Show>
-                <div class="operator__mode-toggle">
-                    {["live", "edit"].into_iter().map(|m| {
-                        let mode_name = m.to_string();
-                        let label = match m { "live" => "Naživo", "edit" => "Úprava", _ => m };
-                        let mn = mode_name.clone();
-                        view! {
-                            <button
-                                type="button"
-                                data-role="mode-toggle"
-                                data-mode=mode_name.clone()
-                                data-active=move || if ctx.mode.get() == mn { "true" } else { "false" }
-                                on:click={
-                                    let mn2 = mode_name.clone();
-                                    move |_| set_mode(&mn2)
-                                }
-                            >
-                                {label}
-                            </button>
-                        }
-                    }).collect_view()}
-                </div>
-                <Show when=move || !phone.get()>
-                    <button
-                        type="button"
-                        class="operator__settings-button"
-                        data-role="view-toggle"
-                        data-view=SETTINGS_VIEW
-                        data-active=move || if ctx.view.get() == SETTINGS_VIEW { "true" } else { "false" }
-                        aria-label=settings_label
-                        title=settings_label
-                        on:click=move |_| set_view(ctx.view, SETTINGS_VIEW)
-                    >
-                        // The gear is drawn by CSS: the text stays the label.
-                        <span class="sr-only">{settings_label}</span>
-                    </button>
-                </Show>
-                <Show when=move || phone.get()>
-                    <button
-                        type="button"
-                        class="operator__more"
-                        data-role="more-toggle"
-                        aria-haspopup="dialog"
-                        on:click=on_more
-                    >
-                        "Viac"
-                    </button>
-                </Show>
-            </div>
-        </header>
+        <div class="ws-modes bar-modes" role="group" aria-label="Režim">
+            {button("live", "ws-live", "Naživo")}
+            {button("edit", "ws-edit", "Úprava")}
+        </div>
     }
 }

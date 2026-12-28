@@ -4,7 +4,7 @@
 //! nothing goes to the server) and drives every `.operator__slides` grid
 //! through the inherited `--operator-slide-columns-choice` custom property
 //! on `body` (`pages/operator.rs`). Without a choice the CSS default applies:
-//! 3 per row, 2 on a phone (≤480 px).
+//! 3 per row, 2 on a phone.
 
 /// Fewest slides per row the stepper allows.
 pub const MIN_SLIDE_COLUMNS: u8 = 1;
@@ -12,11 +12,8 @@ pub const MIN_SLIDE_COLUMNS: u8 = 1;
 pub const MAX_SLIDE_COLUMNS: u8 = 8;
 /// Slides per row without a choice on a desktop (the CSS default).
 pub const DEFAULT_SLIDE_COLUMNS: u8 = 3;
-/// Slides per row without a choice on a phone (the ≤480 px CSS default).
+/// Slides per row without a choice in the phone's shell.
 pub const PHONE_SLIDE_COLUMNS: u8 = 2;
-/// Widest viewport (CSS px) that counts as a phone — the `max-width: 480px`
-/// query in `styles/operator.css`.
-pub const PHONE_MAX_WIDTH: f64 = 480.0;
 /// localStorage key of the choice (behind `session`'s prefix).
 pub const SLIDE_COLUMNS_KEY: &str = "operatorSlideColumns";
 
@@ -29,10 +26,10 @@ pub fn parse_slide_columns(stored: Option<&str>) -> Option<u8> {
         .filter(|columns| (MIN_SLIDE_COLUMNS..=MAX_SLIDE_COLUMNS).contains(columns))
 }
 
-/// Slides per row WITHOUT a choice at this viewport width — what the grid
-/// shows then: 2 on a phone, 3 otherwise.
-pub fn default_slide_columns(viewport_width: f64) -> u8 {
-    if viewport_width <= PHONE_MAX_WIDTH {
+/// Slides per row WITHOUT a choice — what the grid shows then: 2 on a phone,
+/// 3 otherwise.
+pub fn default_slide_columns(phone: bool) -> u8 {
+    if phone {
         PHONE_SLIDE_COLUMNS
     } else {
         DEFAULT_SLIDE_COLUMNS
@@ -110,20 +107,15 @@ mod tests {
 
     #[test]
     fn without_a_choice_a_phone_shows_two_per_row_and_a_desktop_three() {
-        assert_eq!(default_slide_columns(400.0), 2);
-        assert_eq!(default_slide_columns(480.0), 2);
-        assert_eq!(default_slide_columns(481.0), 3);
-        assert_eq!(default_slide_columns(1280.0), 3);
+        assert_eq!(default_slide_columns(true), 2);
+        assert_eq!(default_slide_columns(false), 3);
     }
 
     #[test]
     fn stepping_without_a_choice_starts_from_what_the_phone_shows() {
         // The phone grid shows 2: "+" makes it 3 (not 4), "−" makes it 1.
-        assert_eq!(step_slide_columns(None, default_slide_columns(400.0), 1), 3);
-        assert_eq!(
-            step_slide_columns(None, default_slide_columns(400.0), -1),
-            1
-        );
+        assert_eq!(step_slide_columns(None, default_slide_columns(true), 1), 3);
+        assert_eq!(step_slide_columns(None, default_slide_columns(true), -1), 1);
     }
 
     #[test]
