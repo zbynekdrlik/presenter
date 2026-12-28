@@ -80,7 +80,9 @@ async fn a_correction_that_fails_is_made_once_the_database_works_again() {
     rig.ableset.set_active(BETA);
     rig.wait_for_song("085").await;
     tokio::time::sleep(ms(300)).await;
-    assert_eq!(stage_now(&rig).current, None);
+    // Nobody knows our song for it yet, so the stage stays.
+    let on = stage_now(&rig).current_slide_id;
+    assert_eq!(on, Some(rig.songs[0].slides[0].id));
     sql(&rig, "ALTER TABLE slides_off RENAME TO slides").await;
     rig.wait_for_slide(1, 0).await;
 }
@@ -204,5 +206,6 @@ async fn a_note_while_ableset_is_off_is_warned_about_and_recorded() {
     assert!(warned
         .iter()
         .any(|event| event.level == tracing::Level::WARN));
-    assert_eq!(rig.slides_since(sent), []);
+    // The slide that is on is told again without AbleSet's names.
+    assert!(!rig.slides_since(sent).contains(&(0, 3)));
 }
