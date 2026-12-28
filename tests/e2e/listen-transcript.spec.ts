@@ -48,12 +48,11 @@ let recorder: FakeRecorder;
 
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeAll(async ({}, testInfo) => {
-  await refreshDevData(deriveTestConfig(testInfo).dbUrl);
-});
-
-test.beforeEach(async ({ request }, testInfo) => {
+test.beforeEach(async ({}, testInfo) => {
   const config = deriveTestConfig(testInfo);
+  // The page shows the sentences of the whole day, so also the database is new:
+  // else a test finds what was said in the one before.
+  await refreshDevData(config.dbUrl);
   baseURL = config.baseURL;
   fake = await startFakeSoniox(FIXTURE);
   process.env.PRESENTER_LISTEN_SONIOX_URL = fake.url;
@@ -72,10 +71,6 @@ test.beforeEach(async ({ request }, testInfo) => {
     delete process.env.PRESENTER_RECORDER_URL;
     delete process.env.PRESENTER_TRANSCRIPT_READERS;
   }
-  // the database is the file's: what the test before stored goes back
-  expect((await request.put(url("/listen/session"), { data: { mode: "auto" } })).ok()).toBe(true);
-  const off = { enabled: false, dailyCapMinutes: 240 };
-  expect((await request.put(url("/listen/transcription"), { data: off })).ok()).toBe(true);
 });
 
 test.afterEach(async () => {
