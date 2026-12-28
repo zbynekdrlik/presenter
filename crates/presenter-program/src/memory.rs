@@ -13,14 +13,13 @@ use uuid::Uuid;
 
 use crate::kept::Kept;
 use crate::playing::Reading;
-use crate::shown::{Shown, TextsOnStage};
+use crate::shown::{Chosen, Shown, TextsOnStage};
 use crate::song::{draw, OnStage, SongOnStage};
 use crate::start::Start;
 
 pub(crate) struct Memory {
     pub(crate) stage: OnStage,
-    /// Another one for every slide that was chosen, and for the broom.
-    pub(crate) chosen: Option<Uuid>,
+    pub(crate) chosen: Option<Arc<Chosen>>,
     pub(crate) start: Start,
     pub(crate) reading: Arc<Reading>,
     pub(crate) layout: StageDisplayLayout,
@@ -54,17 +53,9 @@ impl Memory {
     }
 
     pub(crate) fn shown(&self, at: DateTime<Utc>) -> Shown {
-        let song = if self.start.undecided {
-            SongOnStage {
-                waits: true,
-                ..SongOnStage::default()
-            }
-        } else {
-            draw(&self.stage, &self.reading)
-        };
         Shown {
-            song: Arc::new(song),
-            chosen: self.chosen,
+            song: Arc::new(self.drawn()),
+            chosen: self.chosen.clone(),
             layout: self.layout.clone(),
             texts: Arc::clone(&self.texts),
             text_mode: self.text_mode,
@@ -72,6 +63,22 @@ impl Memory {
             ticks: self.ticks,
             at,
         }
+    }
+
+    fn drawn(&self) -> SongOnStage {
+        if self.start.undecided {
+            return SongOnStage {
+                waits: true,
+                ..SongOnStage::default()
+            };
+        }
+        draw(&self.stage, &self.reading)
+    }
+
+    /// Somebody chose what is on now.
+    pub(crate) fn chosen_now(&mut self, id: Uuid) {
+        let song = self.drawn();
+        self.chosen = Some(Arc::new(Chosen { id, song }));
     }
 
     pub(crate) fn to_keep(&self) -> Kept {

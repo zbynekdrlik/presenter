@@ -362,7 +362,7 @@ async fn the_broom_takes_the_slide_and_leaves_the_name() {
     let grace = site.song("Grace", &["one", "two"]).await;
     site.program.choose(slide_of(&grace, 0)).await.unwrap();
     let chosen = site.program.shown().chosen;
-    site.program.sweep().await;
+    site.program.sweep().await.unwrap();
     assert_eq!(site.shows(), "Grace: - > -");
     assert_ne!(site.program.shown().chosen, chosen);
     let kept = site.repository.get_stage_state().await.unwrap().unwrap();
@@ -410,7 +410,7 @@ async fn the_texts_of_another_program_have_their_colours_and_no_restart() {
         current_song: "Sláva".to_string(),
         ..Texts::default()
     };
-    site.program.show_texts(texts).await;
+    site.program.show_texts(texts).await.unwrap();
     assert_eq!(site.shows(), "Sláva: Haleluja > Amen");
     let picture = site.program.shown().on_the_displays();
     assert_eq!(picture.text_mode, Some(StageTextMode::Both));
@@ -443,15 +443,20 @@ async fn a_database_that_fails_stops_nothing_and_is_tried_again() {
         .await;
     site.program.choose(slide_of(&grace, 0)).await.unwrap();
     assert_eq!(site.told(), ["Grace: one > two"]);
-    for _ in 0..3 {
-        site.program.clone().tick().await;
-    }
-    // The first, the second and the fourth failure.
-    assert_eq!(log.events("presenter_program::kept").len(), 3);
+    let said = async |lines: usize| {
+        let said = async {
+            while log.events("presenter_program::kept").len() < lines {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let said = tokio::time::timeout(Duration::from_secs(5), said).await;
+        assert!(said.is_ok(), "{lines} lines");
+    };
+    // It is tried again without another change.
+    said(2).await;
     site.sql("ALTER TABLE stage_state_off RENAME TO stage_state")
         .await;
-    site.program.clone().tick().await;
-    assert_eq!(log.events("presenter_program::kept").len(), 4);
+    said(3).await;
     site.restarted().await;
     assert_eq!(site.shows(), "Grace: one > two");
 }
@@ -506,9 +511,7 @@ async fn a_database_that_hangs_does_not_stop_the_timers() {
         started.command_timers(&command).await.unwrap();
     });
     for _ in 0..3 {
-        let tick = site.program.clone().tick();
-        let ticked = tokio::time::timeout(Duration::from_secs(2), tick).await;
-        assert!(ticked.is_ok(), "the clock stands");
+        site.program.tick();
         tokio::task::yield_now().await;
     }
     let ticks = site.told().iter().filter(|told| *told == "timers").count();
@@ -580,20 +583,9 @@ async fn the_countdown_ends_and_that_is_stored() {
     let countdown = |site: &Site| site.program.shown().timers().countdown_to_start.state;
     assert_eq!(countdown(&site), presenter_core::TimerState::Running);
     tokio::time::sleep(Duration::from_millis(400)).await;
-    site.program.clone().tick().await;
+    site.program.tick();
     assert_eq!(countdown(&site), presenter_core::TimerState::Completed);
-    let stored = async {
-        loop {
-            let stored = site.repository.get_timers_state().await.unwrap();
-            let state = stored.map(|stored| stored.countdown.state);
-            if state == Some(presenter_core::TimerState::Completed) {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    };
-    let stored = tokio::time::timeout(Duration::from_secs(5), stored).await;
-    assert!(stored.is_ok(), "the end is not stored");
+    site.program.stored().await;
     site.restarted().await;
     assert_eq!(countdown(&site), presenter_core::TimerState::Completed);
 }
@@ -601,7 +593,7 @@ async fn the_countdown_ends_and_that_is_stored() {
 #[tokio::test]
 async fn the_broom_on_an_empty_stage_is_a_choice() {
     let site = Site::new().await;
-    site.program.sweep().await;
+    site.program.sweep().await.unwrap();
     assert!(site.program.shown().chosen.is_some());
     assert_eq!(site.told(), ["-: - > -"]);
 }

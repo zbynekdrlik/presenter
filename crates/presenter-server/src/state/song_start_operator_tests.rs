@@ -173,7 +173,7 @@ async fn the_text_never_returns_once_something_happened_to_the_stage_or_the_slid
                 rig.wait_for_slide(1, 1).await;
             }
             "click" => rig.click(2, 1).await,
-            "broom" => rig.state.program.sweep().await,
+            "broom" => rig.state.program.sweep().await.unwrap(),
             "edit" => rig.write(0, 2, "alpha edited").await,
             "next edited" => rig.write(0, 3, "alpha edited").await,
             _ => {
@@ -302,7 +302,7 @@ async fn a_swept_stage_stays_with_whoever_showed_the_slide() {
         if operator {
             rig.click(0, 1).await;
         }
-        rig.state.program.sweep().await;
+        rig.state.program.sweep().await.unwrap();
         rig.ableset.set_active(BETA);
         rig.wait_for_song("085").await;
         tokio::time::sleep(ms(500)).await;

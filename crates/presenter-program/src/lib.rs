@@ -2,10 +2,10 @@
 //! song, its slide and playlist, a song start that waits for AbleSet, the
 //! layout of the displays, the texts of another program, the timers.
 //!
-//! A command of [`Program`] has three parts. It reads what it needs; then it
-//! decides, changes and publishes under a short lock that waits for nothing;
-//! then it stores what is on for the next start. So two commands never mix, and
-//! the screens never wait for the database.
+//! A command of [`Program`] reads what it needs; then it decides, changes and
+//! publishes under a short lock that waits for nothing. So two commands never
+//! mix. What is on is stored for the next start by a task of its own ([`kept`]),
+//! so the screens never wait for a write.
 //!
 //! What is published is [`Shown`], always whole. The open pages are told of
 //! every picture in its order ([`screens`]); whoever is slower, like the wall,
@@ -35,7 +35,7 @@ use presenter_core::{
     PresentationId, SlideId, StageDisplayLayout, StageLayoutRefusal, StageTextMode, Tell,
     TimerCommand, TimersOverview,
 };
-use presenter_kit::Refusal;
+use presenter_kit::{to_the_end, Refusal};
 use presenter_library::Songbook;
 use presenter_persistence::Repository;
 use tokio::sync::watch;
@@ -43,7 +43,7 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 pub use playing::{NowPlaying, PlayedSong, STEADY};
-pub use shown::{Shown, TextsOnStage};
+pub use shown::{Chosen, Shown, TextsOnStage};
 pub use song::{DrawnSlide, PlaylistOnStage, SongOnStage};
 pub use start::{NoteOrigin, NoteOutcome, NoteStamp};
 
@@ -126,20 +126,29 @@ impl Program {
             (self.0.tell)(event);
         }
         self.0.shown.send_replace(next);
+        self.0.keeper.keep(memory.to_keep());
         done
     }
 
-    async fn store(&self) {
-        self.0.keeper.store(|| self.memory().to_keep()).await;
+    /// Wait until the next start would bring back what is on now, or the
+    /// database could not take it.
+    pub async fn stored(&self) {
+        self.0.keeper.tried().await;
     }
 
     /// A slide chosen by hand: by the operator, on the tablet, by a button, by
     /// the AI. It ends the wait of a song start, and every older note from
-    /// AbleSet shows nothing any more (#1010).
+    /// AbleSet shows nothing any more (#1010). It is shown also when the page
+    /// that asked has left.
     ///
     /// # Errors
     /// The song or its slide is not there.
     pub async fn choose(&self, choice: SlideOnStage) -> anyhow::Result<()> {
+        let program = self.clone();
+        to_the_end(async move { program.show_choice(choice).await }).await
+    }
+
+    async fn show_choice(&self, choice: SlideOnStage) -> anyhow::Result<()> {
         let began = std::time::Instant::now();
         let (stage, marker) = self.read_choice(choice).await?;
         let read_ms = elapsed_ms(began);
@@ -147,7 +156,7 @@ impl Program {
         self.change(|memory| memory.choose(stage, marker, chosen));
         self.look_again_after(version);
         let shown_ms = elapsed_ms(began);
-        self.store().await;
+        self.stored().await;
         log_choice(chosen, "by hand", [read_ms, shown_ms, elapsed_ms(began)]);
         Ok(())
     }
@@ -181,21 +190,28 @@ impl Program {
         if outcome == NoteOutcome::Shown {
             self.look_again_after(version);
             let shown_ms = elapsed_ms(began);
-            self.store().await;
-            log_choice(chosen, "AbleSet", [read_ms, shown_ms, elapsed_ms(began)]);
+            log_choice(chosen, "AbleSet", [read_ms, shown_ms, shown_ms]);
         }
         Ok(outcome)
     }
 
     /// The broom: the slide goes off, its song's name stays. A choice by hand
     /// like a slide.
-    pub async fn sweep(&self) {
-        let reading = self.read_playing().await;
-        self.change(|memory| {
-            self.take_if_read(memory, reading);
-            memory.sweep(Uuid::new_v4(), Instant::now());
-        });
-        self.store().await;
+    ///
+    /// # Errors
+    /// None that is expected.
+    pub async fn sweep(&self) -> anyhow::Result<()> {
+        let program = self.clone();
+        let sweep = async move {
+            let reading = program.read_playing().await;
+            program.change(|memory| {
+                program.take_if_read(memory, reading);
+                memory.sweep(Uuid::new_v4(), Instant::now());
+            });
+            program.stored().await;
+            Ok(())
+        };
+        to_the_end(sweep).await
     }
 
     /// A slide note arrived: what it remembers of the operator.
@@ -228,7 +244,6 @@ impl Program {
             self.take_if_read(memory, reading);
             memory.end_wait(Instant::now());
         });
-        self.store().await;
     }
 
     /// The layout of the displays, chosen by hand. Also the one that is on is a
@@ -242,42 +257,48 @@ impl Program {
     ) -> Result<StageDisplayLayout, StageLayoutRefusal> {
         let layout = StageDisplayLayout::chosen(code)?;
         self.change(|memory| memory.choose_layout(layout.clone()));
-        self.store().await;
+        self.stored().await;
         Ok(layout)
     }
 
     /// Which text the layouts of another program show (#799).
     pub async fn choose_text_mode(&self, mode: StageTextMode) {
         self.change(|memory| memory.set_text_mode(mode));
-        self.store().await;
+        self.stored().await;
     }
 
     /// The texts of another program. They do not survive a restart.
-    pub async fn show_texts(&self, texts: Texts) {
-        let mut colors = std::collections::HashMap::new();
-        for group in [&texts.current_group, &texts.next_group] {
-            if !group.is_empty() {
-                let color = self.0.songbook.colors.of(group).await;
-                colors.insert(group.clone(), color);
+    ///
+    /// # Errors
+    /// None that is expected.
+    pub async fn show_texts(&self, texts: Texts) -> anyhow::Result<()> {
+        let program = self.clone();
+        let show = async move {
+            let mut colors = std::collections::HashMap::new();
+            for group in [&texts.current_group, &texts.next_group] {
+                if !group.is_empty() {
+                    let color = program.0.songbook.colors.of(group).await;
+                    colors.insert(group.clone(), color);
+                }
             }
-        }
-        let texts = TextsOnStage::of(texts, |group| colors.get(group).cloned().flatten());
-        self.change(|memory| memory.texts = Arc::new(texts));
+            let texts = TextsOnStage::of(texts, |group| colors.get(group).cloned().flatten());
+            program.change(|memory| memory.texts = Arc::new(texts));
+            Ok(())
+        };
+        to_the_end(show).await
     }
 
     /// # Errors
     /// The command cannot be done.
     pub async fn command_timers(&self, command: &TimerCommand) -> anyhow::Result<TimersOverview> {
         let overview = self.change(|memory| memory.command_timers(command, Utc::now()))?;
-        self.store().await;
+        self.stored().await;
         Ok(overview)
     }
 
-    /// Every second: the timers go on, and what could not be stored is tried
-    /// again.
-    pub async fn tick(self) {
+    /// Every second the timers go on.
+    pub fn tick(&self) {
         self.change(|memory| memory.tick(Utc::now()));
-        self.store().await;
     }
 }
 

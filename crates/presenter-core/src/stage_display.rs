@@ -105,17 +105,6 @@ impl StageDisplayLayout {
         )
     }
 
-    /// The layout an api snapshot must carry when `code` is selected:
-    /// `Some` for an API layout ([`is_api_stage_layout`]), `None` otherwise.
-    /// Infallible and synchronous, so it can run under the stage-layout lock.
-    pub fn api_layout_for(code: &str) -> Option<Self> {
-        match code {
-            API_STAGE_LAYOUT_CODE => Some(Self::api()),
-            API_AMBIENT_STAGE_LAYOUT_CODE => Some(Self::api_ambient()),
-            _ => None,
-        }
-    }
-
     /// The single source of truth for which layouts the OPERATOR may select —
     /// the layout picker, `POST /stage/layout` validation, and per-slide
     /// stage-layout markers (#515) all share this set. `camera-crew` is
@@ -362,19 +351,6 @@ mod tests {
                 "{code} must not be an API layout"
             );
         }
-    }
-
-    #[test]
-    fn api_layout_for_maps_each_api_code_to_its_own_layout() {
-        assert_eq!(
-            StageDisplayLayout::api_layout_for("api").map(|l| l.code),
-            Some("api".to_string())
-        );
-        assert_eq!(
-            StageDisplayLayout::api_layout_for("api-ambient").map(|l| l.code),
-            Some("api-ambient".to_string())
-        );
-        assert!(StageDisplayLayout::api_layout_for("worship-snv").is_none());
     }
 }
 

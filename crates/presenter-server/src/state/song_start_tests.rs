@@ -433,7 +433,7 @@ async fn the_broom_during_the_wait_is_never_overwritten() {
     rig.ableset.set_active_after(BETA, ms(500));
     tokio::time::sleep(ms(200)).await;
     let swept = Instant::now();
-    rig.state.program.sweep().await;
+    rig.state.program.sweep().await.unwrap();
     rig.wait_for_song("085").await;
     tokio::time::sleep(ms(2500)).await;
 
@@ -447,7 +447,7 @@ async fn the_broom_during_the_wait_is_never_overwritten() {
 async fn a_swept_stage_takes_the_next_songs_name_at_once() {
     let rig = Rig::playing_alpha().await;
     let swept = Instant::now();
-    rig.state.program.sweep().await;
+    rig.state.program.sweep().await.unwrap();
     rig.ableset.set_active(BETA);
     rig.wait_for("Beta's name on the swept stage", |frame| {
         frame.song_name.as_deref() == Some(BETA)

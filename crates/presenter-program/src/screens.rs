@@ -1,6 +1,8 @@
 //! What the open pages are told when the picture changes: the displays, the
 //! camera crew, the operators.
 
+use std::sync::Arc;
+
 use presenter_core::{is_api_stage_layout, LiveEvent, StageDisplayLayout};
 
 use crate::memory;
@@ -41,7 +43,8 @@ pub(crate) fn told(last: &Shown, next: &Shown) -> Vec<LiveEvent> {
     }
     // The layouts `api` show the other program's texts, the others the song.
     let anew = if is_api_stage_layout(&next.layout.code) {
-        text_mode || last.texts != next.texts
+        // Also the same texts sent again, like a slide chosen again.
+        text_mode || !Arc::ptr_eq(&last.texts, &next.texts)
     } else {
         song
     };

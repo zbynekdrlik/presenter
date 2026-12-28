@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use presenter_core::format_countdown;
-use presenter_program::Shown;
+use presenter_program::{Chosen, Shown};
 use tokio::sync::watch;
 
 use crate::resolume::{ResolumeRegistry, StageUpdate, TimerFrame};
@@ -17,8 +17,9 @@ pub(crate) async fn follow(mut program: watch::Receiver<Shown>, walls: ResolumeR
     let mut sent = program.borrow_and_update().clone();
     while program.changed().await.is_ok() {
         let shown = program.borrow_and_update().clone();
-        if shown.chosen != sent.chosen {
-            walls.stage_update(slide(&shown)).await;
+        let chosen = shown.chosen.as_ref();
+        if let Some(chosen) = chosen.filter(|chosen| sent.chosen.as_ref() != Some(*chosen)) {
+            walls.stage_update(slide(chosen)).await;
         }
         if shown.ticks != sent.ticks {
             let left = shown.timers().countdown_to_start.seconds_remaining;
@@ -31,8 +32,8 @@ pub(crate) async fn follow(mut program: watch::Receiver<Shown>, walls: ResolumeR
 }
 
 /// Everything the clips show of a song: an empty text empties its clip.
-fn slide(shown: &Shown) -> StageUpdate {
-    let song = shown.song.as_ref();
+fn slide(chosen: &Chosen) -> StageUpdate {
+    let song = &chosen.song;
     let texts = song.current.as_ref().map(|on| &on.texts);
     StageUpdate {
         current_main: Some(texts.map_or_else(String::new, |texts| texts.main.clone())),
@@ -40,6 +41,6 @@ fn slide(shown: &Shown) -> StageUpdate {
         song_name: Some(song.own_name()),
         band_name: Some(song.library_name.clone().unwrap_or_default()),
         enqueued_at: Some(Instant::now()),
-        correlation_id: shown.chosen,
+        correlation_id: Some(chosen.id),
     }
 }

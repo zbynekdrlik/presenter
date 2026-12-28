@@ -17,9 +17,9 @@ use crate::song::SongOnStage;
 #[derive(Debug, Clone)]
 pub struct Shown {
     pub song: Arc<SongOnStage>,
-    /// Another one for every slide that was chosen (also the same one again) and
-    /// for the broom: the wall takes a new text then.
-    pub chosen: Option<Uuid>,
+    /// The last choice, which is what the wall shows. `None` = nobody chose
+    /// since the start.
+    pub chosen: Option<Arc<Chosen>>,
     /// The layout of the displays.
     pub layout: StageDisplayLayout,
     /// What another program (SongPlayer) shows in the layouts `api`.
@@ -32,8 +32,18 @@ pub struct Shown {
     pub at: DateTime<Utc>,
 }
 
+/// A slide somebody chose, also the same one again, or the broom.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Chosen {
+    /// Another one for every choice.
+    pub id: Uuid,
+    /// The song as it was on then. A song start that waits, or a word corrected
+    /// later, is not in it.
+    pub song: SongOnStage,
+}
+
 /// The texts of another program with the colours of its groups.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default)]
 pub struct TextsOnStage {
     current: Option<StageDisplaySlide>,
     next: Option<StageDisplaySlide>,

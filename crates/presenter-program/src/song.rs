@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use presenter_core::playlist::PlaylistEntryKind;
 use presenter_core::{
-    Playlist, PlaylistId, PresentationId, ResolvedSlide, SlideGroup, SlideId, StageDisplaySlide,
-    StagePlaylistEntry, StageState, UpcomingGroup,
+    Playlist, PlaylistId, PresentationId, ResolvedSlide, SlideGroup, SlideId, SlideText,
+    StageDisplaySlide, StagePlaylistEntry, StageState, UpcomingGroup,
 };
 
 use crate::playing::Reading;
@@ -73,21 +73,30 @@ impl OnStage {
     }
 
     /// The song was read again; `None` = it is gone, and goes off with its name.
-    /// A slide that is gone goes off, the name stays.
+    /// A slide that is gone goes off, the name stays. When all of them are gone
+    /// the song was replaced as a whole, and the same words stay on.
     pub(crate) fn song_read(&mut self, song: Option<Arc<Song>>) {
         let Some(song) = song else {
             *self = Self::default();
             return;
         };
-        self.slide = self.slide.filter(|slide| song.position(*slide).is_some());
+        self.slide = self.slide.and_then(|slide| {
+            let is_there = song.position(slide).map(|_| slide);
+            is_there.or_else(|| self.song.as_ref()?.replaced_by(&song, slide))
+        });
         self.song = Some(song);
     }
 
     /// The playlist was read again; `None` = it is gone, the song stays.
     pub(crate) fn playlist_read(&mut self, playlist: Option<Arc<Listed>>) {
-        if playlist.is_none() {
-            self.entry = None;
-        }
+        self.entry = match (&self.playlist, &playlist) {
+            (Some(before), Some(now)) => {
+                let entry = self.entry;
+                entry.map(|at| moved(&before.playlist, &now.playlist, at))
+            }
+            (None, Some(_)) => self.entry,
+            (_, None) => None,
+        };
         self.playlist = playlist;
     }
 
@@ -154,6 +163,24 @@ impl Song {
         self.slides.iter().position(|one| one.id == slide)
     }
 
+    /// The slide of `song` with the words of `slide`, when it has none of the
+    /// slides of this one. The nearest: a refrain is in it several times.
+    fn replaced_by(&self, song: &Song, slide: SlideId) -> Option<SlideId> {
+        if self
+            .slides
+            .iter()
+            .any(|one| song.position(one.id).is_some())
+        {
+            return None;
+        }
+        let at = self.position(slide)?;
+        let on = words(self.slides.get(at)?);
+        let same = song.slides.iter().enumerate();
+        let same = same.filter(|(_, one)| words(one) == on);
+        let nearest = same.min_by_key(|(there, _)| there.abs_diff(at));
+        nearest.map(|(_, one)| one.id)
+    }
+
     fn slide_at(&self, at: usize) -> Option<DrawnSlide> {
         let slide = self.slides.get(at)?;
         let mut texts = StageDisplaySlide::from(slide);
@@ -184,6 +211,10 @@ impl Song {
             ..SongOnStage::default()
         }
     }
+}
+
+fn words(slide: &ResolvedSlide) -> [&SlideText; 3] {
+    [&slide.main, &slide.translation, &slide.stage]
 }
 
 fn group_of(slide: &ResolvedSlide) -> Option<&str> {
@@ -239,11 +270,37 @@ fn groups_ahead<'a>(
     ahead
 }
 
+/// Where the entry `at` of a playlist is after it was changed. One that is not
+/// there any more keeps its number.
+fn moved(before: &Playlist, now: &Playlist, at: u32) -> u32 {
+    let entry = usize::try_from(at)
+        .ok()
+        .and_then(|at| before.entries.get(at));
+    let there = entry.and_then(|entry| now.entries.iter().position(|one| one.id == entry.id));
+    there.and_then(|at| u32::try_from(at).ok()).unwrap_or(at)
+}
+
+/// The entry of `song` at `at`, or the nearest one: whoever chose the slide may
+/// have an older playlist.
+fn entry_of(playlist: &Playlist, song: Option<PresentationId>, at: u32) -> Option<u32> {
+    let song = song?;
+    let entries = (0..).zip(&playlist.entries);
+    let its = entries.filter(|(_, entry)| match &entry.kind {
+        PlaylistEntryKind::Presentation {
+            presentation_id, ..
+        } => *presentation_id == song,
+        PlaylistEntryKind::Separator { .. } => false,
+    });
+    let nearest = its.min_by_key(|(there, _)| at.abs_diff(*there));
+    nearest.map(|(there, _)| there)
+}
+
 fn list(
     playlist: &Playlist,
     song: Option<PresentationId>,
-    active_entry: Option<u32>,
+    chosen_entry: Option<u32>,
 ) -> PlaylistOnStage {
+    let active_entry = chosen_entry.and_then(|at| entry_of(playlist, song, at));
     let entries = (0..).zip(&playlist.entries);
     let entries = entries.map(|(at, entry)| match &entry.kind {
         PlaylistEntryKind::Presentation {
@@ -278,11 +335,10 @@ fn list(
 impl PlaylistOnStage {
     /// The song right after `song`; `None` when a separator comes.
     fn name_after(&self, song: PresentationId) -> Option<String> {
-        let is_it = |entry: &StagePlaylistEntry| entry.presentation_id == Some(song);
         let active = self.active_entry.and_then(|at| usize::try_from(at).ok());
-        let at = active
-            .filter(|at| self.entries.get(*at).is_some_and(is_it))
-            .or_else(|| self.entries.iter().position(is_it))?;
+        let mut entries = self.entries.iter();
+        let first = || entries.position(|entry| entry.presentation_id == Some(song));
+        let at = active.or_else(first)?;
         let next = self.entries.get(at + 1)?;
         let named = next.presentation_id.is_some() && !next.name.is_empty();
         named.then(|| next.name.clone())

@@ -182,7 +182,7 @@ impl Memory {
         self.start.undecided = false;
         self.start.cleared = None;
         self.stage = stage;
-        self.chosen = Some(chosen);
+        self.chosen_now(chosen);
         if let Some(Marker(layout)) = marker {
             self.set_layout(layout, true);
         }
@@ -195,10 +195,10 @@ impl Memory {
         self.start.by_hand.actions += 1;
         self.start.cleared = None;
         self.stage.slide = None;
-        self.chosen = Some(chosen);
         if std::mem::take(&mut self.start.undecided) {
             self.settle(now);
         }
+        self.chosen_now(chosen);
     }
 
     pub(crate) fn choose_layout(&mut self, layout: StageDisplayLayout) {

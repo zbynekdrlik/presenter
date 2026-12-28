@@ -17,7 +17,8 @@ async fn presses_in_quick_succession_never_bring_an_old_value_back() {
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let ticks = tokio::spawn(async move {
         loop {
-            state.program().clone().tick().await;
+            state.program().tick();
+            tokio::task::yield_now().await;
         }
     });
     let url = format!("ws://{address}/companion/ws");

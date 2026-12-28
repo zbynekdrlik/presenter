@@ -238,7 +238,8 @@ fn a_note_of_a_song_ableset_has_left_shows_nothing() {
         let chosen = Uuid::new_v4();
         let outcome = hall.memory.note(stage, None, &origin, active, chosen);
         assert_eq!(outcome, NoteOutcome::SongMoved);
-        assert_eq!((hall.on().as_str(), hall.memory.chosen), ("nothing", None));
+        assert_eq!(hall.on(), "nothing");
+        assert!(hall.memory.chosen.is_none());
     }
 }
 
@@ -334,11 +335,24 @@ fn the_broom_ends_a_wait() {
     assert_eq!(hall.shows(0, stamp), NoteOutcome::ManualNewer);
 }
 
+/// The wall may look only when the next song already waits.
+#[test]
+fn a_choice_keeps_its_texts_while_the_next_song_starts() {
+    let mut hall = Hall::new();
+    hall.note(1);
+    let stamp = hall.memory.note_arrived();
+    hall.memory.hold(stamp);
+    assert_eq!(hall.on(), "waits");
+    let chosen = hall.memory.shown(Utc::now()).chosen.unwrap();
+    let on = chosen.song.current.as_ref().unwrap();
+    assert_eq!((on.texts.main.as_str(), chosen.song.waits), ("A 2", false));
+}
+
 #[test]
 fn the_broom_leaves_the_name_and_the_owner() {
     let mut hall = Hall::new();
     hall.note(1);
-    let before = hall.memory.chosen;
+    let before = hall.memory.chosen.clone();
     hall.memory.sweep(Uuid::new_v4(), hall.now);
     assert_eq!(hall.on(), "A without a slide");
     assert_ne!(hall.memory.chosen, before);
