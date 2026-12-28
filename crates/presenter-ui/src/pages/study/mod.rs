@@ -619,7 +619,8 @@ pub fn StudyPage() -> impl IntoView {
     let narrow = RwSignal::new(false);
     crate::state::phone_shell::watch_media("(max-width: 419px)", move |on| narrow.set(on));
     crate::state::keyboard_inset::install_keyboard_inset();
-    let own_address = crate::utils::window::is_study_site();
+    // At `/` stands the study's own address (#1114); presenter has it at `study::PATH`.
+    let own_address = crate::utils::window::current_pathname() == "/";
     if own_address {
         crate::state::study::stand_at_root();
     }

@@ -1,0 +1,105 @@
+"""Unit tests for ui_programs.py and check_ui_styles.py (#1142)."""
+
+import json
+import pathlib
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+
+import check_ui_styles  # noqa: E402
+import ui_programs  # noqa: E402
+from check_ui_styles import Sheet, has_class, problems  # noqa: E402
+
+UI = pathlib.Path(__file__).resolve().parents[2] / "crates" / "presenter-ui"
+TEMPLATE = "<head>\n    {{styles}}\n    <link data-bin=\"{{program}}\"/>\n</head>"
+
+
+def interface(root: str, listed: dict, bins: list, sheets: dict) -> pathlib.Path:
+    ui = pathlib.Path(root)
+    (ui / "src" / "bin").mkdir(parents=True)
+    (ui / "styles").mkdir()
+    (ui / "programs.json").write_text(json.dumps(listed), encoding="utf-8")
+    (ui / "page.html").write_text(TEMPLATE, encoding="utf-8")
+    for name in bins:
+        (ui / "src" / "bin" / f"{name}.rs").write_text("fn main() {}", encoding="utf-8")
+    for name, css in sheets.items():
+        (ui / "styles" / f"{name}.css").write_text(css, encoding="utf-8")
+    return ui
+
+
+class ProgramsTests(unittest.TestCase):
+    def test_the_repository_lists_every_program_and_every_sheet(self):
+        listed = ui_programs.programs(UI)
+        self.assertTrue(all(sheets[0] == "base" for sheets in listed.values()), listed)
+        page = ui_programs.page((UI / "page.html").read_text(encoding="utf-8"), "tablet", listed["tablet"])
+        self.assertIn('data-bin="tablet"', page)
+        self.assertNotIn("{{", page)
+
+    def test_the_page_names_the_sheets_in_their_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ui = interface(tmp, {"tablet": ["b", "a"]}, ["tablet"], {"a": "", "b": ""})
+            self.assertEqual(ui_programs.main([tmp]), 0)
+            page = (ui / ".build" / "pages" / "tablet.html").read_text(encoding="utf-8")
+            self.assertLess(page.index("styles/b.css"), page.index("styles/a.css"))
+
+    def test_a_forgotten_program_or_sheet_fails(self):
+        for listed, bins, sheets in (
+            ({"tablet": ["a"]}, ["tablet", "study"], {"a": ""}),
+            ({"tablet": ["a"], "study": ["a"]}, ["tablet"], {"a": ""}),
+            ({"tablet": ["a"]}, ["tablet"], {"a": "", "b": ""}),
+            ({"tablet": ["a", "b"]}, ["tablet"], {"a": ""}),
+        ):
+            with tempfile.TemporaryDirectory() as tmp, self.assertRaises(SystemExit):
+                ui_programs.programs(interface(tmp, listed, bins, sheets))
+
+
+class StylesTests(unittest.TestCase):
+    SHEETS = {
+        "base": Sheet(":root{--ink:#fff}"),
+        "stage": Sheet(".stage__line{color:var(--ink)}"),
+        "tablet": Sheet(".tablet__row{color:var(--gap)} .tablet__row--on{animation:turn 1s}"),
+        "study": Sheet(".study__verse{--gap:1px} @keyframes turn{from{top:0}}"),
+    }
+
+    def test_a_class_counts_glued_to_other_texts_but_not_as_the_start_of_a_longer_one(self):
+        self.assertTrue(has_class(b"abcstage__lineclass", "stage__line"))
+        self.assertFalse(has_class(b"stage__line-top stage__line_x", "stage__line"))
+        self.assertTrue(has_class(b"stage__line-top stage__line", "stage__line"))
+
+    def test_a_sheet_left_out_and_a_sheet_for_nothing_are_told(self):
+        wasm = b"..stage__line.."
+        self.assertEqual(problems("display", wasm, ["base", "stage"], self.SHEETS), [])
+        self.assertIn("stage.css is not listed", problems("display", wasm, ["base"], self.SHEETS)[0])
+        extra = problems("display", wasm + b"study__verse", ["base", "stage", "study", "tablet"], self.SHEETS)
+        self.assertEqual(len(extra), 1)
+        self.assertIn("tablet.css is listed, but", extra[0])
+
+    def test_a_variable_and_an_animation_of_another_sheet_are_told(self):
+        found = problems("tablet", b"tablet__row", ["base", "tablet"], self.SHEETS)
+        self.assertEqual(len(found), 2, found)
+        self.assertIn("--gap", found[0])
+        self.assertIn("turn", found[1])
+
+    def test_a_brace_or_a_class_in_a_comment_is_no_class(self):
+        self.assertEqual(Sheet("/* .old__name { */ .new__name{}").classes, {"new__name"})
+
+    def test_main_reads_the_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sheets = {"base": ":root{}", "a": ".a__b{}"}
+            ui = interface(tmp, {"tablet": ["base", "a"]}, ["tablet"], sheets)
+            dist = ui / "dist"
+            dist.mkdir()
+            wasm = dist / "tablet-0a1b_bg.wasm"
+            wasm.write_bytes(b"a__b")
+            self.assertEqual(check_ui_styles.main([tmp, str(dist)]), 0)
+            wasm.write_bytes(b"other")
+            self.assertEqual(check_ui_styles.main([tmp, str(dist)]), 1)
+            wasm.unlink()
+            with self.assertRaises(SystemExit):
+                check_ui_styles.main([tmp, str(dist)])
+
+
+if __name__ == "__main__":
+    unittest.main()

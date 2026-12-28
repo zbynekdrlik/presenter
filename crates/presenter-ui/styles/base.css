@@ -1,0 +1,51 @@
+/* What every page has: `programs.json` lists this sheet first in each program. */
+
+:root {
+  color-scheme: dark;
+  --operator-bg: #0f172a;
+  --operator-panel: #1e293b;
+  --operator-border: rgba(148, 163, 184, 0.25);
+  --operator-text: #f8fafc;
+  --operator-muted: #94a3b8;
+  --operator-accent: #3b82f6;
+  --operator-accent-dark: #60a5fa;
+  --operator-radius: 12px;
+  --shadow-soft: 0 12px 28px rgba(0, 0, 0, 0.35);
+  --shadow-inner: inset 0 0 0 1px rgba(148, 163, 184, 0.1);
+  --shadow-elevated: 0 18px 40px rgba(0, 0, 0, 0.45);
+}
+
+/* No page scrolls as a whole (iOS would let it bounce); each has its own scrolling
+   part. The stream editor is the exception and says so in its sheet. The colour is
+   what an iPhone shows outside the safe area. */
+html {
+  height: 100%;
+  overflow: hidden;
+  background: #1e293b;
+}
+
+/* Bundled OFL fonts (#717), so the rig renders the same offline (fonts/OFL.txt).
+   `url()` resolves against the bundled sheet's own place, `/ui-pkg/`. The names are
+   those of `components/stream/style.rs::css_font_family`; with `swap` the fallback
+   shows until a font is here, never a blank text on the broadcast. */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("fonts/inter-latin.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Oswald";
+  font-style: normal;
+  font-weight: 200 700;
+  font-display: swap;
+  src: url("fonts/oswald-latin.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Bebas Neue";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/bebas-neue-latin.woff2") format("woff2");
+}

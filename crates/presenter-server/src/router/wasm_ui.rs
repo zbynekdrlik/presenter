@@ -1,4 +1,4 @@
-//! Routes for serving the WASM-based UI at `/ui/operator`.
+//! The pages of the interface and their files, embedded in the server.
 
 use axum::{
     extract::Path,
@@ -7,30 +7,75 @@ use axum::{
 };
 use include_dir::{include_dir, Dir};
 
-/// Embedded WASM UI assets built by Trunk.
-/// The `dist/` directory is created by running `trunk build` in `crates/presenter-ui/`.
-/// If the directory doesn't exist yet, the build still compiles — routes return 503.
+/// What `scripts/build-ui.sh` made. A server built without it still compiles;
+/// its pages answer 503.
 static WASM_UI_DIR: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../presenter-ui/dist");
 
-/// Serve the WASM app shell for `/ui/operator` routes.
-/// The WASM app handles client-side routing internally.
-pub(super) async fn wasm_ui_shell() -> Response {
-    serve_index_html()
+/// The programs of the interface, `src/bin` of `presenter-ui` (#1142). A device
+/// downloads the one of its page; an address has the program its route names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Program {
+    /// The stage displays, the stream's graphics and the camera crew's page.
+    Display,
+    Tablet,
+    Operator,
+    Study,
+    Settings,
+    /// The editor of the stream's graphics.
+    Editor,
+    /// The guests, their QR code, the interpreter and the prompter.
+    Listen,
 }
 
-/// The shell at `/` of the study's own address (#1114). The guests' listener
-/// has the same shell at `/`, so this one says which page it is.
-pub(super) async fn study_shell() -> Response {
-    index_html(|html| html.replacen("<body", "<body data-app=\"study\"", 1))
-}
+impl Program {
+    #[cfg(test)]
+    pub(super) const ALL: [Self; 7] = [
+        Self::Display,
+        Self::Tablet,
+        Self::Operator,
+        Self::Study,
+        Self::Settings,
+        Self::Editor,
+        Self::Listen,
+    ];
 
-/// Serve the WASM app shell for routes with a sub-path like `/ui/operator/bible`.
-pub(super) async fn wasm_ui_shell_with_path(Path(_path): Path<String>) -> Response {
-    serve_index_html()
+    const fn file(self) -> &'static str {
+        match self {
+            Self::Display => "display.html",
+            Self::Tablet => "tablet.html",
+            Self::Operator => "operator.html",
+            Self::Study => "study.html",
+            Self::Settings => "settings.html",
+            Self::Editor => "editor.html",
+            Self::Listen => "listen.html",
+        }
+    }
+
+    /// The page. `no-store` is deliberate: it names the program's files by the
+    /// hash of their content, so a kept page (an always-on stage TV above all)
+    /// would go on asking for the old ones after a deploy.
+    pub(super) async fn page(self) -> Response {
+        match WASM_UI_DIR.get_file(self.file()) {
+            Some(file) => {
+                let html = String::from_utf8_lossy(file.contents());
+                ([(header::CACHE_CONTROL, "no-store")], Html(html)).into_response()
+            }
+            None => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Html(
+                    "<!DOCTYPE html><html><body>\
+                     <h1>The interface is not built</h1>\
+                     <p>Run <code>scripts/build-ui.sh</code> before building the server.</p>\
+                     </body></html>",
+                ),
+            )
+                .into_response(),
+        }
+    }
 }
 
 /// Serve static assets from the embedded WASM build directory.
-/// Handles paths like `/pkg/presenter_ui_bg.wasm`, `/pkg/presenter_ui.js`, CSS files, etc.
+/// Handles paths like `/ui-pkg/tablet-<hash>_bg.wasm`, `/ui-pkg/tablet-<hash>.js`, CSS files, etc.
 /// #850 B1c: `scripts/build-ui.sh` writes `.br` and `.gz` siblings of every
 /// `.wasm` / `.js` / `.css`; the one the client accepts is sent as it is (a
 /// 5.4 MB wasm is 1.3 MB as brotli, 1.9 MB as gzip), never compressed per
@@ -45,7 +90,7 @@ pub(super) async fn wasm_ui_asset(Path(path): Path<String>, headers: HeaderMap) 
     }) else {
         return (StatusCode::NOT_FOUND, "Asset not found").into_response();
     };
-    // Trunk fingerprints asset filenames (presenter-ui-<hash>.js/.wasm),
+    // Trunk fingerprints asset filenames (tablet-<hash>.js/.wasm),
     // so a given URL's bytes never change — cache them aggressively. A file
     // copied as it is (#999 `guest-player.js`) has no hash: revalidated, or a
     // fix would never reach a phone.
@@ -149,38 +194,6 @@ fn is_zero_quality(parameter: &str) -> bool {
         .is_some_and(|q| q <= 0.0)
 }
 
-/// Serve the `index.html` from the embedded WASM build.
-///
-/// `Cache-Control: no-store` is deliberate: index.html references the
-/// content-hashed WASM/JS bundle by filename, so it MUST always be re-fetched —
-/// otherwise a browser (especially an always-on stage-display TV) keeps a
-/// cached index pointing at the OLD bundle hash and never picks up a deploy,
-/// even though the new bundle is sitting right there. Without this, every
-/// deploy required a manual hard-refresh on every display to take effect.
-fn serve_index_html() -> Response {
-    index_html(str::to_string)
-}
-
-fn index_html(page: impl Fn(&str) -> String) -> Response {
-    match WASM_UI_DIR.get_file("index.html") {
-        Some(file) => {
-            let html = String::from_utf8_lossy(file.contents());
-            ([(header::CACHE_CONTROL, "no-store")], Html(page(&html))).into_response()
-        }
-        None => (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Html(
-                "<!DOCTYPE html><html><body>\
-                 <h1>WASM UI not built yet</h1>\
-                 <p>Run <code>trunk build</code> in <code>crates/presenter-ui/</code> first.</p>\
-                 </body></html>"
-                    .to_string(),
-            ),
-        )
-            .into_response(),
-    }
-}
-
 /// Determine MIME type from file extension.
 fn mime_from_path(path: &str) -> &'static str {
     if path.ends_with(".wasm") {
@@ -213,17 +226,22 @@ mod tests {
     #[test]
     fn only_a_copied_script_is_revalidated() {
         const LONG: &str = "public, max-age=31536000, immutable";
-        assert_eq!(
-            asset_cache_control("presenter-ui-1a2b3c4d5e6f7a8b.js"),
-            LONG
-        );
-        assert_eq!(
-            asset_cache_control("presenter-ui-1a2b3c4d5e6f7a8b_bg.wasm"),
-            LONG
-        );
+        assert_eq!(asset_cache_control("tablet-1a2b3c4d5e6f7a8b.js"), LONG);
+        assert_eq!(asset_cache_control("tablet-1a2b3c4d5e6f7a8b_bg.wasm"), LONG);
         assert_eq!(asset_cache_control("app-3e7742a97ced667a.css"), LONG);
         assert_eq!(asset_cache_control("fonts/Inter-Regular.woff2"), LONG);
         assert_eq!(asset_cache_control("guest-player.js"), "no-cache");
+    }
+
+    #[test]
+    fn the_programs_are_those_of_the_interface() {
+        let listed: HashMap<String, Vec<String>> =
+            serde_json::from_str(include_str!("../../../presenter-ui/programs.json")).unwrap();
+        let mut listed: Vec<String> = listed.into_keys().map(|name| name + ".html").collect();
+        let mut ours = Program::ALL.map(Program::file);
+        listed.sort_unstable();
+        ours.sort_unstable();
+        assert_eq!(listed, ours);
     }
 
     use super::*;
@@ -288,8 +306,8 @@ mod tests {
 
     #[test]
     fn a_file_without_siblings_is_sent_as_it_is_and_a_missing_one_is_none() {
-        let files = dist(&[("index.html", WASM)]);
-        let html = pick(&files, "index.html", "br").unwrap();
+        let files = dist(&[("tablet.html", WASM)]);
+        let html = pick(&files, "tablet.html", "br").unwrap();
         assert_eq!((html.body, html.encoding, html.varies), (WASM, None, false));
         assert_eq!(pick(&files, "gone.wasm", "br"), None);
     }

@@ -1,10 +1,7 @@
+# `scripts/build-ui.sh` runs Trunk once for each program of `programs.json`
+# and says which page and which folder.
 [build]
-target = "index.html"
-dist = "dist"
 # Serve assets from /ui-pkg/ to match the server route
 public_url = "/ui-pkg/"
-# Disable wasm-opt (handled by Trunk but can fail on some runners)
+# build-ui.sh shrinks what Trunk leaves
 no_minification = true
-
-[watch]
-watch = ["src", "index.html", "styles"]

@@ -19,7 +19,6 @@ mod ranges;
 mod request_log;
 mod rig_status;
 mod stage;
-mod stage_shell;
 mod stream;
 mod study;
 mod study_pwa;
@@ -31,6 +30,7 @@ mod transcripts;
 mod ui_routes;
 mod ui_usage;
 mod wasm_ui;
+use self::wasm_ui::Program;
 use crate::live::{self, Page};
 use crate::state::AppState;
 use axum::{
@@ -63,20 +63,17 @@ pub fn build_router(state: AppState) -> Router {
         .merge(timers::routes())
         .merge(ai_tips::routes())
         // WASM UI is the default operator interface
-        .route("/ui/operator", get(wasm_ui::wasm_ui_shell))
-        .route(
-            "/ui/operator/{*path}",
-            get(wasm_ui::wasm_ui_shell_with_path),
-        )
-        .route("/ui/tablet", get(wasm_ui::wasm_ui_shell))
-        .route("/ui/camera", get(wasm_ui::wasm_ui_shell))
+        .route("/ui/operator", get(|| Program::Operator.page()))
+        .route("/ui/operator/{*path}", get(|| Program::Operator.page()))
+        .route("/ui/tablet", get(|| Program::Tablet.page()))
+        .route("/ui/camera", get(|| Program::Display.page()))
         // #852: šepkár page + interpreter display (WASM pages).
-        .route("/ui/sepkar", get(wasm_ui::wasm_ui_shell))
-        .route("/ui/interpreter", get(wasm_ui::wasm_ui_shell))
+        .route("/ui/sepkar", get(|| Program::Listen.page()))
+        .route("/ui/interpreter", get(|| Program::Listen.page()))
         // Settings is now a WASM page (#347 — migrated from settings_script.js)
-        .route("/ui/settings", get(wasm_ui::wasm_ui_shell))
+        .route("/ui/settings", get(|| Program::Settings.page()))
         // Stream-graphics operator editor (#713, epic #718) — WASM page.
-        .route("/ui/stream", get(wasm_ui::wasm_ui_shell))
+        .route("/ui/stream", get(|| Program::Editor.page()))
         .route("/ui/tablet/manifest.json", get(tablet_pwa::tablet_manifest))
         .route("/ui/tablet/icon-192.png", get(tablet_pwa::icon_192))
         .route("/ui/tablet/icon-512.png", get(tablet_pwa::icon_512))
@@ -92,7 +89,7 @@ pub fn build_router(state: AppState) -> Router {
             get(|| async { axum::response::Redirect::permanent("/ui/operator/bible") }),
         )
         .route("/overlays/timer", get(ui_routes::timer_overlay_redirect))
-        .route("/stage", get(stage_shell::stage_shell))
+        .route("/stage", get(|| Program::Display.page()))
         .route("/api/status", get(rig_status::rig_status))
         .merge(integrations::devices())
         .route(

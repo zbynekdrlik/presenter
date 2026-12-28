@@ -904,7 +904,7 @@ jobs:
               echo "::error::the guest page on :$GUEST_PORT returned HTTP $code"
               exit 1
             fi
-            if curl -sf "http://localhost:${{ env.HTTP_PORT }}/" | grep -q 'presenter-ui-'; then
+            if curl -sf "http://localhost:${{ env.HTTP_PORT }}/" | grep -q '/ui-pkg/'; then
               echo "::error::the main port's / serves the WASM guest page — it must stay the home page"
               exit 1
             fi

@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Does every program of the interface have the style sheets it needs (#1142)?
+
+A program carries only the sheets `programs.json` lists for it, and one left out
+shows up as an ugly page and nowhere else. The class names a page can set are
+texts in its .wasm, after the linker threw away what the program does not reach.
+So for every program:
+
+- a sheet that styles a class of the program is listed;
+- a listed sheet styles at least one class of the program (else it is a download
+  for nothing);
+- a variable (`--x`) and an animation that a listed sheet uses, and some sheet
+  defines, is defined in a listed one.
+
+Only names with `__` or `--` count (`stage__current-slide`): `empty` or `stage`
+are also words of other texts. `base` is every program's.
+
+Usage: check_ui_styles.py <crates/presenter-ui> <dist dir>
+"""
+
+import pathlib
+import re
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+
+from ui_programs import programs  # noqa: E402
+
+COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+CLASS = re.compile(r"\.([A-Za-z_][\w-]*(?:__|--)[\w-]*)")
+
+
+class Sheet:
+    """What one style sheet defines and uses."""
+
+    def __init__(self, css: str):
+        code = COMMENT.sub("", css)
+        heads = re.sub(r"\{[^{}]*\}", "{}", code)
+        self.classes = set(CLASS.findall(heads))
+        self.defines = set(re.findall(r"(--[\w-]+)\s*:", code))
+        self.uses = set(re.findall(r"var\(\s*(--[\w-]+)", code))
+        self.keyframes = set(re.findall(r"@keyframes\s+([\w-]+)", code))
+        named = re.findall(r"animation(?:-name)?\s*:\s*([^;}]+)", code)
+        self.animations = {word for value in named for word in re.findall(r"[A-Za-z][\w-]*", value)}
+
+
+def has_class(program: bytes, name: str) -> bool:
+    """`name` stands in the program's texts, also glued to another text (the
+    linker puts them side by side), but not as the beginning of a longer name."""
+    wanted = name.encode()
+    at = program.find(wanted)
+    while at >= 0:
+        after = program[at + len(wanted) : at + len(wanted) + 1]
+        if after not in (b"_", b"-"):
+            return True
+        at = program.find(wanted, at + 1)
+    return False
+
+
+def problems(program: str, wasm: bytes, listed: list, sheets: dict) -> list:
+    found = []
+    for name, sheet in sheets.items():
+        if name == "base" or not sheet.classes:
+            continue
+        hits = sorted(cls for cls in sheet.classes if has_class(wasm, cls))
+        if hits and name not in listed:
+            found.append(f"{program}: {name}.css is not listed, but the program sets {', '.join(hits[:5])}")
+        if not hits and name in listed:
+            found.append(f"{program}: {name}.css is listed, but the program sets none of its classes")
+    for what, uses, defines in (("variable", "uses", "defines"), ("animation", "animations", "keyframes")):
+        everywhere = set().union(*(getattr(sheet, defines) for sheet in sheets.values()))
+        here = set().union(*(getattr(sheets[name], defines) for name in listed))
+        needed = set().union(*(getattr(sheets[name], uses) for name in listed))
+        for name in sorted((needed & everywhere) - here):
+            found.append(f"{program}: the {what} {name} is defined only in a sheet that is not listed")
+    return found
+
+
+def main(argv: list) -> int:
+    if len(argv) != 2:
+        raise SystemExit("usage: check_ui_styles.py <crates/presenter-ui> <dist dir>")
+    ui, dist = map(pathlib.Path, argv)
+    sheets = {path.stem: Sheet(path.read_text(encoding="utf-8")) for path in sorted((ui / "styles").glob("*.css"))}
+    found = []
+    for program, listed in programs(ui).items():
+        wasm = sorted(dist.glob(f"{program}-*.wasm"))
+        if len(wasm) != 1:
+            raise SystemExit(f"expected one {program}-*.wasm in {dist}, found {len(wasm)}")
+        found += problems(program, wasm[0].read_bytes(), listed, sheets)
+    for line in found:
+        print(f"ERROR: {line}", file=sys.stderr)
+    if not found:
+        print("every program has the style sheets it needs")
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
