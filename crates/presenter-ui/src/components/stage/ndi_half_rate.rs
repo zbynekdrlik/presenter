@@ -23,7 +23,7 @@ use wasm_bindgen_futures::{spawn_local, JsFuture};
 
 use super::ndi_beacon::{extract_inbound_video, post_reconnect_report};
 use super::ndi_frame_stats::FrameStats;
-use super::ndi_watchdog::now_ms;
+use crate::utils::window::now_ms;
 
 /// Cumulative inbound-rtp video counters from ONE `getStats()` sample.
 #[derive(Debug, Clone, Copy, PartialEq)]

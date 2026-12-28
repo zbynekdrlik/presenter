@@ -32,6 +32,7 @@ use presenter_core::{BiblePresentationId, BibleSlideId, BibleSlideOutput};
 
 use crate::api::call::call;
 use crate::api::ApiError;
+use crate::state::app_context::AppContext;
 use crate::state::bible::BibleState;
 use crate::state::bible_console::{
     console_view, preview_key, resolve_request, trigger_request, versification, ConsoleView,
@@ -39,7 +40,6 @@ use crate::state::bible_console::{
 };
 use crate::state::bible_console_prepared::{PreparedPick, PreparedSermon};
 use crate::state::bible_console_step::rebase;
-use crate::state::AppContext;
 
 use actions::ConsoleActions;
 use field::ConsoleField;

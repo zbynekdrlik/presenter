@@ -16,8 +16,8 @@ use wasm_bindgen::JsCast;
 use crate::components::ai_status::AiStatusChip;
 use crate::components::resolume_status::{HostLink, ResolumeStatusChips};
 use crate::components::surface_nav::SurfaceNav;
+use crate::state::app_context::AppContext;
 use crate::state::view_nav::{set_view, VIEWS};
-use crate::state::AppContext;
 use crate::utils::dom_attr::bool_attr;
 
 /// Sections with their own button in the header row.

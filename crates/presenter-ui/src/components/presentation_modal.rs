@@ -8,9 +8,10 @@ use wasm_bindgen::JsCast;
 
 use super::modal::{confirm, submit, Dialog};
 use crate::api::call::{call, upload};
+use crate::state::app_context::AppContext;
 use crate::state::catalog::Catalog;
 use crate::state::operator::OperatorState;
-use crate::state::{song_load, AppContext};
+use crate::state::song_load;
 use crate::utils::song_parser;
 
 /// What the dialog of a new song shows.

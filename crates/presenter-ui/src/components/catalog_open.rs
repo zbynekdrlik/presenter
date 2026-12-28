@@ -5,8 +5,8 @@ use leptos::prelude::*;
 use presenter_core::{LibraryId, PlaylistId};
 
 use super::phone_column::show_songs;
+use crate::state::app_context::AppContext;
 use crate::state::catalog::Opened;
-use crate::state::AppContext;
 
 /// A library was tapped: its songs are listed, on a phone brought to the top.
 pub fn open_library(ctx: AppContext, id: LibraryId) {

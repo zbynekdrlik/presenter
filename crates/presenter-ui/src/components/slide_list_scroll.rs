@@ -8,7 +8,7 @@ use leptos::prelude::*;
 use presenter_core::{PresentationId, SlideId};
 use wasm_bindgen::JsCast;
 
-use crate::state::AppContext;
+use crate::state::app_context::AppContext;
 
 /// Columns of a `.operator__slides` grid when its layout cannot be read (the
 /// CSS default). The next-row anchor for an active slide at DOM index N is the

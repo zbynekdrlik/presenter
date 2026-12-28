@@ -15,12 +15,12 @@ use presenter_core::bible::sermon::translation_short_code;
 use presenter_core::BiblePreferencesDraft;
 
 use crate::api::call::call;
+use crate::state::app_context::AppContext;
 use crate::state::bible::BibleState;
 use crate::state::bible_translations::{
     console_chip_cap, offered_as_main, translation_groups, translation_name, TranslationGroup,
     TranslationRow as Row,
 };
-use crate::state::AppContext;
 
 /// One save on its way at a time; the newest change waits for it.
 #[derive(Default)]

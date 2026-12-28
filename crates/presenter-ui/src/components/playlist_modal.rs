@@ -7,8 +7,8 @@ use presenter_core::PlaylistId;
 use super::catalog_open::open_playlist;
 use super::modal::{confirm, is_beside, submit, ticked, Dialog};
 use crate::api::call::call;
+use crate::state::app_context::AppContext;
 use crate::state::operator::OperatorState;
-use crate::state::AppContext;
 
 /// The dialog with all playlists, and the one that makes or changes a playlist.
 #[component]

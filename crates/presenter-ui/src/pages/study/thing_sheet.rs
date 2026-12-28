@@ -16,10 +16,10 @@ use super::place_texts::slovak_texts;
 use super::sheet::Sheet;
 use super::sheet_left::{self, open_verse};
 use super::sheet_story::{follow, stored_line, Ask, Held};
+use super::subject::Subject;
 use super::verses_by_book::{books_view, reader_translation, Opened};
 use super::{place_sheet, study_error, Study};
 use crate::api::call::call;
-use crate::api::study::Subject;
 use crate::state::study::StudySheet;
 use crate::state::study_people::TableId;
 

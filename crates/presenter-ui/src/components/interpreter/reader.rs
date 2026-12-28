@@ -116,9 +116,12 @@ impl ReaderView {
         self.loaded_for.set(key.clone());
         self.chapter.set(Chapter::Loading);
         leptos::task::spawn_local(async move {
-            let answer =
-                api::study::load_chapter(&reading.translation, &reading.book_code, reading.chapter)
-                    .await;
+            let answer = api::chapter::load_chapter(
+                &reading.translation,
+                &reading.book_code,
+                reading.chapter,
+            )
+            .await;
             if self.pending.try_get_value().as_deref() != Some(key.as_str()) {
                 return;
             }

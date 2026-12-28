@@ -1,7 +1,7 @@
 use crate::api::call::call;
+use crate::state::app_context::AppContext;
 use crate::state::catalog::songs_in;
 use crate::state::operator::OperatorState;
-use crate::state::AppContext;
 use leptos::prelude::*;
 use presenter_api::library::playlists::Entry;
 use presenter_api::library::slides::{OrderSlides, SlideOrder};
@@ -231,7 +231,7 @@ fn stage_monitor_helpers(helpers: &js_sys::Object, ctx: &AppContext) {
     let reset = move || -> JsValue {
         let (connected, issues) = counted();
         baseline.set(Some((connected, issues)));
-        crate::state::save_baseline_to_storage(connected, issues);
+        crate::state::app_context::save_baseline_to_storage(connected, issues);
         JsValue::TRUE
     };
     let reset: Box<dyn Fn() -> JsValue> = Box::new(reset);

@@ -18,12 +18,12 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
 
 use crate::components::translation_list::TranslationList;
+use crate::state::app_context::AppContext;
 use crate::state::bible::BibleState;
 use crate::state::bible_translations::{
     console_chip_cap, offered_as_main, popover_place, row_chips, translation_groups,
     translation_name, PopoverPlace, TranslationRow as Row,
 };
-use crate::state::AppContext;
 
 #[component]
 pub(super) fn TranslationBar() -> impl IntoView {

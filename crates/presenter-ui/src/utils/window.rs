@@ -24,6 +24,15 @@ pub fn focus_is_free() -> bool {
         .is_none_or(|el| el.tag_name() == "BODY")
 }
 
+/// Monotonic now in milliseconds: `performance.now()`, with a `Date.now()`
+/// fallback when the Performance API is unavailable.
+pub fn now_ms() -> f64 {
+    web_sys::window()
+        .and_then(|w| w.performance())
+        .map(|p| p.now())
+        .unwrap_or_else(js_sys::Date::now)
+}
+
 /// Say `value` under a global name: the page tells about itself to who looks
 /// from outside, the browser tests above all.
 pub fn set_global(name: &str, value: &str) {

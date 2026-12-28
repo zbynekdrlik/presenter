@@ -9,10 +9,11 @@ use super::modal::{ask_for_name, Dialog};
 use super::presentation_list_drag::{
     drag_ended, drag_entry, drag_song, render_list_spacer, DropOn, Target,
 };
+use crate::state::app_context::AppContext;
 use crate::state::catalog::{Listed, Opened};
 use crate::state::operator::OperatorState;
 use crate::state::playlist_edit::{remove, rename_separator};
-use crate::state::{song_load, AppContext};
+use crate::state::song_load;
 
 /// The songs of the open library, or the entries of the open playlist.
 #[component]

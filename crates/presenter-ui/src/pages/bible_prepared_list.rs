@@ -20,9 +20,9 @@ use crate::api::call::call;
 use crate::components::nameplates::order::{
     drop_marker, drop_slot, reorder_one_step, reorder_to_slot,
 };
+use crate::state::app_context::AppContext;
 use crate::state::bible::{BibleState, PresentationDrag};
 use crate::state::sermon_list::sermon_badge;
-use crate::state::AppContext;
 
 /// `MouseEvent.button` of the primary button (left mouse, a finger, a pen).
 const PRIMARY_BUTTON: i16 = 0;

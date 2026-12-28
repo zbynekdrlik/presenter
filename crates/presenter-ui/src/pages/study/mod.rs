@@ -54,6 +54,7 @@ mod sheet;
 mod sheet_left;
 mod sheet_story;
 mod strongs_view;
+mod subject;
 mod swipe;
 mod talk_summary;
 mod thing_sheet;
@@ -75,7 +76,7 @@ use presenter_core::bible::resolver::Versification;
 use presenter_core::{BiblePassage, BiblePresentationId, BibleTranslation};
 
 use crate::api::call::call;
-use crate::api::study::{load_chapter, ChapterCache};
+use crate::api::chapter::load_chapter;
 use crate::state::bible_console::versification;
 use crate::state::saves::Saves;
 use crate::state::sermon_edit::TextChange;
@@ -86,6 +87,7 @@ use crate::state::study::{
     StudyView, TextSize, KEY_ACTIVE_SERMON, KEY_FAVOURITES, KEY_HISTORY, KEY_TEXT_SIZE, START_BOOK,
     START_CHAPTER,
 };
+use crate::state::study_chapters::ChapterCache;
 use crate::state::study_history::StudyHistory;
 use crate::state::study_word::KEY_NUMBERS;
 

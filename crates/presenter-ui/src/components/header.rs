@@ -8,10 +8,10 @@ use crate::components::more_sheet::open_more_sheet;
 use crate::components::stage_layout_select::StageLayoutSelect;
 use crate::components::stage_preview::{desktop_place, PreviewPlace, StagePreview};
 use crate::components::stage_text_mode_picker::StageTextModePicker;
+use crate::state::app_context::AppContext;
 use crate::state::operator::OperatorState;
 use crate::state::slide_fields::save_what_is_typed;
 use crate::state::view_nav::{set_view, VIEWS};
-use crate::state::AppContext;
 
 /// #640: what a `/healthz` version-poll observation should do to this tab's
 /// captured baseline. Pure decision logic (no I/O — no `web_sys`/fetch), so

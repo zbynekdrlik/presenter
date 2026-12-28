@@ -1,7 +1,7 @@
 //! Uploaded-web-font wiring for the stream OUTPUT and EDITOR pages (#778).
 //!
 //! - [`refresh_font_css`] reads the generated `/stream/fonts.css` into one
-//!   `<style>` in `<head>` at runtime (not in `index.html`, so operator/stage
+//!   `<style>` in `<head>` at runtime (not in `page.html`, so operator/stage
 //!   pages never pay for it). The rules alone load nothing. The text is
 //!   replaced only when it changed: new rules drop every face already loaded.
 //! - [`OutputFonts`] loads the faces an output's definition uses (#1112), never

@@ -11,13 +11,13 @@ use web_sys::AbortController;
 
 use crate::api::call::{call_within, outgoing};
 use crate::api::limited::send_limited;
-use crate::components::stage::ndi_watchdog::now_ms;
 use crate::state::server_clock::PageTime;
 use crate::state::tablet::TabletContext;
 use crate::state::wall_tap::{
     Attempt, AttemptEnd, Confirms, Step, TapAction, TapFailure, WallNews, WallTaps,
     ATTEMPT_PATIENCE_MS,
 };
+use crate::utils::window::now_ms;
 
 fn page_time() -> PageTime {
     PageTime {

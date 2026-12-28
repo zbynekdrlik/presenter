@@ -27,11 +27,12 @@ use presenter_core::{
     AbleSetStatusSnapshot, LibraryId, PresentationId, SlideId, StageDisplaySnapshot,
 };
 
+use crate::state::app_context::{is_still_selected, AppContext, FollowPending};
 use crate::state::catalog::Opened;
 use crate::state::operator::OperatorState;
 use crate::state::slide_fields::show_song;
 use crate::state::slide_saves::SlideSaves;
-use crate::state::{is_still_selected, song_load, AppContext, FollowPending};
+use crate::state::song_load;
 
 static NEXT_OPEN_TOKEN: AtomicU64 = AtomicU64::new(1);
 

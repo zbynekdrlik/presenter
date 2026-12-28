@@ -17,8 +17,8 @@ use crate::components::stage_layout_select::StageLayoutSelect;
 use crate::components::stage_text_mode_picker::StageTextModePicker;
 use crate::components::surface_nav::SurfaceNav;
 use crate::components::version_label::VersionLabel;
+use crate::state::app_context::AppContext;
 use crate::state::operator::OperatorState;
-use crate::state::AppContext;
 
 /// Open the sheet with its own history entry (Back closes it).
 pub fn open_more_sheet(op: &OperatorState) {
