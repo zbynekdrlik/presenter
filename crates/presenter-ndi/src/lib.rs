@@ -1,9 +1,9 @@
 #![allow(non_camel_case_types)]
 
 pub mod clock;
-pub mod connect_route;
 pub mod discovery;
 pub mod gpu;
+mod link;
 pub mod manager;
 pub mod ndi_sdk;
 pub mod pipeline;

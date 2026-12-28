@@ -20,8 +20,7 @@ required-features = ["test-helpers"]
 anyhow.workspace = true
 presenter-kit = { path = "../presenter-kit" }
 thiserror.workspace = true
-# `net`: the #925 sender lookup (`lookup_host`) and TCP connect probe.
-tokio = { workspace = true, features = ["net"] }
+tokio.workspace = true
 tracing.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -34,8 +33,6 @@ gstreamer-utils.workspace = true
 gstreamer-webrtc.workspace = true
 gst-plugin-ndi.workspace = true
 uuid.workspace = true
-# getifaddrs for the #925 side-network check (this host's interface subnets).
-nix = { version = "0.29", default-features = false, features = ["net"] }
 
 [dev-dependencies]
 # Paused-clock tests for the bounded `active` lock waits (no real-time sleeps).

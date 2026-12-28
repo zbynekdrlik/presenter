@@ -6,7 +6,7 @@
 //! never a fault: between events the sender is off and no TV is on.
 
 use presenter_api::devices::cameras::VideoSourceState;
-use presenter_cameras::{unreachable_address, SourceNow};
+use presenter_cameras::SourceNow;
 use presenter_core::ndi_name_parts;
 use serde::Serialize;
 
@@ -79,10 +79,10 @@ fn fault(source: &SourceNow) -> Option<(&'static str, String)> {
         VideoSourceState::Connecting
         | VideoSourceState::NotBroadcasting
         | VideoSourceState::Unreachable => {
-            match (&source.camera.detail, unreachable_address(&source.streak)) {
+            match (&source.camera.detail, &source.streak.unreached_address) {
                 (Some(error), _) => format!("obraz nejde: {error}"),
                 (None, Some(address)) => {
-                    format!("zdroj je v sieti, ale na adrese {address} neodpovedá")
+                    format!("zdroj je v sieti ({address}), ale presenter sa k nemu nepripojí")
                 }
                 (None, None) => "zdroj je v sieti, ale obraz z neho nejde".to_string(),
             }
@@ -215,7 +215,7 @@ mod tests {
             (
                 VideoSourceState::Unreachable,
                 Some("192.0.2.7:5961"),
-                "zdroj je v sieti, ale na adrese 192.0.2.7:5961 neodpovedá",
+                "zdroj je v sieti (192.0.2.7:5961), ale presenter sa k nemu nepripojí",
             ),
         ] {
             for state in [between, VideoSourceState::Connecting] {

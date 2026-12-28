@@ -58,6 +58,8 @@ getrandom = "0.2"
 # default `std` feature enables `NameString`'s Display-based decoding.
 read-fonts = "0.44"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+# getifaddrs: the addresses of this PC for `/api/status` (#1159).
+nix = { version = "0.29", default-features = false, features = ["net"] }
 # #1011: local HTTPS. The listener is axum-server's rustls acceptor (0.9: it
 # reports failed TLS handshakes); rustls on ring, TLS 1.2 + 1.3 (both already
 # in the lock through reqwest / tungstenite, never a second crypto library).

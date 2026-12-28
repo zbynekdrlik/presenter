@@ -339,8 +339,7 @@ override, daily meter or the operators' AI-tips switches (#1043).
 
 | Variable       | Default | Purpose |
 | -------------- | ------- | ------- |
-| `DANTE_SUBNET` | unset   | The site's Dante VLAN subnet as CIDR (dstack `docs/two-networks.md` §4, the same name in every project). An NDI sender address inside it is never dialled; presenter looks up the sender's LAN address instead. SNV, PP and dev `10.77.7.0/24` (deploy-site drop-in `dante-subnet.conf`, dev unit). A malformed value is logged as a WARN and ignored. |
-| `NSTACK_KEEP_OFF` | unset | Read by our NDI library, nstack: it leaves every interface with an address in these networks alone (several with commas). The same value as `DANTE_SUBNET`, set in the same places. |
+| `NSTACK_KEEP_OFF` | unset | Read by our NDI library, nstack: it leaves every interface with an address in these networks alone (CIDR, several with commas). The Dante VLAN of the site (dstack `docs/two-networks.md` §4): SNV, PP and dev `10.77.7.0/24` (deploy-site drop-in `dante-subnet.conf`, dev unit). |
 | `NDI_RUNTIME_DIR_V6` | unset | The folder of the NDI library, and the only place it is looked for; unset, the system's library path. The unit files name `/usr/lib/nstack`, where the deploy puts the version of `scripts/deploy/nstack_pin.json`. |
 
 ### NDI video away from the church (#502)

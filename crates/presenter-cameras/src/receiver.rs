@@ -55,8 +55,8 @@ impl Receiver {
             test => test.has_encoder())
     }
 
-    /// Ends when the picture comes, or when it is clear that it does not; at most
-    /// about 8 s.
+    /// Ends when the picture comes, or when it is clear that it does not: after
+    /// 8 s, and 5 s more for a source that is on the network and does not answer.
     pub(crate) async fn start(&self, id: &str, ndi_name: &str) -> Result<(), PipelineStartError> {
         ask!(self,
             real => real.start_pipeline(id, ndi_name).await,

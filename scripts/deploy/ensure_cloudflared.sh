@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # Make a host's Cloudflare tunnel run with the configured token (#1009).
-#   * A running tunnel whose token did not change is LEFT ALONE. Every deploy used to
+#   * A running tunnel whose token is right and in its place is LEFT ALONE. Every deploy used to
 #     reinstall it; on 2026-11-29 the stop hung for 90 s and cut the public hostname.
+#   * The shared tunnel's token is in ONE place, cloudflared's own file ($TOKEN_FILE, root,
+#     0600), and cloudflared reads it there (--token-file, since 2025.4.0). Every user of the
+#     host can read a unit, a drop-in and a command line, so one found there is moved.
 #   * A change that fails for any reason is UNDONE: the files go back, the tunnel is left
 #     as it was (running, or being restarted by systemd, is started again), and the deploy
 #     still fails.
 #   * A tunnel systemd is restarting (`activating`, after a lost connection) with the
-#     configured token is never reinstalled: the script waits for it, or starts it, and
-#     leaves it retrying.
+#     configured token in its place is not changed: the script waits for it, or starts it, and leaves
+#     it retrying.
 #   * One run at a time: a root-only lock, taken before any state is read and held until
 #     the end, the way back included.
 #
@@ -23,25 +26,26 @@ set -euo pipefail
 # TUNNEL_TOKEN, beats the token file, by argument or TUNNEL_TOKEN_FILE):
 #   * in use now     = the RUNNING process's arguments and environment;
 #   * the next start = systemd's merged ExecStart and Environment. Both come after the
-#     drop-ins: SNV has one that replaces ExecStart to add `--protocol http2`, with the
-#     token on that line, so the unit file alone says nothing.
-# Since 2026.7.2 `cloudflared service install` writes the token to a file and starts the
-# service with --token-file (before that: --token). A file with the right token does not
-# prove that the process read it: the file must not have changed since the process started
-# (`read_by_the_process`). The tunnel is left alone only when it is active and both use
-# the configured token.
+#     drop-ins: SNV has one that replaces ExecStart to add `--protocol http2`, so the unit
+#     file alone says nothing.
+# A file with the right token does not prove that the process read it: the file must not
+# have changed since the process started (`read_by_the_process`). The tunnel is left alone
+# only when it is active and both use the configured token.
 #
-# Drop-ins (service mode) are never deleted. On a token change, one that repeats the
-# INSTALLED token gets the new one in place and keeps everything else. One with any other
-# token was set by hand, and nobody here knows which of the two is right: the script stops
-# BEFORE it changes anything and names the file.
+# The unit is this script's own (`service_unit`). `cloudflared service install` is not used:
+# it needs the token as an argument, and before 2026.7.2 it writes it into the unit.
+#
+# Drop-ins (service mode) are never deleted. In one that repeats the installed or the
+# configured token, the token is replaced by its file and everything else is kept. One with
+# any other token was set by hand, and nobody here knows which of the two is right: the
+# script stops BEFORE it changes anything and names the file. The same for a token in a form
+# it cannot replace, and for an EnvironmentFile, whose token only the running process shows.
 #
 # The units are `Type=notify`, and cloudflared reports "ready" only once it is connected. So a
 # well-formed but revoked token makes the start fail, and the change is undone.
 #
-# A token is never printed, and only `cloudflared service install` gets it as an argument
-# (the only way to install). Everything else is done by bash builtins. The copies for the
-# way back are root-only in /run (memory) and are always removed.
+# A token is never printed and is no command's argument: what touches it are bash builtins.
+# The copies for the way back are root-only in /run (memory) and are always removed.
 #
 # The commands' own output goes to a root-only log on the host ($LOG_FILE), never to the
 # deploy's connection: when that is lost, a command writing to it would die of SIGPIPE
@@ -92,7 +96,6 @@ complain() {
 # the deploy's output nor the lock: a process that outlived the run would hold them. They
 # run only after main() has taken the lock.
 systemctl() { command systemctl "$@" 3>&- 4>&- {LOCK_FD}>&-; }
-cloudflared() { command cloudflared "$@" 3>&- 4>&- {LOCK_FD}>&-; }
 dpkg() { command dpkg "$@" 3>&- 4>&- {LOCK_FD}>&-; }
 wget() { command wget "$@" 3>&- 4>&- {LOCK_FD}>&-; }
 
@@ -134,7 +137,7 @@ first_match() {
 token_source() {
   local quote="[\"']?" found
   for found in \
-    "$(first_match "$1" "--token[=[:space:]]+$quote([A-Za-z0-9+/_-]+=*)")" \
+    "$(first_match "$1" "-token[=[:space:]]+$quote([A-Za-z0-9+/_-]+=*)")" \
     "$(first_match "$2" "TUNNEL_TOKEN=$quote([A-Za-z0-9+/_-]+=*)")"; do
     if [ -n "$found" ]; then
       printf 'token:%s' "$found"
@@ -246,7 +249,7 @@ state_of() {
 }
 
 # Unit $1 will start with the configured token, and systemd is restarting it (it lost its
-# connection): it is never reinstalled. Wait for it, or start it, and leave it retrying.
+# connection): it is not changed. Wait for it, or start it, and leave it retrying.
 # $2 is the check that it runs as it should (the same as before the wait). Returns 1 when it
 # is not restarting, or runs otherwise after all.
 wait_for_the_restart() {
@@ -294,8 +297,7 @@ write_file() {
 # change <unit> <function> <file>...: run the function; if it fails, put every file back
 # (removing the ones that were not there) and start the old tunnel again.
 change() {
-  local unit="$1" apply="$2" files state wanted="" enabled="" timer_enabled="" timer="" n
-  local status=0 back=0 timer_unit=cloudflared-update.timer
+  local unit="$1" apply="$2" files state wanted="" enabled="" n status=0 back=0
   shift 2
   files=("$@")
 
@@ -315,8 +317,6 @@ change() {
     active | activating | reloading) wanted=yes ;;
     failed) wanted="$enabled" ;;
   esac
-  systemctl is-enabled --quiet "$timer_unit" && timer_enabled=yes
-  systemctl is-active --quiet "$timer_unit" && timer=yes
 
   # A subshell, and not in a condition: that would switch `set -e` off inside it.
   set +e
@@ -348,16 +348,6 @@ change() {
   else
     systemctl disable "$unit" 2>/dev/null || true
   fi
-  if [ -n "$timer_enabled" ]; then
-    systemctl enable "$timer_unit" || say "$timer_unit was not enabled again"
-  else
-    systemctl disable "$timer_unit" 2>/dev/null || true
-  fi
-  if [ -n "$timer" ]; then
-    systemctl start "$timer_unit" || say "$timer_unit was not started again"
-  else
-    systemctl stop "$timer_unit" 2>/dev/null || true
-  fi
   [ "$back" -eq 0 ] || complain "$unit: not every file could be put back: ${files[*]}"
   if [ -z "$wanted" ]; then
     fail "$unit could not be started with the configured token. The change was undone; the tunnel was not running before either."
@@ -371,10 +361,11 @@ change() {
   fail "$unit could not be started with the configured token. The change was undone, but the old tunnel is NOT running: the public hostname is down. Check the host's connection, then 'systemctl status $unit' on it."
 }
 
-# The end of every change. `systemctl` waited until the tunnel was connected.
+# The end of every change: does it run as $2 wants, which is what the next deploy will ask?
+# `systemctl` waited until the tunnel was connected.
 check_the_change() {
   sleep "$SETTLE_SECONDS"
-  uses_the_token "$1" || {
+  "$2" "$1" || {
     complain "$1 does not run with the configured token after the change: check its drop-ins on the host ('systemctl cat' shows the token)"
     return 1
   }
@@ -382,8 +373,11 @@ check_the_change() {
 
 # ── The shared cloudflared.service ───────────────────────────────────────────
 
-INSTALLED_TOKEN=""
-STALE_DROP_INS=()
+SERVICE_UNIT_FILE=""
+SERVICE_UNIT=""
+# The drop-ins that hold the token, and their text without it.
+DROP_INS=()
+DROP_IN_TEXTS=()
 
 install_cloudflared() {
   local deb
@@ -393,64 +387,115 @@ install_cloudflared() {
   dpkg -i "$deb"
 }
 
+# The unit, with cloudflared at $1: the values of cloudflared's own installer, and a short
+# stop, because the public hostname is down until the new process has started.
+service_unit() {
+  cat <<EOF
+[Unit]
+Description=cloudflared
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+TimeoutStartSec=15
+TimeoutStopSec=10
+Type=notify
+ExecStart=$1 --no-autoupdate tunnel run --token-file $TOKEN_FILE
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+
+# Drop-in text $1 with the token $2 replaced by its file, in the forms cloudflared reads.
+with_the_file() {
+  local text="$1"
+  text=${text//"--token $2"/"--token-file $TOKEN_FILE"}
+  text=${text//"--token=$2"/"--token-file=$TOKEN_FILE"}
+  text=${text//"TUNNEL_TOKEN=$2"/"TUNNEL_TOKEN_FILE=$TOKEN_FILE"}
+  printf '%s' "$text"
+}
+
 apply_service() {
-  local conf text
-  for conf in "${STALE_DROP_INS[@]}"; do
-    text=$(<"$conf")
-    write_file "$conf" "${text//"$INSTALLED_TOKEN"/$CLOUDFLARED_TOKEN}" 600
-    say "$conf: the token was replaced, the rest is unchanged"
+  local n
+  mkdir -p -m 755 -- "$(dirname -- "$TOKEN_FILE")"
+  rm -f -- "$TOKEN_FILE" # a new file is root's and 0600, whatever the old one was
+  write_file "$TOKEN_FILE" "$CLOUDFLARED_TOKEN" 600
+  write_file "$SERVICE_UNIT_FILE" "$SERVICE_UNIT" 644
+  for n in "${!DROP_INS[@]}"; do
+    write_file "${DROP_INS[n]}" "${DROP_IN_TEXTS[n]}" 644
+    say "${DROP_INS[n]}: the token is read from its file now, the rest is unchanged"
   done
-  # Removes the units and the token file. Fails when nothing is installed; a failure that
-  # matters makes the install below fail.
-  cloudflared service uninstall || say "cloudflared: nothing was uninstalled"
-  cloudflared service install "$CLOUDFLARED_TOKEN"
   systemctl daemon-reload
-  systemctl enable --now cloudflared
-  check_the_change cloudflared
+  systemctl enable cloudflared
+  systemctl restart cloudflared
+  check_the_change cloudflared service_runs_as_it_should
+}
+
+# Is the token on disk only in a file of root's?
+files_are_right() {
+  [ ${#DROP_INS[@]} -eq 0 ] && [ -f "$SERVICE_UNIT_FILE" ] &&
+    [ "$(<"$SERVICE_UNIT_FILE")" = "$SERVICE_UNIT" ] &&
+    [ -O "$TOKEN_FILE" ] && [ "$(stat -c %a "$TOKEN_FILE")" = 600 ]
+}
+
+service_runs_as_it_should() {
+  uses_the_token "$1" && [[ "$(running_source "$1")" == file:* ]]
 }
 
 ensure_service() {
-  local unit=cloudflared unit_file conf text source found confs=()
+  local unit=cloudflared conf text moved source token installed="" confs=()
   command -v cloudflared >/dev/null 2>&1 || install_cloudflared
   systemctl daemon-reload # `show` below must read what is on disk; it restarts nothing
 
   # Every drop-in is judged before anything changes.
-  unit_file="$SYSTEMD_DIR/$unit.service"
-  if [ -f "$unit_file" ]; then
-    text=$(<"$unit_file")
-    INSTALLED_TOKEN=$(token_of "$(token_source "$text" "$text")")
+  SERVICE_UNIT_FILE="$SYSTEMD_DIR/$unit.service"
+  SERVICE_UNIT=$(service_unit "$(readlink -f "$(command -v cloudflared)")")
+  if [ -f "$SERVICE_UNIT_FILE" ]; then
+    text=$(<"$SERVICE_UNIT_FILE")
+    installed=$(token_of "$(token_source "$text" "$text")")
   fi
-  for conf in "$SYSTEMD_DIR/$unit.service.d"/*.conf; do
-    [ -e "$conf" ] || continue
-    confs+=("$conf")
+  if [ -n "$(systemctl show -p EnvironmentFiles --value "$unit")" ]; then
+    fail "$unit reads an EnvironmentFile, and this script cannot tell whether a tunnel token is in it. The tunnel was not touched and nothing was changed: take the file out of its drop-in, then run the deploy again."
+  fi
+  read -r -a confs <<<"$(systemctl show -p DropInPaths --value "$unit")"
+  for conf in "${confs[@]}"; do
     text=$(<"$conf")
-    source=$(token_source "$text" "$text")
-    # cloudflared's own token file is written by the install.
-    if [ -z "$source" ] || [ "$source" = "file:$TOKEN_FILE" ]; then
-      continue
-    fi
-    found=$(token_of "$source")
-    [ "$found" = "$CLOUDFLARED_TOKEN" ] && continue
-    if [[ "$source" == file:* ]] || [ -z "$INSTALLED_TOKEN" ] || [ "$found" != "$INSTALLED_TOKEN" ]; then
+    moved=$text
+    for token in "$CLOUDFLARED_TOKEN" $installed; do
+      moved=$(with_the_file "$moved" "$token")
+    done
+    for token in "$CLOUDFLARED_TOKEN" $installed; do
+      if [[ "$moved" == *"$token"* ]]; then
+        fail "$conf holds the tunnel token in a form this script does not know. The tunnel was not touched and nothing was changed: write it there as '--token-file $TOKEN_FILE', then run the deploy again."
+      fi
+    done
+    # What is left is not from here: another token, or a token file of its own.
+    source=$(token_source "$moved" "$moved")
+    if [ -n "$source" ] && [ "$source" != "file:$TOKEN_FILE" ] &&
+      { [[ "$source" == token:* ]] || [ "$(token_of "$source")" != "$CLOUDFLARED_TOKEN" ]; }; then
       fail "$conf sets a tunnel token that is neither the configured one nor the installed one, or its own token file. The tunnel was not touched and nothing was changed: put the right token there or in the repository secret, then run the deploy again."
     fi
-    STALE_DROP_INS+=("$conf")
+    if [ "$moved" != "$text" ]; then
+      DROP_INS+=("$conf")
+      DROP_IN_TEXTS+=("$moved")
+    fi
   done
 
-  if [ ${#STALE_DROP_INS[@]} -eq 0 ]; then
-    if uses_the_token "$unit"; then
+  if files_are_right; then
+    if service_runs_as_it_should "$unit"; then
       leave_alone "$unit"
       return
     fi
-    source=$(next_source "$unit")
-    if [ -n "$source" ] && [ "$(token_of "$source")" = "$CLOUDFLARED_TOKEN" ] &&
-      wait_for_the_restart "$unit" uses_the_token; then
+    if [ "$(token_of "$(next_source "$unit")")" = "$CLOUDFLARED_TOKEN" ] &&
+      wait_for_the_restart "$unit" service_runs_as_it_should; then
       return
     fi
   fi
-  say "$unit: the token changed or the tunnel is missing / not running, installing it"
-  change "$unit" apply_service "$unit_file" "$SYSTEMD_DIR/cloudflared-update.service" \
-    "$SYSTEMD_DIR/cloudflared-update.timer" "$TOKEN_FILE" "${confs[@]}"
+  say "$unit: the token or its place changed, or the tunnel is missing / not running, restarting it"
+  change "$unit" apply_service "$SERVICE_UNIT_FILE" "$TOKEN_FILE" "${confs[@]}"
 }
 
 # ── PRBA (#918): its own unit on a shared host, its token in an EnvironmentFile ──
@@ -466,7 +511,7 @@ apply_prba() {
   systemctl daemon-reload
   systemctl enable cloudflared-prba
   systemctl restart cloudflared-prba
-  check_the_change cloudflared-prba
+  check_the_change cloudflared-prba uses_the_token
 }
 
 # The process must also have started after the unit was written: an earlier change may have

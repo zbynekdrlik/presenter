@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use libloading::{Library, Symbol};
-use std::ffi::{c_char, CStr};
+use std::ffi::{c_char, c_int, c_void, CStr};
 use std::path::PathBuf;
 use tracing::{debug, info};
 
@@ -22,6 +22,15 @@ pub(crate) struct NDIlib_source_t {
     pub p_url_address: *const c_char,
 }
 
+#[repr(C)]
+pub(crate) struct NDIlib_recv_create_v3_t {
+    pub source_to_connect_to: NDIlib_source_t,
+    pub color_format: c_int,
+    pub bandwidth: c_int,
+    pub allow_video_fields: bool,
+    pub p_ndi_recv_name: *const c_char,
+}
+
 // ---------------------------------------------------------------------------
 // Function pointer types
 // ---------------------------------------------------------------------------
@@ -29,14 +38,16 @@ pub(crate) struct NDIlib_source_t {
 type NDIlib_initialize_fn = unsafe extern "C" fn() -> bool;
 type NDIlib_destroy_fn = unsafe extern "C" fn();
 type NDIlib_find_create_v2_fn =
-    unsafe extern "C" fn(p_create_settings: *const NDIlib_find_create_t) -> *mut std::ffi::c_void;
-type NDIlib_find_destroy_fn = unsafe extern "C" fn(p_instance: *mut std::ffi::c_void);
+    unsafe extern "C" fn(p_create_settings: *const NDIlib_find_create_t) -> *mut c_void;
+type NDIlib_find_destroy_fn = unsafe extern "C" fn(p_instance: *mut c_void);
 type NDIlib_find_wait_for_sources_fn =
-    unsafe extern "C" fn(p_instance: *mut std::ffi::c_void, timeout_in_ms: u32) -> bool;
-type NDIlib_find_get_current_sources_fn = unsafe extern "C" fn(
-    p_instance: *mut std::ffi::c_void,
-    p_no_sources: *mut u32,
-) -> *const NDIlib_source_t;
+    unsafe extern "C" fn(p_instance: *mut c_void, timeout_in_ms: u32) -> bool;
+type NDIlib_find_get_current_sources_fn =
+    unsafe extern "C" fn(p_instance: *mut c_void, p_no_sources: *mut u32) -> *const NDIlib_source_t;
+type NDIlib_recv_create_v3_fn =
+    unsafe extern "C" fn(p_create_settings: *const NDIlib_recv_create_v3_t) -> *mut c_void;
+type NDIlib_recv_get_no_connections_fn = unsafe extern "C" fn(p_instance: *mut c_void) -> c_int;
+type NDIlib_recv_destroy_fn = unsafe extern "C" fn(p_instance: *mut c_void);
 // ---------------------------------------------------------------------------
 // NdiLib — loaded NDI runtime
 // ---------------------------------------------------------------------------
@@ -49,6 +60,9 @@ pub struct NdiLib {
     pub(crate) find_destroy: NDIlib_find_destroy_fn,
     pub(crate) find_wait_for_sources: NDIlib_find_wait_for_sources_fn,
     pub(crate) find_get_current_sources: NDIlib_find_get_current_sources_fn,
+    pub(crate) recv_create_v3: NDIlib_recv_create_v3_fn,
+    pub(crate) recv_get_no_connections: NDIlib_recv_get_no_connections_fn,
+    pub(crate) recv_destroy: NDIlib_recv_destroy_fn,
 }
 
 // NDI library handle is thread-safe — the SDK itself is designed for
@@ -86,6 +100,41 @@ impl NdiLib {
         anyhow::bail!("{}", why.join("; "))
     }
 
+    /// A library whose receivers a test plays, and which finds nothing.
+    #[cfg(test)]
+    pub(crate) fn for_test(
+        recv_create_v3: NDIlib_recv_create_v3_fn,
+        recv_get_no_connections: NDIlib_recv_get_no_connections_fn,
+        recv_destroy: NDIlib_recv_destroy_fn,
+    ) -> Self {
+        unsafe extern "C" fn yes() -> bool {
+            true
+        }
+        unsafe extern "C" fn nothing() {}
+        unsafe extern "C" fn no_finder(_: *const NDIlib_find_create_t) -> *mut c_void {
+            std::ptr::null_mut()
+        }
+        unsafe extern "C" fn end(_: *mut c_void) {}
+        unsafe extern "C" fn no_news(_: *mut c_void, _: u32) -> bool {
+            false
+        }
+        unsafe extern "C" fn no_sources(_: *mut c_void, _: *mut u32) -> *const NDIlib_source_t {
+            std::ptr::null()
+        }
+        Self {
+            _library: libloading::os::unix::Library::this().into(),
+            initialize: yes,
+            destroy: nothing,
+            find_create_v2: no_finder,
+            find_destroy: end,
+            find_wait_for_sources: no_news,
+            find_get_current_sources: no_sources,
+            recv_create_v3,
+            recv_get_no_connections,
+            recv_destroy,
+        }
+    }
+
     // ------------------------------------------------------------------
     // Symbol resolution + initialisation
     // ------------------------------------------------------------------
@@ -110,6 +159,15 @@ impl NdiLib {
             let find_get_current_sources: Symbol<NDIlib_find_get_current_sources_fn> = lib
                 .get(b"NDIlib_find_get_current_sources\0")
                 .context("symbol NDIlib_find_get_current_sources")?;
+            let recv_create_v3: Symbol<NDIlib_recv_create_v3_fn> = lib
+                .get(b"NDIlib_recv_create_v3\0")
+                .context("symbol NDIlib_recv_create_v3")?;
+            let recv_get_no_connections: Symbol<NDIlib_recv_get_no_connections_fn> = lib
+                .get(b"NDIlib_recv_get_no_connections\0")
+                .context("symbol NDIlib_recv_get_no_connections")?;
+            let recv_destroy: Symbol<NDIlib_recv_destroy_fn> = lib
+                .get(b"NDIlib_recv_destroy\0")
+                .context("symbol NDIlib_recv_destroy")?;
 
             let ndi = Self {
                 initialize: *initialize,
@@ -118,6 +176,9 @@ impl NdiLib {
                 find_destroy: *find_destroy,
                 find_wait_for_sources: *find_wait_for_sources,
                 find_get_current_sources: *find_get_current_sources,
+                recv_create_v3: *recv_create_v3,
+                recv_get_no_connections: *recv_get_no_connections,
+                recv_destroy: *recv_destroy,
                 _library: lib,
             };
 

@@ -79,7 +79,7 @@ bash scripts/deploy/nstack.sh install newlevel@<host>
 ssh newlevel@<host> sudo systemctl restart presenter
 ```
 
-A version that makes trouble in a hall: put the previous `version` and `sha256` back into the pin (`git log -p scripts/deploy/nstack_pin.json`), run the same two commands, and commit the pin, or the next deploy brings the bad one again.
+A version that makes trouble in a hall: put the previous `version` and `sha256` back into the pin (`git log -p scripts/deploy/nstack_pin.json`), run the same two commands, and commit the pin, or the next deploy brings the bad one again. Not below 0.7.1: an older one stays with another source that took the port of a dead one, and presenter has no check of its own for that since 1.7.5.
 
 Source discovery uses mDNS, so `avahi-daemon` must be running on the host (`systemctl is-active avahi-daemon`). An empty list with `available:true` means the library is loaded but no NDI senders are reachable on the target's LAN — verify Resolume / cameras are powered on and not isolated by VLAN/Tailscale.
 

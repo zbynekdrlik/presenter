@@ -36,20 +36,7 @@ impl NdiPipeline {
     /// `whep_url` is the axum route path (e.g. `/ndi/whep/<source_id>`) used
     /// as a logical key; the element does NOT bind its own HTTP port.
     ///
-    /// Connects by NAME only (today's path); the manager uses
-    /// [`Self::build_routed`] with the route `connect_route::resolve` chose.
     pub fn build(ndi_name: &str, whep_url: String) -> Result<Self> {
-        Self::build_routed(
-            crate::connect_route::NdiRoute::name_only(ndi_name),
-            whep_url,
-        )
-    }
-
-    /// Build with an explicit [`NdiRoute`](crate::connect_route::NdiRoute): a
-    /// route with a `connect_address` makes `ndisrc` connect to that address
-    /// instead of resolving the name (#925).
-    pub fn build_routed(route: crate::connect_route::NdiRoute, whep_url: String) -> Result<Self> {
-        let ndi_name = route.ndi_name.as_str();
         crate::init().context("gstreamer init failed")?;
         let encoder_name = crate::hw_h264_encoder().ok_or_else(|| {
             anyhow!(
@@ -78,7 +65,7 @@ impl NdiPipeline {
         // Streaming (`NDI pipeline streaming`).
         tracing::debug!("encoder pipeline pinned to system monotonic clock (no NDI clock slaving)");
 
-        let (ndisrc, ndisrcdemux) = build_ndi_source(&route)?;
+        let (ndisrc, ndisrcdemux) = build_ndi_source(ndi_name)?;
         let (videoconvert, videoscale, scale_caps) = build_video_chain()?;
         let (raw_tee, q_default) = build_raw_tee_and_queues()?;
         let encoder = build_encoder(encoder_name)?;
@@ -135,7 +122,6 @@ impl NdiPipeline {
         tracing::debug!(
             encoder = encoder_name,
             %ndi_name,
-            connect_address = route.connect_address.as_deref().unwrap_or("-"),
             "pipeline built (720p H264 shared encoder, per-consumer-pipeline fanout)"
         );
 
@@ -152,7 +138,6 @@ impl NdiPipeline {
             producer,
             keyframe_throttle: super::keyframe_throttle::KeyframeThrottle::new(),
             encoder_timing,
-            route,
         })
     }
 }
@@ -255,20 +240,14 @@ fn start_and_link_audio_sink(sink: &gst::Element, pad: &gst::Pad) -> Result<()> 
 /// by the browser's jitter buffer — when the encoder keeps the input PTS
 /// (vah264enc 1.24 replaces it with a frame counter, see `encoder_timing`).
 ///
-/// #925: the route decides how ndisrc finds the sender — `ndi-name` (the SDK
-/// resolves it, today's path) or, when the advertised address is on a side
-/// network of this host, `url-address` ALONE: the SDK uses the url when the
-/// name is unset (`Processing.NDI.structs.h`), so the name must not be set too.
-pub(super) fn build_ndi_source(
-    route: &crate::connect_route::NdiRoute,
-) -> Result<(gst::Element, gst::Element)> {
-    use crate::connect_route::NdisrcTarget;
-    let builder = gst::ElementFactory::make("ndisrc").name("ndisrc");
-    let builder = match route.ndisrc_target() {
-        NdisrcTarget::Name(name) => builder.property("ndi-name", name),
-        NdisrcTarget::UrlAddress(url) => builder.property("url-address", url),
-    };
-    let ndisrc = builder
+/// It gets the NAME and never an address (#1142): where the source stands is
+/// the business of our library, which looks it up again for every connection and
+/// stays off the Dante network (`NSTACK_KEEP_OFF`). An address given to it is
+/// whoever stands there, also another source that took the port (#1126).
+pub(super) fn build_ndi_source(ndi_name: &str) -> Result<(gst::Element, gst::Element)> {
+    let ndisrc = gst::ElementFactory::make("ndisrc")
+        .name("ndisrc")
+        .property("ndi-name", ndi_name)
         .property_from_str("timestamp-mode", "receive-time")
         .build()
         .context("build ndisrc")?;

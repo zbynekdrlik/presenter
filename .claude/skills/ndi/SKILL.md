@@ -25,8 +25,7 @@ triggers:
   everybody (nstack#31).
 - **Way back:** the previous pin and `nstack.sh install <host>`, `docs/ops/runbook.md` "NDI Runtime". A rollback of
   presenter's binary leaves the library as it is.
-- **It never uses the Dante network:** `NSTACK_KEEP_OFF=10.77.7.0/24`, beside `DANTE_SUBNET` in the drop-in
-  `dante-subnet.conf` (dev: in the unit). Presenter runs in `dleg.slice`, so the Dante filter of the PC would let NDI
+- **It never uses the Dante network:** `NSTACK_KEEP_OFF=10.77.7.0/24` in the drop-in `dante-subnet.conf` (dev: in the unit). Presenter runs in `dleg.slice`, so the Dante filter of the PC would let NDI
   through. No `ndi-config.v1.json`: an address in its `adapters.allowed` closes NDI when the router gives another one.
 - Proof in the journal after a start: `loaded NDI library from /usr/lib/nstack/libndi.so.6`, `nstack <version>` and
   `NSTACK_KEEP_OFF: nothing goes over …`.

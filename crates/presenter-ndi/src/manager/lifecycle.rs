@@ -8,12 +8,15 @@ use std::sync::Arc;
 use anyhow::anyhow;
 use tokio::sync::Mutex;
 
-use crate::discovery;
+use crate::discovery::{self, FinderShutdown, SourceList};
+use crate::link;
 use crate::ndi_sdk::NdiLib;
 use crate::pipeline::NdiPipeline;
 
 use super::activation::{finalize_reservation, wait_for_streaming, Finalize, WaitOutcome};
-use super::silent_streak::{log_pipeline_streaming, silent_error, SilentStreaks};
+use super::silent_streak::{
+    log_pipeline_streaming, SilentStreaks, SILENT_BUT_ADVERTISED_WARN_ATTEMPT,
+};
 use super::{check_active_entry, ActiveSource, NdiManager, StateCheckOutcome};
 
 /// Outcome classification for [`NdiManager::start_pipeline`] failures.
@@ -34,17 +37,13 @@ pub enum PipelineStartError {
     /// `manager/silent_streak.rs`): it restarts at 1 after the source streams or
     /// is stopped, and the caller gates its log line on it (INFO on 1,2,4,8,...).
     ///
-    /// `advertised_address` (#925) is the address the finder reported for the
-    /// source when the attempt ended: `Some` means the sender IS on the network
-    /// and still sent nothing — after a few attempts that is an unreachable
-    /// address, not a source that is off (the caller WARNs once, naming it).
-    /// `connect_address` is the address the receiver dialled instead (a
-    /// multi-homed host's choice, `connect_route`), `None` = by name.
+    /// `listed` (#925): the source is on the network all the same, and whether our
+    /// library reaches it. `None`: it is not listed, or this was the first attempt,
+    /// after which nobody asks (the caller WARNs once, on the second).
     SourceSilent {
         ndi_name: String,
         attempt: u32,
-        advertised_address: Option<String>,
-        connect_address: Option<String>,
+        listed: Option<Listed>,
     },
     /// A genuine failure to build/start/run the pipeline (encoder build failure,
     /// GStreamer element error, etc.).
@@ -54,6 +53,15 @@ pub enum PipelineStartError {
     /// with a different pipeline. Not a failure — the caller must return `Ok`
     /// WITHOUT publishing a stage status (the concurrent op owns the outcome).
     Superseded,
+}
+
+/// A source that is on the network and gave no picture (#925).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    /// The first of its addresses that the finder gives.
+    pub address: String,
+    /// Our library got a connection to it, so it is there and sends no picture.
+    pub connected: bool,
 }
 
 impl std::fmt::Display for PipelineStartError {
@@ -84,8 +92,12 @@ impl NdiManager {
     pub fn try_new() -> anyhow::Result<Self> {
         let sdk = Arc::new(NdiLib::load()?);
         let (source_list, finder_shutdown) = discovery::spawn_persistent_finder(Arc::clone(&sdk));
-        Ok(Self {
-            _sdk: sdk,
+        Ok(Self::with(sdk, source_list, finder_shutdown))
+    }
+
+    fn with(sdk: Arc<NdiLib>, source_list: SourceList, finder_shutdown: FinderShutdown) -> Self {
+        Self {
+            sdk,
             source_list,
             _finder_shutdown: finder_shutdown,
             active: Mutex::new(HashMap::new()),
@@ -93,7 +105,7 @@ impl NdiManager {
             drift_guards: std::sync::Mutex::new(HashMap::new()),
             silent_streaks: SilentStreaks::default(),
             park_book: super::park::ParkBook::default(),
-        })
+        }
     }
 
     /// What the finder has actually SEEN — `None` when it has never completed a scan
@@ -109,8 +121,7 @@ impl NdiManager {
     /// The source's current silent-start streak (#858; `attempts == 0` = none) and
     /// the address its last silent start could not reach (#925). It ends when the
     /// source streams or is stopped. The status join reads it to show a source the
-    /// finder sees but this server cannot connect to
-    /// ([`super::unreachable_address`]).
+    /// finder sees but this server cannot connect to.
     pub fn silent_streak(&self, source_id: &str) -> super::SilentStreak {
         self.silent_streaks.streak(source_id)
     }
@@ -130,7 +141,8 @@ impl NdiManager {
     ///
     /// An 8-second timeout caps the wait — long enough for ndisrc to find the
     /// source on a healthy LAN, short enough that a missing/dead broadcaster
-    /// reports back quickly to the operator.
+    /// reports back quickly to the operator. From the second silent start on, a
+    /// source that is on the network and does not answer takes 5 s more (`silent`).
     ///
     /// #979: a start makes this the one active source, so every park ends —
     /// once the start is decided, never before: a source being woken stays
@@ -153,13 +165,6 @@ impl NdiManager {
         source_id: &str,
         ndi_name: &str,
     ) -> std::result::Result<(), PipelineStartError> {
-        // #925: which address ndisrc connects to — decided BEFORE the lock (it may
-        // run a bounded mDNS lookup + TCP probe on a multi-homed host; the `active`
-        // map is never held across it, ndi-manager-locking.md). Accepted cost: an
-        // operator re-activate of an already-streaming source on such a host waits
-        // for that choice (<= 6 s) before the idempotent no-op; the 30 s look
-        // never gets here for a streaming source.
-        let route = self.route_for(ndi_name).await;
         // Phase 1 — RESERVE under the lock (fast: check + build + start + insert a
         // `Starting` entry). The lock is RELEASED before the ~8 s streaming-ready
         // wait (#741), so status polls / stop / reap / WHEP no longer stall behind
@@ -205,7 +210,7 @@ impl NdiManager {
             }
 
             let whep_url = format!("/ndi/whep/{}", source_id);
-            let pipeline = NdiPipeline::build_routed(route, whep_url)?;
+            let pipeline = NdiPipeline::build(ndi_name, whep_url)?;
             pipeline.start().await?;
             let arc = std::sync::Arc::new(pipeline);
             // Insert the reservation in `Starting`. It (a) blocks a concurrent
@@ -289,13 +294,7 @@ impl NdiManager {
             }
             // Stopped/TimedOut → broadcaster silent / not producing (#448): a
             // neutral "waiting for source" placeholder, not a red error.
-            Finalize::Removed(_) => Err(silent_error(
-                &self.silent_streaks,
-                &source_id,
-                ndi_name,
-                reserved.route().advertised_address.clone(),
-                reserved.route().connect_address.clone(),
-            )),
+            Finalize::Removed(_) => Err(self.silent(&source_id, &ndi_name).await),
             Finalize::Superseded => Err(PipelineStartError::Superseded),
         }
     }
@@ -317,18 +316,33 @@ impl NdiManager {
             ndi_name,
             &timing.encoder_factory,
             timing.installed,
-            pipeline.route().connect_address.as_deref(),
         );
     }
 
-    /// #925: the route `ndisrc` uses for `ndi_name` — the finder's advertised
-    /// address, and a reachable alternative when that one is on a side network
-    /// of this host (`connect_route::resolve`). Never holds `active`.
-    pub(in crate::manager) async fn route_for(
-        &self,
-        ndi_name: &str,
-    ) -> crate::connect_route::NdiRoute {
-        crate::connect_route::resolve(ndi_name, self.source_list.advertised_address(ndi_name)).await
+    /// A start got no picture: counts it, and from the second one on asks our
+    /// library whether it reaches a source that is on the network (#925). Not after
+    /// the first: whoever switched to a dead source and goes on to another one
+    /// would wait for an answer that nobody reads. Never holds `active`.
+    ///
+    /// The count comes first: a source that is stopped while it is asked stays
+    /// without one.
+    async fn silent(&self, source_id: &str, ndi_name: &str) -> PipelineStartError {
+        let attempt = self.silent_streaks.bump(source_id);
+        let mut listed = None;
+        if attempt >= SILENT_BUT_ADVERTISED_WARN_ATTEMPT {
+            if let Some(address) = self.source_list.advertised_address(ndi_name) {
+                let connected = link::reaches(&self.sdk, ndi_name).await;
+                listed = Some(Listed { address, connected });
+            }
+            let unreached = listed.as_ref().filter(|source| !source.connected);
+            self.silent_streaks
+                .unreached(source_id, unreached.map(|source| source.address.clone()));
+        }
+        PipelineStartError::SourceSilent {
+            ndi_name: ndi_name.to_string(),
+            attempt,
+            listed,
+        }
     }
 
     /// Observer-join an in-flight `Starting` reservation created by a CONCURRENT
@@ -359,13 +373,7 @@ impl NdiManager {
             }
             // The owner tore the reservation down (deactivate/reset) — publish nothing.
             WaitOutcome::Stopped => Err(PipelineStartError::Superseded),
-            WaitOutcome::TimedOut => Err(silent_error(
-                &self.silent_streaks,
-                source_id,
-                ndi_name.to_string(),
-                in_flight.route().advertised_address.clone(),
-                in_flight.route().connect_address.clone(),
-            )),
+            WaitOutcome::TimedOut => Err(self.silent(source_id, ndi_name).await),
         }
     }
 
@@ -419,6 +427,74 @@ impl NdiManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::link::played::Played;
+
+    const ADDRESS: &str = "192.0.2.7:5961";
+
+    /// A manager on a played library whose finder gives `names` at [`ADDRESS`].
+    fn manager(sdk: Arc<NdiLib>, names: &[&str]) -> NdiManager {
+        let sources = SourceList::new();
+        let listed = names.iter().map(|name| discovery::NdiSourceInfo {
+            name: name.to_string(),
+            url_address: Some(ADDRESS.to_string()),
+        });
+        sources.publish(listed.collect());
+        NdiManager::with(sdk, sources, FinderShutdown::nothing_runs())
+    }
+
+    /// What a silent start of `name` says: its number and what is known of the source.
+    async fn silent(manager: &NdiManager, name: &str) -> (u32, Option<bool>) {
+        match manager.silent("id", name).await {
+            PipelineStartError::SourceSilent {
+                attempt, listed, ..
+            } => (attempt, listed.map(|source| source.connected)),
+            other => panic!("expected SourceSilent, got {other:?}"),
+        }
+    }
+
+    /// #925: the row says "cannot connect" of a source that is on the network and
+    /// does not answer, and of no other one. The first start asks nobody.
+    #[tokio::test(start_paused = true)]
+    async fn a_silent_source_is_asked_for_from_its_second_start_on() {
+        for (connected_after, connected, unreached) in
+            [(u32::MAX, false, Some(ADDRESS)), (0, true, None)]
+        {
+            let source = Played::new(connected_after);
+            let manager = manager(source.library(), &[&source.name()]);
+            assert_eq!(silent(&manager, &source.name()).await, (1, None));
+            assert_eq!(source.asked(), 0, "nobody reads it after the first start");
+            assert_eq!(silent(&manager, &source.name()).await, (2, Some(connected)));
+            let streak = manager.silent_streaks.streak("id");
+            assert_eq!(streak.unreached_address.as_deref(), unreached);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_source_that_is_not_on_the_network_is_not_asked_for() {
+        let source = Played::new(u32::MAX);
+        let manager = manager(source.library(), &["ANOTHER PC (one)"]);
+        for attempt in 1..=3 {
+            assert_eq!(silent(&manager, &source.name()).await, (attempt, None));
+        }
+        assert_eq!(source.asked(), 0);
+        assert_eq!(manager.silent_streaks.streak("id").unreached_address, None);
+    }
+
+    /// The answer takes seconds. Whoever stops the source meanwhile is right.
+    #[tokio::test(start_paused = true)]
+    async fn a_source_stopped_while_it_is_asked_for_has_no_streak() {
+        let source = Played::new(u32::MAX);
+        let manager = manager(source.library(), &[&source.name()]);
+        silent(&manager, &source.name()).await;
+        let stop = async {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            manager.stop_pipeline("id").await;
+        };
+        let name = source.name();
+        let (asked, ()) = tokio::join!(silent(&manager, &name), stop);
+        assert_eq!(asked, (2, Some(false)));
+        assert_eq!(manager.silent_streaks.streak("id").attempts, 0);
+    }
 
     // Kills the surviving Display mutant (lifecycle.rs:38 — `fmt` replaced with
     // `Ok(Default::default())`, i.e. empty output). Both arms of
@@ -432,8 +508,7 @@ mod tests {
         let msg = PipelineStartError::SourceSilent {
             ndi_name: ndi_name.into(),
             attempt: 1,
-            advertised_address: None,
-            connect_address: None,
+            listed: None,
         }
         .to_string();
         assert!(
