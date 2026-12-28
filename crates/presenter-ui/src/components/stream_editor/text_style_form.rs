@@ -18,7 +18,7 @@ use super::props_access::{default_shadow, join_color, read_ts, split_color, with
 
 /// One labelled `TextStyle` editor bound to `draft` at `ts_slot`.
 ///
-/// NOTE: the field-selector prop is `ts_slot`, NOT `slot` — leptos 0.7 reserves
+/// NOTE: the field-selector prop is `ts_slot`, NOT `slot` — Leptos reserves
 /// the `slot` view-macro attribute for slot placement (`is_slot` in
 /// `leptos_macro`), so a `slot` prop would be parsed as a parent-slot fill and
 /// fail to compile at every call site.

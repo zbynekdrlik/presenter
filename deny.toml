@@ -17,11 +17,6 @@ version = 2
 # mind when updating advisory ignores: a RUSTSEC may need ignoring in both files.
 # Ignore unmaintained crates where no alternative exists (transitive deps)
 ignore = [
-    # proc-macro-error2 is unmaintained but pulled in by sea-orm (sea-bae).
-    # Build-time proc-macro dep only, not a runtime vulnerability; no upgrade
-    # path until sea-orm migrates (#367).
-    # https://rustsec.org/advisories/RUSTSEC-2026-0173
-    "RUSTSEC-2026-0173",
     # rkyv 0.7.46 insufficient archive validation can cause out-of-bounds
     # reads in archives containing Rc/Arc. Optional dependency of
     # rust_decimal 1.41.0, which sea-orm 1.1.20 depends on DIRECTLY (#622
