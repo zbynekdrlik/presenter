@@ -242,11 +242,9 @@ test.describe("WASM Operator Search", () => {
       { timeout: 10_000 },
     );
 
-    // Results should have meta (library name)
-    const meta = page.locator('[data-role="search-result-library"]').first();
-    if ((await meta.count()) > 0) {
-      await expect(meta).not.toHaveText("");
-    }
+    // A song says which library it is from; a library is a result of its own.
+    const song = page.locator('[data-role="search-result-item"][data-kind="presentation"]').first();
+    await expect(song.locator('[data-role="search-result-library"]')).not.toHaveText("");
   });
 
   test("slide-text-only match returns presentation, no Slides UI group", async ({

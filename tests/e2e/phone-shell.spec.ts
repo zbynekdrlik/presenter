@@ -217,7 +217,7 @@ test("a landscape phone gets the left rail; a desktop window keeps the top nav",
       await expect(desktop.page.locator('[data-role="phone-tab-bar"]')).toHaveCount(0);
       const sections = desktop.page.locator('[data-role="view-toggle"]');
       await expect(sections).toHaveCount(SECTIONS.length);
-      for (const [nr, section] of SECTIONS.entries()) await expect(sections.nth(nr)).toHaveAccessibleName(section.label);
+      for (const [nr, section] of SECTIONS.entries()) await expect(sections.nth(nr)).toHaveAttribute("data-view", section.view);
       if (viewport.width === 1280) {
         await expect(desktop.page.locator('[data-role="stage-preview-frame"]')).toHaveCount(1);
       }
