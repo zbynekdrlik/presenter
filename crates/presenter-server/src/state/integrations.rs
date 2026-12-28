@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use presenter_api::devices::cameras::{CameraStatus, VideoSourceState};
 use presenter_api::devices::displays::AndroidStageDisplayStatusSnapshot;
 use presenter_core::{
-    AndroidStageDisplay, AndroidStageDisplayDraft, AndroidStageDisplayId, LiveEvent, ResolumeHost,
+    AndroidStageDisplay, AndroidStageDisplayDraft, AndroidStageDisplayId, ResolumeHost,
     ResolumeHostDraft, ResolumeHostId, VideoSource, VideoSourceDraft, VideoSourceId,
 };
 
@@ -546,7 +546,14 @@ impl AppState {
         if let Some(manager) = &self.ndi_manager {
             manager.stop_pipeline(&id.to_string()).await;
         }
-        self.repository.delete_video_source(id, source, actor).await
+        let was_on = self.repository.get_active_video_source().await?;
+        self.repository
+            .delete_video_source(id, source, actor)
+            .await?;
+        if was_on.is_some_and(|on| on.id == id) {
+            self.video.off();
+        }
+        Ok(())
     }
 
     pub async fn activate_video_source(
@@ -604,10 +611,7 @@ impl AppState {
         &self,
         source: VideoSource,
     ) -> anyhow::Result<(VideoSource, NdiActivation)> {
-        self.live_hub.publish(LiveEvent::NdiSourceActivated {
-            source_id: source.id.to_string(),
-            ndi_name: source.ndi_name.clone(),
-        });
+        self.video.is(&source);
         if let Some(manager) = &self.ndi_manager {
             if let Err(e) = manager
                 .start_pipeline(&source.id.to_string(), &source.ndi_name)
@@ -639,9 +643,7 @@ impl AppState {
                         ndi_name = %source.ndi_name,
                         "NDI pipeline start failed"
                     );
-                    self.live_hub.publish(LiveEvent::NdiConnectionStatus {
-                        status: classified.status,
-                    });
+                    self.video.status(&source, classified.status);
                     return Err(anyhow::Error::new(e));
                 }
                 // #448: the source is configured but its broadcaster is silent /
@@ -650,9 +652,7 @@ impl AppState {
                 // waiting for signal); the stage shows a neutral `no-signal`
                 // placeholder, not a red error.
                 log_silent_activation(&source, silent_attempt(&e), silent_addresses(&e));
-                self.live_hub.publish(LiveEvent::NdiConnectionStatus {
-                    status: classified.status,
-                });
+                self.video.status(&source, classified.status);
                 // Reap any sibling pipelines just as the success path does, so a
                 // switch to a not-yet-live source still tears down the previous
                 // source's encoder (the #370 single-active-source invariant).
@@ -663,9 +663,7 @@ impl AppState {
             // negotiated caps — at that point frames are flowing through
             // the pipeline. Flip the stage-view overlay from "Connecting…"
             // to "" (no overlay) by publishing `connected` status.
-            self.live_hub.publish(LiveEvent::NdiConnectionStatus {
-                status: "connected".to_string(),
-            });
+            self.video.status(&source, "connected");
             // #370: the DB just flipped every sibling source to
             // `is_active=false` (repository.activate_video_source), but the
             // manager was never told to stop their pipelines. Without this,
@@ -693,7 +691,7 @@ impl AppState {
         self.repository
             .deactivate_all_video_sources(source, actor)
             .await?;
-        self.live_hub.publish(LiveEvent::NdiSourceDeactivated);
+        self.video.off();
         // Stop all NDI pipelines if manager is available
         if let Some(manager) = &self.ndi_manager {
             manager.stop_all().await;
@@ -748,17 +746,14 @@ impl AppState {
                     }
                 }
                 let parked = parked || self.park_if_no_viewer(&source_id).await;
-                self.live_hub.publish(LiveEvent::NdiSourceActivated {
-                    source_id,
-                    ndi_name: source.ndi_name,
-                });
+                self.video.is(&source);
                 // #979: a parked source has no receiver, so "connected" would be a
                 // claim nobody checked (its sender may be gone). The wake publishes
                 // the real status when a stage opens it.
-                if !parked {
-                    self.live_hub.publish(LiveEvent::NdiConnectionStatus {
-                        status: "connected".to_string(),
-                    });
+                if parked {
+                    self.video.is_parked();
+                } else {
+                    self.video.status(&source, "connected");
                 }
                 return Ok(None);
             }
@@ -813,11 +808,9 @@ enum ReconnectAction {
     Repair,
     /// The pipeline streams: no re-activation (it used to log a false
     /// "source restored" every 30 s), only the state heartbeat —
-    /// NdiSourceActivated + "connected". The live hub never replays and a
-    /// lagging socket skips events, so a stage that missed a switch learns
-    /// the source here and a stale "failed"/"no-signal" overlay heals; the
-    /// stage leaves its frames gate alone for a same-source announcement
-    /// (#757). `leftovers`: another pipeline is still up (a switch whose #370
+    /// NdiSourceActivated + "connected", so a "failed"/"no-signal" overlay of a
+    /// pipeline that recovered by itself heals; the stage leaves its frames gate
+    /// alone for a same-source announcement (#757). `leftovers`: another pipeline is still up (a switch whose #370
     /// reap never ran, e.g. its HTTP handler was dropped mid-start) — reap it.
     /// `parked` (#979): the source has no pipeline because no stage watches it;
     /// a streaming one (`parked: false`) is checked for a missing viewer.

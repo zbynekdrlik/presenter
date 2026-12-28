@@ -5,19 +5,14 @@
 //! opens HIS reader (`reader.rs`) in the side column. The place he read last
 //! is teal and reads "Späť" (back to the verse where he left).
 //!
-//! Data: `LiveEvent::InterpreterPlaces` (the full list) through the page's
-//! passive socket, and `GET /interpreter/places` on load and after every
-//! (re)connect (`FetchGuard`: only the newest read lands, a live list
-//! overtakes it). Never the wall: what the operator shows is not here.
+//! The server tells the full list when the page opens and with every change of
+//! it. Never the wall: what the operator shows is not here.
 
-use crate::api::call::call;
-use crate::state::interpreter::FetchGuard;
 use crate::state::interpreter_places::{
     heard_ago, named_translation, newest_key, Reading, PLACES_IN_VIEW,
 };
 use gloo_timers::callback::Interval;
 use leptos::prelude::*;
-use presenter_api::interpreter::ListPlaces;
 use presenter_core::listen::places::PlaceDto;
 
 const TICK_MS: u32 = 10_000;
@@ -42,7 +37,6 @@ pub(super) fn run_clock(clock: RwSignal<f64>) {
 #[derive(Clone, Copy)]
 pub struct PlacesModel {
     pub(super) items: RwSignal<Vec<PlaceDto>>,
-    guard: StoredValue<FetchGuard>,
     /// What he reads (kept after he goes back to the list, for "Späť").
     pub(super) reading: RwSignal<Option<Reading>>,
     /// The reader is open in the side column.
@@ -56,7 +50,6 @@ impl PlacesModel {
     pub fn new() -> Self {
         Self {
             items: RwSignal::new(Vec::new()),
-            guard: StoredValue::new(FetchGuard::default()),
             reading: RwSignal::new(None),
             open: RwSignal::new(false),
             seen: RwSignal::new(None),
@@ -64,29 +57,10 @@ impl PlacesModel {
         }
     }
 
-    /// A live `InterpreterPlaces` list: newer than any read in flight.
-    pub fn apply_live(self, items: Vec<PlaceDto>) {
-        self.guard.update_value(FetchGuard::note_newer);
+    /// The server told all the places.
+    pub fn take(self, items: Vec<PlaceDto>) {
         self.now_ms.set(js_sys::Date::now());
         self.items.set(items);
-    }
-
-    /// On load and after every (re)connect.
-    pub fn resync(self) {
-        let ticket = self
-            .guard
-            .try_update_value(FetchGuard::begin)
-            .unwrap_or_default();
-        leptos::task::spawn_local(async move {
-            match call(ListPlaces, (), ()).await {
-                Ok(items) => {
-                    if self.guard.with_value(|guard| guard.accepts(ticket)) {
-                        let _ = self.items.try_set(items);
-                    }
-                }
-                Err(err) => leptos::logging::log!("interpreter: places read failed: {err}"),
-            }
-        });
     }
 
     /// The reader is open (the side column shows it).

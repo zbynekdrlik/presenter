@@ -56,6 +56,5 @@ async fn interpreter() {
     on.post(&format!("{tips}/99999/dismiss"), Value::Null).await;
     on.post(&format!("{tips}/dismiss-all"), Value::Null).await;
     on.get(tips).await;
-    on.get("/interpreter/places").await;
     on.finish();
 }

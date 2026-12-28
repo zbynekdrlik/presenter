@@ -104,6 +104,9 @@ struct StageConnection {
     /// direct LAN peer (`client_ip` of a tunnel page is a client-supplied
     /// header and must never move an Android row).
     announce_ip: Option<IpAddr>,
+    /// The socket the page spoke on last. An older one can still be open when a
+    /// page connects again, and its end says nothing of the display.
+    socket: Option<Uuid>,
     ndi_video: Option<NdiVideoDiag>,
     last_diag_at: Option<DateTime<Utc>>,
     last_logged_key: Option<DiagLogKey>,
@@ -121,6 +124,7 @@ impl StageConnection {
             user_agent: None,
             client_ip: None,
             announce_ip: None,
+            socket: None,
             ndi_video: None,
             last_diag_at: None,
             last_logged_key: None,
@@ -205,6 +209,23 @@ impl StageConnectionTracker {
         let connection = self.connections.get_mut(&id)?;
         connection.status = StageClientStatus::Disconnected;
         Some(connection.snapshot(id))
+    }
+
+    /// The page of `id` speaks on `socket` from now on.
+    pub fn set_socket(&mut self, id: Uuid, socket: Uuid) {
+        if let Some(connection) = self.connections.get_mut(&id) {
+            connection.socket = Some(socket);
+        }
+    }
+
+    /// `socket` ended. The display is gone with it, unless its page speaks on
+    /// another one by now.
+    pub fn socket_ended(&mut self, id: Uuid, socket: Uuid) -> Option<StageClientSnapshot> {
+        let connection = self.connections.get(&id)?;
+        if connection.socket != Some(socket) {
+            return None;
+        }
+        self.mark_disconnected(id)
     }
 
     /// #990: store the connecting client's real IP (the #793
@@ -448,9 +469,21 @@ impl StageConnections {
         }
     }
 
+    /// The display of a test is gone.
+    #[cfg(test)]
     pub async fn mark_disconnected(&self, id: Uuid) -> Option<StageClientSnapshot> {
         let mut guard = self.inner.write().await;
         guard.mark_disconnected(id)
+    }
+
+    /// See [`StageConnectionTracker::set_socket`].
+    pub async fn set_socket(&self, id: Uuid, socket: Uuid) {
+        self.inner.write().await.set_socket(id, socket);
+    }
+
+    /// See [`StageConnectionTracker::socket_ended`].
+    pub async fn socket_ended(&self, id: Uuid, socket: Uuid) -> Option<StageClientSnapshot> {
+        self.inner.write().await.socket_ended(id, socket)
     }
 
     /// #990: store the connecting client's real IP (once, on presence).

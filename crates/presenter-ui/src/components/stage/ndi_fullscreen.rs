@@ -6,7 +6,6 @@ use crate::components::stage::{
     ndi_overlay_kind, ndi_status_text, should_show_neutral_cover, NdiOverlayKind,
 };
 use crate::state::stage::StageContext;
-use crate::ws::stage::StageWsState;
 
 /// NDI fullscreen stage layout.
 ///
@@ -14,10 +13,7 @@ use crate::ws::stage::StageWsState;
 /// WHEP endpoint and streams HW-decoded H264 via WebRTC into a `<video>`
 /// element. Composition is browser-native; presenter only proxies signalling.
 #[component]
-pub fn NdiFullscreen(
-    ws_state: ReadSignal<StageWsState>,
-    latency_ms: ReadSignal<Option<f64>>,
-) -> impl IntoView {
+pub fn NdiFullscreen() -> impl IntoView {
     let ctx = use_context::<StageContext>().expect("StageContext not provided");
     let ndi_active = ctx.ndi_active;
     let ndi_active_source_id = ctx.ndi_active_source_id;
@@ -77,7 +73,7 @@ pub fn NdiFullscreen(
                 </div>
             </Show>
 
-            <StatusBar ws_state=ws_state latency_ms=latency_ms hide_live=true hide_song_number=true />
+            <StatusBar hide_live=true hide_song_number=true />
         </div>
     }
 }

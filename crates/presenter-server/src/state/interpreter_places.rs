@@ -16,7 +16,7 @@
 //!
 //! The list is core [`GuestPlaces`] (in memory, every device shares it);
 //! each change publishes `LiveEvent::InterpreterPlaces` with the FULL list,
-//! `GET /interpreter/places` reads it. The structures come from C4's
+//! and a page that opens is told it. The structures come from C4's
 //! [`StructureCache`] type (its own copy). INFO `presenter::listen::places`
 //! per place settled; the open sentence's guesses are DEBUG.
 
@@ -79,7 +79,7 @@ impl AppState {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// The guest's places, newest first (`GET /interpreter/places`).
+    /// The guest's places, newest first.
     pub(crate) fn interpreter_places(&self) -> Vec<PlaceDto> {
         self.places_lock().items()
     }

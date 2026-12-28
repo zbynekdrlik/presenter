@@ -21,11 +21,9 @@ pub fn ClearBroadcastButton() -> impl IntoView {
     let on_clear = move |_| {
         let toast_message = ctx.toast_message;
         let toast_variant = ctx.toast_variant;
-        let active_broadcast = ctx.active_bible_broadcast;
         leptos::task::spawn_local(async move {
             match call(ClearWall, (), TapAsk::default()).await {
                 Ok(_) => {
-                    active_broadcast.set(None);
                     toast_variant.set("success".to_string());
                     toast_message.set(Some("Verš zo steny zmazaný".to_string()));
                 }

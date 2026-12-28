@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::config::ServerConfig;
+use crate::live::Line;
 use crate::router::asked::{raw, request, respond, sent};
 use axum::http::{Method, StatusCode};
 use presenter_core::bible::wall_tap::{TapSource, WallState, TAP_LIFETIME_MS};
@@ -12,7 +13,6 @@ use presenter_kit::capture::{quoted, Capture};
 use presenter_persistence::{DatabaseSettings, Repository};
 use serde_json::{json, Value};
 use std::future::Future;
-use tokio::sync::broadcast::{error::TryRecvError, Receiver};
 
 const PAGE: &str = "page-a1b2c3d4";
 
@@ -113,6 +113,13 @@ impl Wall {
         }
     }
 
+    /// A page that has read everything so far.
+    async fn page(&self) -> Line {
+        let mut page = self.state.open_line().await.opened().await;
+        page.told_since();
+        page
+    }
+
     async fn text(&self) -> Option<String> {
         let verse = self.state.program().shown().verse;
         verse.map(|verse| verse.slide.main_text.clone())
@@ -126,17 +133,6 @@ fn tap_body(page: &str, seq: u64, seen: Seen) -> Value {
     } })
 }
 
-fn events(rx: &mut Receiver<LiveEvent>) -> Vec<LiveEvent> {
-    let mut events = Vec::new();
-    loop {
-        match rx.try_recv() {
-            Ok(event) => events.push(event),
-            Err(TryRecvError::Empty) => return events,
-            Err(err) => panic!("live hub: {err:?}"),
-        }
-    }
-}
-
 fn shows(events: &[LiveEvent]) -> usize {
     let is_show = |event: &&LiveEvent| matches!(event, LiveEvent::BibleSlide { .. });
     events.iter().filter(is_show).count()
@@ -147,17 +143,13 @@ async fn an_older_tap_arriving_late_never_replaces_a_newer_one() {
     let wall = Wall::new().await;
     let seen = wall.seen().await;
     let newest = wall.tap(1, PAGE, 2, seen).await;
-    let mut rx = wall.state.live_hub().subscribe();
+    let mut page = wall.page().await;
 
     let late = wall.tap(0, PAGE, 1, seen).await;
 
     assert_eq!(wall.text().await.as_deref(), Some("B"));
-    // The hub also carries heartbeats.
-    let published = events(&mut rx);
-    let changes = published
-        .iter()
-        .filter(|event| !matches!(event, LiveEvent::Heartbeat { .. }));
-    assert_eq!(changes.count(), 0, "a refused tap publishes nothing");
+    let told = page.told_since();
+    assert!(told.is_empty(), "a refused tap tells nothing: {told:?}");
     assert_eq!(newest["applied"], true);
     assert_eq!(late["applied"], false);
     assert_eq!(late["refusal"], "superseded");
@@ -179,12 +171,13 @@ async fn quick_taps_of_one_page_all_apply_with_what_it_knew_before_them() {
 async fn a_retry_of_the_newest_tap_is_confirmed_but_shown_once() {
     let wall = Wall::new().await;
     let seen = wall.seen().await;
-    let mut rx = wall.state.live_hub().subscribe();
+    let mut page = wall.page().await;
 
     let first = wall.tap(0, PAGE, 1, seen).await;
+    assert_eq!(shows(&page.told_since()), 1);
     let retry = wall.tap(0, PAGE, 1, seen).await;
+    assert_eq!(shows(&page.told_since()), 0);
 
-    assert_eq!(shows(&events(&mut rx)), 1);
     assert_eq!(first["applied"], true);
     assert_eq!(retry["applied"], true);
     assert_eq!(retry["changedAt"], first["changedAt"]);
@@ -247,13 +240,13 @@ async fn an_empty_slide_takes_the_verse_off_the_wall() {
     let wall = Wall::new().await;
     let seen = wall.seen().await;
     wall.tap(0, PAGE, 1, seen).await;
-    let mut rx = wall.state.live_hub().subscribe();
+    let mut page = wall.page().await;
 
     let empty = wall.tap(3, PAGE, 2, seen).await;
     assert_eq!(empty["applied"], true);
     assert_eq!(wall.text().await, None);
-    let published = events(&mut rx);
-    assert_eq!(shows(&published), 0, "{published:?}");
+    let told = page.told_since();
+    assert_eq!(shows(&told), 0, "{told:?}");
 
     wall.tap(1, PAGE, 3, seen).await;
     wall.plain_show(3).await;
@@ -412,7 +405,7 @@ async fn concurrent_taps_end_with_the_newest_one_on_the_wall_and_in_the_events()
     for round in 0..20 {
         let page = format!("page-round-{round}");
         let seen = wall.seen().await;
-        let mut rx = wall.state.live_hub().subscribe();
+        let mut display = wall.page().await;
         let taps = [(0, 1), (1, 2), (0, 3), (1, 4), (0, 5), (2, 6)];
         let sent = taps.iter().rev().map(|(slide, seq)| {
             let (state, uri) = (wall.state.clone(), wall.trigger_uri(*slide));
@@ -424,8 +417,8 @@ async fn concurrent_taps_end_with_the_newest_one_on_the_wall_and_in_the_events()
         }
 
         assert_eq!(wall.text().await.as_deref(), Some("C"));
-        let events = events(&mut rx);
-        let last_show = events.iter().rev().find_map(|event| match event {
+        let told = display.told_since();
+        let last_show = told.iter().rev().find_map(|event| match event {
             LiveEvent::BibleSlide { output } => Some(output.main_text.as_str()),
             _ => None,
         });
@@ -447,7 +440,7 @@ async fn a_request_the_tablet_aborted_is_never_half_applied() {
     for polls in 0..20 {
         let page = format!("page-gives-up-{polls}");
         let seen = wall.seen().await;
-        let mut rx = wall.state.live_hub().subscribe();
+        let mut display = wall.page().await;
 
         let mut left = polls;
         let mut tap = std::pin::pin!(wall.tap(0, &page, 1, seen));
@@ -459,11 +452,13 @@ async fn a_request_the_tablet_aborted_is_never_half_applied() {
             tap.as_mut().poll(context).map(drop)
         })
         .await;
+        let given_up = shows(&display.told_since());
         tap.set(wall.tap(0, &page, 1, seen));
 
         assert_eq!(tap.await["applied"], true, "after {polls} polls");
         assert_eq!(wall.text().await.as_deref(), Some("A"));
-        assert_eq!(shows(&events(&mut rx)), 1, "after {polls} polls");
+        let asked_again = shows(&display.told_since());
+        assert_eq!(given_up + asked_again, 1, "after {polls} polls");
     }
 }
 
@@ -471,10 +466,14 @@ async fn a_request_the_tablet_aborted_is_never_half_applied() {
 async fn every_wall_change_publishes_its_time_and_its_tap() {
     let wall = Wall::new().await;
     let seen = wall.seen().await;
-    let mut rx = wall.state.live_hub().subscribe();
+    let mut page = wall.page().await;
+    // A page that reads later is told only the last one.
     wall.tap(0, PAGE, 1, seen).await;
+    let mut told = page.told_since();
     wall.plain_show(1).await;
+    told.extend(page.told_since());
     wall.tap_clear(PAGE, 2, wall.seen().await).await;
+    told.extend(page.told_since());
 
     let source = |seq| {
         Some(TapSource {
@@ -482,7 +481,7 @@ async fn every_wall_change_publishes_its_time_and_its_tap() {
             seq,
         })
     };
-    let walls: Vec<WallState> = events(&mut rx)
+    let walls: Vec<WallState> = told
         .into_iter()
         .filter_map(|event| match event {
             LiveEvent::BibleWall { wall } => Some(wall),

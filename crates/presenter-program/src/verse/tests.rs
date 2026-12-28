@@ -47,7 +47,7 @@ fn text(memory: &Memory) -> Option<&str> {
 fn told_by(memory: &mut Memory, change: impl FnOnce(&mut Memory)) -> Vec<String> {
     let last = memory.shown(Utc::now());
     change(memory);
-    let told = told(&last, &memory.shown(Utc::now()));
+    let told = told(Some(&last), &memory.shown(Utc::now()));
     let told = told.iter().map(|event| match event {
         LiveEvent::Bible { broadcast } => format!("passage {}", broadcast.passage.text),
         LiveEvent::BibleSlide { output } => format!("slide {}", output.main_text),

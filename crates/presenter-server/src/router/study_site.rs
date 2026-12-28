@@ -64,10 +64,10 @@ async fn study_websocket(
     peer: Option<axum::Extension<axum::extract::ConnectInfo<SocketAddr>>>,
     State(state): State<AppState>,
 ) -> Response {
-    let hub = state.live_hub();
+    let line = state.open_study_line();
     let peer = peer.map(|axum::Extension(axum::extract::ConnectInfo(addr))| addr);
     let client_ip = integrations::extract_client_ip(&headers, peer);
-    ws.on_upgrade(move |socket| crate::live::serve_study_websocket(hub, socket, client_ip))
+    ws.on_upgrade(move |socket| crate::live::serve_study_websocket(line, socket, client_ip))
 }
 
 /// The study's host name; `None` = the site has none.

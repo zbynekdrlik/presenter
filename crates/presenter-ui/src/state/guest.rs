@@ -249,12 +249,6 @@ pub fn cost_text(charged: bool, micro_usd: u32) -> String {
     }
 }
 
-/// The reconnect pause after `failures` closed sockets: 1, 2, 4, 8, 10 s.
-pub fn reconnect_delay_ms(failures: u32) -> u32 {
-    let shift = failures.saturating_sub(1).min(4);
-    (1_000_u32 << shift).min(10_000)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -405,7 +399,5 @@ mod tests {
             refusal_text(GuestRefusal::NoSource),
             "The preacher's microphone is not connected"
         );
-        let delays: Vec<u32> = (1..=6).map(reconnect_delay_ms).collect();
-        assert_eq!(delays, vec![1_000, 2_000, 4_000, 8_000, 10_000, 10_000]);
     }
 }

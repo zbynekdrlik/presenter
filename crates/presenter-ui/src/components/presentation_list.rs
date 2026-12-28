@@ -26,7 +26,8 @@ pub fn PresentationList() -> impl IntoView {
     // stage SLIDE change (every few seconds while AbleSet drives a rehearsal)
     // must not touch every row; only a song change does.
     let on_stage = Memo::new(move |_| {
-        ctx.stage_snapshot
+        ctx.on_now
+            .song
             .with(|snapshot| snapshot.as_ref().and_then(|stage| stage.presentation_id))
     });
     let is_edit = Memo::new(move |_| ctx.mode.with(|mode| mode == "edit"));

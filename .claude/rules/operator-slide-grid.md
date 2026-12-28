@@ -94,8 +94,8 @@ paths:
   - per-card state that a stage event re-renders (the card `class` closure)
     derives everything it shows, `is-focused` included, from signals — never
     poke a class into the DOM, the next stage event rewrites `class`.
-- **AbleSet Follow** (`components/stage_follow.rs`; the operator page feeds
-  every stage snapshot to `on_stage_snapshot`, the header's Follow ON click
+- **AbleSet Follow** (`components/stage_follow.rs`; the operator page tells it
+  every change of the song's stage, `on_stage_song`, the header's Follow ON click
   calls `sync_to_stage(.., forced)`): stage events switch songs only in Live
   mode (`follow_navigation`; Follow counts as OFF until its status loads); on
   the switch back to Live the operator syncs to the stage at once, so an arrow
@@ -109,7 +109,7 @@ paths:
   `selected_presentation_id` before the content: every round-2…4 race came
   from doing that (a failed fetch left the id on a song that was never shown,
   so Follow never retried). A stale open is simply dropped: a newer open, the
-  stage leaving that song (in ANY mode — `on_stage_snapshot`, so a Follow ON
+  stage leaving that song (in ANY mode — `on_stage_song`, so a Follow ON
   open in Edit mode cannot land after the stage moved on), the operator
   picking a song (a click or a search result clears `follow_pending`, so even
   a failed click that returns the selection cannot revive it), a failed fetch
@@ -121,22 +121,17 @@ paths:
   under the SAME token with the next request number, so the first SUCCESSFUL
   answer opens the song and only a failure of the latest request ends the
   open (a new token would discard a slow but live first answer).
-  songplayer pushes to an API layout (a stage frame with NO song,
-  `is_api_stage_layout`) are not stage changes for Follow: `on_stage_snapshot`
-  skips them, and the catch-up paths (back to Live, the Follow ON click, the
-  landing scroll) read `AppContext::follow_stage` — the last stage frame that
-  is not such a push, seeded at page load from the camera-crew snapshot
-  (which always carries the stage song) unless a live frame came first —
-  never `ctx.stage_snapshot`, which during songplayer playback holds the
-  push. On an API layout a presenter trigger publishes ONLY the camera-crew
-  frame.
+  Follow and the catch-up paths (back to Live, the Follow ON click, the landing
+  scroll) look at `OnNow::song`, the camera crew's picture: it always carries the
+  stage song, also while songplayer's texts are on an API layout. Never at
+  `OnNow::stage`, which then holds those texts and no song.
   A stage frame with no song opens nothing and keeps the operator's picked
   occurrence. An open whose song is already SHOWN when its answer arrives
   (it stayed on screen while a click or search of another song loaded, or a
   failed load moved the selection back to it) moves the selection, the
   occurrence and the library context there, but NEVER the content — its
   answer may predate an edit (#515). The decisions are pure functions with host unit tests: `sync_step`,
-  `may_navigate`, `songless_api_frame`, `stage_left_open`,
+  `may_navigate`, `stage_left_open`,
   `answer_ends_open`.
   The library of the song is opened (`Catalog::open`) after the libraries were
   read again, only if the song is still selected and what is open has not

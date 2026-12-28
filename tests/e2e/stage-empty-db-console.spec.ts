@@ -7,7 +7,8 @@
  * ("Failed to load resource: the server responded with a status of 404"),
  * violating the browser-console-zero-errors rule — even though the WASM client
  * swallows the `Err` gracefully. The fix makes the no-presentation / no-default
- * case return a 200 with an empty snapshot, so the console stays clean.
+ * case return a 200 with an empty snapshot, so the console stays clean. Today
+ * the page asks for nothing: the server tells it the empty picture.
  *
  * CRITICAL: this spec deliberately does NOT call refreshDevData — it boots a
  * server against a FRESH, EMPTY database (migrations run, but no libraries /
@@ -60,7 +61,7 @@ test.afterAll(async () => {
   await stopServer(serverHandle);
 });
 
-test("stage page on empty DB has a clean console (no 404 for /stage/snapshot)", async ({
+test("stage page on empty DB has a clean console (#383)", async ({
   page,
 }) => {
   const consoleMessages: string[] = [];
@@ -102,8 +103,8 @@ test("stage page on empty DB has a clean console (no 404 for /stage/snapshot)", 
     { timeout: 30_000 },
   );
 
-  // Let any async fetches (the initial /stage/snapshot load) settle so a 404
-  // network error has time to surface in the console.
+  // Let whatever the page still loads settle, so that a failure has time to
+  // surface in the console.
   await page.waitForTimeout(3_000);
 
   expect(consoleMessages).toEqual([]);

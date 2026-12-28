@@ -19,7 +19,6 @@ crate::endpoints! {
     ShowTexts = Put "/api/stage" (ask: Texts);
     ClearStage = Post "/stage/clear" ();
     /// Whether the service is being broadcast: the displays light their "live".
-    ReadBroadcastLive = Get "/stage/broadcast-live" () => BroadcastLive;
     SetBroadcastLive = Patch "/stage/broadcast-live" (ask: BroadcastLive);
     /// Which text of a song the stage of another program shows (#799).
     ReadTextMode = Get "/stage/text-mode" () => TextMode;

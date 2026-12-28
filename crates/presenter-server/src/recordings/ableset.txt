@@ -15,6 +15,12 @@ TV worship-snv
     timers.countdownToStart.targetLocal = <running>
     timers.preachTimer.secondsElapsed = <running>
     timers.preachTimer.state = "idle"
+bible wall
+    wall.changedAt = <running>
+    wall.now = <running>
+    wall.serverId = "<the server>"
+broadcast live
+    enabled = false
 buttons
     band_name = ""
     bible_reference = ""
@@ -135,6 +141,10 @@ buttons, nameplates
     plates[0].name = "Ján Hosť"
     plates[0].role = "guest"
     type = "nameplates"
+stage layout
+    code = "worship-snv"
+stage text mode
+    mode = "both"
 stream stream
     config_revision = 3
     output = "stream"
@@ -153,6 +163,12 @@ stream stream, scenes
     scenes[2].kind = "overlay"
     scenes[2].name = "Verse"
     scenes[2].position = 0
+stream timer
+    active_scene_id = 1
+    config_revision = 0
+    output = "timer"
+stream timer, nameplate
+    output = "timer"
 timers
     countdownToStart.secondsRemaining = <running>
     countdownToStart.state = "idle"
@@ -193,12 +209,8 @@ TV camera-crew
     next.stage = ""
     next.translation = "Aký sladký zvuk"
     nextSlideId = "<001 Amazing Grace, slide 2>"
-    nextSongName = (empty), then "002 Silent Night"
     presentationId = "<001 Amazing Grace>"
     presentationName = "001 Amazing Grace"
-    songName = (empty), then "001 Amazing Grace"
-    songNumber = (empty), then "001"
-    songStartPending = true, then (empty)
     totalSlides = 3
     upcomingGroups[0].name = "Verse 2"
 TV worship-snv
@@ -216,12 +228,8 @@ TV worship-snv
     next.stage = ""
     next.translation = "Aký sladký zvuk"
     nextSlideId = "<001 Amazing Grace, slide 2>"
-    nextSongName = (empty), then "002 Silent Night"
     presentationId = "<001 Amazing Grace>"
     presentationName = "001 Amazing Grace"
-    songName = (empty), then "001 Amazing Grace"
-    songNumber = (empty), then "001"
-    songStartPending = true, then (empty)
     totalSlides = 3
     upcomingGroups[0].name = "Verse 2"
 buttons
@@ -386,20 +394,13 @@ TV camera-crew
     current.translation = ""
     currentPosition = 1
     currentSlideId = "<002 Silent Night, slide 1>"
-    libraryName = (empty), then "Hymns"
     next.group = "Chorus"
     next.groupColor = "#96CEB4"
     next.main = "Holy night"
     next.stage = "Holy night (twice)"
     next.translation = ""
     nextSlideId = "<002 Silent Night, slide 2>"
-    presentationId = (empty), then "<002 Silent Night>"
-    presentationName = (empty), then "002 Silent Night"
-    songName = (empty), then "002 Silent Night"
-    songNumber = (empty), then "002"
-    songStartPending = true, then (empty)
-    totalSlides = (empty), then 2
-    upcomingGroups[0].name = (empty), then "Chorus"
+    upcomingGroups[0].name = "Chorus"
     upcomingGroups[1].name = (empty)
 TV worship-snv
     current.group = "Verse"
@@ -409,20 +410,13 @@ TV worship-snv
     current.translation = ""
     currentPosition = 1
     currentSlideId = "<002 Silent Night, slide 1>"
-    libraryName = (empty), then "Hymns"
     next.group = "Chorus"
     next.groupColor = "#96CEB4"
     next.main = "Holy night"
     next.stage = "Holy night (twice)"
     next.translation = ""
     nextSlideId = "<002 Silent Night, slide 2>"
-    presentationId = (empty), then "<002 Silent Night>"
-    presentationName = (empty), then "002 Silent Night"
-    songName = (empty), then "002 Silent Night"
-    songNumber = (empty), then "002"
-    songStartPending = true, then (empty)
-    totalSlides = (empty), then 2
-    upcomingGroups[0].name = (empty), then "Chorus"
+    upcomingGroups[0].name = "Chorus"
     upcomingGroups[1].name = (empty)
 buttons
     stage_current_group = "Verse"

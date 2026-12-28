@@ -1,10 +1,6 @@
 //! Bible-verse element for the stream output page (#710; block fade #863).
 //!
-//! Binds to the EXISTING single-source-of-truth Bible pipeline:
-//! `LiveEvent::BibleSlide { output: BibleSlideOutput }` and
-//! `LiveEvent::BibleCleared` (surfaced on `StreamContext.bible` as
-//! `Some(output)` / `None`), plus a cold-load of `GET /bible/active-slide` on WS
-//! connect (see `pages::stream_output`). Renders the main verse text +
+//! Shows the verse on the wall (`OnNow::verse`). Renders the main verse text +
 //! reference, and — when `show_secondary` — the secondary text + reference too.
 //! `show_secondary` IS the "translation toggle vs combined SK+translation" the
 //! epic-#718 architecture (§4) describes.
@@ -106,7 +102,7 @@ pub fn ElementVerse(
     // (the translation-vs-combined switch, arch §4). A cleared slide ⇒ an empty
     // key ⇒ the block fades out, then the element is DOM-empty (count 0).
     let block = Memo::new(move |_| {
-        ctx.bible.with(|b| {
+        ctx.on_now.verse.with(|b| {
             b.as_ref()
                 .map(|o| block_key(&verse_lines(o, show_secondary)))
                 .unwrap_or_default()

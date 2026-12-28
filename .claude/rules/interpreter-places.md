@@ -30,7 +30,7 @@ right column. He never sees the wall.
 - **Separate from the operator's suggestions** (`state/bible_suggestions.rs`, #1043's area): its own
   task `state/interpreter_places.rs` on the transcript hub, its own `Detector` and `StructureCache`,
   its own list (core `places::GuestPlaces`), its own event `LiveEvent::InterpreterPlaces { items }`
-  (FULL list) and `GET /interpreter/places`. Never feed the interpreter from `BibleSuggestions`.
+  (FULL list, also in what a new line is told). Never feed the interpreter from `BibleSuggestions`.
 - **Latency = detect on the TAIL:** every `tail` (final + partial text) is probed on a CLONE of the
   detector (`Detector: Clone`), so the real per-mic memory / carry only ever sees closed sentences;
   `GuestPlaces::set_open` replaces the mic's open places each tail, `settle` swaps them for the

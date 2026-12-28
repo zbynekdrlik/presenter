@@ -64,7 +64,7 @@ impl WallSender {
         leptos::task::spawn_local(async move { self.watch_deadline(&ctx, seq).await });
     }
 
-    /// The wall changed (the live event).
+    /// The wall as the server tells it: when a line opens and after each change.
     pub fn wall_changed(self, ctx: &TabletContext, wall: &WallState) {
         let news = self
             .taps
@@ -98,9 +98,8 @@ impl WallSender {
         self.check(ctx);
     }
 
-    /// Learn the server's clock and newest change: when the page opens and
-    /// after a reconnect.
-    pub async fn read_wall(self, ctx: &TabletContext) {
+    /// Learn the server's clock and newest change.
+    async fn read_wall(self, ctx: &TabletContext) {
         let Some(asked) = self.taps.try_with_value(WallTaps::asking) else {
             return;
         };

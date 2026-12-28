@@ -23,20 +23,18 @@ mod saving;
 use std::collections::HashMap;
 
 use leptos::prelude::*;
-use presenter_api::stage::{InLayout, ReadSnapshot};
 use presenter_api::stream::nameplates::{
-    AddNameplate, DeleteNameplate, ListNameplates, OrderNameplates, PlateText, ReadShown, Show,
-    Shown,
+    AddNameplate, DeleteNameplate, ListNameplates, OrderNameplates, PlateText, Show, Shown,
 };
 use presenter_api::stream::Order;
 use presenter_core::{
-    ActiveNameplate, LiveEvent, Nameplate, StageDisplaySnapshot, StreamElementProps,
-    StreamOutputDef,
+    ActiveNameplate, Nameplate, StageDisplaySnapshot, StreamElementProps, StreamOutputDef,
 };
 use save_control::SaveControl;
 pub use saving::PlateSave;
 
 use crate::api::call::call;
+use crate::state::on_now::OnNow;
 
 // ---- Pure helpers (host-tested) ---------------------------------------------
 
@@ -53,19 +51,7 @@ pub fn song_line(name: &str, library: &str) -> String {
     }
 }
 
-/// The stage layout the server resolves the song plate from (#779): its
-/// snapshot is layout-independent worship content, whatever the operator
-/// selected. The "Pieseň" row reads only this one (#956).
-pub const SONG_PLATE_LAYOUT: &str = crate::pages::stage_events::CAMERA_CREW_LAYOUT;
-
-/// True when `snapshot` is the one the song plate is resolved from — a Stage
-/// event of the operator-selected layout (e.g. `api-ambient`, which carries
-/// AbleSet's song) must not replace the row's song.
-pub fn is_song_plate_snapshot(snapshot: &StageDisplaySnapshot) -> bool {
-    snapshot.layout.code == SONG_PLATE_LAYOUT
-}
-
-/// The song plate's texts from the camera-crew snapshot: the title the server
+/// The song plate's texts from the song on the stage: the title the server
 /// puts on the plate (`presenter_core::song_plate_title` — the on-stage
 /// presentation's title without its setlist number, never AbleSet's name,
 /// #956, #962) + the library.
@@ -109,9 +95,10 @@ pub struct NameplateStore {
     /// The person plates in list order (`position`, then id).
     pub plates: RwSignal<Vec<Nameplate>>,
     /// The plate on air (drives the on-air highlight).
-    pub active: RwSignal<Option<ActiveNameplate>>,
-    /// The live song title + library (the "Pieseň" row).
-    pub song: RwSignal<(String, String)>,
+    pub active: Memo<Option<ActiveNameplate>>,
+    /// The live song title + library (the "Pieseň" row): the song the server
+    /// makes the plate of, never the one of an API layout (#956).
+    pub song: Memo<(String, String)>,
     /// The page's own toast: `(message, "success" | "error")`.
     toast: Callback<(String, &'static str)>,
     /// Bumped by every list request AND every local change of the list: a
@@ -128,13 +115,27 @@ pub struct NameplateStore {
 }
 
 impl NameplateStore {
-    /// An empty store for `output_slug`; call [`Self::load`] to fill it.
-    pub fn new(output_slug: RwSignal<String>, toast: Callback<(String, &'static str)>) -> Self {
+    /// The store of `output_slug`; [`Self::reload_list`] reads its plates.
+    pub fn new(
+        output_slug: RwSignal<String>,
+        on_now: OnNow,
+        toast: Callback<(String, &'static str)>,
+    ) -> Self {
+        let active = Memo::new(move |_| {
+            let slug = output_slug.get();
+            on_now.nameplates.with(|plates| plates.get(&slug).cloned())
+        });
+        let song = Memo::new(move |_| {
+            on_now
+                .song
+                .with(|stage| stage.as_ref().map(song_texts))
+                .unwrap_or_default()
+        });
         Self {
             output_slug,
             plates: RwSignal::new(Vec::new()),
-            active: RwSignal::new(None),
-            song: RwSignal::new((String::new(), String::new())),
+            active,
+            song,
             toast,
             list_gen: StoredValue::new(0),
             order_sync: StoredValue::new(OrderSync::default()),
@@ -169,15 +170,7 @@ impl NameplateStore {
         false
     }
 
-    /// Cold load: the plate list, the plate on air and the live song.
-    pub fn load(self) {
-        self.reload_list();
-        self.reload_active();
-        self.reload_song();
-    }
-
-    /// Forget the listed output's plates and plate on air at once (the editor's
-    /// output switch), so the previous output's rows never show while the new
+    /// Forget the listed output's plates at once (the editor's output switch), so the previous output's rows never show while the new
     /// output's list loads. An in-flight list response is dropped too, and so
     /// is a Zobraziť still waiting for its plate's save: shown later, it would
     /// go on air on the NEW output (#871 review).
@@ -185,7 +178,6 @@ impl NameplateStore {
         self.next_gen();
         self.drop_waiting_shows();
         self.plates.set(Vec::new());
-        self.active.set(None);
     }
 
     /// Every Zobraziť still waiting for its plate's save is stale now (this
@@ -194,8 +186,8 @@ impl NameplateStore {
         let _ = self.saves.try_update_value(SaveControl::note_show);
     }
 
-    /// Re-fetch the plate list (mount, after an own write, on a
-    /// `StreamNameplatesChanged`). Applied only while it is the newest list
+    /// Read the plate list (mount, after an own write, when the server says it
+    /// changed). Applied only while it is the newest list
     /// request, the output is unchanged and no reorder is still being sent
     /// (that one reloads once it is done). A new order from elsewhere moves
     /// rows, so the list keeps its focus ([`focus::keep_focus`]).
@@ -226,49 +218,6 @@ impl NameplateStore {
                 Err(e) => self.notify(format!("Načítanie menoviek zlyhalo: {e}"), "error"),
             }
         });
-    }
-
-    /// Cold-load the plate on air so the highlight is right from the start.
-    pub fn reload_active(self) {
-        let slug = self.output_slug.get_untracked();
-        leptos::task::spawn_local(async move {
-            if let Ok(active) = call(ReadShown, slug.clone(), ()).await {
-                if self.is_current(&slug) {
-                    self.active.set(active);
-                }
-            }
-        });
-    }
-
-    /// Cold-load the live song for the "Pieseň" row from the camera-crew
-    /// snapshot — the one the server resolves the song plate from (#956).
-    pub fn reload_song(self) {
-        leptos::task::spawn_local(async move {
-            if let Ok(snapshot) = call(ReadSnapshot, (), InLayout::of(SONG_PLATE_LAYOUT)).await {
-                self.song.set(song_texts(&snapshot));
-            }
-        });
-    }
-
-    /// Keep the store current from a live event: the plate on air, the plate
-    /// list and the live song. Other events are ignored.
-    pub fn apply_event(self, event: &LiveEvent) {
-        match event {
-            LiveEvent::StreamNameplate { output, active }
-                if *output == self.output_slug.get_untracked() =>
-            {
-                self.active.set(active.clone());
-            }
-            LiveEvent::StreamNameplatesChanged { output }
-                if *output == self.output_slug.get_untracked() =>
-            {
-                self.reload_list();
-            }
-            LiveEvent::Stage { snapshot } if is_song_plate_snapshot(snapshot) => {
-                self.song.set(song_texts(snapshot))
-            }
-            _ => {}
-        }
     }
 
     /// Add a person plate, then refetch the list.
@@ -406,18 +355,12 @@ impl NameplateStore {
         self.set_active(Shown::NOTHING);
     }
 
-    /// What the server answers is on air from now.
     fn set_active(self, shown: Shown) {
         self.drop_waiting_shows();
         let slug = self.output_slug.get_untracked();
         leptos::task::spawn_local(async move {
-            match call(Show, slug.clone(), shown).await {
-                Ok(active) => {
-                    if self.is_current(&slug) {
-                        self.active.set(active);
-                    }
-                }
-                Err(e) => self.notify(format!("Menovku sa nepodarilo prepnúť: {e}"), "error"),
+            if let Err(e) = call(Show, slug, shown).await {
+                self.notify(format!("Menovku sa nepodarilo prepnúť: {e}"), "error");
             }
         });
     }
@@ -476,18 +419,6 @@ mod tests {
             ""
         );
         assert_eq!(song_texts(&song_snapshot(None, None)).0, "");
-    }
-
-    /// #956: only the camera-crew snapshot feeds the row; the operator's
-    /// selected layout (on SNV `api-ambient`, AbleSet's song) does not.
-    #[test]
-    fn only_the_camera_crew_snapshot_feeds_the_song_row() {
-        let mut snapshot = song_snapshot(Some("038 Dom zázrakov"), None);
-        assert!(is_song_plate_snapshot(&snapshot));
-        snapshot.layout.code = "api-ambient".to_string();
-        assert!(!is_song_plate_snapshot(&snapshot));
-        snapshot.layout.code = "worship".to_string();
-        assert!(!is_song_plate_snapshot(&snapshot));
     }
 
     /// Element props from their wire JSON (the shape the REST API takes).

@@ -170,7 +170,3 @@
 == GET /interpreter/tips
 < 200
 {"activeIds":[],"serviceDate":"<today>","tips":[]}
-
-== GET /interpreter/places
-< 200
-[]

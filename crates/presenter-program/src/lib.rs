@@ -8,9 +8,9 @@
 //! mix. What is on is stored for the next start by a task of its own ([`kept`]),
 //! so the screens never wait for a write.
 //!
-//! What is published is [`Shown`], always whole. The open pages are told of
-//! every picture in its order ([`screens`]); whoever is slower, like the wall,
-//! [follows](Program::follow) the newest one.
+//! What is published is [`Shown`], always whole. Every output [follows](Program::follow)
+//! the newest picture and draws what is different from the one it has: a page
+//! is [`told`] so, the wall and the buttons have their own.
 //!
 //! The songbook and AbleSet are inputs. When one of them changes, the program
 //! looks again at what it shows, so nobody has to remember to tell it.
@@ -37,8 +37,8 @@ use presenter_api::bible::wall::ShownVerse;
 use presenter_api::stage::{SlideOnStage, Texts};
 use presenter_core::bible::wall_tap::{WallState, WallTap};
 use presenter_core::{
-    PresentationId, SlideId, StageDisplayLayout, StageLayoutRefusal, StageTextMode, Tell,
-    TimerCommand, TimersOverview,
+    PresentationId, SlideId, StageDisplayLayout, StageLayoutRefusal, StageTextMode, TimerCommand,
+    TimersOverview,
 };
 use presenter_kit::{local_today, to_the_end, Refusal};
 use presenter_library::Songbook;
@@ -48,6 +48,7 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 pub use playing::{NowPlaying, PlayedSong, STEADY};
+pub use screens::told;
 pub use shown::{Chosen, Shown, TextsOnStage};
 pub use song::{DrawnSlide, PlaylistOnStage, SongOnStage};
 pub use start::{NoteOrigin, NoteOutcome, NoteStamp};
@@ -65,7 +66,6 @@ struct Inner {
     /// The songbook's number of its last change.
     songs: watch::Receiver<u64>,
     ableset: watch::Receiver<NowPlaying>,
-    tell: Tell,
     memory: Mutex<Memory>,
     shown: watch::Sender<Shown>,
     /// Look again: a song changed while a command was reading it.
@@ -81,7 +81,6 @@ impl Program {
         repository: Repository,
         songbook: Songbook,
         ableset: watch::Receiver<NowPlaying>,
-        tell: Tell,
     ) -> Self {
         let now = Utc::now();
         let memory = Memory::new(now);
@@ -89,7 +88,6 @@ impl Program {
             songs: songbook.changes(),
             songbook,
             ableset,
-            tell,
             shown: watch::channel(memory.shown(now)).0,
             again: watch::channel(()).0,
             keeper: Keeper::new(repository, memory.to_keep()),
@@ -109,8 +107,8 @@ impl Program {
         }
     }
 
-    /// The newest picture whenever it is another one, for an output that may be
-    /// slower than the changes.
+    /// The newest picture whenever it is another one. An output that is slower
+    /// than the changes misses only those in between.
     #[must_use]
     pub fn follow(&self) -> watch::Receiver<Shown> {
         self.0.shown.subscribe()
@@ -121,17 +119,12 @@ impl Program {
         memory.unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Change the memory and publish the picture. The pages are told with the
-    /// memory in hand, so they get the pictures in the order of the changes.
+    /// Change the memory and publish the picture, with the memory in hand: the
+    /// pictures come in the order of the changes.
     fn change<T>(&self, change: impl FnOnce(&mut Memory) -> T) -> T {
         let mut memory = self.memory();
         let done = change(&mut memory);
-        let next = memory.shown(Utc::now());
-        let told = screens::told(&self.0.shown.borrow(), &next);
-        for event in told {
-            (self.0.tell)(event);
-        }
-        self.0.shown.send_replace(next);
+        self.0.shown.send_replace(memory.shown(Utc::now()));
         self.0.keeper.keep(memory.to_keep());
         done
     }

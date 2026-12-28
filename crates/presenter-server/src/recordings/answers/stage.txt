@@ -47,10 +47,6 @@
   }
 }
 
-== GET /stage/broadcast-live
-< 200
-{"enabled":false}
-
 == GET /stage/text-mode
 < 200
 {"mode":"both"}
@@ -457,10 +453,6 @@
 {"enabled":true}
 < 204
 
-== GET /stage/broadcast-live
-< 200
-{"enabled":true}
-
 == PATCH /stage/broadcast-live
 {"enabled":"wrong"}
 < 422
@@ -468,17 +460,9 @@
   "message": "Failed to deserialize the JSON body into the target type: enabled: invalid type: string \"wrong\", expected a boolean at line 1 column 18"
 }
 
-== GET /stage/broadcast-live
-< 200
-{"enabled":true}
-
 == PATCH /stage/broadcast-live
 {"enabled":false}
 < 204
-
-== GET /stage/broadcast-live
-< 200
-{"enabled":false}
 
 == POST /stage/layout
 {"code":"worship-snv"}

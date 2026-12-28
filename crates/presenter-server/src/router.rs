@@ -31,6 +31,7 @@ mod transcripts;
 mod ui_routes;
 mod ui_usage;
 mod wasm_ui;
+use crate::live::{self, Page};
 use crate::state::AppState;
 use axum::{
     extract::{ws::WebSocketUpgrade, ConnectInfo, Query, State},
@@ -289,10 +290,15 @@ async fn live_websocket(
     let client_ip = integrations::extract_client_ip(&headers, peer);
     let named = listener.surface.filter(|surface| !surface.is_empty());
     let surface = named.unwrap_or_else(|| "unknown".to_string());
-    let preview = listener.preview == Some(1);
+    let page = Page {
+        client_ip,
+        peer,
+        surface,
+        preview: listener.preview == Some(1),
+    };
     ws.on_upgrade(move |socket| async move {
-        crate::live::serve_websocket(hub, connections, socket, client_ip, peer, surface, preview)
-            .await;
+        let line = state.open_line().await;
+        live::serve_websocket(line, hub, connections, socket, page).await;
     })
 }
 

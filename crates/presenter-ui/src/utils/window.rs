@@ -24,6 +24,12 @@ pub fn focus_is_free() -> bool {
         .is_none_or(|el| el.tag_name() == "BODY")
 }
 
+/// Say `value` under a global name: the page tells about itself to who looks
+/// from outside, the browser tests above all.
+pub fn set_global(name: &str, value: &str) {
+    let _ = js_sys::Reflect::set(&js_sys::global(), &name.into(), &value.into());
+}
+
 /// Get the current pathname from the URL.
 pub fn current_pathname() -> String {
     window()

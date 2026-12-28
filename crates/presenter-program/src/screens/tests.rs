@@ -14,7 +14,7 @@ use crate::shown::TextsOnStage;
 fn told_by(memory: &mut Memory, change: impl FnOnce(&mut Memory)) -> Vec<String> {
     let last = memory.shown(Utc::now());
     change(memory);
-    let told = told(&last, &memory.shown(Utc::now()));
+    let told = told(Some(&last), &memory.shown(Utc::now()));
     let told = told.iter().map(|event| match event {
         LiveEvent::Stage { snapshot } => snapshot.layout.code.clone(),
         LiveEvent::StageLayout { code } => format!("layout {code}"),

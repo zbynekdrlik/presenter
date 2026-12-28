@@ -29,9 +29,10 @@ use wasm_bindgen::JsCast;
 
 use self::audio::{AudioOut, PlayerReport};
 use crate::api::call::call;
+use crate::live::line::Line;
+use crate::live::{self, GuestHeard};
 use crate::state::guest::{cost_text, refusal_text, state_text, DayCost, Transcript};
 use crate::state::session::{get_persistent, set_persistent};
-use crate::ws::guest::{GuestFrame, GuestStream};
 
 /// The server's speech rate until its `hello` says otherwise.
 const DEFAULT_RATE: u32 = 24_000;
@@ -42,7 +43,7 @@ const COST_KEY: &str = "guest-cost";
 #[derive(Default)]
 struct Listening {
     audio: Option<AudioOut>,
-    stream: Option<GuestStream>,
+    stream: Option<Line>,
     wake_lock: Option<JsValue>,
     rate: u32,
     chunks: u64,
@@ -58,6 +59,12 @@ struct Listening {
 }
 
 impl Listening {
+    fn end_stream(&mut self) {
+        if let Some(stream) = self.stream.take() {
+            stream.end();
+        }
+    }
+
     fn release_wake_lock(&mut self) {
         if let Some(lock) = self.wake_lock.take() {
             audio::release_wake_lock(&lock);
@@ -354,12 +361,11 @@ fn start(page: Page, listening: &Rc<RefCell<Listening>>) {
             audio::release_wake_lock(&lock);
         }
     });
-    let for_frames = Rc::clone(listening);
-    let stream = GuestStream::open(
-        &code,
-        Rc::new(move |frame| on_frame(page, &for_frames, frame)),
-    );
-    listening.borrow_mut().stream = Some(stream);
+    let hears = Rc::clone(listening);
+    let stream = live::translation(&code, move |heard| on_heard(page, &hears, heard));
+    let mut state = listening.borrow_mut();
+    state.end_stream();
+    state.stream = Some(stream);
 }
 
 fn stop(page: Page, listening: &Rc<RefCell<Listening>>) {
@@ -367,14 +373,14 @@ fn stop(page: Page, listening: &Rc<RefCell<Listening>>) {
     page.session.set(None);
     let mut state = listening.borrow_mut();
     state.start += 1;
-    state.stream = None;
+    state.end_stream();
     state.audio = None;
     state.release_wake_lock();
 }
 
-fn on_frame(page: Page, listening: &Rc<RefCell<Listening>>, frame: GuestFrame) {
-    match frame {
-        GuestFrame::Speech(bytes) => {
+fn on_heard(page: Page, listening: &Rc<RefCell<Listening>>, heard: GuestHeard) {
+    match heard {
+        GuestHeard::Speech(bytes) => {
             let mut state = listening.borrow_mut();
             state.chunks += 1;
             let chunks = state.chunks;
@@ -384,8 +390,8 @@ fn on_frame(page: Page, listening: &Rc<RefCell<Listening>>, frame: GuestFrame) {
             drop(state);
             set_body("data-guest-chunks", &chunks.to_string());
         }
-        GuestFrame::Message(message) => on_message(page, listening, message),
-        GuestFrame::Lost { retry_ms } => {
+        GuestHeard::Message(message) => on_message(page, listening, message),
+        GuestHeard::Lost { retry_ms } => {
             leptos::logging::log!("guest: stream lost, again in {retry_ms} ms");
             page.session.set(Some(GuestSessionState::Reconnecting));
             if let Some(audio) = &listening.borrow().audio {
@@ -427,7 +433,7 @@ fn on_message(page: Page, listening: &Rc<RefCell<Listening>>, message: GuestWsMe
             page.refused.set(Some(reason));
             let mut state = listening.borrow_mut();
             state.start += 1;
-            state.stream = None;
+            state.end_stream();
             state.audio = None;
             state.release_wake_lock();
             drop(state);

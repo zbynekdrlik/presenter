@@ -1,7 +1,6 @@
 //! "Návrhy AI" (#852 C4, spec §7.4; #1043 mockup v1 approved 6.12.2026): the
 //! verses heard from the mics as a HISTORY, newest first, shared by every
-//! device (`AppContext::bible_suggestions`, fed by `LiveEvent::BibleSuggestions`
-//! and re-read on every connect). Each card shows who said it (hosť /
+//! device (`OnNow::suggestions`). Each card shows who said it (hosť /
 //! tlmočník / kazateľ), when, the first lines of the passage in the main
 //! translation and what was heard; cards heard more than 30 min ago fold
 //! under "Staršie návrhy". A tap only PREVIEWS in the console's main
@@ -36,8 +35,8 @@ const CLOCK_MS: u32 = 15_000;
 pub(super) fn SuggestedSection(console: Console) -> impl IntoView {
     let c = console;
     let ctx = use_ctx!(AppContext);
-    let items = ctx.bible_suggestions;
-    let demand = ctx.transcription_demand;
+    let items = ctx.on_now.suggestions;
+    let demand = ctx.on_now.transcript_for;
     let me = StoredValue::new(operator_id());
     let tips_on = Memo::new(move |_| demand.with(|d| d.tips_on(&me.get_value())));
     let now_ms = RwSignal::new(js_sys::Date::now());
@@ -82,9 +81,8 @@ pub(super) fn SuggestedSection(console: Console) -> impl IntoView {
     }
 }
 
-/// This operator's switch: one `ui-toggle` whose look is its state. A write
-/// answers the server's view (it decided on it); a refusal toasts and the
-/// switch stays as the server has it.
+/// This operator's switch: one `ui-toggle` whose look is its state. It moves
+/// when the server says so; a refusal toasts and the switch stays.
 #[component]
 fn TipsSwitch(tips_on: Memo<bool>, me: StoredValue<String>) -> impl IntoView {
     let ctx = use_ctx!(AppContext);
@@ -99,11 +97,8 @@ fn TipsSwitch(tips_on: Memo<bool>, me: StoredValue<String>) -> impl IntoView {
             enabled: !tips_on.get_untracked(),
         };
         leptos::task::spawn_local(async move {
-            match call(SwitchTips, (), switch).await {
-                Ok(view) => ctx.transcription_demand.set(view),
-                Err(err) => {
-                    ctx.show_toast(&format!("AI tipy sa nepodarilo prepnúť: {err}"), "error")
-                }
+            if let Err(err) = call(SwitchTips, (), switch).await {
+                ctx.show_toast(&format!("AI tipy sa nepodarilo prepnúť: {err}"), "error");
             }
             let _ = saving.try_set(false);
         });

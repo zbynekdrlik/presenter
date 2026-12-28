@@ -97,7 +97,7 @@ pub fn StagePreview(place: PreviewPlace) -> impl IntoView {
     // Compute alert state: connected < baseline connected
     let has_alert = move || {
         let baseline = ctx.stage_monitor_baseline.get();
-        let conns = ctx.stage_connections.get();
+        let conns = ctx.on_now.displays.get();
         let connected = conns
             .iter()
             .filter(|c| c.status == presenter_core::StageClientStatus::Connected)
@@ -110,7 +110,7 @@ pub fn StagePreview(place: PreviewPlace) -> impl IntoView {
 
     // Handler to reset baseline to current counts
     let on_reset_baseline = {
-        let stage_connections = ctx.stage_connections;
+        let stage_connections = ctx.on_now.displays;
         let stage_monitor_baseline = ctx.stage_monitor_baseline;
         move |_| {
             let conns = stage_connections.get_untracked();
@@ -130,13 +130,7 @@ pub fn StagePreview(place: PreviewPlace) -> impl IntoView {
     let on_clear = move |_| {
         leptos::task::spawn_local(async move {
             let song = call(ClearStage, (), ()).await;
-            if song.is_ok() {
-                ctx.stage_snapshot.set(None);
-            }
             let verse = call(ClearWall, (), TapAsk::default()).await;
-            if verse.is_ok() {
-                ctx.active_bible_broadcast.set(None);
-            }
             match song.and(verse.map(drop)) {
                 Ok(()) => ctx.show_toast("Stena vymazaná", "info"),
                 Err(err) => ctx.show_toast(&format!("Stena sa nevymazala: {err}"), "error"),
@@ -173,7 +167,7 @@ pub fn StagePreview(place: PreviewPlace) -> impl IntoView {
                 // explicit operator action; stage events alone never switch
                 // songs in Edit mode, #853).
                 if now_following {
-                    if let Some(snapshot) = ctx.follow_stage.get_value() {
+                    if let Some(snapshot) = ctx.on_now.song.get_untracked() {
                         crate::components::stage_follow::sync_to_stage(ctx, &snapshot, true);
                         if snapshot.presentation_id.is_some() {
                             super::phone_column::show_slides(ctx.phone_shell);
@@ -195,8 +189,8 @@ pub fn StagePreview(place: PreviewPlace) -> impl IntoView {
             class=place.class()
             data-role="stage-status"
             data-active=move || {
-                let snap = ctx.stage_snapshot.get();
-                if snap.as_ref().and_then(|s| s.current_slide_id.as_ref()).is_some() { "true" } else { "false" }
+                let slide = ctx.on_now.song.with(|stage| stage.as_ref().and_then(|s| s.current_slide_id));
+                if slide.is_some() { "true" } else { "false" }
             }
         >
             // #700: the live stage mirror is WORSHIP-ONLY. It is an expensive
@@ -231,11 +225,11 @@ pub fn StagePreview(place: PreviewPlace) -> impl IntoView {
                     if ctx.view.with(|v| shows_verse(place, v)) { "" } else { "display:none" }
                 }
                 data-active=move || {
-                    if ctx.active_bible_broadcast.get().is_some() { "true" } else { "false" }
+                    if ctx.on_now.passage.get().is_some() { "true" } else { "false" }
                 }
             >
                 {move || {
-                    match ctx.active_bible_broadcast.get() {
+                    match ctx.on_now.passage.get() {
                         Some(broadcast) => {
                             let text = &broadcast.passage.text;
                             let truncated = if text.chars().count() > 100 {
@@ -321,12 +315,12 @@ pub fn StagePreview(place: PreviewPlace) -> impl IntoView {
                 data-role="stage-monitor"
                 data-alert=move || if has_alert() { "true" } else { "false" }
                 data-connected=move || {
-                    let conns = ctx.stage_connections.get();
+                    let conns = ctx.on_now.displays.get();
                     let connected = conns.iter().filter(|c| c.status == presenter_core::StageClientStatus::Connected).count();
                     connected.to_string()
                 }
                 data-issues=move || {
-                    let conns = ctx.stage_connections.get();
+                    let conns = ctx.on_now.displays.get();
                     let issues = conns.iter().filter(|c| c.status != presenter_core::StageClientStatus::Connected).count();
                     issues.to_string()
                 }
@@ -336,14 +330,14 @@ pub fn StagePreview(place: PreviewPlace) -> impl IntoView {
             >
                 <span data-role="stage-monitor-connected" class="operator__stage-monitor-count operator__stage-monitor-count--connected">
                     {move || {
-                        let conns = ctx.stage_connections.get();
+                        let conns = ctx.on_now.displays.get();
                         conns.iter().filter(|c| c.status == presenter_core::StageClientStatus::Connected).count().to_string()
                     }}
                 </span>
                 <span class="operator__stage-monitor-separator">"/"</span>
                 <span data-role="stage-monitor-issues" class="operator__stage-monitor-count operator__stage-monitor-count--issues">
                     {move || {
-                        let conns = ctx.stage_connections.get();
+                        let conns = ctx.on_now.displays.get();
                         conns.iter().filter(|c| c.status != presenter_core::StageClientStatus::Connected).count().to_string()
                     }}
                 </span>

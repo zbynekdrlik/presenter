@@ -127,7 +127,7 @@ pub struct OperatorState {
     /// its OWN small fine-grained closure that reads THIS counter (to know
     /// something changed) plus `selected_pres.read_untracked()` (for the
     /// actual data) — the same isolation trick already used for
-    /// `stage_snapshot` elsewhere in `slide_list.rs`.
+    /// the stage elsewhere in `slide_list.rs`.
     pub groups_version: RwSignal<u64>,
     /// Multi-selected slide ids in the operator editor (#554). Same shape as
     /// the Bible page's `selected_slide_ids`.

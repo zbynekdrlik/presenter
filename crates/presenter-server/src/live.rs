@@ -2,17 +2,21 @@ use crate::stage_connections::{DiagRecord, HeartbeatAckRecord, StageConnections}
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use chrono::Utc;
 use futures_util::stream::SplitStream;
-use futures_util::{SinkExt, Stream, StreamExt};
+use futures_util::{SinkExt, StreamExt};
 use presenter_core::NdiVideoDiag;
 pub use presenter_core::{InboundMessage, LiveEvent};
 use std::fmt;
 use std::net::{IpAddr, SocketAddr};
 use std::time::Instant;
 use tokio::{sync::broadcast, task::JoinHandle};
-use tokio_stream::wrappers::{errors::BroadcastStreamRecvError, BroadcastStream};
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
+mod line;
+pub use line::Line;
+
+/// The messages that do not come from the program: a list that changed, the
+/// graphics of the stream, the source of the video.
 #[derive(Clone)]
 pub struct LiveHub {
     tx: broadcast::Sender<LiveEvent>,
@@ -20,8 +24,7 @@ pub struct LiveHub {
 
 impl LiveHub {
     pub fn new() -> Self {
-        // Buffer sized for high-activity live events (timers, stage updates, integrations)
-        // Prevents event drops during peak broadcast periods
+        // So many a slow page may be behind before its line ends.
         let (tx, _rx) = broadcast::channel(256);
         Self { tx }
     }
@@ -54,6 +57,9 @@ pub(crate) enum WsEndReason {
     SendFailed(String),
     /// The live hub closed (server shutdown).
     HubClosed,
+    /// The client was so slow that it missed this many messages; it has to
+    /// connect again to know what is on.
+    Behind(u64),
     /// No frame from the client (not even a pong) for two keepalive intervals
     /// (`/listen/ws`, #852 C3-6): a half-open socket of a sleeping tablet.
     ClientSilent,
@@ -71,6 +77,7 @@ impl fmt::Display for WsEndReason {
             Self::StreamEnded => write!(f, "stream ended without close frame"),
             Self::SendFailed(err) => write!(f, "send failed: {err}"),
             Self::HubClosed => write!(f, "live hub closed"),
+            Self::Behind(missed) => write!(f, "client too slow, missed {missed} messages"),
             Self::ClientSilent => write!(f, "client silent (no frame for two keepalive intervals)"),
         }
     }
@@ -90,40 +97,31 @@ pub(crate) fn close_frame_reason(frame: Option<CloseFrame>) -> WsEndReason {
     }
 }
 
-/// Forward live events from a broadcast stream to a WebSocket sink until the
-/// stream ends (hub dropped → [`WsEndReason::HubClosed`]) or the sink errors
-/// (socket gone → [`WsEndReason::SendFailed`] with the write error, #793).
+/// Send the page of `line` what it is told, until the line is over or the
+/// socket takes no more (#793).
 ///
-/// A `Lagged` broadcast error (this subscriber fell more than the channel
-/// capacity behind — e.g. a TV whose TCP send buffer stalled) SKIPS the
-/// missed events and KEEPS forwarding: `BroadcastStream` resumes at the
-/// oldest retained event. Breaking on lag — the previous behavior — left a
-/// ZOMBIE socket: the read side stayed open so the client believed it was
-/// connected, but no event (including `ndi_source_activated`) ever arrived
-/// again until a manual page reload. Matches the Lagged handling in
-/// `companion/mod.rs` and `state/mod.rs`.
-async fn forward_live_events<E, S>(stream: &mut E, sender: &mut S) -> WsEndReason
+/// A page that fell behind loses its line and connects again: it cannot know
+/// what it missed. Its socket ends with it, else the page would believe that it
+/// is connected and hear nothing (the stage white-screen incident).
+async fn tell_the_page<S>(line: &mut Line, sender: &mut S) -> WsEndReason
 where
-    E: Stream<Item = Result<LiveEvent, BroadcastStreamRecvError>> + Unpin,
     S: futures_util::Sink<Message> + Unpin,
     S::Error: std::fmt::Debug,
 {
-    while let Some(item) = stream.next().await {
-        match item {
-            Ok(event) => match serde_json::to_string(&event) {
-                Ok(payload) => {
-                    if let Err(err) = sender.send(Message::Text(payload.into())).await {
-                        return WsEndReason::SendFailed(format!("{err:?}"));
-                    }
+    loop {
+        let event = match line.next().await {
+            Ok(event) => event,
+            Err(reason) => return reason,
+        };
+        match serde_json::to_string(&event) {
+            Ok(payload) => {
+                if let Err(err) = sender.send(Message::Text(payload.into())).await {
+                    return WsEndReason::SendFailed(format!("{err:?}"));
                 }
-                Err(err) => warn!(?err, "failed to serialise live event"),
-            },
-            Err(err) => {
-                warn!(?err, "live subscriber lagged; skipping missed events");
             }
+            Err(err) => warn!(?err, "failed to serialise live event"),
         }
     }
-    WsEndReason::HubClosed
 }
 
 /// #732: emit ONE `presenter::stage::diag` INFO line for a recorded NDI
@@ -167,6 +165,8 @@ fn log_stage_diag(client_ip: &str, id: Uuid, record: &DiagRecord) {
 struct LiveClientOrigin {
     preview: bool,
     direct: bool,
+    /// This one among all the sockets.
+    socket: Uuid,
 }
 
 /// #1062: the socket's peer IS the client (a LAN device). A loopback peer is
@@ -228,9 +228,6 @@ async fn dispatch_inbound(
         } => {
             handle_stage_diag(client_id, ndi_video, hub, connections, client_ip).await;
         }
-        InboundMessage::StageDisconnect { client_id } => {
-            handle_stage_disconnect(client_id, hub, connections, registered_client).await;
-        }
         InboundMessage::Unknown => {}
     }
 }
@@ -263,6 +260,7 @@ async fn handle_stage_presence(
         Ok(id) => {
             let now = Utc::now();
             let snapshot = connections.register(id, &layout_code, now).await;
+            connections.set_socket(id, origin.socket).await;
             connections.set_user_agent(id, user_agent.clone()).await;
             // #990: the Android keep-alive matches a display to its page by
             // this IP (`anonymous` → None: such a page proves nothing).
@@ -367,26 +365,6 @@ async fn handle_stage_diag(
     }
 }
 
-/// A stage client announcing an intentional disconnect.
-async fn handle_stage_disconnect(
-    client_id: String,
-    hub: &LiveHub,
-    connections: &StageConnections,
-    registered_client: &mut Option<Uuid>,
-) {
-    match Uuid::parse_str(&client_id) {
-        Ok(id) => {
-            if let Some(snapshot) = connections.mark_disconnected(id).await {
-                hub.publish(LiveEvent::StageConnection { snapshot });
-            }
-            if *registered_client == Some(id) {
-                *registered_client = None;
-            }
-        }
-        Err(err) => warn!(?client_id, ?err, "invalid stage disconnect id"),
-    }
-}
-
 /// Read inbound frames until the socket ends (or the forward task — our write
 /// side — ends), dispatching each parsed message, and return WHY it ended
 /// (#793). The forward task is raced ONLY against `receiver.next()` (cancel
@@ -437,15 +415,29 @@ async fn read_live_messages(
     }
 }
 
-pub async fn serve_websocket(
+/// The page that opened a socket.
+pub(crate) struct Page {
+    pub(crate) client_ip: String,
+    pub(crate) peer: Option<SocketAddr>,
+    /// Its name in the log.
+    pub(crate) surface: String,
+    /// It is a small picture inside another page.
+    pub(crate) preview: bool,
+}
+
+pub(crate) async fn serve_websocket(
+    mut line: Line,
     hub: LiveHub,
     connections: StageConnections,
     socket: WebSocket,
-    client_ip: String,
-    peer: Option<SocketAddr>,
-    surface: String,
-    preview: bool,
+    page: Page,
 ) {
+    let Page {
+        client_ip,
+        peer,
+        surface,
+        preview,
+    } = page;
     // Mirrors the companion connect/disconnect INFO logs (companion/mod.rs) but
     // carries the client IP and surface so live (stage/operator/tablet) clients
     // are attributable in the logs (#471). #793: `client_ip` is the real peer
@@ -454,17 +446,16 @@ pub async fn serve_websocket(
     let origin = LiveClientOrigin {
         preview,
         direct: is_direct_peer(peer),
+        socket: Uuid::new_v4(),
     };
     let peer = peer.map_or_else(|| "-".to_string(), |addr| addr.to_string());
     info!(client_ip = %client_ip, peer = %peer, surface = %surface, preview, "live ws client connected");
     let connected_at = Instant::now();
 
-    let rx = hub.subscribe();
-    let mut stream = BroadcastStream::new(rx);
     let (mut sender, mut receiver) = socket.split();
 
     let mut forward_handle: JoinHandle<WsEndReason> =
-        tokio::spawn(async move { forward_live_events(&mut stream, &mut sender).await });
+        tokio::spawn(async move { tell_the_page(&mut line, &mut sender).await });
 
     let mut registered_client: Option<Uuid> = None;
 
@@ -484,7 +475,7 @@ pub async fn serve_websocket(
 
     let stage_client = registered_client;
     if let Some(id) = registered_client {
-        if let Some(snapshot) = connections.mark_disconnected(id).await {
+        if let Some(snapshot) = connections.socket_ended(id, origin.socket).await {
             hub.publish(LiveEvent::StageConnection { snapshot });
         }
     }
@@ -502,22 +493,11 @@ pub async fn serve_websocket(
     );
 }
 
-/// What an open sermon follows (#1114): a change of its slides, and the
-/// heartbeat that keeps the socket alive.
-fn is_study_event(event: &LiveEvent) -> bool {
-    matches!(
-        event,
-        LiveEvent::Heartbeat { .. } | LiveEvent::BibleSlidesChanged { .. }
-    )
-}
-
-/// The socket at the study's own address (#1114): only [`is_study_event`]s go
-/// out and nothing that comes in is read, so its readers see nothing of the
-/// service and cannot pose as a stage display.
-pub(crate) async fn serve_study_websocket(hub: LiveHub, socket: WebSocket, client_ip: String) {
+/// The socket at the study's own address (#1114): it has the study's line, and
+/// nothing that comes in is read, so its readers see nothing of the service and
+/// cannot pose as a stage display.
+pub(crate) async fn serve_study_websocket(mut line: Line, socket: WebSocket, client_ip: String) {
     info!(client_ip = %client_ip, surface = "study-site", "live ws client connected");
-    let mut events = BroadcastStream::new(hub.subscribe())
-        .filter(|item| std::future::ready(item.as_ref().map_or(true, is_study_event)));
     let (mut sender, mut receiver) = socket.split();
     let closed = async {
         loop {
@@ -530,7 +510,7 @@ pub(crate) async fn serve_study_websocket(hub: LiveHub, socket: WebSocket, clien
         }
     };
     let reason = tokio::select! {
-        reason = forward_live_events(&mut events, &mut sender) => reason,
+        reason = tell_the_page(&mut line, &mut sender) => reason,
         reason = closed => reason,
     };
     info!(client_ip = %client_ip, surface = "study-site", reason = %reason, "live ws client disconnected");
@@ -539,6 +519,7 @@ pub(crate) async fn serve_study_websocket(hub: LiveHub, socket: WebSocket, clien
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::AppState;
 
     #[test]
     fn only_a_lan_peer_may_announce_a_display() {
@@ -570,6 +551,7 @@ mod tests {
                 LiveClientOrigin {
                     preview: false,
                     direct,
+                    socket: Uuid::new_v4(),
                 },
                 &mut registered,
             )
@@ -605,49 +587,6 @@ mod tests {
         }
     }
 
-    /// Regression (stage white-screen incident): a subscriber that LAGS the
-    /// broadcast channel (TV with a stalled TCP send buffer) must SKIP the
-    /// missed events and KEEP forwarding — not silently stop forever. A
-    /// forwarder that dies on lag leaves the socket open as a zombie: the
-    /// stage client never receives `NdiSourceActivated` again until a manual
-    /// page reload.
-    #[tokio::test]
-    async fn forwarder_survives_broadcast_lag() {
-        let hub = LiveHub::new();
-        let rx = hub.subscribe();
-        let mut stream = BroadcastStream::new(rx);
-
-        // Overflow the 256-slot broadcast buffer BEFORE the subscriber polls:
-        // its first poll yields Err(Lagged(..)), then the retained events.
-        for i in 0..300 {
-            hub.publish(LiveEvent::NdiConnectionStatus {
-                status: format!("event-{i}"),
-            });
-        }
-        // Activation arrives AFTER the lag — the event the stage must see.
-        hub.publish(LiveEvent::NdiSourceActivated {
-            source_id: "src-1".into(),
-            ndi_name: "TEST (PRESENTER-TEST)".into(),
-        });
-        drop(hub); // close the channel so the stream terminates
-
-        let mut sink = CollectSink {
-            messages: Vec::new(),
-        };
-        forward_live_events(&mut stream, &mut sink).await;
-
-        let activation_forwarded = sink.messages.iter().any(|m| {
-            matches!(m, Message::Text(t) if t.contains("ndi_source_activated")
-                || t.contains("NdiSourceActivated"))
-        });
-        assert!(
-            activation_forwarded,
-            "events published after a broadcast lag must still be forwarded \
-             (got {} messages, none with the activation)",
-            sink.messages.len()
-        );
-    }
-
     // ── #793: the WS END REASON is logged at disconnect ─────────────────────
     //
     // sd2–sd4 made 30–40 stage WS resets per TV during the 2026-09-27 event and
@@ -676,15 +615,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn forwarder_reports_send_failure_as_end_reason() {
-        let hub = LiveHub::new();
-        let mut stream = BroadcastStream::new(hub.subscribe());
-        hub.publish(LiveEvent::NdiConnectionStatus {
-            status: "connected".into(),
-        });
-
-        let reason = forward_live_events(&mut stream, &mut FailSink).await;
-        match reason {
+    async fn a_failed_write_ends_the_socket_with_its_error() {
+        let state = AppState::in_memory().await.unwrap();
+        let mut line = state.open_line().await.opened().await;
+        match tell_the_page(&mut line, &mut FailSink).await {
             WsEndReason::SendFailed(detail) => assert!(
                 detail.contains("broken pipe"),
                 "the write error must be carried for the log: {detail}",
@@ -694,17 +628,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn forwarder_reports_hub_closed_when_the_stream_ends() {
-        let hub = LiveHub::new();
-        let mut stream = BroadcastStream::new(hub.subscribe());
-        drop(hub);
+    async fn a_page_that_fell_behind_loses_its_socket() {
+        let state = AppState::in_memory().await.unwrap();
+        let mut line = state.open_line().await.opened().await;
+        for number in 0..300 {
+            let status = format!("status {number}");
+            let event = LiveEvent::NdiConnectionStatus { status };
+            state.live_hub().publish(event);
+        }
         let mut sink = CollectSink {
             messages: Vec::new(),
         };
-        assert_eq!(
-            forward_live_events(&mut stream, &mut sink).await,
-            WsEndReason::HubClosed
-        );
+        let reason = tell_the_page(&mut line, &mut sink).await;
+        assert!(matches!(reason, WsEndReason::Behind(1..)), "{reason}");
     }
 
     #[test]
@@ -745,6 +681,7 @@ mod tests {
             WsEndReason::StreamEnded.to_string(),
             WsEndReason::SendFailed("broken pipe".into()).to_string(),
             WsEndReason::HubClosed.to_string(),
+            WsEndReason::Behind(3).to_string(),
         ];
         assert!(texts[0].contains("read error") && texts[0].contains("Connection reset"));
         assert!(texts[2].contains("send failed") && texts[2].contains("broken pipe"));

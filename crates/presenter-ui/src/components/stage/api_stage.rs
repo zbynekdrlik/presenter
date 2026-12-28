@@ -4,7 +4,6 @@ use crate::components::stage::ndi_video::NdiVideo;
 use crate::components::stage::worship_snv::WorshipSnv;
 use crate::components::stage::{ndi_overlay_kind, ndi_status_text, NdiOverlayKind};
 use crate::state::stage::StageContext;
-use crate::ws::stage::StageWsState;
 
 /// Stage layout for API-driven slides with an optional live NDI video background.
 ///
@@ -13,10 +12,7 @@ use crate::ws::stage::StageWsState;
 /// `ndi_active_source_id`). Also surfaces the NDI connection status overlay
 /// for the "connecting" / "disconnected" states.
 #[component]
-pub fn ApiStage(
-    ws_state: ReadSignal<StageWsState>,
-    latency_ms: ReadSignal<Option<f64>>,
-) -> impl IntoView {
+pub fn ApiStage() -> impl IntoView {
     let ctx = use_context::<StageContext>().expect("StageContext not provided");
     let ndi_active = ctx.ndi_active;
     let ndi_active_source_id = ctx.ndi_active_source_id;
@@ -53,7 +49,7 @@ pub fn ApiStage(
             </Show>
 
             // #799: the boxes follow the operator's API text mode.
-            <WorshipSnv ws_state=ws_state latency_ms=latency_ms api_text_mode=true />
+            <WorshipSnv api_text_mode=true />
         </div>
     }
 }

@@ -1,11 +1,8 @@
 ---
 paths:
-  - "crates/presenter-ui/src/pages/operator_live.rs"
-  - "crates/presenter-ui/src/ws/passive.rs"
   - "tests/e2e/operator-live-resync.spec.ts"
-  - "crates/presenter-ui/src/ws/stage.rs"
+  - "crates/presenter-ui/src/live/display.rs"
   - "crates/presenter-ui/src/pages/stage.rs"
-  - "crates/presenter-ui/src/pages/stage_events.rs"
   - "crates/presenter-ui/src/pages/camera.rs"
   - "crates/presenter-server/src/live.rs"
   - "crates/presenter-server/src/stage_connections.rs"
@@ -57,37 +54,24 @@ reconnects) go through `worth_a_line` (1st + powers of two) + one recovery line.
 disabled on 2026-09-27 (rollback `sudo systemctl enable --now stage-watchdog.timer`); if adb flaps
 again, check `systemctl list-timers` for a second adb client first.
 
-## 3. Stage live events are applied directly, never through one latest-value signal
+## 3. A display follows its line, message by message
 
-`use_stage_websocket(client_id, layout_code, on_event)` calls the `StageEventHandler` synchronously
-for every event in arrival order. A `ReadSignal<Option<LiveEvent>>` "last event" slot COALESCES a
-burst (`StageLayout` immediately followed by the `Stage` snapshot the switch publishes) and the
-earlier event is lost before the page effect runs.
-Since #850 B1d no surface keeps a latest-value event slot: the operator, the Bible tablet, the
-stream editor, the interpreter tablet and the šepkár page all use
-`ws::passive::use_passive_websocket` (a handler per frame, a 5 s silence watchdog, an immediate
-reconnect after > 30 s hidden, `connects` → resync). `use_live_websocket` is deleted; never bring
-back a `ReadSignal<Option<LiveEvent>>`.
+How a line works and what the server tells a new one: `live-events.md`. `live/display.rs` is the line of a TV:
+it says who it is (`StagePresence`) and answers the heartbeats.
 
-Layout reconciliation (`pages/stage_events.rs::stage_snapshot_action`): the server publishes ONLY
-the selected layout's snapshot plus the always-on `camera-crew` one (api snapshot only while an
+Layout (`pages/stage.rs::layout_of`): the server tells ONLY the selected layout's snapshot plus the always-on `camera-crew` one (api snapshot only while an
 API layout — `api`/`api-ambient`, #799 — is selected — `presenter-program/src/screens.rs::told`). So
 on `/stage` a snapshot
 for another layout means "this is the active layout" → adopt it; `camera-crew` → ignore. If the
 server ever starts publishing snapshots for non-selected layouts, this invariant breaks — update
-`stage_snapshot_action` in the same PR. `/ui/camera` stays pinned to `camera-crew`.
+`layout_of` in the same PR. `/ui/camera` stays pinned to `camera-crew`.
 
 **Server ordering invariant (load-bearing for adoption):** the program is the only publisher of
 `StageLayout` and `Stage`, and publishes both inside its one lock, so a snapshot for the previous layout
 can never follow a switch. A second publisher would flip every display back.
 
-The live hub does NOT replay: anything published while a display's socket is resetting is lost.
-`pages/stage.rs::resync_stage_state` re-reads layout + snapshot + broadcast + Bible overlay on page
-load and on every `Connected` transition — the same pattern as `sync_ndi_source_state`. Its
-layout/snapshot answers are discarded when a live `StageLayout` or an APPLIED `Stage` event arrived
-while the fetch was in flight (`StageSyncGeneration`) — the live event is newer. The ignored
-camera-crew snapshot must NOT count (it is published on every broadcast; with api selected it is
-the only one) or every resync would be voided.
+The live hub does NOT replay: what is published while a display's socket is resetting is lost. The display gets
+it with the next line, which starts with everything that is on.
 
 **E2E technique:** `page.routeWebSocket(/\/live\/ws/, ws => { const server = ws.connectToServer();
 server.onMessage(m => { …filter…; ws.send(m); }); })` reproduces lost frames deterministically
@@ -109,9 +93,9 @@ send failed, hub closed) + `stage_client` + `connected_ms`. Layout switches log
 `presenter::stage::layout` INFO `from`/`to`. Read them with
 `journalctl -u presenter | grep -E 'live ws client|stage::layout'`.
 
-**Per-display layout (#797):** the `StagePresence` frame is sent on socket open, BEFORE the layout
-resync, so it carries the `worship-snv` default — never read the register-time layout as the truth.
-The client reports the DISPLAYED layout (`body[data-layout-code]`, `ws/stage_diag.rs::displayed_layout_code`)
+**Per-display layout (#797):** the `StagePresence` frame is sent on socket open, BEFORE the server has told
+the layout, so it carries the `worship-snv` default — never read the register-time layout as the truth.
+The client reports the DISPLAYED layout (`body[data-layout-code]`, `live/video_diag.rs::displayed_layout_code`)
 on TWO carriers and the tracker adopts any non-empty value from either via one helper
 (`stage_connections.rs::adopt_layout`): `InboundMessage::StageHeartbeatAck.layout_code` (every
 heartbeat, EVERY layout — `StageConnections::record_heartbeat_ack` adopts it under the same lock
@@ -123,21 +107,11 @@ The heartbeat path logs one `stage display layout reported (#797)` from/to line 
 including `worship-snv → X` right after every (re)connect, since register seeds the default; that
 line is a reconnect, not an operator switch.
 
-## 5. Operator resync (#850 B1d)
+## 5. The operator after a lost connection (#850 B1d)
 
-`pages/operator_live.rs`: `live_event_handler` applies every event; `setup_live_sync` re-reads the
-Bible state (`/bible/active-slide` + `/bible/active`), the stage, the layout, the lists, the
-Prepared lists (`bible_presentations_version`) and the text mode on EVERY connect, the first too:
-`connects` counts sockets that delivered a frame, so a restart during the initial load would
-leave the lists empty otherwise. Only a reconnect feeds the snapshot through `on_stage_snapshot`
-(a first read is no stage change for Follow). `SyncGenerations` drops a resync answer when a live
-event of the same kind (any Bible event, `Stage`, `StageLayout`, `StageTextMode`) arrived while it
-was in flight. The tablet (`resync_tablet`) clears the card mark on a missed clear and trusts no
-cached slides; the stream editor re-reads the def, outputs and plates (`connects` > 1). The lazily
-mounted Menovky view hears events through `LiveSink` (a handler it registers once mounted, never a
-signal) and reloads when `connects` changes. E2E: `operator-live-resync.spec.ts` (a deaf
-`routeWebSocket` route, then `close({ code: 4000 })`; a route that forwards nothing is replaced
-within ~6 s).
+What is on comes with the new line; the lists are read again (`pages/operator_live.rs`). The first picture
+of a line is no change of the stage for Follow (`components/stage_follow.rs::on_stage_song`): opening the page
+must not jump to the song on the TVs.
 
 ## The last-resort reload backs off (#850 spec §14)
 

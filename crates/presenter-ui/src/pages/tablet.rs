@@ -2,7 +2,6 @@ use leptos::prelude::*;
 use presenter_api::bible::console::BibleSlide;
 use presenter_api::bible::prepared::{ListAsk, ListPrepared, ReadPrepared};
 use presenter_api::bible::sermons::ReadTodaysSermons;
-use presenter_api::bible::wall::ReadBroadcast;
 use presenter_api::pages::{NetworkMode, ReadNetwork};
 use presenter_core::{
     BibleBroadcast, BiblePresentationId, BibleSlideId, LiveEvent, TimerState, TimersOverview,
@@ -12,10 +11,10 @@ use wasm_bindgen::JsCast;
 use crate::api::call::{call, call_within};
 use crate::components::info_popover::InfoPopover;
 use crate::components::version_label::VersionLabel;
+use crate::live;
 use crate::state::sermon_list::sermon_badge;
 use crate::state::tablet::TabletContext;
 use crate::state::wall_tap::TapAction;
-use crate::ws;
 
 mod sermon_select;
 mod slide_list;
@@ -49,20 +48,14 @@ pub fn TabletPage() -> impl IntoView {
     // Register service worker
     register_service_worker();
 
-    // #850 B1d: every live event applied in arrival order (the old
-    // latest-value signal could lose one), a silence watchdog, and a resync
-    // of the active passage + presentations after every reconnect.
-    let bible_events = std::rc::Rc::new(std::cell::Cell::new(0_u32));
-    let handler: ws::passive::LiveEventHandler = {
+    // The verse is not in the common store (`OnNow`): here a tap that the
+    // server confirmed says what is on the wall as well, also when the line is
+    // down (#1009).
+    let line = {
         let ctx = ctx.clone();
-        let bible_events = bible_events.clone();
-        std::rc::Rc::new(move |event: LiveEvent| match event {
-            LiveEvent::Bible { broadcast } => {
-                bible_events.set(bible_events.get().wrapping_add(1));
-                ctx.active_broadcast.set(Some(broadcast));
-            }
+        live::events("tablet", move |event| match event {
+            LiveEvent::Bible { broadcast } => ctx.active_broadcast.set(Some(broadcast)),
             LiveEvent::BibleCleared => {
-                bible_events.set(bible_events.get().wrapping_add(1));
                 ctx.active_broadcast.set(None);
                 ctx.active_slide_id.set(None);
             }
@@ -88,22 +81,16 @@ pub fn TabletPage() -> impl IntoView {
             _ => {}
         })
     };
-    let live = ws::passive::use_passive_websocket("tablet", handler);
     {
-        let ws_connected = ctx.ws_connected;
-        Effect::new(move |_| {
-            ws_connected.set(live.state.get() == ws::passive::PassiveWsState::Connected);
-        });
+        let (ws_connected, is_connected) = (ctx.ws_connected, line.is_connected());
+        Effect::new(move |_| ws_connected.set(is_connected.get()));
     }
     {
-        let ctx = ctx.clone();
+        let (ctx, connects) = (ctx.clone(), line.connects());
         Effect::new(move |_| {
-            if live.connects.get() > 1 {
+            if connects.get() > 1 {
                 let ctx = ctx.clone();
-                let bible_events = bible_events.clone();
-                leptos::task::spawn_local(async move {
-                    resync_tablet(&ctx, wall, &bible_events).await;
-                });
+                leptos::task::spawn_local(async move { read_lists_again(&ctx).await });
             }
         });
     }
@@ -111,16 +98,7 @@ pub fn TabletPage() -> impl IntoView {
     // Initial data loading
     {
         let ctx = ctx.clone();
-        leptos::task::spawn_local(async move { wall.read_wall(&ctx).await });
-    }
-    {
-        let ctx = ctx.clone();
         leptos::task::spawn_local(async move {
-            // Fetch active broadcast
-            if let Ok(broadcast) = call(ReadBroadcast, (), ()).await {
-                ctx.active_broadcast.set(broadcast);
-            }
-
             // Fetch presentations
             if let Ok(presentations) = call(ListPrepared, (), ListAsk::default()).await {
                 // The list comes first: a hung sermon read must not hide it.
@@ -567,21 +545,9 @@ fn trigger_slide(ctx: &TabletContext, wall: WallSender, slide_id: BibleSlideId) 
     );
 }
 
-/// What a socket gap may have hidden (#850 B1d): the passage on the wall (a
-/// live event during the read is newer, so the answer is dropped), a missed
-/// clear's card mark, and any slide edit: no cached slides are trusted.
-async fn resync_tablet(ctx: &TabletContext, wall: WallSender, bible_events: &std::cell::Cell<u32>) {
-    // The revision first: what is read after it is at least that new.
-    wall.read_wall(ctx).await;
-    let events_at = bible_events.get();
-    if let Ok(broadcast) = call_within(ReadBroadcast, (), (), READ_LIMIT_MS).await {
-        if bible_events.get() == events_at {
-            if broadcast.is_none() {
-                ctx.active_slide_id.set(None);
-            }
-            ctx.active_broadcast.set(broadcast);
-        }
-    }
+/// Nobody told of a change of the slides while there was no line, so no slides
+/// kept here are trusted.
+async fn read_lists_again(ctx: &TabletContext) {
     ctx.slides_cache.update(std::collections::HashMap::clear);
     if let Some(id) = ctx.current_presentation_id.get_untracked() {
         sermon_select::reload_open_slides(ctx, id).await;

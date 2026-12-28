@@ -43,7 +43,6 @@ use crate::state::AppContext;
 
 use actions::ConsoleActions;
 use field::ConsoleField;
-pub use on_air::refresh as refresh_on_air;
 use on_air::OnAirStrip;
 use prepared::PreparedSection;
 use preview::ConsolePreview;
@@ -251,7 +250,6 @@ pub fn BibleConsole() -> impl IntoView {
     setup_auto_preview(console, &bs);
     stepping::setup_walk(console);
     prepared::setup_prepared(console);
-    on_air::setup_on_air_sync(ctx.active_bible_slide);
     let c = console;
 
     view! {
@@ -446,21 +444,7 @@ fn show(c: Console, ctx: AppContext) {
     c.showing.set(true);
     leptos::task::spawn_local(async move {
         match send_to_wall(stored, request).await {
-            Ok(output) => {
-                // A verse sent while the answer travelled is the wall's truth;
-                // an empty strip may be a clear, so the server gets the last word.
-                let on_air = ctx.active_bible_slide.get_untracked();
-                if on_air
-                    .as_ref()
-                    .is_none_or(|now| now.triggered_at <= output.triggered_at)
-                {
-                    // An empty slide took the verse off the wall (#1150).
-                    let shown = Some(output).filter(|output| !output.is_empty_slide());
-                    ctx.active_bible_slide.set(shown);
-                }
-                if on_air.is_none() {
-                    refresh_on_air(ctx.active_bible_slide);
-                }
+            Ok(_) => {
                 c.show_error.set(None);
                 if c.target_key.get_untracked().as_deref() == Some(key.as_str()) {
                     stepping::advance_after_show(c);

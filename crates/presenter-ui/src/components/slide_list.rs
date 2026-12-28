@@ -54,11 +54,10 @@ pub fn SlideList() -> impl IntoView {
     // slide being edited. The mode is read untracked, so switching modes never
     // scrolls by itself.
     {
-        let stage_snapshot = ctx.stage_snapshot;
+        let song = ctx.on_now.song;
         let mode = ctx.mode;
         Effect::new(move |prev_id: Option<Option<SlideId>>| {
-            let current_id =
-                stage_snapshot.with(|stage| stage.as_ref().and_then(|s| s.current_slide_id));
+            let current_id = song.with(|stage| stage.as_ref().and_then(|s| s.current_slide_id));
             let is_live = mode.get_untracked() == "live";
             if is_live && current_id != prev_id.flatten() {
                 if let Some(slide_id) = current_id {
@@ -196,10 +195,10 @@ pub fn SlideList() -> impl IntoView {
                     move || {
                     let mode = ctx.mode.get();
                     let pres = ctx.selected_presentation.get();
-                    // NOTE: stage_snapshot is NOT read here (no .get()) to prevent
+                    // NOTE: the stage is NOT read here (no .get()) to prevent
                     // slide save from triggering full re-render. A saved slide that is
                     // on the stage comes back as LiveEvent::Stage via WS
-                    // → stage_snapshot.set(). Each slide card reads stage_snapshot
+                    // → the stage changes. Each slide card reads the stage
                     // reactively in its class= closure, which only updates the class
                     // attribute without destroying textarea DOM elements.
                     let line_limit = op.line_limit.get();
@@ -273,7 +272,7 @@ pub fn SlideList() -> impl IntoView {
                         // `resolve_group_display` call inside a small
                         // fine-grained Memo, gated on `groups_version`
                         // (bumped after every save) — the same isolation
-                        // trick this file already uses for `stage_snapshot`.
+                        // trick this file already uses for the stage.
                         let selected_pres_for_group = ctx.selected_presentation;
                         let groups_version = op.groups_version;
                         let group_display = Memo::new(move |_| {
@@ -286,7 +285,7 @@ pub fn SlideList() -> impl IntoView {
                         });
 
                         // is_active is now computed reactively in the class= closure
-                        // using ctx.stage_snapshot.get() directly (see class closure below)
+                        // using ctx.on_now.song.get() directly (see class closure below)
                         let main_warning = field_has_warning(&main_text, line_limit);
                         let translation_warning = field_has_warning(&translation_text, line_limit);
                         // #515: the stage field is free-form speaker/reading
@@ -325,11 +324,11 @@ pub fn SlideList() -> impl IntoView {
                             <article
                                 class=move || {
                                     let mut c = "operator__slide-card operator__slide-card--worship".to_string();
-                                    // Read stage_snapshot reactively HERE (in class closure)
+                                    // Read the stage reactively HERE (in class closure)
                                     // so it only updates this element's class, not the entire view.
                                     // Compared inside `with`: no clone of the whole snapshot
                                     // per card per stage change (#853).
-                                    let is_active = ctx.stage_snapshot.with(|snap| {
+                                    let is_active = ctx.on_now.song.with(|snap| {
                                         snap.as_ref()
                                             .and_then(|s| s.current_slide_id)
                                             == Some(slide)

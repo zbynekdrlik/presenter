@@ -15,20 +15,20 @@
 //! on the selected song drops only an open of another song; an open of that
 //! song, re-pointed by a failed click, is kept and refreshed. In Live mode the
 //! next stage change opens the stage song again; after an Edit-mode drop the
-//! switch back to Live does. songplayer pushes to an API layout (#799: a stage
-//! frame with no song) are not stage changes for Follow.
+//! switch back to Live does.
+//!
+//! The stage here is always the song's (`OnNow::song`): what another program
+//! pushes to an API layout (#799) is not a song and never comes here.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use leptos::prelude::*;
 use presenter_api::library::songs::ReadSong;
-use presenter_api::stage::{InLayout, ReadSnapshot};
 use presenter_core::{
-    is_api_stage_layout, AbleSetStatusSnapshot, LibraryId, PresentationId, StageDisplaySnapshot,
+    AbleSetStatusSnapshot, LibraryId, PresentationId, SlideId, StageDisplaySnapshot,
 };
 
 use crate::api::call::call;
-use crate::state::arrow_step::StageSlide;
 use crate::state::catalog::Opened;
 use crate::state::{is_still_selected, song_load, AppContext, FollowPending};
 
@@ -62,16 +62,6 @@ fn may_navigate(follow_enabled: bool, mode: &str, forced: bool) -> bool {
     follow_enabled && (forced || mode != "edit")
 }
 
-/// A songplayer push to an API layout (#799): a stage frame with no song,
-/// interleaved with the frames that carry the real stage song.
-fn is_songless_api_frame(snapshot: &StageDisplaySnapshot) -> bool {
-    songless_api_frame(snapshot.presentation_id.is_some(), &snapshot.layout.code)
-}
-
-fn songless_api_frame(has_song: bool, layout_code: &str) -> bool {
-    !has_song && is_api_stage_layout(layout_code)
-}
-
 /// Whether the stage has left the song a pending open is loading.
 fn stage_left_open(open: Option<&FollowPending>, stage_song: Option<PresentationId>) -> bool {
     open.is_some_and(|open| stage_song != Some(open.presentation_id))
@@ -85,45 +75,20 @@ fn answer_ends_open(open: &FollowPending, token: u64, request: u32, succeeded: b
     open.token == token && (succeeded || open.request == request)
 }
 
-/// Remember `snapshot` as the stage Follow acts on (unless it is a songless
-/// API push). Also used for the snapshot loaded with the page.
-pub(crate) fn remember_stage(ctx: AppContext, snapshot: &StageDisplaySnapshot) {
-    if !is_songless_api_frame(snapshot) {
-        ctx.follow_stage.set_value(Some(snapshot.clone()));
-        if let (Some(song), Some(_)) = (snapshot.presentation_id, snapshot.current_slide_id) {
-            ctx.song_to_start
-                .update_value(|to_start| to_start.on_stage(song));
+/// Where the stage stands: its song and its slide.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct StagePlace {
+    song: Option<PresentationId>,
+    slide: Option<SlideId>,
+}
+
+impl StagePlace {
+    pub(crate) fn of(stage: &StageDisplaySnapshot) -> Self {
+        Self {
+            song: stage.presentation_id,
+            slide: stage.current_slide_id,
         }
     }
-}
-
-/// The stage the arrow keys step from: the operator's last stage frame, but
-/// never a songplayer push to an API layout, which has no slide (#1010).
-pub(crate) fn arrow_stage(ctx: AppContext) -> StageSlide {
-    let shown = ctx
-        .stage_snapshot
-        .with_untracked(|snapshot| match snapshot.as_ref() {
-            Some(push) if is_songless_api_frame(push) => None,
-            shown => Some(StageSlide::of(shown)),
-        });
-    shown.unwrap_or_else(|| {
-        ctx.follow_stage
-            .with_value(|stage| StageSlide::of(stage.as_ref()))
-    })
-}
-
-/// Follow's stage until the first live frame, at page load: the camera-crew
-/// snapshot always carries the stage song (an API layout's own snapshot may
-/// be a songless songplayer push); a live frame that came first wins.
-pub(crate) fn seed_follow_stage(ctx: AppContext) {
-    leptos::task::spawn_local(async move {
-        let layout = crate::pages::stage_events::CAMERA_CREW_LAYOUT;
-        if let Ok(snapshot) = call(ReadSnapshot, (), InLayout::of(layout)).await {
-            if ctx.follow_stage.with_value(Option::is_none) {
-                remember_stage(ctx, &snapshot);
-            }
-        }
-    });
 }
 
 /// What a stage snapshot on `stage_song` asks of Follow.
@@ -162,31 +127,36 @@ fn sync_step(
     }
 }
 
-/// A stage snapshot reached the operator page. A pending open whose song the
-/// stage has left is stale in any mode — in Edit mode no later stage event
-/// replaces a Follow ON open, so without this it could still replace the
-/// song being edited. In Live mode with Follow on, the stage song is opened when
-/// the stage has moved: a frame may also bring only a corrected word or a changed
-/// playlist, and the operator may have opened another song meanwhile (#1142).
-pub(crate) fn on_stage_snapshot(ctx: AppContext, snapshot: &StageDisplaySnapshot) {
-    if is_songless_api_frame(snapshot) {
-        return;
+/// The song's stage was told; `before` = where it stood. The first time it is
+/// told the page only learns where the stage is: that is no change of it. A
+/// pending open whose song the stage has left is stale in any mode — in Edit
+/// mode no later stage event replaces a Follow ON open, so without this it could
+/// still replace the song being edited. In Live mode with Follow on, the stage
+/// song is opened when the stage has moved: it may also be told only for a
+/// corrected word or a changed playlist, and the operator may have opened
+/// another song meanwhile (#1142).
+pub(crate) fn on_stage_song(
+    ctx: AppContext,
+    before: Option<StagePlace>,
+    stage: &StageDisplaySnapshot,
+) {
+    let now = StagePlace::of(stage);
+    if let (Some(song), Some(_)) = (now.song, now.slide) {
+        ctx.song_to_start
+            .update_value(|to_start| to_start.on_stage(song));
     }
-    let place = |stage: &StageDisplaySnapshot| (stage.presentation_id, stage.current_slide_id);
-    let before = ctx
-        .follow_stage
-        .with_value(|stage| stage.as_ref().map(place));
-    let moved = before != Some(place(snapshot));
-    remember_stage(ctx, snapshot);
+    let Some(before) = before else {
+        return;
+    };
     ctx.follow_pending.update_value(|open| {
-        if stage_left_open(open.as_ref(), snapshot.presentation_id) {
+        if stage_left_open(open.as_ref(), now.song) {
             *open = None;
         }
     });
     let selected = ctx.selected_presentation_id.get_untracked();
-    let concerns = concerns_follow(moved, snapshot.presentation_id, selected);
+    let concerns = concerns_follow(before != now, now.song, selected);
     if concerns && follow_navigation(ctx.ableset_status, ctx.mode) {
-        sync_to_stage(ctx, snapshot, false);
+        sync_to_stage(ctx, stage, false);
     }
 }
 
@@ -206,9 +176,6 @@ fn concerns_follow(
 /// Stage events check `follow_navigation` first; `forced` (the Follow ON
 /// click) opens the song in Edit mode too.
 pub(crate) fn sync_to_stage(ctx: AppContext, snapshot: &StageDisplaySnapshot, forced: bool) {
-    if is_songless_api_frame(snapshot) {
-        return;
-    }
     let entry_index = snapshot.active_entry_index;
     // No song on stage: nothing to follow, and the occurrence the operator
     // picked stays (#496).
@@ -364,7 +331,7 @@ pub(crate) fn setup_follow_on_live(ctx: AppContext) {
         let current = mode.get();
         let back_to_live = prev.as_deref() == Some("edit") && current == "live";
         if back_to_live && follow_navigation(ctx.ableset_status, ctx.mode) {
-            if let Some(snapshot) = ctx.follow_stage.get_value() {
+            if let Some(snapshot) = ctx.on_now.song.get_untracked() {
                 sync_to_stage(ctx, &snapshot, false);
             }
         }
@@ -450,14 +417,6 @@ mod tests {
             sync_step(id("S"), Some(id("A")), None, 10.0),
             SyncStep::Open
         );
-    }
-
-    #[test]
-    fn a_songless_frame_is_a_songplayer_push_only_on_an_api_layout() {
-        assert!(songless_api_frame(false, "api"));
-        assert!(songless_api_frame(false, "api-ambient"));
-        assert!(!songless_api_frame(true, "api"));
-        assert!(!songless_api_frame(false, "worship"));
     }
 
     #[test]

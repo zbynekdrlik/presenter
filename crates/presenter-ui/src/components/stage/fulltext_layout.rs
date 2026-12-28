@@ -9,7 +9,6 @@ use leptos::prelude::*;
 
 use crate::state::stage::StageContext;
 use crate::utils::autofit::autofit_effect;
-use crate::ws::stage::StageWsState;
 
 const FULLTEXT_MAX_FONT: f64 = 800.0;
 
@@ -25,10 +24,7 @@ pub fn fulltext_display_text(stage: &str, main: &str) -> String {
 }
 
 #[component]
-pub fn FulltextLayout(
-    ws_state: ReadSignal<StageWsState>,
-    latency_ms: ReadSignal<Option<f64>>,
-) -> impl IntoView {
+pub fn FulltextLayout() -> impl IntoView {
     let ctx = use_context::<StageContext>().expect("StageContext not provided");
 
     let text_ref = NodeRef::<leptos::html::Div>::new();
@@ -53,7 +49,7 @@ pub fn FulltextLayout(
                     {current_text}
                 </div>
             </div>
-            <super::status_bar::StatusBar ws_state=ws_state latency_ms=latency_ms />
+            <super::status_bar::StatusBar />
         </div>
     }
 }

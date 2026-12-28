@@ -72,6 +72,7 @@ mod sync_race_tests;
 mod tests;
 #[cfg(test)]
 mod two_halls;
+mod video_now;
 pub(crate) mod video_source_status;
 
 pub use startup_mode::StartupMode;
@@ -150,6 +151,7 @@ pub struct AppState {
     ai_conversations: Arc<crate::ai::conversations::AiConversations>,
     ai: Arc<AiService>,
     ndi_manager: Option<ndi_control::NdiManagerHandle>,
+    video: video_now::VideoNow,
     pub local_public_ip: Arc<Option<String>>,
     /// Cloudflare Realtime TURN minting (#502). Disabled (no-op) when the
     /// `PRESENTER_TURN_KEY_*` env vars are unset — on-LAN WebRTC is unaffected.
@@ -233,15 +235,15 @@ impl AppState {
         let live_hub = LiveHub::new();
         let tell = tell(&live_hub);
         let preparation = Preparation::new(repository.clone(), scripture.clone(), tell.clone());
-        let songbook = Songbook::new(repository.clone(), tell.clone());
+        let songbook = Songbook::new(repository.clone(), tell);
         let ableset_bridge = AbleSetBridge::new();
         let program = Program::new(
             repository.clone(),
             songbook.clone(),
             ableset_bridge.follow_now_playing(),
-            tell,
         );
         let state = Self {
+            video: video_now::VideoNow::new(live_hub.clone()),
             repository,
             live_hub,
             scripture,

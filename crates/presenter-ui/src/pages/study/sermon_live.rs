@@ -1,15 +1,13 @@
 //! An open sermon follows other devices (spec §7.6): `BibleSlidesChanged` of its
 //! presentation reads it again; `Editor::apply` ignores anything older. The
-//! socket opens with the first sermon, and stays while the page lives.
-
-use std::rc::Rc;
+//! line opens with the first sermon, and stays while the page lives.
 
 use leptos::prelude::*;
 use presenter_core::LiveEvent;
 
 use super::sermon_state::open_editor;
 use super::Study;
-use crate::ws::passive::{use_passive_websocket, LiveEventHandler};
+use crate::live;
 
 fn follow(s: Study, sermon: Option<&str>) {
     if let Some(e) = open_editor(s) {
@@ -19,8 +17,8 @@ fn follow(s: Study, sermon: Option<&str>) {
     }
 }
 
-/// Once per page. A sermon's id is its presentation's. A (re)connect reads
-/// again: the hub never replays.
+/// Once per page. A sermon's id is its presentation's. Each new line reads the
+/// sermon again: nobody told of a change while there was none.
 pub(super) fn listen_live(s: Study) {
     if s.live.with_untracked(Option::is_some) {
         return;
@@ -28,14 +26,14 @@ pub(super) fn listen_live(s: Study) {
     s.live.set(Some(0));
     s.owner.with_value(|owner| {
         owner.with(|| {
-            let on_event: LiveEventHandler = Rc::new(move |event| {
+            let line = live::events("study", move |event| {
                 if let LiveEvent::BibleSlidesChanged { presentation_id } = event {
                     follow(s, Some(&presentation_id));
                 }
             });
-            let ws = use_passive_websocket("study", on_event);
+            let connects = line.connects();
             Effect::new(move |previous: Option<u32>| {
-                let connects = ws.connects.get();
+                let connects = connects.get();
                 s.live.set(Some(connects));
                 if previous.is_some_and(|seen| seen != connects) {
                     follow(s, None);
