@@ -186,7 +186,8 @@ fn a_separator_after_the_song_hides_the_next_one() {
     assert_eq!(entries.collect::<Vec<_>>(), expected);
 }
 
-/// A song that is twice in the playlist lights only where it was chosen (#496).
+/// A song that is twice in the playlist lights only where it was chosen (#496),
+/// or next to it when the playlist has moved under the one who chose it.
 #[test]
 fn only_the_chosen_occurrence_of_a_song_is_active() {
     let (grace, joy) = (song("Grace", &["one"]), song("Joy", &["one"]));
@@ -198,15 +199,49 @@ fn only_the_chosen_occurrence_of_a_song_is_active() {
             ..on_stage(&grace, 0)
         };
         let playlist = alone(&stage).playlist.unwrap();
-        assert_eq!(playlist.active_entry, entry);
         let entries = playlist.entries.into_iter();
-        entries.map(|one| one.is_active).collect::<Vec<_>>()
+        let lit = entries.map(|one| one.is_active).collect::<Vec<_>>();
+        (playlist.active_entry, lit)
     };
-    assert_eq!(active(Some(2)), [false, false, true]);
+    assert_eq!(active(Some(2)), (Some(2), vec![false, false, true]));
     // AbleSet, Companion and the AI do not know the entry.
-    assert_eq!(active(None), [true, false, true]);
-    // An entry with another song lights nothing.
-    assert_eq!(active(Some(1)), [false, false, false]);
+    assert_eq!(active(None), (None, vec![true, false, true]));
+    assert_eq!(active(Some(1)), (Some(0), vec![true, false, false]));
+    assert_eq!(active(Some(7)), (Some(2), vec![false, false, true]));
+}
+
+/// Another song goes in or out above the one that is on: the same entry stays
+/// lit, wherever it is now.
+#[test]
+fn the_entry_that_is_on_moves_with_its_playlist() {
+    let (grace, joy) = (song("Grace", &["one"]), song("Joy", &["one"]));
+    let sunday = listed(&[&joy, &grace, &grace]);
+    let mut stage = OnStage {
+        playlist: Some(Arc::clone(&sunday)),
+        entry: Some(2),
+        ..on_stage(&grace, 0)
+    };
+    let mut change = |change: fn(&mut Vec<PlaylistEntry>)| {
+        let mut now = Listed::clone(stage.playlist.as_ref().unwrap());
+        change(&mut now.playlist.entries);
+        stage.playlist_read(Some(Arc::new(now)));
+        alone(&stage).playlist.unwrap().active_entry
+    };
+    assert_eq!(change(|entries| drop(entries.remove(0))), Some(1));
+    let twice = |entries: &mut Vec<PlaylistEntry>| {
+        let above = entries[0].clone();
+        entries.insert(
+            0,
+            PlaylistEntry {
+                id: PlaylistEntryId::new(),
+                ..above
+            },
+        );
+    };
+    assert_eq!(change(twice), Some(2));
+    // The entry itself is gone: the one next to it with the same song.
+    assert_eq!(change(|entries| drop(entries.remove(2))), Some(1));
+    assert_eq!(change(Vec::clear), None);
 }
 
 #[test]
@@ -224,6 +259,32 @@ fn a_deleted_slide_goes_off_and_the_name_stays() {
     let drawn = alone(&stage);
     assert_eq!(drawn.current, None);
     assert_eq!(drawn.name.as_deref(), Some("Grace"));
+}
+
+/// The other hall imported or pasted the whole song again: other ids, and
+/// maybe other words.
+#[test]
+fn a_song_that_was_replaced_keeps_the_words_that_are_on() {
+    let grace = song("Grace", &["one", "refrain", "two", "refrain", "three"]);
+    let replaced = |words: &[&str]| {
+        let id = grace.id;
+        let again = Song::clone(&song("Grace", words));
+        Some(Arc::new(Song { id, ..again }))
+    };
+    let on = |at: usize, again: Option<Arc<Song>>| {
+        let mut stage = on_stage(&grace, at);
+        stage.song_read(again);
+        let drawn = alone(&stage);
+        (
+            drawn.position,
+            words(drawn.current.as_ref()).map(str::to_string),
+        )
+    };
+    let same = ["one", "refrain", "two", "refrain", "three"];
+    assert_eq!(on(3, replaced(&same)), (Some(4), Some("refrain".into())));
+    let longer = ["zero", "one", "refrain", "two", "refrain", "three"];
+    assert_eq!(on(1, replaced(&longer)), (Some(3), Some("refrain".into())));
+    assert_eq!(on(4, replaced(&["one", "two"])), (None, None));
 }
 
 #[test]

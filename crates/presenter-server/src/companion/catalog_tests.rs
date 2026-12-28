@@ -301,14 +301,6 @@ async fn next_catalog(ws: &mut ClientWs) -> Value {
 }
 
 /// The `broadcast_live` value carried by a `variables` frame, if any.
-fn broadcast_live_value(frame: &Value) -> Option<&str> {
-    frame["values"]
-        .as_array()?
-        .iter()
-        .find(|var| var["name"] == "broadcast_live")?["value"]
-        .as_str()
-}
-
 // The real `/companion/ws` session: the catalog arrives on connect, a
 // catalog-neutral config write sends NOTHING (proved with an ordering barrier),
 // and a scene add re-sends it.
@@ -357,19 +349,20 @@ async fn companion_socket_sends_catalog_on_connect_and_resends_on_config_change(
         .await
         .unwrap();
     state.stream_config_write_notify("t814-ws").await.unwrap();
-    // Ordering barrier: the session subscribed to the live hub before its
-    // initial snapshot and handles live events one at a time in hub order, so
-    // the `variables` frame for this broadcast toggle arrives only AFTER the
-    // notify above was fully handled. Any `catalog` frame before it means the
-    // neutral write re-sent — the change gate in `handle_live_event` is broken.
-    state.set_broadcast_live(true);
+    // Ordering barrier: the session handles the live events one at a time in
+    // their order, so the list of the nameplates arrives only AFTER the notify
+    // above was fully handled. Any `catalog` frame before it means the neutral
+    // write re-sent — the change gate in `handle_live_event` is broken.
+    let output = NAMEPLATE_OUTPUT.to_string();
+    let changed = crate::live::LiveEvent::StreamNameplatesChanged { output };
+    state.live_hub().publish(changed);
     loop {
         let frame = next_frame(&mut ws).await;
         assert_ne!(
             frame["type"], "catalog",
             "a catalog-neutral config write must send no catalog: {frame}"
         );
-        if frame["type"] == "variables" && broadcast_live_value(&frame) == Some("true") {
+        if frame["type"] == "nameplates" {
             break;
         }
     }

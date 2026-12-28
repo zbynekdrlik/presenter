@@ -96,14 +96,12 @@ async fn show_slide(State(state): State<AppState>, call: Call<ShowSlide>) -> Res
 
 #[instrument(skip_all)]
 async fn show_texts(State(state): State<AppState>, call: Call<ShowTexts>) -> Result<(), AppError> {
-    state.program().show_texts(call.ask).await;
-    Ok(())
+    Ok(state.program().show_texts(call.ask).await?)
 }
 
 #[instrument(skip_all)]
 async fn clear(State(state): State<AppState>, _: Call<ClearStage>) -> Result<(), AppError> {
-    state.program().sweep().await;
-    Ok(())
+    Ok(state.program().sweep().await?)
 }
 
 #[instrument(skip_all)]

@@ -268,7 +268,6 @@ mod tests {
             "at": "2026-12-26T20:00:00Z",
             "target": "2099-12-31T10:00:00Z",
             "secondsRemaining": 12,
-            "latencyMs": 3.5,
             "link": format!("/songs/{id}/show"),
             "nothing": null,
         });

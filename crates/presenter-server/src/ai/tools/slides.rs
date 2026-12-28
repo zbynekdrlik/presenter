@@ -112,6 +112,6 @@ pub(super) async fn trigger_slide(
 }
 
 pub(super) async fn clear_stage(state: &AppState) -> anyhow::Result<(String, String)> {
-    state.program().sweep().await;
+    state.program().sweep().await?;
     Ok((json!({"ok": true}).to_string(), "Stage cleared".to_string()))
 }

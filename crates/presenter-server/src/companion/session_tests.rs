@@ -6,8 +6,8 @@ use futures_util::SinkExt;
 use serde_json::{json, Value};
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 
-/// Every press also comes back as a live message, and the timer announces
-/// itself every second. Neither may put an old value back on the buttons.
+/// The timers go on while buttons are pressed, and a session that is slower
+/// than the presses skips some values. It never goes back to an older one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn presses_in_quick_succession_never_bring_an_old_value_back() {
     let (state, _dir) = isolated_state(true).await;
@@ -17,16 +17,16 @@ async fn presses_in_quick_succession_never_bring_an_old_value_back() {
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let ticks = tokio::spawn(async move {
         loop {
-            state.program().clone().tick().await;
+            state.program().tick();
+            tokio::task::yield_now().await;
         }
     });
     let url = format!("ws://{address}/companion/ws");
     let mut buttons = tokio_tungstenite::connect_async(url).await.unwrap().0;
 
     let mut messages = vec![json!({ "type": "hello", "client": "session-test" })];
-    let limits: Vec<String> = (1..=30).map(|minute| (minute * 60).to_string()).collect();
-    for limit in &limits {
-        let payload = json!({ "seconds": limit.parse::<u32>().unwrap() });
+    for minute in 1..=30 {
+        let payload = json!({ "seconds": minute * 60 });
         messages.push(
             json!({ "type": "command", "command": "timer.set_preach_limit",
             "payload": payload }),
@@ -38,16 +38,13 @@ async fn presses_in_quick_succession_never_bring_an_old_value_back() {
     }
     buttons.flush().await.unwrap();
 
-    let mut shown: Vec<String> = Vec::new();
-    while shown.last() != limits.last() {
+    let mut shown: Vec<u32> = Vec::new();
+    while shown.last() != Some(&1800) {
         let frame = next_frame(&mut buttons).await;
-        let limit = limit_in(&frame).filter(|limit| !limit.is_empty());
-        if limit.is_some() && limit.as_ref() != shown.last() {
-            shown.extend(limit);
-        }
+        shown.extend(limit_in(&frame).and_then(|limit| limit.parse::<u32>().ok()));
     }
     ticks.abort();
-    assert_eq!(shown, limits);
+    assert!(shown.is_sorted(), "{shown:?}");
 }
 
 fn limit_in(frame: &Value) -> Option<String> {

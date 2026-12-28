@@ -27,7 +27,7 @@ overlay only while text is present, the bottom StatusBar kept, no header chrome)
 `presenter_core::is_api_stage_layout` (api OR api-ambient) is the ONE predicate: which picture a layout
 draws (`Shown::in_layout`) and who is told of a change (`screens::told`). Never compare to `"api"` /
 `API_STAGE_LAYOUT_CODE` directly: a new API-fed layout would silently get the song and overwrite the
-API text. Adding a third API layout = extend the predicate + `StageDisplayLayout::api_layout_for`.
+API text. Adding a third API layout = extend the predicate.
 
 ## Text mode = persisted setting, carried INSIDE the api snapshot
 

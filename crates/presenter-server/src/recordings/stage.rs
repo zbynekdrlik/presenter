@@ -147,7 +147,7 @@ async fn restart() {
     on.post(
         "the next slide after the restart",
         "/stage/state",
-        slide_of(&church.grace, 1),
+        slide_of(&church.grace, 2),
     )
     .await;
     on.post(

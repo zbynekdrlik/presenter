@@ -219,7 +219,8 @@ async fn trigger_bible_passage_publishes_event_and_state() {
         .await
         .unwrap();
     assert_eq!(broadcast.passage.reference, reference);
-    assert!(state.active_bible_broadcast().await.is_some());
+    let verse = state.program().shown().verse.unwrap();
+    assert_eq!(verse.broadcast, broadcast);
 
     match rx.recv().await.unwrap() {
         LiveEvent::Bible { broadcast: evt } => {
@@ -231,7 +232,7 @@ async fn trigger_bible_passage_publishes_event_and_state() {
         LiveEvent::BibleSlide { output } => {
             assert_eq!(output.main_reference, "John 3:16 (TEST)");
             assert_eq!(output.main_text, "16. For God so loved");
-            assert_eq!(state.active_bible_slide_output().await, Some(output));
+            assert_eq!(verse.slide, output);
         }
         other => panic!("expected the wall output, got {other:?}"),
     }
@@ -241,14 +242,13 @@ async fn trigger_bible_passage_publishes_event_and_state() {
         other => panic!("expected the time of the change, got {other:?}"),
     }
 
-    state.clear_bible_broadcast().await;
+    state.program().show_verse(None);
     match rx.recv().await.unwrap() {
         LiveEvent::BibleCleared => {}
         other => panic!("expected bible cleared event, got {other:?}"),
     }
 
-    assert!(state.active_bible_broadcast().await.is_none());
-    assert!(state.active_bible_slide_output().await.is_none());
+    assert_eq!(state.program().shown().verse, None);
 }
 
 #[tokio::test]
@@ -292,7 +292,7 @@ async fn trigger_bible_passage_without_secondary_text_has_no_secondary_reference
         .await
         .unwrap();
 
-    let output = state.active_bible_slide_output().await.unwrap();
+    let output = &state.program().shown().verse.unwrap().slide;
     assert_eq!(output.secondary_text, "");
     assert_eq!(output.secondary_reference, "");
 }
@@ -631,13 +631,8 @@ async fn set_companion_settings_updates_enabled_and_port() {
 
 #[tokio::test]
 async fn trigger_and_read_bible_slide_output() {
-    // Kills trigger_bible_slide_output -> () and active_bible_slide_output -> None:
-    // after triggering an output it must be readable back verbatim.
     let state = AppState::in_memory().await.unwrap();
-    assert!(
-        state.active_bible_slide_output().await.is_none(),
-        "no slide output before any trigger"
-    );
+    assert_eq!(state.program().shown().verse, None);
 
     let output = BibleSlideOutput::new(
         "For God so loved the world",
@@ -646,31 +641,23 @@ async fn trigger_and_read_bible_slide_output() {
         "",
         chrono::Utc::now(),
     );
-    state
-        .trigger_bible_slide_output(
-            output.clone(),
-            super::bible::BibleSlideReferenceMetadata::default(),
-            super::bible_show_log::BibleShowOrigin {
-                source: super::bible_show_log::BibleShowSource::Api,
-                device: None,
-                client_ip: "anonymous".to_string(),
-            },
-        )
-        .await;
-
-    let active = state
-        .active_bible_slide_output()
-        .await
-        .expect("slide output must be readable after trigger");
-    assert_eq!(active.main_text, "For God so loved the world");
-    assert_eq!(active.main_reference, "John 3:16 (NIV)");
-
-    // The legacy broadcast must also be set (trigger updates both) — a `-> ()`
-    // stub would leave both empty.
-    assert!(
-        state.active_bible_broadcast().await.is_some(),
-        "legacy bible broadcast must be set by trigger_bible_slide_output"
+    state.trigger_bible_slide_output(
+        output.clone(),
+        super::bible::BibleSlideReferenceMetadata::default(),
+        super::bible_show_log::BibleShowOrigin {
+            source: super::bible_show_log::BibleShowSource::Api,
+            device: None,
+            client_ip: "anonymous".to_string(),
+        },
     );
+
+    let verse = state.program().shown().verse.unwrap();
+    assert_eq!(verse.slide, output);
+    // The same for who asks for the passage (`/bible/active`).
+    let broadcast = &verse.broadcast;
+    assert_eq!(broadcast.passage.text, "For God so loved the world");
+    let label = broadcast.reference_label.as_deref();
+    assert_eq!(label, Some("John 3:16 (NIV)"));
 }
 
 #[tokio::test]

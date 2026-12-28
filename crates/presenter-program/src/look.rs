@@ -8,10 +8,11 @@ use presenter_api::stage::SlideOnStage;
 use presenter_core::{
     PlaylistId, PresentationId, SlideGroup, SlideId, StageDisplayLayout, StageState,
 };
+use presenter_kit::{retry_pause, worth_a_line};
 use presenter_persistence::StoredSetting;
 use tokio::time::Instant;
 
-use crate::kept;
+use crate::kept::{self, LONGEST_RETRY, RETRY};
 use crate::memory::{self, Memory};
 use crate::playing::Reading;
 use crate::song::{Listed, OnStage, Song};
@@ -34,9 +35,14 @@ impl Program {
             [memory.stage.song.clone(), memory.reading.ours.clone()]
         };
         let mut known = known.into_iter().flatten();
-        if let Some(song) = known.find(|song| song.id == id && song.version == version) {
-            return Ok(Some(song));
+        match known.find(|song| song.id == id && song.version == version) {
+            Some(song) => Ok(Some(song)),
+            None => self.read_song_anew(id).await,
         }
+    }
+
+    async fn read_song_anew(&self, id: PresentationId) -> anyhow::Result<Option<Arc<Song>>> {
+        let version = self.songbook_version();
         let Some(read) = self.0.songbook.songs.read(id).await? else {
             return Ok(None);
         };
@@ -73,9 +79,12 @@ impl Program {
         &self,
         choice: SlideOnStage,
     ) -> anyhow::Result<(OnStage, Option<Marker>)> {
-        let slide = choice.current_slide_id;
-        let song = self.read_song(choice.presentation_id).await?;
-        let song = song.ok_or_else(no_song)?;
+        let (id, slide) = (choice.presentation_id, choice.current_slide_id);
+        let mut song = self.read_song(id).await?.ok_or_else(no_song)?;
+        if song.position(slide).is_none() {
+            // An edit is in the database a moment before the songbook tells.
+            song = self.read_song_anew(id).await?.ok_or_else(no_song)?;
+        }
         if song.position(slide).is_none() {
             return Err(no_slide().into());
         }
@@ -163,47 +172,67 @@ impl Program {
         }
     }
 
-    /// Follow the inputs until nobody has the program any more.
+    /// Follow the inputs until nobody has the program any more. What could not
+    /// be read is read again.
     pub(crate) fn keep_looking(&self) {
         let program = Arc::downgrade(&self.0);
         let (mut songs, mut ableset) = (self.0.songs.clone(), self.0.ableset.clone());
         let mut again = self.0.again.subscribe();
         tokio::spawn(async move {
+            let mut failures = 0;
             loop {
+                let pause = retry_pause(RETRY, failures, LONGEST_RETRY);
                 let changed = tokio::select! {
                     changed = songs.changed() => changed,
                     changed = ableset.changed() => changed,
                     changed = again.changed() => changed,
+                    () = tokio::time::sleep(pause), if failures > 0 => Ok(()),
                 };
                 let program = program.upgrade().filter(|_| changed.is_ok());
                 let Some(program) = program else { return };
-                Program(program).look_again().await;
+                if let Err(err) = Program(program).look_again().await {
+                    failures += 1;
+                    if worth_a_line(failures) {
+                        tracing::warn!(
+                            ?err,
+                            failures,
+                            "what is on the stage could not be read again"
+                        );
+                    }
+                } else {
+                    failures = 0;
+                }
             }
         });
     }
 
-    /// An input changed: read again what is on, and show it as it is now. What
-    /// cannot be read stays as it was.
-    async fn look_again(&self) {
+    /// An input changed: read again what is on, and show it as it is now.
+    ///
+    /// # Errors
+    /// The first thing that could not be read. It stays as it was.
+    async fn look_again(&self) -> anyhow::Result<()> {
         let (song, playlist) = {
             let memory = self.memory();
             (memory.stage.song.clone(), memory.stage.playlist.clone())
         };
         let version = self.songbook_version();
-        let reading = self.read_playing().await;
+        let mut all = Ok(());
+        let reading = first_failure(&mut all, "AbleSet's song", self.read_playing().await);
         let song_now = match &song {
-            Some(song) => or_as_it_was("the song", self.read_song(song.id).await),
+            Some(song) => first_failure(&mut all, "the song", self.read_song(song.id).await),
             None => None,
         };
         let playlist_now = match &playlist {
             Some(listed) if listed.version != version => {
                 let read = self.read_playlist(listed.playlist.id).await;
-                or_as_it_was("the playlist", read)
+                first_failure(&mut all, "the playlist", read)
             }
             _ => None,
         };
         self.change(|memory| {
-            self.take_if_read(memory, reading);
+            if let Some(reading) = reading {
+                self.take_reading(memory, reading);
+            }
             let stage = &mut memory.stage;
             // Unless another one is on by now.
             let is = |on: &Arc<Song>| song.as_ref().is_some_and(|song| Arc::ptr_eq(song, on));
@@ -216,18 +245,19 @@ impl Program {
             }
             memory.settle(Instant::now());
         });
-        self.store().await;
+        all
     }
 
-    /// Bring back what was on when the server stopped. It only reads, and what
-    /// cannot be read starts anew: the server must start in any case.
+    /// Bring back what was on when the server stopped. What cannot be read
+    /// starts anew, and nothing of it is written: the server must start in any
+    /// case.
     pub async fn restore(&self) {
         let repository = self.0.keeper.repository();
         let place = or_as_it_was("the slide", repository.get_stage_state().await);
         let place = place.flatten().unwrap_or_else(StageState::cleared);
         let stage = self.read_place(&place).await;
         let timers = or_as_it_was("the timers", repository.get_timers_state().await);
-        let layout = self.stored(&kept::LAYOUT).await;
+        let layout = self.setting(&kept::LAYOUT).await;
         let layout = layout.and_then(|code| {
             let layout = memory::layout(&code);
             if layout.is_none() {
@@ -235,8 +265,8 @@ impl Program {
             }
             layout
         });
-        let text_mode = self.stored(&kept::TEXT_MODE).await;
-        let driver = self.stored(&kept::DRIVER).await;
+        let text_mode = self.setting(&kept::TEXT_MODE).await;
+        let driver = self.setting(&kept::DRIVER).await;
         let kept = {
             let mut memory = self.memory();
             memory.stage = or_as_it_was("the song", stage).unwrap_or_default();
@@ -252,7 +282,7 @@ impl Program {
         self.0.keeper.read(kept).await;
     }
 
-    async fn stored<T>(&self, setting: &StoredSetting<T>) -> Option<T> {
+    async fn setting<T>(&self, setting: &StoredSetting<T>) -> Option<T> {
         let read = self.0.keeper.repository().setting_if_readable(setting);
         or_as_it_was(setting.key(), read.await).flatten()
     }
@@ -271,6 +301,23 @@ impl Program {
         }
         stage.song_read(self.read_song(song).await?);
         Ok(stage)
+    }
+}
+
+/// What was read. `all` keeps the first failure.
+fn first_failure<T>(
+    all: &mut anyhow::Result<()>,
+    what: &'static str,
+    read: anyhow::Result<T>,
+) -> Option<T> {
+    match read {
+        Ok(read) => Some(read),
+        Err(err) => {
+            if all.is_ok() {
+                *all = Err(err.context(what));
+            }
+            None
+        }
     }
 }
 

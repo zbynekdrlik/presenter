@@ -1,7 +1,8 @@
-use super::variables::CompanionVariableState;
+use super::variables::{write_timer_variables, CompanionVariableState, VariableBuilder};
 use super::*;
 use crate::live::LiveEvent;
 use chrono::{TimeZone, Utc};
+use presenter_api::stage::{SlideOnStage, Texts};
 use presenter_core::{bible::BibleIngestionBatch, BiblePassage, BibleTranslation};
 use serde_json::json;
 use tokio::time::{timeout, Duration};
@@ -31,7 +32,6 @@ fn stage_variable_serialisation_populates_defaults() {
 
 #[test]
 fn timer_variables_reflect_snapshot() {
-    let mut state = CompanionVariableState::default();
     let overview = TimersOverview {
         countdown_to_start: presenter_core::timer::CountdownTimerSnapshot {
             state: TimerState::Running,
@@ -50,8 +50,9 @@ fn timer_variables_reflect_snapshot() {
             limit_seconds: None,
         },
     };
-    state.apply_timers(overview);
-    let variables = state.to_variables();
+    let mut builder = VariableBuilder::default();
+    write_timer_variables(&mut builder, Some(&overview));
+    let variables = builder.finish();
     let map: std::collections::HashMap<_, _> = variables
         .into_iter()
         .map(|var| (var.name, var.value))
@@ -63,47 +64,48 @@ fn timer_variables_reflect_snapshot() {
     assert_eq!(map.get("timer_preach_elapsed_hhmm").unwrap(), "00:00");
 }
 
-#[test]
-fn stage_variables_update_across_layouts() {
-    let mut state = CompanionVariableState::default();
-    for (song, library) in [
-        ("Alpha Song", "Alpha Library"),
-        ("Beta Hymn", "Beta Library"),
-    ] {
-        let picture = StageDisplaySnapshot {
-            presentation_id: Some(PresentationId::new()),
-            library_name: Some(library.to_string()),
-            song_name: Some(song.to_string()),
-            ..an_empty_stage("timer")
-        };
-        assert!(state.apply_stage_snapshot(picture));
-        assert_eq!(shown(&state, "song_name"), song);
-        assert_eq!(shown(&state, "band_name"), library);
-    }
-}
-
-fn an_empty_stage(layout: &str) -> StageDisplaySnapshot {
-    let layout = StageDisplayLayout {
-        code: layout.to_string(),
-        name: String::new(),
-        description: String::new(),
-    };
-    let now = Utc::now();
-    StageDisplaySnapshot::empty(layout, now, TimersOverview::demo(now))
-}
-
 impl CompanionVariableState {
-    /// Take in every live message that has arrived, as a session does.
-    fn follow(&mut self, live: &mut tokio::sync::broadcast::Receiver<LiveEvent>) {
-        while let Ok(event) = live.try_recv() {
-            self.apply_live_event(event);
-        }
+    /// What the buttons show of the screens now.
+    fn of(state: &AppState) -> Self {
+        let mut variables = Self::default();
+        variables.apply_shown(&state.program().shown());
+        variables
     }
 }
 
 fn shown(variables: &CompanionVariableState, name: &str) -> String {
     let mut values = variables.to_variables().into_iter();
     values.find(|value| value.name == name).unwrap().value
+}
+
+/// A song of `library` with one slide, which is on.
+async fn a_song_on(state: &AppState, library: &str, name: &str) {
+    let songbook = state.songbook();
+    let library = songbook.libraries.add(library).await.unwrap().id;
+    let song = songbook.songs.add(library, name, None).await.unwrap();
+    let song = song.presentation;
+    let slide = SlideOnStage {
+        presentation_id: song.id,
+        current_slide_id: song.slides[0].id,
+        playlist_id: None,
+        entry_index: None,
+    };
+    state.program().choose(slide).await.unwrap();
+}
+
+#[tokio::test]
+async fn the_song_is_on_the_buttons_whatever_its_displays_show() {
+    let state = AppState::in_memory().await.unwrap();
+    state.program().choose_layout("timer").await.unwrap();
+    for (song, library) in [
+        ("Alpha Song", "Alpha Library"),
+        ("Beta Hymn", "Beta Library"),
+    ] {
+        a_song_on(&state, library, song).await;
+        let buttons = CompanionVariableState::of(&state);
+        assert_eq!(shown(&buttons, "song_name"), song);
+        assert_eq!(shown(&buttons, "band_name"), library);
+    }
 }
 
 #[tokio::test]
@@ -123,18 +125,14 @@ async fn stage_set_command_updates_state_and_emits_event() {
         "nextSlideId": next.clone(),
     });
 
-    let mut variables = CompanionVariableState::default();
-    let mut rx = state.live_hub().subscribe();
-
     let response = handle_command(&state, "stage.set", payload).await;
 
     match response {
         OutgoingMessage::Ack { ref command } => assert_eq!(command, "stage.set"),
         other => panic!("unexpected response: {other:?}"),
     }
-    variables.follow(&mut rx);
-    let stage = variables.stage.as_ref().expect("stage variables present");
-    assert_eq!(stage.current_slide_id.as_deref(), Some(current_id.as_str()));
+    let buttons = CompanionVariableState::of(&state);
+    assert_eq!(shown(&buttons, "stage_current_slide_id"), current_id);
 }
 
 #[tokio::test]
@@ -142,9 +140,6 @@ async fn timer_command_updates_overview_and_broadcasts() {
     let state = AppState::in_memory().await.unwrap();
     let target = (Utc::now() + chrono::Duration::minutes(30)).to_rfc3339();
     let payload = json!({ "target": target });
-    let mut variables = CompanionVariableState::default();
-    let mut rx = state.live_hub().subscribe();
-
     let response = handle_command(&state, "timer.set_countdown_target", payload).await;
 
     match response {
@@ -153,9 +148,8 @@ async fn timer_command_updates_overview_and_broadcasts() {
         }
         other => panic!("unexpected response: {other:?}"),
     }
-    variables.follow(&mut rx);
-    let timers = variables.timers.as_ref().expect("timers populated");
-    assert_eq!(timers.countdown_to_start.target.to_rfc3339(), target);
+    let buttons = CompanionVariableState::of(&state);
+    assert_eq!(shown(&buttons, "timer_countdown_target"), target);
 }
 
 #[tokio::test]
@@ -177,9 +171,6 @@ async fn bible_trigger_and_clear_flow_updates_variables() {
         .await
         .unwrap();
 
-    let mut variables = CompanionVariableState::default();
-    let mut rx = state.live_hub().subscribe();
-
     let trigger_payload = json!({
         "translation": "KJV",
         "book": "John",
@@ -192,16 +183,24 @@ async fn bible_trigger_and_clear_flow_updates_variables() {
         trigger_response,
         OutgoingMessage::Ack { ref command } if command == "bible.trigger"
     ));
-    variables.follow(&mut rx);
-    assert_eq!(shown(&variables, "bible_reference"), "John 3:16 (KJV)");
+    let buttons = CompanionVariableState::of(&state);
+    assert_eq!(shown(&buttons, "bible_reference"), "John 3:16 (KJV)");
+    assert_eq!(
+        shown(&buttons, "bible_text"),
+        "16. For God so loved the world"
+    );
+    assert_eq!(shown(&buttons, "bible_translation_code"), "KJV");
+    assert_ne!(shown(&buttons, "bible_triggered_at"), "");
 
     let clear_response = handle_command(&state, "bible.clear", Value::Null).await;
     assert!(matches!(
         clear_response,
         OutgoingMessage::Ack { ref command } if command == "bible.clear"
     ));
-    variables.follow(&mut rx);
-    assert_eq!(shown(&variables, "bible_reference"), "");
+    let buttons = CompanionVariableState::of(&state);
+    for name in ["reference", "text", "translation_code", "triggered_at"] {
+        assert_eq!(shown(&buttons, &format!("bible_{name}")), "", "{name}");
+    }
 }
 
 #[test]
@@ -249,39 +248,6 @@ fn parse_command_accepts_all_documented_commands() {
 
     let unknown = parse_command("nonexistent.command", json!({}));
     assert!(unknown.is_err(), "unknown command should return error");
-}
-
-#[test]
-fn bible_slide_event_updates_companion_variables() {
-    use presenter_core::bible::BibleSlideOutput;
-
-    let mut state = CompanionVariableState::default();
-    let now = Utc::now();
-
-    let output = BibleSlideOutput {
-        main_text: "For God so loved the world".into(),
-        main_reference: "John 3:16 (KJV)".into(),
-        secondary_text: String::new(),
-        secondary_reference: String::new(),
-        triggered_at: now,
-    };
-
-    let changed = state.apply_live_event(LiveEvent::BibleSlide { output });
-    assert!(changed, "BibleSlide should mark variables as changed");
-
-    let vars: std::collections::HashMap<_, _> = state
-        .to_variables()
-        .into_iter()
-        .map(|v| (v.name, v.value))
-        .collect();
-
-    assert_eq!(vars.get("bible_reference").unwrap(), "John 3:16 (KJV)");
-    assert_eq!(
-        vars.get("bible_text").unwrap(),
-        "For God so loved the world"
-    );
-    assert_eq!(vars.get("bible_translation_code").unwrap(), "KJV");
-    assert!(!vars.get("bible_triggered_at").unwrap().is_empty());
 }
 
 // ---- Stream-graphics companion commands + variables (#711) ----------------
@@ -744,34 +710,6 @@ fn parse_command_accepts_all_stream_commands() {
     assert!(unknown.is_err(), "unknown stream_* command should error");
 }
 
-#[test]
-fn bible_slide_event_cleared_by_bible_cleared() {
-    use presenter_core::bible::BibleSlideOutput;
-
-    let mut state = CompanionVariableState::default();
-
-    let output = BibleSlideOutput {
-        main_text: "In the beginning".into(),
-        main_reference: "Genesis 1:1 (SEB)".into(),
-        secondary_text: String::new(),
-        secondary_reference: String::new(),
-        triggered_at: Utc::now(),
-    };
-
-    state.apply_live_event(LiveEvent::BibleSlide { output });
-    assert!(state.apply_live_event(LiveEvent::BibleCleared));
-
-    let vars: std::collections::HashMap<_, _> = state
-        .to_variables()
-        .into_iter()
-        .map(|v| (v.name, v.value))
-        .collect();
-
-    assert_eq!(vars.get("bible_text").unwrap(), "");
-    assert_eq!(vars.get("bible_reference").unwrap(), "");
-    assert_eq!(vars.get("bible_translation_code").unwrap(), "");
-}
-
 // ---- Lower-third nameplates (#779) ----------------------------------------
 
 async fn seed_nameplate(state: &AppState, slug: &str) -> i64 {
@@ -928,69 +866,43 @@ fn nameplate_variables_render_list_song_and_active() {
     assert!(vars.contains_key("nameplate_song_role"));
 }
 
-/// A camera-crew snapshot with the given Presenter title and AbleSet name.
-fn song_plate_snapshot(
-    presentation_name: Option<&str>,
-    song_name: Option<&str>,
-) -> StageDisplaySnapshot {
-    StageDisplaySnapshot {
-        presentation_id: presentation_name.map(|_| PresentationId::new()),
-        presentation_name: presentation_name.map(str::to_string),
-        library_name: Some("NEW LEVEL".to_string()),
-        song_name: song_name.map(str::to_string),
-        ..an_empty_stage("camera-crew")
-    }
+/// #956: the label of the song's plate is the plate's text: Presenter's title
+/// without the number, never AbleSet's name of it (#962).
+#[tokio::test]
+async fn the_label_of_the_songs_plate_is_presenters_title_without_its_number() {
+    let state = AppState::in_memory().await.unwrap();
+    let label = |state| shown(&CompanionVariableState::of(state), "nameplate_song_name");
+    assert_eq!(label(&state), "");
+    a_song_on(&state, "NEW LEVEL", "040 Žalm 8").await;
+    assert_eq!(label(&state), "Žalm 8");
 }
 
-fn nameplate_song_name(state: &CompanionVariableState) -> String {
-    state
-        .to_variables()
-        .into_iter()
-        .find(|v| v.name == "nameplate_song_name")
-        .map(|v| v.value)
-        .unwrap_or_default()
+/// SongPlayer's texts are on the displays, the plate stays the song's.
+#[tokio::test]
+async fn under_the_layout_of_another_program_the_plate_keeps_the_song() {
+    let state = AppState::in_memory().await.unwrap();
+    a_song_on(&state, "NEW LEVEL", "040 Žalm 8").await;
+    let program = state.program();
+    let texts = json!({ "currentText": "Deň sa končí", "currentSong": "Večer" });
+    let texts: Texts = serde_json::from_value(texts).unwrap();
+    program.show_texts(texts).await.unwrap();
+    program.choose_layout("api").await.unwrap();
+
+    let buttons = CompanionVariableState::of(&state);
+    let values = ["stage_current_main", "song_name", "nameplate_song_name"];
+    let values = values.map(|name| shown(&buttons, name));
+    assert_eq!(values, ["Deň sa končí", "Večer", "Žalm 8"]);
+    assert_eq!(shown(&buttons, "nameplate_song_role"), "NEW LEVEL");
 }
 
-/// #956: the Stream Deck song-plate label shows the same text as the plate —
-/// Presenter's title with diacritics, no setlist number — even while AbleSet
-/// names the song in ASCII; AbleSet's name is never used (#962).
-#[test]
-fn nameplate_song_name_is_the_presenter_title_without_the_setlist_number() {
-    let mut state = CompanionVariableState::default();
-    state.apply_stage_snapshot(song_plate_snapshot(Some("040 Žalm 8"), Some("040 Zalm 8")));
-    assert_eq!(nameplate_song_name(&state), "Žalm 8");
-
-    state.apply_stage_snapshot(song_plate_snapshot(
-        Some("038 Dom zázrakov"),
-        Some("038 Dom zazrakov"),
-    ));
-    assert_eq!(nameplate_song_name(&state), "Dom zázrakov");
-
-    // #962: no presentation selected in Presenter → no song text; AbleSet's
-    // name is never used.
-    state.apply_stage_snapshot(song_plate_snapshot(None, Some("038 Dom zazrakov")));
-    assert_eq!(nameplate_song_name(&state), "");
-}
-
-#[test]
-fn interpreter_tips_event_leaves_companion_variables_unchanged() {
-    let mut state = CompanionVariableState::default();
-    let before: Vec<(String, String)> = state
-        .to_variables()
-        .into_iter()
-        .map(|v| (v.name, v.value))
-        .collect();
-    let changed = state.apply_live_event(LiveEvent::InterpreterTips {
-        service_date: "2026-10-18".to_string(),
-        tips: vec![],
-    });
-    assert!(!changed, "a šepkár tips event drives no Companion variable");
-    let after: Vec<(String, String)> = state
-        .to_variables()
-        .into_iter()
-        .map(|v| (v.name, v.value))
-        .collect();
-    assert_eq!(before, after);
+#[tokio::test]
+async fn a_picture_that_changes_no_button_is_not_sent() {
+    let state = AppState::in_memory().await.unwrap();
+    let mut buttons = CompanionVariableState::of(&state);
+    assert!(!buttons.apply_shown(&state.program().shown()));
+    state.program().set_live(true);
+    assert!(buttons.apply_shown(&state.program().shown()));
+    assert_eq!(shown(&buttons, "broadcast_live"), "true");
 }
 
 /// #850 S2: Companion's button sends a short code and the name people use;
@@ -1016,10 +928,9 @@ async fn bible_trigger_reads_a_short_code_and_any_form_of_the_book() {
         OutgoingMessage::Ack { ref command } => assert_eq!(command, "bible.trigger"),
         other => panic!("unexpected response: {other:?}"),
     }
-    let active = state.active_bible_broadcast().await.unwrap();
-    assert_eq!(active.passage.reference.book, "Hebrejom");
-    let shown = state.active_bible_slide_output().await.unwrap();
-    assert!(shown.main_reference.starts_with("Hebrejom 11:1"));
+    let verse = state.program().shown().verse.unwrap();
+    assert_eq!(verse.broadcast.passage.reference.book, "Hebrejom");
+    assert!(verse.slide.main_reference.starts_with("Hebrejom 11:1"));
 }
 
 /// #1010: a layout chosen on Companion is a choice by hand, also when it is

@@ -4,7 +4,6 @@
 
 use chrono::Utc;
 use presenter_library::Songbook;
-use presenter_program::Program;
 use std::time::Duration;
 use tracing::warn;
 use uuid::Uuid;
@@ -43,7 +42,13 @@ impl AppState {
     }
 
     pub(super) fn spawn_background_tasks(&self) {
-        every(&self.program, Duration::from_secs(1), Program::tick);
+        every(
+            &self.program,
+            Duration::from_secs(1),
+            |program| async move {
+                program.tick();
+            },
+        );
         every(self, Duration::from_secs(300), |state| async move {
             if let Err(err) = state.repository.wal_checkpoint().await {
                 warn!(?err, "periodic WAL checkpoint failed");

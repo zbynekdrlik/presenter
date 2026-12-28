@@ -779,6 +779,50 @@ test("Follow: after it moves from a playlist to the stage song's library, a relo
   }
 });
 
+test("Follow: a change of the stage song's playlist does not take the operator from the song they opened", async ({ page }) => {
+  const consoleMessages: string[] = [];
+  attachConsoleErrorCollector(page, consoleMessages);
+  await resetStage();
+  await send("POST", "/integrations/ableset/follow", { enabled: true });
+  const entriesOf = (songs: string[]) => ({
+    entries: songs.map((id) => ({ type: "presentation", presentationId: id })),
+  });
+  try {
+    const frames = countStageFrames(page);
+    await openOperator(page);
+    await expect(page.locator('[data-role="ableset-follow"]'), "Follow is on").toHaveAttribute("data-state", "on");
+    await openTestLibrary(page);
+    const showSong2 = (slide: number) =>
+      send("POST", "/stage/state", {
+        presentationId: presIds[1],
+        currentSlideId: slideIds[presIds[1]][slide],
+        playlistId,
+        entryIndex: 1,
+      });
+    await showSong2(0);
+    const song2First = page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[1]][0]}"]`);
+    await expect(song2First, "Follow opens the stage song").toBeAttached();
+    await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 05" }).first().click();
+    const song5First = page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[4]][0]}"]`);
+    await expect(song5First).toBeAttached();
+
+    // Another page takes the song above it out of the playlist: the displays draw it anew.
+    const before = frames.count;
+    await send("PUT", `/playlists/${playlistId}/entries`, entriesOf(presIds.slice(1)));
+    await expect.poll(() => frames.count, { message: "the stage is told of it" }).toBeGreaterThan(before);
+    await settle(page);
+    await expect(song5First, "song 5 stays open").toBeAttached();
+    await expect(song2First).not.toBeAttached();
+
+    await showSong2(1);
+    await expect(song2First, "a change of the stage opens its song again").toBeAttached();
+    expect(consoleMessages).toEqual([]);
+  } finally {
+    await send("PUT", `/playlists/${playlistId}/entries`, entriesOf(presIds));
+    await send("POST", "/integrations/ableset/follow", { enabled: false });
+  }
+});
+
 test("Edit: the refetch after a raced slide duplicate does not replace a song opened meanwhile", async ({ page }) => {
   const consoleMessages: string[] = [];
   attachConsoleErrorCollector(page, consoleMessages);

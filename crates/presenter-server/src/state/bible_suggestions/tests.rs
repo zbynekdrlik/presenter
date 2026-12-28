@@ -129,16 +129,8 @@ async fn a_slovak_sentence_reads_the_main_translation_and_a_show_marks_it() {
     assert_eq!(items[0].label, "Ján 3:16-18");
     assert_eq!(items[0].text, "Ján 3:16 Ján 3:17 Ján 3:18");
     assert_eq!(items[0].mic_label, "mic 2");
-    state.mark_suggestions_shown(&ShownVerse {
-        label: "Ján 3:17".to_string(),
-        book: "Ján".to_string(),
-        book_code: "JHN".to_string(),
-        book_number: 43,
-        chapter: 3,
-        verse_start: 17,
-        verse_end: 17,
-        translation_code: "slk-seb".to_string(),
-    });
+    show_sermon_slide(&state);
+    state.mark_suggestions_shown(&state.program().shown());
     let marked = next_suggestions(&mut live).await;
     assert!(marked[0].already_shown);
 }
@@ -166,7 +158,7 @@ async fn a_sentence_without_a_reference_publishes_nothing() {
 
 /// A sermon's slide of John 3:16 on the wall (`BibleShowSource::Sermon`: the
 /// preacher's prepared cut, never recorded in "Táto bohoslužba").
-async fn show_sermon_slide(state: &AppState) {
+fn show_sermon_slide(state: &AppState) {
     use super::super::bible::BibleSlideReferenceMetadata;
     use super::super::bible_show_log::{BibleShowOrigin, BibleShowSource};
     let output = presenter_core::BibleSlideOutput::new(
@@ -185,13 +177,8 @@ async fn show_sermon_slide(state: &AppState) {
         verse_start: Some(16),
         verse_end: Some(16),
     };
-    state
-        .trigger_bible_slide_output(
-            output,
-            metadata,
-            BibleShowOrigin::internal(BibleShowSource::Sermon),
-        )
-        .await;
+    let origin = BibleShowOrigin::internal(BibleShowSource::Sermon);
+    state.trigger_bible_slide_output(output, metadata, origin);
 }
 
 /// SNV 29.11.2026: the operator put the preacher's slide of Hosea 4:6 on the
@@ -202,7 +189,7 @@ async fn a_sermon_slide_already_on_the_wall_marks_the_card_heard_after_it() {
     let state = seb_and_kjv().await;
     let mut detector = Detector::new();
     let mut cache = StructureCache::default();
-    show_sermon_slide(&state).await;
+    show_sermon_slide(&state);
     let sentence = TranscriptSentence {
         id: 1,
         mic_id: "dante-mic-1".to_string(),
@@ -220,7 +207,7 @@ async fn a_sermon_slide_already_on_the_wall_marks_the_card_heard_after_it() {
     assert_eq!(items.len(), 1, "{items:?}");
     assert!(items[0].already_shown, "{items:?}");
     // "Táto bohoslužba" still leaves the sermon's slide out.
-    assert!(state.shown_verses_today().await.is_empty());
+    assert!(state.program().verses_today().is_empty());
 }
 
 #[tokio::test]
@@ -242,6 +229,9 @@ async fn a_sermon_slide_shown_after_the_card_marks_it() {
         .suggest_from_sentence(&mut detector, &mut cache, &sentence)
         .await;
     assert!(!state.bible_suggestions()[0].already_shown);
-    show_sermon_slide(&state).await;
-    assert!(state.bible_suggestions()[0].already_shown);
+    let mut live = state.live_hub.subscribe();
+    state.spawn_bible_suggestions_task();
+    show_sermon_slide(&state);
+    let marked = tokio::time::timeout(Duration::from_secs(10), next_suggestions(&mut live));
+    assert!(marked.await.expect("the card is told")[0].already_shown);
 }

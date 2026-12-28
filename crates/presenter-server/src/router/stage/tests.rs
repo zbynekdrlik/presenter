@@ -78,7 +78,7 @@ async fn the_broadcast_is_said_to_be_live_and_not_live() {
     for enabled in [true, false] {
         let live = BroadcastLive { enabled };
         asked(&state, SetBroadcastLive, (), live).await.unwrap();
-        assert_eq!(state.broadcast_live(), enabled);
+        assert_eq!(state.program().shown().live, enabled);
         assert_eq!(asked(&state, ReadBroadcastLive, (), ()).await, Ok(live));
     }
 }

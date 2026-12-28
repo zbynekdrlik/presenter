@@ -6,9 +6,10 @@ use super::*;
 use crate::router::asked::{raw, request, respond, sent};
 use axum::http::{Method, StatusCode};
 use presenter_core::bible::wall_tap::{TapSource, WallState, TAP_LIFETIME_MS};
+use presenter_core::LiveEvent;
 use presenter_kit::capture::{quoted, Capture};
 use serde_json::{json, Value};
-use std::time::Duration;
+use std::future::Future;
 use tokio::sync::broadcast::{error::TryRecvError, Receiver};
 
 const PAGE: &str = "page-a1b2c3d4";
@@ -108,8 +109,8 @@ impl Wall {
     }
 
     async fn text(&self) -> Option<String> {
-        let output = self.state.active_bible_slide_output().await;
-        output.map(|output| output.main_text)
+        let verse = self.state.program().shown().verse;
+        verse.map(|verse| verse.slide.main_text.clone())
     }
 }
 
@@ -427,31 +428,31 @@ async fn concurrent_taps_end_with_the_newest_one_on_the_wall_and_in_the_events()
     }
 }
 
+/// The tablet gives up at whatever moment and asks again: one show, whole.
 #[tokio::test]
 async fn a_request_the_tablet_aborted_is_never_half_applied() {
     let wall = Wall::new().await;
-    let seen = wall.seen().await;
-    let mut rx = wall.state.live_hub().subscribe();
+    for polls in 0..20 {
+        let page = format!("page-gives-up-{polls}");
+        let seen = wall.seen().await;
+        let mut rx = wall.state.live_hub().subscribe();
 
-    // Hold the wall in the middle of the show; the time limit drops the
-    // handler there, as hyper does when the tablet aborts.
-    let held = wall.state.bible.broadcast.clone().write_owned().await;
-    let aborted = tokio::time::timeout(Duration::from_millis(200), wall.tap(0, PAGE, 1, seen));
-    assert!(aborted.await.is_err(), "the show must be waiting");
-    drop(held);
+        let mut left = polls;
+        let mut tap = std::pin::pin!(wall.tap(0, &page, 1, seen));
+        std::future::poll_fn(|context| {
+            if left == 0 {
+                return std::task::Poll::Ready(());
+            }
+            left -= 1;
+            tap.as_mut().poll(context).map(drop)
+        })
+        .await;
+        tap.set(wall.tap(0, &page, 1, seen));
 
-    let complete = async {
-        while wall.state.active_bible_broadcast().await.is_none() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    };
-    tokio::time::timeout(Duration::from_secs(2), complete)
-        .await
-        .expect("the aborted show was left half applied");
-    let retry = wall.tap(0, PAGE, 1, seen).await;
-    assert_eq!(retry["applied"], true);
-    assert_eq!(wall.text().await.as_deref(), Some("A"));
-    assert_eq!(shows(&events(&mut rx)), 1);
+        assert_eq!(tap.await["applied"], true, "after {polls} polls");
+        assert_eq!(wall.text().await.as_deref(), Some("A"));
+        assert_eq!(shows(&events(&mut rx)), 1, "after {polls} polls");
+    }
 }
 
 #[tokio::test]

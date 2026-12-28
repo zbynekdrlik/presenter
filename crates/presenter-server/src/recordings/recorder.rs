@@ -338,7 +338,7 @@ impl Recorder {
         let output = message["output"].as_str().map(ToString::to_string);
         match (kind.as_str(), output) {
             ("stage", _) => self.show_tv(&message["snapshot"]),
-            ("timers", _) => self.show("timers", &message["overview"]),
+            ("timers", _) => self.take_timers(&message["overview"]),
             ("bible_slide", _) => self.show("verse", &message["output"]),
             ("bible", _) => self.show("verse, old form", &message["broadcast"]),
             ("stream_state", Some(output)) => self.show(&format!("stream {output}"), &message),
@@ -366,6 +366,18 @@ impl Recorder {
     fn show_tv(&mut self, snapshot: &Value) {
         let (screen, values) = tv(snapshot, &mut self.names);
         self.show_values(&screen, values);
+    }
+
+    /// Every TV puts them into the picture it has.
+    fn take_timers(&mut self, overview: &Value) {
+        self.show("timers", overview);
+        let timers = values_of(&json!({ "timers": overview }), &mut self.names);
+        for (screen, shown) in &mut self.shown {
+            if screen.starts_with("TV ") {
+                shown.retain(|path, _| !path.starts_with("timers."));
+                shown.extend(timers.clone());
+            }
+        }
     }
 
     fn show(&mut self, screen: &str, message: &Value) {

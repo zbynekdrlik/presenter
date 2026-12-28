@@ -275,10 +275,10 @@ impl AppState {
     }
 
     /// The detection task: every closed sentence of every mic, the verses that
-    /// go on the wall, and the expiry tick. A reader that falls behind the hub subscribes again
-    /// (the sentences it missed are not detected). Supervised: a panic in
-    /// one pass is logged and the pass starts again after a pause, so one bad
-    /// sentence never ends detection for the rest of the service.
+    /// go on the wall, and the expiry tick. A reader that falls behind the hub
+    /// subscribes again (the sentences it missed are not detected). Supervised:
+    /// a panic in one pass is logged and the pass starts again after a pause, so
+    /// one bad sentence never ends detection for the rest of the service.
     pub(crate) fn spawn_bible_suggestions_task(&self) {
         let state = self.clone();
         tokio::spawn(async move {
@@ -314,6 +314,8 @@ impl AppState {
         let mut cache = StructureCache::default();
         let mut ticker = ticker(EXPIRY_TICK);
         let mut program = self.program.follow();
+        // Also a verse that went on before this pass began.
+        program.mark_changed();
         let mut marked = 0;
         loop {
             let (_snapshot, mut rx) = hub.subscribe();
