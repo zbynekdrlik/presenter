@@ -48,7 +48,10 @@ pub(super) const TRY_EVERY_MS: u32 = 15_000;
 
 const OVERTAKEN: &str =
     "Miesto medzitým zmenilo iné zariadenie. Tvoja úprava ostala tu; uloží sa, \
-     keď do nej ťukneš a znova ju opustíš.";
+     keď v nej niečo zmeníš.";
+/// The page looked and the place is not there (a refused save has the server's
+/// own words).
+const DELETED: &str = "Miesto medzitým zmazalo iné zariadenie, úprava sa neuložila.";
 
 #[derive(Default)]
 pub(super) struct BookmarkWrites {
@@ -145,9 +148,7 @@ impl Kept for Texts {
             // Deleted on another device, or a text the server does not take:
             // the list as stored.
             Some(_) => {
-                if let Some(error) = error {
-                    s.tell(sermon_error(error));
-                }
+                s.tell(error.map_or_else(|| DELETED.to_string(), sermon_error));
                 edited(s);
                 load(s, at.folder);
             }
@@ -202,9 +203,9 @@ pub(super) fn write_text(s: Study, folder: Option<i64>, id: i64, text: Option<St
     run::typed(Texts(s), PlaceAt { folder, id }, text, saved);
 }
 
-/// The field of a place was left: its text goes now.
+/// The field of a place was left: what was typed goes now.
 pub(super) fn field_left(s: Study, folder: Option<i64>, id: i64) {
-    go(Texts(s), PlaceAt { folder, id });
+    run::left(Texts(s), PlaceAt { folder, id });
 }
 
 /// The list is left: the texts that wait go now.

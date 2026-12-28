@@ -10,7 +10,7 @@ use presenter_api::study::audio::VerseStart;
 use presenter_kit::{Refusal, Why};
 use sha2::{Digest, Sha256};
 
-use super::super::cache::{ChapterTiming, Usage};
+use super::super::cache::ChapterTiming;
 use super::super::client::TtsClient;
 use super::super::{mp3, LOG_TARGET};
 use super::{blocking, log_evicted, request_parts, spoken_text};
@@ -47,7 +47,7 @@ impl Recordings {
     ) -> Result<Made, Refusal> {
         let started = Instant::now();
         let characters: u64 = verses.iter().map(|v| v.text.chars().count() as u64).sum();
-        let usage = self.check_cap(source, characters).await?;
+        self.check_cap(source, characters).await?;
         let results: Vec<VerseOutcome> = stream::iter(verses.clone())
             .map(|verse| async move {
                 self.read_verse(client, &verse, &source.language, voice)
@@ -57,7 +57,7 @@ impl Recordings {
             .collect()
             .await;
         let billed: u64 = results.iter().map(|(billed, ..)| billed).sum();
-        self.count(usage, billed).await;
+        self.count(billed).await;
         let parts: Vec<String> = results
             .iter()
             .flat_map(|(_, keys, _)| keys.clone())
@@ -115,14 +115,14 @@ impl Recordings {
         })
     }
 
-    /// This month's count, or the refusal when the chapter would pass the cap.
-    async fn check_cap(&self, source: &ChapterSource, characters: u64) -> Result<Usage, Refusal> {
+    /// The refusal when the chapter would pass this month's cap.
+    async fn check_cap(&self, source: &ChapterSource, characters: u64) -> Result<(), Refusal> {
         let month = Self::month();
         let cache = self.cache.clone();
         let usage = blocking(move || cache.usage(&month)).await?;
         let cap = self.config.monthly_chars;
         if usage.characters.saturating_add(characters) <= cap {
-            return Ok(usage);
+            return Ok(());
         }
         tracing::warn!(
             target: LOG_TARGET,

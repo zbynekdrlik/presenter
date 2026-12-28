@@ -13,7 +13,7 @@ use presenter_api::study::audio::VerseStart;
 use presenter_kit::{ApiKey, Peer};
 
 use super::cache::Usage;
-use super::config::ANSWER_WITHIN;
+use super::config::{ANSWER_WITHIN, PLACE_WITHIN};
 use super::mp3::silent_frames;
 use super::recordings::{chapter_key, request_parts, spoken_text};
 use super::*;
@@ -36,6 +36,7 @@ fn config(dir: &Path, url: &str, key: Option<ApiKey>, cap: u64) -> AloudConfig {
         api_url: url.to_string(),
         peer: None,
         answer_within: ANSWER_WITHIN,
+        place_within: PLACE_WITHIN,
     }
 }
 
@@ -86,6 +87,7 @@ async fn a_chapter_is_read_verse_by_verse_joined_and_paid_once() {
         .and(path("/tts"))
         .and(header("authorization", "Bearer test-key-not-real"))
         .and(body_string_contains("\"audio_format\":\"mp3\""))
+        .and(body_string_contains("\"sample_rate\":24000"))
         .and(body_string_contains("\"language\":\"sk\""))
         .and(body_string_contains("\"model\":\"tts-rt-v2\""))
         .and(body_string_contains("\"voice\":\"Adrian\""))
@@ -149,6 +151,38 @@ async fn a_place_is_recorded_once_with_its_silence() {
     );
     assert!(audio.chapter(source, None).await.unwrap().cached);
     assert_eq!(used(&audio), 10, "a silence costs nothing");
+}
+
+/// #1171: a place is recorded beside a long chapter, and both are counted.
+#[tokio::test]
+async fn a_place_does_not_wait_for_a_chapter_being_made() {
+    let soniox = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(body_string_contains("a long chapter"))
+        .respond_with(|request: &Request| answer(request).set_delay(Duration::from_millis(1_500)))
+        .mount(&soniox)
+        .await;
+    Mock::given(method("POST"))
+        .respond_with(answer)
+        .with_priority(10)
+        .mount(&soniox)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let audio = Recordings::shared(config(dir.path(), &soniox.uri(), key_credential(), 1_000));
+    let long = tokio::spawn({
+        let audio = audio.clone();
+        async move { audio.chapter(chapter(&[(1, "a long chapter")]), None).await }
+    });
+    while soniox_calls(&soniox).await == 0 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let mut place = chapter(&[(1, "0123456789")]);
+    place.silence_after = Duration::from_millis(500);
+    audio.chapter(place, None).await.unwrap();
+    assert!(!long.is_finished(), "the place was there first");
+    assert_eq!(used(&audio), 10);
+    long.await.unwrap().unwrap();
+    assert_eq!(used(&audio), 24);
 }
 
 #[tokio::test]

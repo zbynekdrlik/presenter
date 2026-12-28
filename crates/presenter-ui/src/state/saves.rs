@@ -28,9 +28,10 @@
 //! - **A text that goes again by itself** may be minutes old, and somebody else
 //!   may have written the thing meanwhile. So the page looks at it first
 //!   ([`Step::look`]) and sends only over a text of its own. A thing somebody
-//!   else wrote stays as it is, until the one who writes here finishes the text
-//!   again. What a person asks for, and what goes as the page is closed, goes
-//!   with no look.
+//!   else wrote stays as it is, until the one who writes here types on. A field
+//!   left as it was asks for nothing: a window that comes back to the front gives
+//!   the field its focus again, and the next click takes it. What a person asks
+//!   for, and what goes as the page is closed, goes with no look.
 
 pub mod page;
 pub mod run;
@@ -328,7 +329,11 @@ impl<K: Copy + Eq + Hash, V: Clone + PartialEq> Saves<K, V> {
     }
 
     /// Somebody finished `text`. `saved` is what the server is known to have.
+    /// The text that failed already, not a new one, only had its field left.
     pub fn commit(&mut self, key: K, text: V, saved: Option<V>) -> (Commit, Step<V>) {
+        if self.failures(key) > 0 && self.newest(key) == Some(&text) {
+            return (Commit::Waits, self.left(key));
+        }
         let slot = self.write(key, text, saved);
         slot.wait = None;
         if slot.is_newest_on_its_way() {
@@ -341,6 +346,26 @@ impl<K: Copy + Eq + Hash, V: Clone + PartialEq> Saves<K, V> {
             (None, None) => Commit::Waits,
         };
         (commit, step)
+    }
+
+    /// The field of `key` was left as it was: nobody asked for anything. A text
+    /// that failed is tried again as it is by itself, with a look first, and one
+    /// that somebody else wrote over still waits for [`Self::touched`].
+    pub fn left(&mut self, key: K) -> Step<V> {
+        match self.slots.get(&key).and_then(|slot| slot.wait) {
+            Some(Wait::Retry(_)) => self.again(key),
+            Some(Wait::Look(_) | Wait::Overtaken) => Step::default(),
+            Some(Wait::Typing(_)) | None => self.go(key),
+        }
+    }
+
+    /// Somebody types in the field of `key`: what he leaves there goes, also
+    /// over the text somebody else wrote.
+    pub fn touched(&mut self, key: K) {
+        let overtaken = |slot: &&mut Slot<V>| slot.wait == Some(Wait::Overtaken);
+        if let Some(slot) = self.slots.get_mut(&key).filter(overtaken) {
+            slot.wait = None;
+        }
     }
 
     /// `text` stands in a field nobody left, and the page is being hidden or

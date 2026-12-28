@@ -185,6 +185,17 @@ impl FileClock {
         self.start + (time - self.lead).max(0.0)
     }
 
+    /// ⏮ (`-1`) / ⏭ (`1`) at `time` of the file while the place is being said, or
+    /// a moment after it: the place once more, or its first verse. `None` = a step
+    /// between the verses ([`step`]).
+    pub fn step_at_place(self, time: f64, direction: i32) -> Option<f64> {
+        if direction > 0 {
+            (time < self.lead).then_some(self.lead)
+        } else {
+            (self.lead > 0.0 && time < self.lead + RESTART_SECONDS).then_some(0.0)
+        }
+    }
+
     /// Where the file has the chapter's `at`; `None` = before its first verse.
     pub fn file_time(self, at: f64) -> Option<f64> {
         (at + 1e-6 >= self.start).then_some(at - self.start + self.lead)
@@ -233,6 +244,18 @@ mod tests {
         assert_eq!(clock.file_time(15.0), Some(9.0));
         assert_eq!(clock.file_time(9.0), Some(3.0), "after the place");
         assert_eq!(clock.file_time(4.0), None, "not in this file");
+        // ⏮ says the place again, ⏭ goes to the first verse.
+        assert_eq!(clock.step_at_place(1.0, -1), Some(0.0));
+        assert_eq!(clock.step_at_place(1.0, 1), Some(3.0));
+        assert_eq!(clock.step_at_place(4.0, -1), Some(0.0), "just after it");
+        assert_eq!(clock.step_at_place(4.0, 1), None);
+        assert_eq!(clock.step_at_place(5.0, -1), None);
+        let silent = FileClock {
+            lead: 0.0,
+            start: 9.0,
+        };
+        assert_eq!(silent.step_at_place(0.0, -1), None, "no place is said");
+        assert_eq!(silent.step_at_place(0.0, 1), None);
         let whole = FileClock::default();
         assert_eq!(
             (whole.chapter_time(4.0), whole.file_time(4.0)),

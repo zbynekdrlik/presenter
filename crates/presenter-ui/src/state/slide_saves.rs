@@ -34,7 +34,7 @@ static NOTES: AtomicU64 = AtomicU64::new(0);
 const SAVED_SHOWN_MS: u32 = 2_000;
 
 const OVERTAKEN: &str = "Text slajdu medzitým zmenil niekto iný. Váš ostal v poli; uloží sa, \
-                         keď do poľa ťuknete a znova ho opustíte.";
+                         keď v ňom niečo zmeníte.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SlideAt {
@@ -120,6 +120,11 @@ impl SlideSaves {
         if let Some(shown) = self.write(at, &texts) {
             run::commit(self, at, texts, Some(shown));
         }
+    }
+
+    /// Somebody types in a field of the slide.
+    pub fn touched(self, at: SlideAt) {
+        run::touched(self, at);
     }
 
     /// The page is being hidden or closed over the slide with `texts` in its

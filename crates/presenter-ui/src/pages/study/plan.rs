@@ -66,11 +66,11 @@ impl PlanState {
     }
 }
 
-/// Once per page: the day read aloud is kept as the one read last, whatever
-/// view is on screen while it is read.
+/// Once per page: the day read aloud is kept as the one read last once it is
+/// heard, whatever view is on screen while it is read.
 pub(super) fn install(s: Study) {
     Effect::new(move |_| {
-        let Some(day) = super::audio::plan_day(s) else {
+        let Some(day) = super::audio::plan_day(s).filter(|_| super::audio::is_heard(s)) else {
             return;
         };
         if s.plan.read_last.get_untracked() != Some(day) {

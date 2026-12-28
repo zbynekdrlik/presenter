@@ -109,14 +109,14 @@ paths:
   name (`store.desired`, else saved), else the row commits nothing, but its plate's waiting or
   failed save still goes.
 - **A failed save keeps the text and goes again** (`saving-texts.md`). While it waits the row shows
-  `data-unsaved="true"` + „neuložené" (`stream-nameplate-unsaved`). It goes also at Zobraziť and when a field of its row
-  is left with nothing typed. Toasts: „Uloženie zlyhalo: … Text ostal v poli ako neuložený — uloží sa
+  `data-unsaved="true"` + „neuložené" (`stream-nameplate-unsaved`). It goes also at Zobraziť and, after a
+  look at the server's text, when a field of its row is left with nothing typed. Toasts: „Uloženie zlyhalo: … Text ostal v poli ako neuložený — uloží sa
   znova sám o chvíľu, …" (+ the login hint for 401 / 403); „sám o chvíľu, " only while a retry timer is
   armed (none from the 4th failure on); prefix „Menovka sa nezobrazila. " when a waiting Zobraziť was
   dropped. A failure whose plate is no longer in the shown list gives up with `LOST_UNSAVED`, but only
   once no other PATCH of the plate is on its way. A failure answered while another PATCH of the plate
   is on its way is logged and not toasted: that one's answer decides. A plate somebody else wrote meanwhile
-  keeps the text in the field, marked, and says so (`OVERTAKEN`).
+  keeps the text in the field, marked, and says so (`OVERTAKEN`); typing on or Zobraziť stores it.
 - **Zobraziť** (`RowSave::show`) first commits the row's drafts (iOS Safari may not blur the
   field on a button tap), then `store.show_saved`: an idle plate goes on air at once; on a busy one the page
   remembers it (`waiting_show`, and a failed save goes again) and shows it once the plate is idle. Every show /

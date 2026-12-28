@@ -236,10 +236,41 @@ fn a_try_by_itself_does_not_write_over_somebody_elses_text() {
 }
 
 #[test]
-fn whoever_finishes_the_text_again_writes_over_the_other_one() {
-    let (commit, step) = overtaken().commit(SLIDE, "mine", Some("mine"));
-    assert_eq!(commit, Commit::Sent);
+fn a_field_left_as_it_was_does_not_write_over_somebody_elses_text() {
+    // The window came back, the field got its focus again, and a click took it.
+    let (mut saves, pause) = failed("mine");
+    let (commit, step) = saves.commit(SLIDE, "mine", Some("mine"));
+    assert_eq!(commit, Commit::Waits);
+    let number = look(&step);
+    assert_eq!(
+        saves.woken(SLIDE, pause),
+        Step::default(),
+        "it looks already"
+    );
+    assert_eq!(saves.left(SLIDE), Step::default(), "one look is enough");
+    let step = saves.looked(SLIDE, number, There::Has("theirs"), true);
+    assert!(step.is_overtaken);
+    assert_eq!(
+        saves.commit(SLIDE, "mine", None),
+        (Commit::Waits, Step::default())
+    );
+    assert_eq!(saves.left(SLIDE), Step::default());
+    // Nobody else wrote it: the look sends it.
+    let (mut saves, _) = failed("mine");
+    let number = look(&saves.left(SLIDE));
+    let step = saves.looked(SLIDE, number, There::Has("stored"), true);
     token(&step, "mine");
+}
+
+#[test]
+fn whoever_types_on_writes_over_the_other_one() {
+    let mut saves = overtaken();
+    saves.touched(SLIDE);
+    // Also when he left it as it was after all.
+    token(&saves.commit(SLIDE, "mine", None).1, "mine");
+    let (commit, step) = overtaken().commit(SLIDE, "mine and more", None);
+    assert_eq!(commit, Commit::Sent);
+    token(&step, "mine and more");
     token(&overtaken().go(SLIDE), "mine");
     let mut saves = overtaken();
     let pause = saves.typed(SLIDE, "mine and more", None, PAUSE).wake_in;

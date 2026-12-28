@@ -9,6 +9,7 @@ use crate::components::stage_layout_select::StageLayoutSelect;
 use crate::components::stage_preview::{desktop_place, PreviewPlace, StagePreview};
 use crate::components::stage_text_mode_picker::StageTextModePicker;
 use crate::state::operator::OperatorState;
+use crate::state::slide_fields::save_what_is_typed;
 use crate::state::view_nav::{set_view, VIEWS};
 use crate::state::AppContext;
 
@@ -100,6 +101,8 @@ pub fn Header() -> impl IntoView {
 
     // Mode toggle
     let set_mode = move |mode: &str| {
+        // A tap on a button leaves the focus in the field (iOS Safari).
+        save_what_is_typed(ctx, op);
         let m = mode.to_string();
         ctx.mode.set(m.clone());
         crate::state::session::set("mode", &m);

@@ -7,13 +7,13 @@ use std::time::Duration;
 
 use presenter_api::study::audio::{PlaceAsk, VerseSpan};
 use presenter_api::study::reading::Chapter;
+use presenter_core::bible::BookScope;
 use presenter_kit::Refusal;
 
 /// A silence after the place, before the first verse.
 pub(super) const SILENCE_AFTER: Duration = Duration::from_millis(500);
 /// More ranges than any passage has: nobody has a long sentence made up.
 const MOST_SPANS: usize = 20;
-const OLD_TESTAMENT: u16 = 39;
 const PSALMS: &str = "PSA";
 
 /// A language's words.
@@ -27,6 +27,8 @@ struct Words {
     /// First, second …: of a book (`Prvá Kráľov`) and of a letter (`Prvý Korinťanom`).
     books: [&'static str; 5],
     letters: [&'static str; 3],
+    /// What the two books are called after their number.
+    samuel: &'static str,
 }
 
 const SLOVAK: Words = Words {
@@ -38,10 +40,11 @@ const SLOVAK: Words = Words {
     and: "a",
     books: ["Prvá", "Druhá", "Tretia", "Štvrtá", "Piata"],
     letters: ["Prvý", "Druhý", "Tretí"],
+    samuel: "Samuelova",
 };
 const CZECH: Words = Words {
     books: ["První", "Druhá", "Třetí", "Čtvrtá", "Pátá"],
-    letters: ["První", "Druhý", "Třetí"],
+    letters: ["První", "Druhá", "Třetí"],
     ..SLOVAK
 };
 const ENGLISH: Words = Words {
@@ -53,6 +56,7 @@ const ENGLISH: Words = Words {
     and: "and",
     books: ["First", "Second", "Third", "Fourth", "Fifth"],
     letters: ["First", "Second", "Third"],
+    samuel: "Samuel",
 };
 
 /// The sentence for the asked verses of `chapter`; `None` = the language has no
@@ -100,12 +104,15 @@ fn head(words: &Words, chapter: &Chapter, goes_on: bool) -> Vec<String> {
 }
 
 /// The book's name without a second name (`Pieseň piesní; Veľpieseň`,
-/// `Zjavenie apoštola Jána (Apokalypsa)`), its number as a word.
+/// `Zjavenie apoštola Jána (Apokalypsa)`), its number as a word. The SEVP writes
+/// `Prvýlist` and `1 Samuel`.
 fn book(words: &Words, chapter: &Chapter) -> String {
     let name = chapter.book.split([';', '(']).next().unwrap_or_default();
     let name = name.trim();
+    let name = name.replace("ýlist", "ý list").replace("ílist", "í list");
     let number = name.chars().next().and_then(|first| first.to_digit(10));
-    let ordinals: &[&str] = if chapter.book_number <= OLD_TESTAMENT {
+    let (_, last_old) = BookScope::OldTestament.book_numbers();
+    let ordinals: &[&str] = if chapter.book_number <= last_old {
         &words.books
     } else {
         &words.letters
@@ -113,9 +120,12 @@ fn book(words: &Words, chapter: &Chapter) -> String {
     let ordinal = number
         .and_then(|number| usize::try_from(number).ok()?.checked_sub(1))
         .and_then(|index| ordinals.get(index));
-    match ordinal {
-        Some(ordinal) => format!("{ordinal} {}", name[1..].trim_start_matches(['.', ' '])),
-        None => name.to_string(),
+    let Some(ordinal) = ordinal else {
+        return name;
+    };
+    match name[1..].trim_start_matches(['.', ' ']) {
+        "Samuel" => format!("{ordinal} {}", words.samuel),
+        rest => format!("{ordinal} {rest}"),
     }
 }
 
@@ -157,7 +167,10 @@ fn capital(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use presenter_api::study::reading::ChapterPlace;
+    use presenter_core::bible::{canonical_book_by_number, BibleBookCanonical};
 
     use super::*;
 
@@ -250,6 +263,50 @@ mod tests {
         }
     }
 
+    /// The names as the translations here have them.
+    #[test]
+    fn every_stored_name_is_words_only_with_the_right_ending() {
+        let stored = include_str!("../../../../data/bible-book-names/presenter-stored.json");
+        let stored: HashMap<String, HashMap<String, String>> =
+            serde_json::from_str(stored).unwrap();
+        let heard = |translation: &str, language: &str| -> HashMap<&str, String> {
+            let names = &stored[translation];
+            let books = (1..=66).filter_map(canonical_book_by_number);
+            let named = books.filter_map(|book| Some((book, names.get(book.code)?)));
+            let book_heard = |(book, name): (BibleBookCanonical, &String)| {
+                let chapter = at(book.code, book.number, name, 2);
+                let words = said(language, &chapter, &spans(&[(1, 50)]));
+                let sentence = words.unwrap().unwrap();
+                let heard = sentence.split(',').next().unwrap_or_default();
+                (book.code, heard.to_string())
+            };
+            named.map(book_heard).collect()
+        };
+        for (translation, language) in [
+            ("slk-seb", "sk"),
+            ("slk-roh", "sk"),
+            ("slk-sevp", "sk"),
+            ("slk-mil", "sk"),
+            ("eng-kjv", "en"),
+        ] {
+            for (code, book) in heard(translation, language) {
+                let is_words = |c: char| c.is_alphabetic() || c == ' ';
+                let is_psalm = code == PSALMS;
+                assert!(
+                    is_psalm || book.chars().all(is_words),
+                    "{translation}: {book}"
+                );
+                assert!(!book.contains("ýlist") && !book.contains("ílist"), "{book}");
+            }
+        }
+        let sevp = heard("slk-sevp", "sk");
+        assert_eq!(sevp["1SA"], "Prvá Samuelova");
+        assert_eq!(sevp["2SA"], "Druhá Samuelova");
+        assert_eq!(sevp["1CO"], "Prvý list apoštola Pavla Korintským");
+        assert_eq!(sevp["3JN"], "Tretí list Jánov");
+        assert_eq!(heard("eng-kjv", "en")["1SA"], "First Samuel");
+    }
+
     #[test]
     fn a_psalm_and_a_book_of_one_chapter_have_no_chapter() {
         let psalm = at("PSA", 19, "Žalmy", 103);
@@ -270,11 +327,17 @@ mod tests {
             said("en", &english, &ask).unwrap().unwrap(),
             "First Corinthians, chapter 15, verses 36 to 49."
         );
-        let czech = at("2SA", 10, "2. Samuelova", 7);
-        assert_eq!(
-            said("cs", &czech, &ask).unwrap().unwrap(),
-            "Druhá Samuelova, kapitola 7, verše 36 až 49."
-        );
+        for (code, number, written, heard) in [
+            ("2SA", 10, "2. Samuelova", "Druhá Samuelova"),
+            ("2PE", 61, "2. Petrova", "Druhá Petrova"),
+        ] {
+            assert_eq!(
+                said("cs", &at(code, number, written, 7), &ask)
+                    .unwrap()
+                    .unwrap(),
+                format!("{heard}, kapitola 7, verše 36 až 49.")
+            );
+        }
         assert_eq!(said("de", &english, &ask).unwrap(), None);
     }
 

@@ -25,6 +25,8 @@ use presenter_api::study::audio::{
 use presenter_api::study::reading::{Chapter, ChapterAsk};
 use presenter_kit::{Refusal, Why};
 use presenter_scripture::{is_remote, Scripture};
+use tokio::task::JoinHandle;
+use tracing::Instrument;
 
 pub use self::cache::ChapterTiming;
 pub use self::config::AloudConfig;
@@ -37,6 +39,8 @@ const LOG_TARGET: &str = "presenter::study::audio";
 const NO_VOICE: &str = "Pre tento preklad čítanie nahlas nie je";
 /// What the page shows while a chapter is synthesised (#1067).
 const PREPARING: &str = "Pripravujem čítanie…";
+/// How often a place being recorded is looked for.
+const PLACE_POLL: Duration = Duration::from_millis(100);
 
 pub struct Aloud {
     reader: Reader,
@@ -82,14 +86,7 @@ impl Aloud {
         let voice = voice.filter(|voice| !voice.is_empty());
         let place = match &ask.place {
             None => None,
-            Some(place) => match self
-                .place(&text, &translation.language, place, voice)
-                .await?
-            {
-                Some(Outcome::Ready(made)) => Some(made),
-                Some(Outcome::Preparing) => return Ok(preparing()),
-                None => None,
-            },
+            Some(place) => self.place(&text, &translation.language, place, voice)?,
         };
         let verses = text.verses.into_iter();
         let source = ChapterSource {
@@ -105,22 +102,25 @@ impl Aloud {
                 .collect(),
             silence_after: Duration::ZERO,
         };
-        Ok(match self.recordings.ask(source, voice).await? {
-            Outcome::Ready(made) => Recording::Ready(playable(made, place)),
-            Outcome::Preparing => preparing(),
-        })
+        let Outcome::Ready(made) = self.recordings.ask(source, voice).await? else {
+            return Ok(preparing());
+        };
+        let place = match place {
+            Some(place) => self.in_time(place).await,
+            None => None,
+        };
+        Ok(Recording::Ready(playable(made, place)))
     }
 
     /// The place of the verses said (#1171): a recording like a chapter's, with
-    /// one sentence. `None` = the verses are read without it: a day never stops
-    /// because its place could not be recorded.
-    async fn place(
+    /// one sentence, made beside the chapter in a task of its own.
+    fn place(
         &self,
         text: &Chapter,
         language: &str,
         ask: &PlaceAsk,
         voice: Option<&str>,
-    ) -> Result<Option<Outcome>, Refusal> {
+    ) -> Result<Option<JoinHandle<Option<Made>>>, Refusal> {
         let Some(sentence) = place::said(language, text, ask)? else {
             return Ok(None);
         };
@@ -135,17 +135,45 @@ impl Aloud {
             }],
             silence_after: place::SILENCE_AFTER,
         };
-        Ok(match self.recordings.ask(source, voice).await {
-            Ok(outcome) => Some(outcome),
-            Err(refusal) => {
-                tracing::warn!(
+        let recordings = Arc::clone(&self.recordings);
+        let voice = voice.map(str::to_string);
+        let made = async move {
+            loop {
+                match recordings.ask(source.clone(), voice.as_deref()).await {
+                    Ok(Outcome::Ready(made)) => return Some(made),
+                    Ok(Outcome::Preparing) => tokio::time::sleep(PLACE_POLL).await,
+                    Err(refusal) => {
+                        tracing::warn!(
+                            target: LOG_TARGET,
+                            place = %sentence, error = %refusal,
+                            "the place is not recorded: the verses are read without it"
+                        );
+                        return None;
+                    }
+                }
+            }
+        };
+        Ok(Some(tokio::spawn(made.in_current_span())))
+    }
+
+    /// The place, when it is there soon: verses that can be read never wait
+    /// long for it. It is recorded to the end all the same, for the next time.
+    async fn in_time(&self, place: JoinHandle<Option<Made>>) -> Option<Made> {
+        let within = self.recordings.config.place_within;
+        match tokio::time::timeout(within, place).await {
+            Ok(made) => made.unwrap_or_else(|err| {
+                tracing::error!(target: LOG_TARGET, error = %err, "the place's task failed");
+                None
+            }),
+            Err(_) => {
+                tracing::info!(
                     target: LOG_TARGET,
-                    place = %sentence, error = %refusal,
-                    "the place is not recorded: the verses are read without it"
+                    within_ms = within.as_millis() as u64,
+                    "the place is not ready: the verses are read without it"
                 );
                 None
             }
-        })
+        }
     }
 
     /// A stored recording's file. Like the two below it reads what there is:

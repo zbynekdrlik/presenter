@@ -9,10 +9,16 @@
 //! that says its place first (#1171) has it at the start of the same file.
 
 use leptos::prelude::*;
-use presenter_api::study::audio::{ChapterAudio, PlaceAsk, PlaceAudio};
+use presenter_api::study::audio::{
+    ChapterAudio, PlaceAsk, PlaceAudio, ReadAloud, ReadAloudAsk, Recording,
+};
 
 use super::super::{ChapterPlace, Study};
-use super::{element, fade, on_time, play_now, start, unlock, untouch, Track, UNLOCK_CLIP};
+use super::{
+    ask_for, element, fade, on_time, play_now, start, unlock, untouch, Track, PREPARING_POLLS,
+    PREPARING_POLL_MS, UNLOCK_CLIP,
+};
+use crate::api::call::call;
 use crate::state::reading_plan::PlayItem;
 use crate::state::study_audio::{end_of, slice_url, start_of, FileClock, FADE_ARM_SECONDS};
 
@@ -154,6 +160,69 @@ pub(super) fn place_said(s: Study, place: &ChapterPlace) -> Option<PlaceAsk> {
     item_of(s, place, |item| item.place.clone()).flatten()
 }
 
+/// The range of `place` being read goes on from `verse`: another voice, or
+/// another try, does not begin it again.
+pub(super) fn read_on_from(s: Study, place: &ChapterPlace, verse: u16) {
+    s.audio.playlist.update(|list| {
+        let item = list
+            .as_mut()
+            .and_then(|list| list.items.get_mut(list.index));
+        let holds = |item: &&mut PlayItem| {
+            place_of(item) == *place && (item.from..=item.to).contains(&verse)
+        };
+        if let Some(item) = item.filter(holds) {
+            item.read_from(verse);
+        }
+    });
+}
+
+/// The next range of the day, when only its place is to be recorded: it is of
+/// the chapter being read. Another chapter is not asked for ahead: it might be
+/// paid and never heard.
+fn next_place(s: Study) -> Option<ReadAloudAsk> {
+    let (now, next) = s.audio.playlist.with_untracked(|list| {
+        let list = list.as_ref()?;
+        let next = list.items.get(list.index + 1)?;
+        Some((list.items.get(list.index)?.clone(), next.clone()))
+    })?;
+    let place = place_of(&next);
+    let said = next.place.filter(|_| place_of(&now) == place)?;
+    Some(ask_for(s, &place, Some(said)))
+}
+
+/// While a range is read, the place of the next one is recorded.
+fn look_ahead(s: Study) {
+    let Some(ask) = next_place(s) else {
+        return;
+    };
+    leptos::task::spawn_local(async move {
+        for _ in 0..PREPARING_POLLS {
+            match call(ReadAloud, (), ask.clone()).await {
+                // Without its place it is asked for again when its turn comes.
+                Ok(Recording::Ready(audio)) if audio.place.is_some() => {
+                    s.audio.ahead.set_value(Some((ask, audio)));
+                    return;
+                }
+                Ok(Recording::Preparing(_)) => {
+                    gloo_timers::future::TimeoutFuture::new(PREPARING_POLL_MS).await;
+                }
+                Ok(Recording::Ready(_)) | Err(_) => return,
+            }
+            if next_place(s).as_ref() != Some(&ask) {
+                return;
+            }
+        }
+    });
+}
+
+/// The recording asked for ahead, if it is what `ask` wants now.
+pub(super) fn asked_ahead(s: Study, ask: &ReadAloudAsk) -> Option<ChapterAudio> {
+    let ahead = s.audio.ahead.try_update_value(Option::take).flatten();
+    ahead
+        .filter(|(asked, _)| asked == ask)
+        .map(|(_, audio)| audio)
+}
+
 /// The last verse of the range playing (a verse after it is never shown).
 pub(super) fn range_end(s: Study) -> Option<u16> {
     s.audio.playlist.with_untracked(|list| {
@@ -211,6 +280,7 @@ pub(super) fn play_range(
     media.set_src(&slice_url(&audio.url, from, to, place));
     media.set_playback_rate(s.audio.speed.get_untracked());
     play_now(s, &media);
+    look_ahead(s);
 }
 
 /// Every `timeupdate` of a range (`time` = the range file's own clock): close

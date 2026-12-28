@@ -315,12 +315,18 @@ fn NameplateRow(
             <div class="nameplates__texts">
                 <input type="text" data-role="stream-nameplate-name" aria-label="Meno"
                     prop:value=move || name.shown.get()
-                    on:input=move |ev| name.draft.set(Some(event_target_value(&ev)))
+                    on:input=move |ev| {
+                        name.draft.set(Some(event_target_value(&ev)));
+                        save.touched();
+                    }
                     on:keydown=blur_on_enter
                     on:blur=move |ev| save.commit_on_leave(event_target(&ev)) />
                 <input type="text" data-role="stream-nameplate-role" aria-label="Pozícia"
                     prop:value=move || role.shown.get()
-                    on:input=move |ev| role.draft.set(Some(event_target_value(&ev)))
+                    on:input=move |ev| {
+                        role.draft.set(Some(event_target_value(&ev)));
+                        save.touched();
+                    }
                     on:keydown=blur_on_enter
                     on:blur=move |ev| save.commit_on_leave(event_target(&ev)) />
                 <Show when=unsaved>

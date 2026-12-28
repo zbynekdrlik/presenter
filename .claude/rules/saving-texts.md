@@ -38,6 +38,9 @@ What only one kind has, and why:
 - **`look`** is a read of the one thing's text as the server has it. Without it a try by itself minutes later writes over
   what somebody else wrote meanwhile. It compares texts, so a kind's texts must come back from the server as they were
   sent (trimmed on the page where the server trims).
+- **A field left with nothing typed is not an answer** (`left`): the browser's window coming back to the front leaves it
+  too. It tries again with a `look`, and an overtaken text stays put. Only typing on (`touched`) or an action on the
+  thing (Zobraziť) writes over the other person's text.
 
 - Another write of the same thing: `hold` before it and `free` after it, only where that write needs the newest text on
   the server. A held text does not go out when the page is closed.

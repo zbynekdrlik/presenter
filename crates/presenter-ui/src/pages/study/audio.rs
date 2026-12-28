@@ -11,7 +11,7 @@
 //! time, steps, labels) is `state::study_audio`.
 
 use presenter_api::study::audio::{
-    Audio, ChapterAudio, ReadAloud, ReadAloudAsk, ReadAudio, Recording,
+    Audio, ChapterAudio, PlaceAsk, ReadAloud, ReadAloudAsk, ReadAudio, Recording,
 };
 use std::collections::BTreeMap;
 
@@ -101,6 +101,9 @@ pub(super) struct Player {
     fade: StoredValue<Option<fade::Fade>, LocalStorage>,
     /// The playing range's fade out is scheduled.
     fade_armed: StoredValue<bool>,
+    /// The recording of the day's next range, asked for while this one is read
+    /// (`playlist::look_ahead`).
+    ahead: StoredValue<Option<(ReadAloudAsk, ChapterAudio)>>,
 }
 
 impl Player {
@@ -125,6 +128,7 @@ impl Player {
             clock: StoredValue::new(FileClock::default()),
             fade: StoredValue::new_local(None),
             fade_armed: StoredValue::new(false),
+            ahead: StoredValue::new(None),
         }
     }
 
@@ -357,13 +361,12 @@ fn start(s: Study, place: ChapterPlace, verse: u16) {
     s.audio.track.set(Track::Preparing(place.clone()));
     s.audio.verse.set(None);
     s.audio.time.set(0.0);
-    let ask = ReadAloudAsk {
-        translation: place.translation.clone(),
-        book_code: place.book.clone(),
-        chapter: place.chapter,
-        voice: voice_for(s, &place.translation),
-        place: playlist::place_said(s, &place),
-    };
+    let ask = ask_for(s, &place, playlist::place_said(s, &place));
+    if let Some(audio) = playlist::asked_ahead(s, &ask) {
+        // No wait: a locked iPhone plays on only what starts at once.
+        play(s, place, audio, verse);
+        return;
+    }
     leptos::task::spawn_local(async move {
         for _ in 0..PREPARING_POLLS {
             let answer = call(ReadAloud, (), ask.clone()).await;
@@ -392,6 +395,25 @@ fn start(s: Study, place: ChapterPlace, verse: u16) {
             "Nahrávka sa nepripravila — skús znova".to_string(),
         ));
     });
+}
+
+fn ask_for(s: Study, place: &ChapterPlace, said: Option<PlaceAsk>) -> ReadAloudAsk {
+    ReadAloudAsk {
+        translation: place.translation.clone(),
+        book_code: place.book.clone(),
+        chapter: place.chapter,
+        voice: voice_for(s, &place.translation),
+        place: said,
+    }
+}
+
+/// Reads on from the verse being read, or asked for: in another voice, or after
+/// a failure.
+fn read_on(s: Study, place: ChapterPlace) {
+    let verse = s.audio.verse.get_untracked();
+    let verse = verse.unwrap_or_else(|| s.audio.asked.get_value());
+    playlist::read_on_from(s, &place, verse);
+    start(s, place, verse);
 }
 
 fn play(s: Study, place: ChapterPlace, audio: ChapterAudio, verse: u16) {
@@ -491,6 +513,13 @@ fn is_loaded(s: Study) -> bool {
         .with_untracked(|track| matches!(track, Track::Ready(..)))
 }
 
+/// Whether there is a recording to hear, not only one asked for.
+pub(super) fn is_heard(s: Study) -> bool {
+    s.audio
+        .track
+        .with(|track| matches!(track, Track::Ready(..)))
+}
+
 fn toggle(s: Study) {
     if !is_loaded(s) {
         return;
@@ -513,20 +542,33 @@ fn step_verse(s: Study, direction: i32) {
     let Some(at) = target else {
         return;
     };
-    seek_chapter(s, at);
+    let at_place = element(s).and_then(|media| {
+        let clock = s.audio.clock.get_value();
+        let time = clock.step_at_place(media.current_time(), direction)?;
+        Some((media, time))
+    });
+    match at_place {
+        Some((media, time)) => go_in_file(s, &media, time),
+        None => seek_chapter(s, at),
+    }
+}
+
+/// Goes to `time` of the file playing, at full gain again.
+fn go_in_file(s: Study, media: &HtmlMediaElement, time: f64) {
+    media.set_current_time(time);
+    fade::full(s);
+    on_time(s, time);
 }
 
 /// Goes to `at` (the chapter's clock) in the file playing: a seek when the
-/// file holds it (full gain again), else that verse read anew — a cut file
-/// starts inside its chapter.
+/// file holds it, else that verse read anew — a cut file starts inside its
+/// chapter.
 fn seek_chapter(s: Study, at: f64) {
     let Some(media) = element(s) else {
         return;
     };
     if let Some(time) = s.audio.clock.get_value().file_time(at) {
-        media.set_current_time(time);
-        fade::full(s);
-        on_time(s, time);
+        go_in_file(s, &media, time);
         return;
     }
     let ready = s.audio.track.with_untracked(|track| match track {
@@ -755,13 +797,7 @@ pub(super) fn PlayerBar(s: Study) -> impl IntoView {
     };
     let retry = move |_| {
         if let Some(place) = p.track.with_untracked(|t| t.place().cloned()) {
-            start(
-                s,
-                place,
-                p.verse
-                    .get_untracked()
-                    .unwrap_or_else(|| p.asked.get_value()),
-            );
+            read_on(s, place);
         }
     };
     view! {

@@ -58,7 +58,7 @@ pub const DELETED_UNSAVED: &str = "Menovka bola medzičasom zmazaná — zmena s
 const LOST_UNSAVED: &str = "Zmena menovky sa neuložila — skúste ju zadať znova.";
 
 const OVERTAKEN: &str = "Menovku medzičasom zmenil niekto iný. Váš text ostal v poli; uloží sa \
-                         po stlačení Zobraziť alebo keď do poľa ťuknete a znova ho opustíte.";
+                         po stlačení Zobraziť alebo keď v poli niečo zmeníte.";
 
 /// What the page says of a save that did not go through; `None` when there is
 /// nothing to say. `error` is why; `not_shown` = a Zobraziť that waited for the

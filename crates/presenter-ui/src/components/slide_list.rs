@@ -11,7 +11,7 @@ use crate::api::call::call;
 use crate::api::ApiError;
 use crate::state::operator::{OperatorState, SaveStatus};
 use crate::state::show_slide::show_slide;
-use crate::state::slide_fields::save_fields;
+use crate::state::slide_fields::{save_fields, typing};
 use crate::state::AppContext;
 use crate::utils::color::group_pill_style;
 
@@ -630,7 +630,9 @@ pub fn SlideList() -> impl IntoView {
                                             >
                                                 {format!("Riadok má viac ako {line_limit} znakov")}
                                             </div>
-                                            <div class="operator__slide-editor">
+                                            <div class="operator__slide-editor"
+                                                on:input=move |_| typing(ctx, op, song, slide)
+                                            >
                                                 <label>
                                                     <span>"Hlavný text"</span>
                                                     <textarea

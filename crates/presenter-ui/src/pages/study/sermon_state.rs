@@ -430,8 +430,12 @@ where
             WriteEnd::Failed
         }
     };
-    // A text typed during the write goes after it.
+    // A text typed during the write goes after it, and what another device
+    // wrote meanwhile is read once nothing is on its way.
     run::free(Texts(e.s), e.id);
+    if !e.is_writing() {
+        catch_up(e);
+    }
     end
 }
 

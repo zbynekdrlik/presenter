@@ -160,6 +160,11 @@ impl RowSave {
         });
     }
 
+    /// A key was pressed in a field of the row.
+    pub(super) fn touched(self) {
+        run::touched(self.store, self.id);
+    }
+
     fn has_drafts(self) -> bool {
         self.name.draft.with_untracked(Option::is_some)
             || self.role.draft.with_untracked(Option::is_some)
@@ -183,7 +188,7 @@ impl RowSave {
             (Some(texts), Why::PageHidden) => run::hand_over(store, id, texts, saved),
             (Some(texts), _) => run::commit(store, id, texts, saved),
             (None, Why::PageHidden) => {}
-            (None, _) => run::go(store, id),
+            (None, _) => run::left(store, id),
         }
     }
 

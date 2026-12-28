@@ -92,7 +92,7 @@ pub fn commit<S: Kept>(s: S, key: S::Key, text: S::Text, saved: Option<S::Text>)
         let (commit, step) = saves.commit(key, text, saved);
         match commit {
             Commit::Sent => {}
-            Commit::Waits => log!("{} {key}: waits for the save on its way", S::WHAT),
+            Commit::Waits => log!("{} {key}: waits", S::WHAT),
             Commit::OnItsWay => log!("{} {key}: this text is on its way", S::WHAT),
             Commit::Unchanged => log!("{} {key}: nothing to save", S::WHAT),
         }
@@ -105,6 +105,16 @@ pub fn commit<S: Kept>(s: S, key: S::Key, text: S::Text, saved: Option<S::Text>)
 pub fn hand_over<S: Kept>(s: S, key: S::Key, text: S::Text, saved: Option<S::Text>) {
     let hand_over = |saves: &mut Saves<S::Key, S::Text>| saves.hand_over(key, text, saved);
     let _ = s.saves().try_update_value(hand_over);
+}
+
+/// The field of `key` was left, with nothing new in it ([`Saves::left`]).
+pub fn left<S: Kept>(s: S, key: S::Key) {
+    act(s, key, |saves| saves.left(key));
+}
+
+/// Somebody types in the field of `key` ([`Saves::touched`]).
+pub fn touched<S: Kept>(s: S, key: S::Key) {
+    let _ = s.saves().try_update_value(|saves| saves.touched(key));
 }
 
 /// Somebody asks for it: the text of `key` goes now if it only waits.

@@ -19,6 +19,11 @@ pub fn save_fields(ctx: AppContext, op: OperatorState, song: PresentationId, sli
     SlideSaves { ctx, op }.commit(SlideAt { song, slide }, texts_in_fields(slide));
 }
 
+/// Somebody types in a field of the slide.
+pub fn typing(ctx: AppContext, op: OperatorState, song: PresentationId, slide: SlideId) {
+    SlideSaves { ctx, op }.touched(SlideAt { song, slide });
+}
+
 /// The slides' texts go out also when the page is closed over them, and again
 /// when the network is back.
 pub fn look_after_the_texts(ctx: AppContext, op: OperatorState) {

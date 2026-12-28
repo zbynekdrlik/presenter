@@ -23,9 +23,17 @@ fn answer(request: &MockRequest) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_bytes(silent_frames(text.len()))
 }
 
+/// How long an ask waits for a synthesis, and for a place (#1171); `None` = as
+/// in service.
+#[derive(Default)]
+struct Waits {
+    answer: Option<std::time::Duration>,
+    place: Option<std::time::Duration>,
+}
+
 /// KJV Matthew 1:1-2; the read-aloud on (a fake Soniox) or off.
 async fn site(soniox: Option<&MockServer>, dir: &std::path::Path, cap: u64) -> AppState {
-    site_with(soniox, dir, cap, None, None).await
+    site_with(soniox, dir, cap, Waits::default(), None).await
 }
 
 /// `site`, whose chapter asks wait only `within` for a synthesis (#1067).
@@ -35,14 +43,18 @@ async fn site_answering_within(
     cap: u64,
     within: std::time::Duration,
 ) -> AppState {
-    site_with(soniox, dir, cap, Some(within), None).await
+    let waits = Waits {
+        answer: Some(within),
+        ..Waits::default()
+    };
+    site_with(soniox, dir, cap, waits, None).await
 }
 
 async fn site_with(
     soniox: Option<&MockServer>,
     dir: &std::path::Path,
     cap: u64,
-    within: Option<std::time::Duration>,
+    waits: Waits,
     peer: Option<Peer>,
 ) -> AppState {
     let mut state = AppState::in_memory().await.expect("state");
@@ -69,8 +81,11 @@ async fn site_with(
     study.aloud.dir = dir.to_path_buf();
     study.aloud.api_url = soniox.map_or_else(|| "http://127.0.0.1:9".to_string(), |g| g.uri());
     study.aloud.peer = peer;
-    if let Some(within) = within {
+    if let Some(within) = waits.answer {
         study.aloud.answer_within = within;
+    }
+    if let Some(within) = waits.place {
+        study.aloud.place_within = within;
     }
     state.set_test_study(study);
     state
@@ -205,7 +220,14 @@ async fn the_other_site_copies_a_chapter_from_this_router_for_nothing() {
 
     let here_dir = tempfile::tempdir().unwrap();
     let peer = Peer::at(&peer_url);
-    let state = site_with(Some(&soniox), here_dir.path(), 1_000, None, peer).await;
+    let state = site_with(
+        Some(&soniox),
+        here_dir.path(),
+        1_000,
+        Waits::default(),
+        peer,
+    )
+    .await;
     let (status, audio) = raw(&state, Method::POST, CHAPTER, Some(matthew_1())).await;
     assert_eq!(status, StatusCode::OK, "{audio}");
     assert_eq!(
@@ -290,9 +312,15 @@ async fn a_range_is_served_after_its_place() {
     let (status, audio) = raw(&state, Method::POST, CHAPTER, Some(ask.clone())).await;
     assert_eq!(status, StatusCode::OK, "{audio}");
     let asked = soniox.received_requests().await.unwrap();
-    let first: Value = serde_json::from_slice(&asked[0].body).unwrap();
+    let mut texts = asked.iter().map(|request| {
+        let body: Value = serde_json::from_slice(&request.body).unwrap();
+        body["text"].as_str().unwrap().to_string()
+    });
     let sentence = "Matthew, verse 2.";
-    assert_eq!(first["text"], sentence, "a book of one chapter here");
+    assert!(
+        texts.any(|text| text == sentence),
+        "a book of one chapter here"
+    );
     // The sentence and half a second of silence, in whole frames of 24 ms.
     let frames = sentence.len() + 21;
     let seconds = audio["place"]["duration"].as_f64().unwrap();
@@ -342,6 +370,59 @@ async fn the_verses_are_read_without_a_place_that_cannot_be_recorded() {
     assert_eq!(status, StatusCode::OK, "{audio}");
     assert_eq!(audio["place"], Value::Null);
     assert_eq!(audio["verses"][1]["verse"], 2);
+}
+
+/// #1171: a chapter that is there is read at once, whatever its place does: the
+/// place is said the next time.
+#[tokio::test]
+async fn a_chapter_that_is_there_does_not_wait_for_a_slow_or_failing_place() {
+    let soniox = MockServer::start().await;
+    let is_place = |text: &'static str| wiremock::matchers::body_string_contains(text);
+    Mock::given(method("POST"))
+        .and(is_place("verse 1."))
+        .respond_with(|request: &MockRequest| {
+            answer(request).set_delay(std::time::Duration::from_millis(1_000))
+        })
+        .mount(&soniox)
+        .await;
+    Mock::given(method("POST"))
+        .and(is_place("verse 2."))
+        .respond_with(ResponseTemplate::new(503))
+        .mount(&soniox)
+        .await;
+    Mock::given(method("POST"))
+        .respond_with(answer)
+        .with_priority(10)
+        .mount(&soniox)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let waits = Waits {
+        place: Some(std::time::Duration::from_millis(200)),
+        ..Waits::default()
+    };
+    let state = site_with(Some(&soniox), dir.path(), 1_000, waits, None).await;
+    let (status, _) = raw(&state, Method::POST, CHAPTER, Some(matthew_1())).await;
+    assert_eq!(status, StatusCode::OK);
+    for verse in [1, 2] {
+        let started = std::time::Instant::now();
+        let ask = matthew_1_saying(json!([{"from": verse, "to": verse}]));
+        let (status, audio) = raw(&state, Method::POST, CHAPTER, Some(ask)).await;
+        assert_eq!(status, StatusCode::OK, "{audio}");
+        assert_eq!(audio["place"], Value::Null, "verse {verse}");
+        assert!(started.elapsed() < std::time::Duration::from_millis(900));
+    }
+    // The slow one went on by itself.
+    let mut place = Value::Null;
+    for _ in 0..60 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let ask = matthew_1_saying(json!([{"from": 1, "to": 1}]));
+        let (_, audio) = raw(&state, Method::POST, CHAPTER, Some(ask)).await;
+        place = audio["place"].clone();
+        if place != Value::Null {
+            break;
+        }
+    }
+    assert!(place["key"].is_string(), "{place}");
 }
 
 /// #1067: a chapter synthesis can take 120 s and the Cloudflare tunnel cuts a

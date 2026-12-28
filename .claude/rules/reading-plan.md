@@ -72,7 +72,9 @@ the Gospel named above every passage, MIL, read aloud.
     passage's next chapter says only itself (`goes_on`). An item with a place always goes through
     `start` (the ask carries it); a tap on a verse inside a range drops it (`read_from`). It is in
     the SAME file as the verses (`&place=<key>`): a locked phone starts no extra file. The words are
-    in `study-audio.md`. Bookmark folders say theirs too.
+    in `study-audio.md`. Bookmark folders say theirs too. While a passage is read, the place of the
+    next one in the SAME chapter is asked for (`look_ahead`), so it starts straight from `ended`.
+    ← in the place says it again, → goes to its first verse; another voice and ↻ read on without it.
   - **Fade** (`audio/fade.rs`, 60 ms in and out): Web Audio — `element.volume` is ignored on iOS.
     The element is routed `MediaElementAudioSourceNode → GainNode → destination` ONCE per page,
     only inside a tap that starts a day (a context made outside a gesture starts suspended, and a
@@ -111,7 +113,7 @@ the Gospel named above every passage, MIL, read aloud.
 - **The list shows where the reader is (#1171):** the day whose reading aloud was started last is
   kept per browser (`study.planRead` = `<plan>:<day>`, `plan::install`), its row says "Číta sa" or
   "Naposledy" (`data-here=now|last`), its week is lit with "Tu si", and the list opens at it, else at
-  today. Only reading aloud moves it: opening a day to look does not.
+  today. Only a voice that is heard moves it: a day opened to look, or whose recording failed, does not.
 - **The VERSE read is marked** (`plan-verse[data-reading=now]`, `reading_verse` = passage +
   chapter + verse, so the same verse in two passages is not both marked) and **followed**: it is
   scrolled into the middle of `study-plan` when off screen, unless the reader touched / scrolled

@@ -51,6 +51,9 @@ credit), voice **Adrian** for every translation (owner pick).
   recording has no silence at its end; so numbers are words ("Prvý Korinťanom") and the parts have
   commas ("Lukáš, kapitola 7, verše 36 až 50."). A place that cannot be recorded (the month's
   limit, Soniox) is a WARN and the verses are read without it: `ChapterAudio.place` is then empty.
+  It has a turn of its own beside the chapters' and a chapter that is there waits for it 4 s at most
+  (`AloudConfig::place_within`); the place is then made to its end, for the next time. All
+  recordings are 24 kHz (`SAMPLE_RATE`, sent with every ask): two in one file must match.
 - **API** (`router/study/aloud.rs`): `GET /bible/study/audio`, `POST …/chapter`
   `{translation, bookCode, chapter, voice?}` (a POST: a prefetch never pays),
   `GET …/file/<64 hex>.mp3` Range-aware (`stream_playback::parse_range`; Safari needs 206).
