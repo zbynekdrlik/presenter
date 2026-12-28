@@ -7,7 +7,7 @@
  */
 import { test, expect, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 import { goDeaf, routeLive, type LiveLine } from "./live-line";
-import { CUT_OFF, dropDeliberate, role, saved, sermonsOf, startEditing, text } from "./sermon-support";
+import { CUT_OFF, dropDeliberate, HEB_11_1_LINE, role, saved, sermonsOf, startEditing, text } from "./sermon-support";
 import { finish, openStudy } from "./study-support";
 import { attachConsoleErrorCollector, PHONE_390, useTestServer } from "./support";
 
@@ -396,7 +396,7 @@ test("what another device wrote is read after a change of the sermon that failed
   await role(page, "sermon-secondary").selectOption({ index: 1 });
   await expect.poll(() => giveUp !== undefined).toBe(true);
   const heard = line!.frames;
-  await sermons.write(id, "Napísané na počítači");
+  await sermons.write(id, `${HEB_11_1_LINE}\nNapísané na počítači`);
   await expect.poll(() => line!.frames).toBeGreaterThan(heard);
   await giveUp!();
   await expect(role(page, "sermon-item-text")).toHaveText("Napísané na počítači", { timeout: 10_000 });
