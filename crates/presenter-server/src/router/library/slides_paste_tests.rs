@@ -101,7 +101,8 @@ async fn paste_with_a_legacy_position_field_returns_422() {
 async fn paste_with_a_vanished_anchor_returns_409() {
     let state = AppState::in_memory().await.unwrap();
     let (song, [a, b]) = seed(&state).await;
-    state.edit_song(song, Edit::Delete(b)).await.unwrap();
+    let slides = &state.songbook().slides;
+    slides.edit(song, Edit::Delete(b)).await.unwrap();
 
     let refused = asked(&state, PasteSlides, song, paste(a, Some(b))).await;
     assert_eq!(refused.unwrap_err().0, StatusCode::CONFLICT);

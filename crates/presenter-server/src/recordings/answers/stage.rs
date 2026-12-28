@@ -30,10 +30,8 @@ async fn stage() {
     };
     for asked in [
         slide(&first),
+        // An older page names the next slide.
         with("nextSlideId", json!(third)),
-        with("nextSlideId", json!(NOBODY)),
-        with("nextSlideId", json!("wrong")),
-        with("nextSlideId", Value::Null),
         with("playlistId", json!(NOBODY)),
         with("playlistId", json!("wrong")),
         with("entryIndex", json!(-1)),

@@ -450,9 +450,6 @@ fn navigate_slides(ctx: AppContext, forward: bool) {
         .with_value(|to_start| to_start.may_start(pres_id));
 
     if let Some(idx) = arrow_target(forward, &slide_ids, stage, may_start) {
-        let slide_id = slide_ids[idx];
-        let next_slide_id = slide_ids.get(idx + 1).copied();
-
-        leptos::task::spawn_local(show_slide(ctx, pres_id, slide_id, next_slide_id));
+        leptos::task::spawn_local(show_slide(ctx, pres_id, slide_ids[idx]));
     }
 }

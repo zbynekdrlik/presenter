@@ -35,7 +35,7 @@ async fn add(State(state): State<AppState>, call: Call<AddSlide>) -> Result<Vec<
         at: call.ask.position,
         texts: SlideTexts::default(),
     };
-    Ok(state.edit_song(call.at, edit).await?)
+    Ok(state.songbook().slides.edit(call.at, edit).await?)
 }
 
 #[instrument(skip_all)]
@@ -45,7 +45,7 @@ async fn edit(
 ) -> Result<Slide, AppError> {
     let (song, slide) = at;
     let edit = Edit::Write { slide, texts: ask };
-    let slides = state.edit_song(song, edit).await?;
+    let slides = state.songbook().slides.edit(song, edit).await?;
     let written = slides.into_iter().find(|one| one.id == slide);
     written.ok_or_else(|| AppError::not_found("slide not found"))
 }
@@ -56,7 +56,11 @@ async fn duplicate(
     call: Call<DuplicateSlide>,
 ) -> Result<Vec<Slide>, AppError> {
     let (song, slide) = call.at;
-    Ok(state.edit_song(song, Edit::Duplicate(slide)).await?)
+    Ok(state
+        .songbook()
+        .slides
+        .edit(song, Edit::Duplicate(slide))
+        .await?)
 }
 
 #[instrument(skip_all)]
@@ -65,7 +69,11 @@ async fn delete(
     call: Call<DeleteSlide>,
 ) -> Result<Vec<Slide>, AppError> {
     let (song, slide) = call.at;
-    Ok(state.edit_song(song, Edit::Delete(slide)).await?)
+    Ok(state
+        .songbook()
+        .slides
+        .edit(song, Edit::Delete(slide))
+        .await?)
 }
 
 #[instrument(skip_all)]
@@ -74,7 +82,7 @@ async fn order(
     call: Call<OrderSlides>,
 ) -> Result<Vec<Slide>, AppError> {
     let edit = Edit::Order(call.ask.slide_ids);
-    Ok(state.edit_song(call.at, edit).await?)
+    Ok(state.songbook().slides.edit(call.at, edit).await?)
 }
 
 #[instrument(skip_all)]
@@ -86,7 +94,7 @@ async fn paste(
         slides: ask.slide_ids,
         before: ask.anchor_slide_id,
     };
-    Ok(state.edit_song(at, edit).await?)
+    Ok(state.songbook().slides.edit(at, edit).await?)
 }
 
 #[instrument(skip_all)]
@@ -117,5 +125,5 @@ async fn group_colors(
     State(state): State<AppState>,
     _: Call<ReadGroupColors>,
 ) -> Result<HashMap<String, String>, AppError> {
-    Ok(state.get_all_group_colors().await)
+    Ok(state.songbook().colors.all().await?)
 }

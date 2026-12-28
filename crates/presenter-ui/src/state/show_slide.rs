@@ -15,12 +15,10 @@ pub fn show_slide(
     ctx: AppContext,
     song: PresentationId,
     slide: SlideId,
-    next: Option<SlideId>,
 ) -> impl Future<Output = ()> {
     let shown = SlideOnStage {
         presentation_id: song,
         current_slide_id: slide,
-        next_slide_id: next,
         playlist_id: ctx.catalog.playlist_id(),
         entry_index: ctx.selected_entry_index.get_untracked(),
     };

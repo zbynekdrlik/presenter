@@ -37,24 +37,6 @@ impl StageTextMode {
             Self::Both => "both",
         }
     }
-
-    /// Compact encoding for a lock-free atomic cell on the server.
-    pub fn to_u8(self) -> u8 {
-        match self {
-            Self::Original => 0,
-            Self::Translation => 1,
-            Self::Both => 2,
-        }
-    }
-
-    /// Inverse of [`StageTextMode::to_u8`]; unknown values map to the default.
-    pub fn from_u8(value: u8) -> Self {
-        match value {
-            0 => Self::Original,
-            1 => Self::Translation,
-            _ => Self::Both,
-        }
-    }
 }
 
 impl fmt::Display for StageTextMode {
@@ -115,13 +97,5 @@ mod tests {
             Err(UnknownStageTextMode("Both".to_string()))
         );
         assert!("".parse::<StageTextMode>().is_err());
-    }
-
-    #[test]
-    fn u8_encoding_round_trips_and_defaults_unknown() {
-        for mode in StageTextMode::ALL {
-            assert_eq!(StageTextMode::from_u8(mode.to_u8()), mode);
-        }
-        assert_eq!(StageTextMode::from_u8(200), StageTextMode::Both);
     }
 }

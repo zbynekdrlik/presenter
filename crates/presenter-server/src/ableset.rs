@@ -1,9 +1,10 @@
 use anyhow::Context;
 use chrono::{DateTime, Utc};
 use presenter_core::{extract_song_prefix, AbleSetSettings, AbleSetSongSnapshot};
+use presenter_program::{NowPlaying, PlayedSong};
 use std::sync::Arc;
 use tokio::{
-    sync::{oneshot, Mutex, RwLock},
+    sync::{oneshot, watch, Mutex, RwLock},
     task::JoinHandle,
 };
 use tracing::debug;
@@ -16,7 +17,7 @@ mod tracker;
 
 use fetch::SetlistClient;
 use song_watch::SongWatch;
-pub(crate) use song_watch::{ReadPace, SongObservation, SONG_PLAYS, STEADY};
+pub(crate) use song_watch::{ReadPace, SongObservation, SONG_PLAYS};
 use tracker::Tracker;
 
 #[derive(Clone)]
@@ -27,7 +28,10 @@ pub struct AbleSetBridge {
 struct AbleSetInner {
     status: RwLock<AbleSetStatusInner>,
     tracker: Mutex<Option<TrackerGuard>>,
-    song_changed_tx: tokio::sync::broadcast::Sender<()>,
+    /// The active song for the stage. It changes only with what it says, not
+    /// with every read, and before [`watch`](Self::watch): whoever hears of a
+    /// new song there finds it here.
+    now_playing: watch::Sender<NowPlaying>,
     /// Fires whenever the tracked SETLIST (song list/order/skip-flags)
     /// changes, independent of whether the active song changed (#655 F1/F2)
     /// — a setlist can be loaded, reordered, or edited before the service
@@ -38,6 +42,16 @@ struct AbleSetInner {
     /// #1010: what the last read said about the active song, and when it was
     /// asked; fresh reads on request.
     watch: SongWatch,
+}
+
+impl AbleSetInner {
+    fn tell_now_playing(&self, now: NowPlaying) {
+        self.now_playing.send_if_modified(|last| {
+            let changed = *last != now;
+            *last = now;
+            changed
+        });
+    }
 }
 
 struct AbleSetStatusInner {
@@ -54,17 +68,6 @@ struct AbleSetStatusInner {
     follow_enabled: bool,
 }
 
-/// AbleSet's active song and the one after it, read in one step (#1010): two
-/// reads could name the next song of another song. With what identifies the
-/// song in Presenter.
-pub(crate) struct StageSongNames {
-    pub(crate) name: String,
-    pub(crate) next_name: Option<String>,
-    pub(crate) prefix: String,
-    pub(crate) library_name: String,
-    pub(crate) song_prefix_length: u8,
-}
-
 impl AbleSetStatusInner {
     fn song_snapshot(&self) -> Option<AbleSetSongSnapshot> {
         self.last_song.as_ref().map(|song| {
@@ -75,6 +78,21 @@ impl AbleSetStatusInner {
                 Some(song.last_seen_at),
             )
         })
+    }
+
+    /// The active song and the one after it, in one step (#1010): the next song
+    /// must not be the one of another song.
+    fn now_playing(&self, song_id: Option<String>) -> NowPlaying {
+        NowPlaying {
+            song_id,
+            song: self.last_song.as_ref().map(|song| PlayedSong {
+                name: song.name.clone(),
+                number: song.prefix.clone(),
+                next_name: self.next_song_name(),
+            }),
+            library: self.library_name.clone(),
+            digits: self.song_prefix_length,
+        }
     }
 
     fn next_song_name(&self) -> Option<String> {
@@ -131,16 +149,16 @@ impl AbleSetBridge {
                     follow_enabled: false,
                 }),
                 tracker: Mutex::new(None),
-                song_changed_tx: tokio::sync::broadcast::channel(16).0,
+                now_playing: watch::channel(NowPlaying::default()).0,
                 setlist_changed_tx: tokio::sync::broadcast::channel(16).0,
                 watch: SongWatch::new(),
             }),
         }
     }
 
-    /// Returns a receiver that fires whenever the active song changes.
-    pub fn subscribe_song_changes(&self) -> tokio::sync::broadcast::Receiver<()> {
-        self.inner.song_changed_tx.subscribe()
+    /// What AbleSet plays, for the stage.
+    pub(crate) fn follow_now_playing(&self) -> watch::Receiver<NowPlaying> {
+        self.inner.now_playing.subscribe()
     }
 
     /// Returns a receiver that fires whenever the tracked SETLIST changes
@@ -171,7 +189,12 @@ impl AbleSetBridge {
 
         self.stop_tracker().await;
         // The old tracker is gone: its song may be another host's.
-        self.inner.status.write().await.last_song = None;
+        let now_playing = {
+            let mut status = self.inner.status.write().await;
+            status.last_song = None;
+            status.now_playing(None)
+        };
+        self.inner.tell_now_playing(now_playing);
         self.inner.watch.reset(settings.enabled);
 
         if !settings.enabled {
@@ -191,20 +214,6 @@ impl AbleSetBridge {
 
     pub async fn song_snapshot(&self) -> Option<AbleSetSongSnapshot> {
         self.inner.status.read().await.song_snapshot()
-    }
-
-    /// The names of the active song and the next one, `None` without an
-    /// active song that has a number.
-    pub(crate) async fn stage_song_names(&self) -> Option<StageSongNames> {
-        let status = self.inner.status.read().await;
-        let song = status.last_song.as_ref()?;
-        Some(StageSongNames {
-            name: song.name.clone(),
-            next_name: status.next_song_name(),
-            prefix: song.prefix.clone(),
-            library_name: status.library_name.clone(),
-            song_prefix_length: status.song_prefix_length,
-        })
     }
 
     pub(crate) fn song_observation(&self) -> SongObservation {

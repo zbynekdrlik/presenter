@@ -1,7 +1,5 @@
 use crate::{
-    slide::{ResolvedSlide, Slide as DomainSlide},
-    stage_text_mode::StageTextMode,
-    PlaylistId, PresentationId, SlideId,
+    slide::ResolvedSlide, stage_text_mode::StageTextMode, PlaylistId, PresentationId, SlideId,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -107,17 +105,6 @@ impl StageDisplayLayout {
         )
     }
 
-    /// The layout an api snapshot must carry when `code` is selected:
-    /// `Some` for an API layout ([`is_api_stage_layout`]), `None` otherwise.
-    /// Infallible and synchronous, so it can run under the stage-layout lock.
-    pub fn api_layout_for(code: &str) -> Option<Self> {
-        match code {
-            API_STAGE_LAYOUT_CODE => Some(Self::api()),
-            API_AMBIENT_STAGE_LAYOUT_CODE => Some(Self::api_ambient()),
-            _ => None,
-        }
-    }
-
     /// The single source of truth for which layouts the OPERATOR may select —
     /// the layout picker, `POST /stage/layout` validation, and per-slide
     /// stage-layout markers (#515) all share this set. `camera-crew` is
@@ -204,8 +191,6 @@ pub struct StageDisplaySnapshot {
     pub next: Option<StageDisplaySlide>,
     pub timers: crate::timer::TimersOverview,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub latency_ms: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub current_position: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub total_slides: Option<u32>,
@@ -235,19 +220,7 @@ pub struct StageDisplaySnapshot {
     pub song_start_pending: bool,
 }
 
-impl From<&DomainSlide> for StageDisplaySlide {
-    fn from(slide: &DomainSlide) -> Self {
-        let content = &slide.content;
-        Self {
-            main: content.main.value().to_string(),
-            translation: content.translation.value().to_string(),
-            stage: content.stage.value().to_string(),
-            group: content.group.as_ref().map(|g| g.name().to_string()),
-            group_color: None,
-        }
-    }
-}
-
+/// Its group's colour is not the slide's to know.
 impl From<&ResolvedSlide> for StageDisplaySlide {
     fn from(slide: &ResolvedSlide) -> Self {
         Self {
@@ -267,8 +240,8 @@ impl From<&ResolvedSlide> for StageDisplaySlide {
 #[serde(rename_all = "camelCase")]
 pub struct StageState {
     pub presentation_id: Option<PresentationId>,
+    /// `None` with a presentation: its name over empty boxes (#566).
     pub current_slide_id: Option<SlideId>,
-    pub next_slide_id: Option<SlideId>,
     #[serde(default)]
     pub playlist_id: Option<PlaylistId>,
     /// Zero-based index of the triggered playlist entry. Disambiguates which
@@ -280,78 +253,44 @@ pub struct StageState {
 }
 
 impl StageState {
-    pub fn new(
-        presentation_id: Option<PresentationId>,
-        current_slide_id: Option<SlideId>,
-        next_slide_id: Option<SlideId>,
-        playlist_id: Option<PlaylistId>,
-    ) -> Self {
+    pub fn cleared() -> Self {
         Self {
-            presentation_id,
-            current_slide_id,
-            next_slide_id,
-            playlist_id,
+            presentation_id: None,
+            current_slide_id: None,
+            playlist_id: None,
             active_entry_index: None,
         }
-    }
-
-    /// Builder-style setter for the triggered playlist-entry index (#496).
-    pub fn with_active_entry_index(mut self, index: Option<u32>) -> Self {
-        self.active_entry_index = index;
-        self
-    }
-
-    pub fn cleared() -> Self {
-        Self::new(None, None, None, None)
     }
 }
 
 impl StageDisplaySnapshot {
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
+    /// Without a song, only the timers.
+    pub fn empty(
         layout: StageDisplayLayout,
         generated_at: DateTime<Utc>,
-        presentation_id: Option<PresentationId>,
-        presentation_name: Option<String>,
-        library_name: Option<String>,
-        song_name: Option<String>,
-        song_number: Option<String>,
-        next_song_name: Option<String>,
-        current_slide_id: Option<SlideId>,
-        current: Option<StageDisplaySlide>,
-        next_slide_id: Option<SlideId>,
-        next: Option<StageDisplaySlide>,
         timers: crate::timer::TimersOverview,
-        latency_ms: Option<f64>,
-        current_position: Option<u32>,
-        total_slides: Option<u32>,
-        playlist_id: Option<PlaylistId>,
-        playlist_name: Option<String>,
-        playlist_entries: Option<Vec<StagePlaylistEntry>>,
-        upcoming_groups: Vec<UpcomingGroup>,
     ) -> Self {
         Self {
             layout,
             generated_at,
-            presentation_id,
-            presentation_name,
-            library_name,
-            song_name,
-            song_number,
-            next_song_name,
-            current_slide_id,
-            current,
-            next_slide_id,
-            next,
             timers,
-            latency_ms,
-            current_position,
-            total_slides,
-            playlist_id,
-            playlist_name,
-            playlist_entries,
+            presentation_id: None,
+            presentation_name: None,
+            library_name: None,
+            song_name: None,
+            song_number: None,
+            next_song_name: None,
+            current_slide_id: None,
+            current: None,
+            next_slide_id: None,
+            next: None,
+            current_position: None,
+            total_slides: None,
+            playlist_id: None,
+            playlist_name: None,
+            playlist_entries: None,
             active_entry_index: None,
-            upcoming_groups,
+            upcoming_groups: Vec::new(),
             text_mode: None,
             song_start_pending: false,
         }
@@ -413,19 +352,6 @@ mod tests {
             );
         }
     }
-
-    #[test]
-    fn api_layout_for_maps_each_api_code_to_its_own_layout() {
-        assert_eq!(
-            StageDisplayLayout::api_layout_for("api").map(|l| l.code),
-            Some("api".to_string())
-        );
-        assert_eq!(
-            StageDisplayLayout::api_layout_for("api-ambient").map(|l| l.code),
-            Some("api-ambient".to_string())
-        );
-        assert!(StageDisplayLayout::api_layout_for("worship-snv").is_none());
-    }
 }
 
 #[cfg(test)]
@@ -456,28 +382,8 @@ mod camera_crew_tests {
     fn stage_display_snapshot_omits_empty_upcoming_groups_in_json() {
         let now = chrono::Utc::now();
         let layout = StageDisplayLayout::built_in().into_iter().next().unwrap();
-        let snap = StageDisplaySnapshot::new(
-            layout,
-            now,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            crate::timer::TimersOverview::demo(now),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Vec::new(), // upcoming_groups (NEW positional arg)
-        );
+        let timers = crate::timer::TimersOverview::demo(now);
+        let snap = StageDisplaySnapshot::empty(layout, now, timers);
         let json = serde_json::to_string(&snap).unwrap();
         assert!(
             !json.contains("upcomingGroups"),

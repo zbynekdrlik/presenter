@@ -9,7 +9,7 @@ use presenter_core::{
 use presenter_kit::Refusal;
 use presenter_persistence::Repository;
 
-use crate::{Edit, Edited, Songbook};
+use crate::{Edit, Songbook};
 
 pub(crate) struct Site {
     pub(crate) repository: Repository,
@@ -65,14 +65,13 @@ impl Site {
         song.expect("the song").presentation.slides
     }
 
-    /// The song after the edit, shown at once.
+    /// The song after the edit.
     pub(crate) async fn edited(
         &self,
         song: PresentationId,
         edit: Edit,
     ) -> Result<Vec<Slide>, Refusal> {
         let edited = self.songbook.slides.edit(song, edit).await;
-        let edited = edited.map(Edited::shown);
         edited.map_err(|err| err.downcast().expect("a refusal"))
     }
 }

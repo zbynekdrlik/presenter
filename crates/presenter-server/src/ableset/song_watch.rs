@@ -9,6 +9,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use presenter_core::AbleSetSongSnapshot;
+use presenter_program::STEADY;
 use tokio::sync::{watch, Notify};
 use tokio::time::Instant;
 use tracing::{debug, info, warn};
@@ -29,10 +30,6 @@ const GAP_LIMIT: Duration = Duration::from_secs(5);
 /// A slide note this recent means that a song plays. At SNV 952 of 959 pauses
 /// between two slides of a song were shorter, 99 % under 30 s (16.–19.12).
 pub(crate) const SONG_PLAYS: Duration = Duration::from_secs(60);
-
-/// A song AbleSet names for at least this long is the one that plays. Named
-/// for less, it may be a moment's wrong song in the middle of another.
-pub(crate) const STEADY: Duration = Duration::from_millis(1500);
 
 /// How often the tracker reads AbleSet. A pace ends by itself at its time,
 /// whatever becomes of whoever set it.

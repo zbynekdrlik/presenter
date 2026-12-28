@@ -39,7 +39,7 @@ async fn found(query: &str, library: &str, song: &str, texts: [&str; 3]) -> Vec<
             group: None,
         },
     };
-    state.edit_song(song.id, edit).await.unwrap();
+    state.songbook().slides.edit(song.id, edit).await.unwrap();
     let query = SearchAsk {
         query: query.to_string(),
         limit: None,

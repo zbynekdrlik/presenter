@@ -3,6 +3,7 @@
 use super::{str_field, uuid_field};
 use crate::state::AppState;
 use presenter_api::library::slides::SlideTexts;
+use presenter_api::stage::SlideOnStage;
 use presenter_core::{PresentationId, SlideId};
 use presenter_library::Edit;
 use serde_json::{json, Value};
@@ -25,7 +26,7 @@ pub(super) async fn add_slide(args: &Value, state: &AppState) -> anyhow::Result<
         at: at.map(|at| u32::try_from(at).unwrap_or(u32::MAX)),
         texts: texts(args)?,
     };
-    let slides = state.edit_song(pres_id, edit).await?;
+    let slides = state.songbook().slides.edit(pres_id, edit).await?;
     let preview = format!("Added slide (now {} total)", slides.len());
     Ok((
         json!({"ok": true, "slide_count": slides.len()}).to_string(),
@@ -42,7 +43,7 @@ pub(super) async fn update_slide(
         slide: SlideId::from_uuid(uuid_field(args, "slide_id")?),
         texts: texts(args)?,
     };
-    state.edit_song(pres_id, edit).await?;
+    state.songbook().slides.edit(pres_id, edit).await?;
     Ok((json!({"ok": true}).to_string(), "Updated slide".to_string()))
 }
 
@@ -52,7 +53,11 @@ pub(super) async fn delete_slide(
 ) -> anyhow::Result<(String, String)> {
     let pres_id = PresentationId::from_uuid(uuid_field(args, "presentation_id")?);
     let slide_id = SlideId::from_uuid(uuid_field(args, "slide_id")?);
-    let slides = state.edit_song(pres_id, Edit::Delete(slide_id)).await?;
+    let slides = state
+        .songbook()
+        .slides
+        .edit(pres_id, Edit::Delete(slide_id))
+        .await?;
     let preview = format!("Deleted slide ({} remaining)", slides.len());
     Ok((
         json!({"ok": true, "remaining": slides.len()}).to_string(),
@@ -75,7 +80,11 @@ pub(super) async fn reorder_slides(
                 .collect()
         })
         .unwrap_or_default();
-    state.edit_song(pres_id, Edit::Order(ids)).await?;
+    state
+        .songbook()
+        .slides
+        .edit(pres_id, Edit::Order(ids))
+        .await?;
     Ok((
         json!({"ok": true}).to_string(),
         "Reordered slides".to_string(),
@@ -89,17 +98,13 @@ pub(super) async fn trigger_slide(
     let pres_id = PresentationId::from_uuid(uuid_field(args, "presentation_id")?);
     let slide_id = SlideId::from_uuid(uuid_field(args, "slide_id")?);
 
-    // Find the next slide
-    let song = state.songbook().songs.read(pres_id).await?;
-    let next_slide_id = song.and_then(|song| {
-        let slides = song.presentation.slides;
-        let pos = slides.iter().position(|s| s.id == slide_id);
-        pos.and_then(|i| slides.get(i + 1)).map(|s| s.id)
-    });
-
-    state
-        .update_stage_state(pres_id, slide_id, next_slide_id, None, None)
-        .await?;
+    let choice = SlideOnStage {
+        presentation_id: pres_id,
+        current_slide_id: slide_id,
+        playlist_id: None,
+        entry_index: None,
+    };
+    state.program().choose(choice).await?;
     Ok((
         json!({"ok": true}).to_string(),
         "Triggered slide on stage".to_string(),
@@ -107,6 +112,6 @@ pub(super) async fn trigger_slide(
 }
 
 pub(super) async fn clear_stage(state: &AppState) -> anyhow::Result<(String, String)> {
-    state.clear_stage().await?;
+    state.program().sweep().await?;
     Ok((json!({"ok": true}).to_string(), "Stage cleared".to_string()))
 }

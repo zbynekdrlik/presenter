@@ -116,6 +116,8 @@
 == GET /integrations/ableset/status
 < 200
 {
+  "cacheLastError": "library not found",
+  "cacheLastUpdated": "<time>",
   "cacheSize": 0,
   "enabled": false,
   "followEnabled": false,

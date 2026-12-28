@@ -2,6 +2,7 @@
 use super::variables::*;
 use super::*;
 use crate::state::bible_show_log::{BibleShowOrigin, BibleShowSource};
+use presenter_api::stage::SlideOnStage;
 
 #[derive(Debug, Clone)]
 pub(super) struct HelloAccepted {
@@ -105,15 +106,12 @@ pub(super) fn parse_command(command: &str, payload: Value) -> Result<CompanionCo
             )?);
             let current_slide_id =
                 SlideId::from_uuid(parse_uuid_field("currentSlideId", &data.current_slide_id)?);
-            let next_slide_id = match data.next_slide_id {
-                Some(value) => Some(SlideId::from_uuid(parse_uuid_field("nextSlideId", &value)?)),
-                None => None,
-            };
-            Ok(CompanionCommand::StageSet {
+            Ok(CompanionCommand::StageSet(SlideOnStage {
                 presentation_id,
                 current_slide_id,
-                next_slide_id,
-            })
+                playlist_id: None,
+                entry_index: None,
+            }))
         }
         "stage.layout" => {
             let data: StageLayoutPayload = serde_json::from_value(payload)
@@ -176,34 +174,10 @@ pub(super) fn parse_uuid_field(field: &str, value: &str) -> Result<Uuid, String>
 pub(super) async fn initialise_variable_state(state: &AppState) -> CompanionVariableState {
     let mut variables = CompanionVariableState::default();
 
-    match state.stage_displays().await {
-        Ok(layouts) => variables.set_stage_layouts(layouts),
-        Err(err) => warn!(?err, "failed to load stage layout directory for companion"),
-    }
-
-    match state
-        .stage_display_snapshot(DEFAULT_STAGE_LAYOUT_CODE)
-        .await
-    {
-        Ok(Some(snapshot)) => {
-            variables.apply_stage_snapshot(snapshot);
-        }
-        Ok(None) => debug!("no stage snapshot available during companion init"),
-        Err(err) => warn!(?err, "failed to load stage snapshot for companion init"),
-    }
-
-    if variables.timers.is_none() {
-        match state.timers_overview().await {
-            Ok(overview) => {
-                variables.apply_timers(overview);
-            }
-            Err(err) => warn!(?err, "failed to load timers overview for companion init"),
-        }
-    }
-
-    if variables.stage_layout.is_none() {
-        let code = state.stage_layout_code().await;
-        variables.set_stage_layout_code(&code);
+    variables.set_stage_layouts(StageDisplayLayout::operator_selectable());
+    let shown = state.program().shown();
+    if let Some(snapshot) = shown.picture(DEFAULT_STAGE_LAYOUT_CODE) {
+        variables.apply_stage_snapshot(snapshot);
     }
 
     if let Some(broadcast) = state.active_bible_broadcast().await {
@@ -298,11 +272,7 @@ impl OutgoingMessage {
 }
 
 pub(super) enum CompanionCommand {
-    StageSet {
-        presentation_id: PresentationId,
-        current_slide_id: SlideId,
-        next_slide_id: Option<SlideId>,
-    },
+    StageSet(SlideOnStage),
     StageLayout {
         code: String,
     },
@@ -323,8 +293,10 @@ pub(super) enum CompanionCommand {
 struct StageSetPayload {
     presentation_id: String,
     current_slide_id: String,
-    #[serde(default)]
-    next_slide_id: Option<String>,
+    /// An older button may still send it. The next slide is always the one after
+    /// the current one.
+    #[serde(default, rename = "nextSlideId")]
+    _next_slide_id: Option<serde::de::IgnoredAny>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -382,22 +354,18 @@ pub(super) async fn handle_command(
 
 async fn carry_out(state: &AppState, command: CompanionCommand) -> Result<(), String> {
     match command {
-        CompanionCommand::StageSet {
-            presentation_id,
-            current_slide_id,
-            next_slide_id,
-        } => state
-            .update_stage_state(presentation_id, current_slide_id, next_slide_id, None, None)
-            .await
-            .map_err(|err| format!("stage update failed: {err}")),
+        CompanionCommand::StageSet(choice) => {
+            let shown = state.program().choose(choice).await;
+            shown.map_err(|err| format!("stage update failed: {err}"))
+        }
         CompanionCommand::StageLayout { code } => {
-            let switched = state.set_stage_layout_code(&code).await;
+            let switched = state.program().choose_layout(&code).await;
             switched
                 .map(drop)
                 .map_err(|err| format!("stage layout failed: {err}"))
         }
         CompanionCommand::Timer(command) => {
-            let done = state.execute_timer_command(command).await;
+            let done = state.program().command_timers(&command).await;
             done.map(drop)
                 .map_err(|err| format!("timer command failed: {err}"))
         }

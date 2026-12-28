@@ -6,6 +6,7 @@ members = [
     "crates/presenter-kit",
     "crates/presenter-library",
     "crates/presenter-listen",
+    "crates/presenter-program",
     "crates/presenter-scripture",
     "crates/presenter-sermons",
     "crates/presenter-server",
@@ -20,7 +21,7 @@ exclude = ["crates/presenter-ui"]
 resolver = "2"
 
 [workspace.package]
-version = "1.5.1"
+version = "1.5.2"
 edition = "2021"
 authors = ["Presenter Team <drlik.zbynek@gmail.com>"]
 license = "MIT"

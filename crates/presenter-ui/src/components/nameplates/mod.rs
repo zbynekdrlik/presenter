@@ -447,32 +447,18 @@ mod tests {
     /// A camera-crew snapshot with Presenter's title and AbleSet's name.
     fn song_snapshot(presentation: Option<&str>, song: Option<&str>) -> StageDisplaySnapshot {
         let now = chrono::Utc::now();
-        StageDisplaySnapshot::new(
-            presenter_core::StageDisplayLayout {
-                code: "camera-crew".to_string(),
-                name: "Camera crew".to_string(),
-                description: String::new(),
-            },
-            now,
-            None,
-            presentation.map(str::to_string),
-            Some("NEW LEVEL".to_string()),
-            song.map(str::to_string),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            presenter_core::timer::TimersOverview::demo(now),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Vec::new(),
-        )
+        let layout = presenter_core::StageDisplayLayout {
+            code: "camera-crew".to_string(),
+            name: "Camera crew".to_string(),
+            description: String::new(),
+        };
+        let timers = presenter_core::timer::TimersOverview::demo(now);
+        StageDisplaySnapshot {
+            presentation_name: presentation.map(str::to_string),
+            library_name: Some("NEW LEVEL".to_string()),
+            song_name: song.map(str::to_string),
+            ..StageDisplaySnapshot::empty(layout, now, timers)
+        }
     }
 
     /// #956: the "Pieseň" row and its Prehrať preview show what the song plate

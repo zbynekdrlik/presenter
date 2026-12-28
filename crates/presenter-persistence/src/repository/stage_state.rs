@@ -1,9 +1,4 @@
-//! Stage-state singleton persistence for [`Repository`].
-//!
-//! Extracted from `repository/mod.rs` (#496) to keep the central module under
-//! the file-size cap and to localise the `active_entry_index` column added for
-//! the worship-pp repeated-song fix. Behaviour is unchanged — these are the
-//! same `impl Repository` methods, only relocated, plus the new column.
+//! Which slide is on the stage, kept for the next start.
 
 use super::util::stage_state_model_to_state;
 use super::{Repository, STAGE_STATE_SINGLETON_ID};
@@ -31,10 +26,10 @@ impl Repository {
             id: Set(STAGE_STATE_SINGLETON_ID.to_string()),
             presentation_id: Set(state.presentation_id.map(|id| id.into_uuid().to_string())),
             current_slide_id: Set(state.current_slide_id.map(|id| id.into_uuid().to_string())),
-            next_slide_id: Set(state.next_slide_id.map(|id| id.into_uuid().to_string())),
+            // The slide after the current one is always the next one (#1142).
+            next_slide_id: Set(None),
             playlist_id: Set(state.playlist_id.map(|id| id.into_uuid().to_string())),
-            // #496: persist which playlist occurrence is active so rebuilds
-            // (timer ticks, fresh stage connections) keep targeting the same row.
+            // A song may be in the playlist twice (#496).
             active_entry_index: Set(state.active_entry_index.map(|i| i as i32)),
             updated_at: Set(now.into()),
         };

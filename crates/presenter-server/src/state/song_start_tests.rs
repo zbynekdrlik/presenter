@@ -7,7 +7,6 @@
 //! over a second longer than such a note needs. Whether a note waited is read from
 //! the log ("song start decided"), not from a clock.
 
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::song_start_rig::*;
@@ -199,8 +198,7 @@ async fn a_song_change_clears_the_previous_text_and_never_mixes() {
 
     assert_eq!(mixed_frames(&rig.frames_since(before)), NONE);
     for layout in ["worship-snv", "camera-crew"] {
-        let read = rig.state.stage_display_snapshot(layout).await;
-        let read = read.unwrap().unwrap();
+        let read = rig.state.program.shown().picture(layout).unwrap();
         assert!(!mixed(&read), "GET snapshot: {}", describe(&read));
         assert!(read.current.is_none(), "GET snapshot: {}", describe(&read));
         assert_eq!(read.song_name.as_deref(), Some(BETA));
@@ -435,7 +433,7 @@ async fn the_broom_during_the_wait_is_never_overwritten() {
     rig.ableset.set_active_after(BETA, ms(500));
     tokio::time::sleep(ms(200)).await;
     let swept = Instant::now();
-    rig.state.clear_stage().await.unwrap();
+    rig.state.program.sweep().await.unwrap();
     rig.wait_for_song("085").await;
     tokio::time::sleep(ms(2500)).await;
 
@@ -449,7 +447,7 @@ async fn the_broom_during_the_wait_is_never_overwritten() {
 async fn a_swept_stage_takes_the_next_songs_name_at_once() {
     let rig = Rig::playing_alpha().await;
     let swept = Instant::now();
-    rig.state.clear_stage().await.unwrap();
+    rig.state.program.sweep().await.unwrap();
     rig.ableset.set_active(BETA);
     rig.wait_for("Beta's name on the swept stage", |frame| {
         frame.song_name.as_deref() == Some(BETA)
@@ -461,34 +459,35 @@ async fn a_swept_stage_takes_the_next_songs_name_at_once() {
     assert!(frames.iter().all(|frame| frame.current.is_none()));
 }
 
-/// Broadcasts that re-read the stage (timers, edits) run next to the clicks
-/// and notes. None may publish what it read before a newer slide was shown.
+/// Songs are corrected while the operator clicks, and each correction draws the
+/// stage again. None may bring back the slide from before a newer click.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_background_broadcast_never_brings_back_an_older_slide() {
+async fn an_edit_never_brings_back_an_older_slide() {
     let rig = Rig::playing_alpha().await;
     let start = Instant::now();
-    let running = Arc::new(std::sync::atomic::AtomicBool::new(true));
-    let broadcasts: Vec<_> = (0..4)
-        .map(|_| {
-            let (state, running) = (rig.state.clone(), running.clone());
-            tokio::spawn(async move {
-                while running.load(std::sync::atomic::Ordering::SeqCst) {
-                    state.broadcast_stage_snapshots().await.unwrap();
-                    tokio::time::sleep(ms(1)).await;
-                }
-            })
-        })
-        .collect();
+    let names = ["alpha", "beta", "gamma"];
+    let mut edited = 0;
+    let edits = async {
+        loop {
+            let song = edited % names.len();
+            let words = format!("{} verse {edited}", names[song]);
+            rig.write(song, 3, &words).await;
+            edited += 1;
+        }
+    };
     let mut clicked = vec![(0, 2)];
-    for round in 0..60 {
-        let place = (round % 3, 1 + round % 2);
-        rig.click(place.0, place.1).await;
-        clicked.push(place);
+    let clicks = async {
+        for round in 0..60 {
+            let place = (round % 3, 1 + round % 2);
+            rig.click(place.0, place.1).await;
+            clicked.push(place);
+        }
+    };
+    tokio::select! {
+        () = edits => {}
+        () = clicks => {}
     }
-    running.store(false, std::sync::atomic::Ordering::SeqCst);
-    for task in broadcasts {
-        task.await.unwrap();
-    }
+    assert!(edited > 20, "{edited} edits among the clicks");
     rig.wait_for_slide(2, 2).await;
 
     let mut shown = rig.slides_since(start);

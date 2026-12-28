@@ -338,7 +338,7 @@ impl Recorder {
         let output = message["output"].as_str().map(ToString::to_string);
         match (kind.as_str(), output) {
             ("stage", _) => self.show_tv(&message["snapshot"]),
-            ("timers", _) => self.show("timers", &message["overview"]),
+            ("timers", _) => self.take_timers(&message["overview"]),
             ("bible_slide", _) => self.show("verse", &message["output"]),
             ("bible", _) => self.show("verse, old form", &message["broadcast"]),
             ("stream_state", Some(output)) => self.show(&format!("stream {output}"), &message),
@@ -366,6 +366,18 @@ impl Recorder {
     fn show_tv(&mut self, snapshot: &Value) {
         let (screen, values) = tv(snapshot, &mut self.names);
         self.show_values(&screen, values);
+    }
+
+    /// Every TV puts them into the picture it has.
+    fn take_timers(&mut self, overview: &Value) {
+        self.show("timers", overview);
+        let timers = values_of(&json!({ "timers": overview }), &mut self.names);
+        for (screen, shown) in &mut self.shown {
+            if screen.starts_with("TV ") {
+                shown.retain(|path, _| !path.starts_with("timers."));
+                shown.extend(timers.clone());
+            }
+        }
     }
 
     fn show(&mut self, screen: &str, message: &Value) {
@@ -491,6 +503,16 @@ async fn follow(service: &Service, heard: &UnboundedSender<Seen>) -> SplitSink<S
     buttons
 }
 
+/// Every message a TV gets from now on.
+pub(super) async fn messages_to_a_tv(pages: SocketAddr) -> UnboundedReceiver<Value> {
+    let (heard, mut messages) = unbounded_channel();
+    let live = connect(pages, "/live/ws?surface=stage").await;
+    listen(live.split().1, heard, |message| message);
+    // The timers come every second: with the first message it is connected.
+    messages.recv().await.unwrap();
+    messages
+}
+
 async fn connect(address: SocketAddr, path: &str) -> Socket {
     connect_async(format!("ws://{address}{path}"))
         .await
@@ -503,7 +525,11 @@ async fn send(socket: &mut SplitSink<Socket, Message>, message: &Value) {
     socket.send(message).await.unwrap();
 }
 
-fn listen(mut socket: SplitStream<Socket>, heard: UnboundedSender<Seen>, seen: fn(Value) -> Seen) {
+fn listen<T: Send + 'static>(
+    mut socket: SplitStream<Socket>,
+    heard: UnboundedSender<T>,
+    seen: fn(Value) -> T,
+) {
     tokio::spawn(async move {
         while let Some(Ok(message)) = socket.next().await {
             if let Message::Text(text) = message {

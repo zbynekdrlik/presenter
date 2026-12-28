@@ -89,7 +89,6 @@ test("triggering a worship slide with non-empty stage text does not change /bibl
       data: {
         presentationId,
         currentSlideId: slideId,
-        nextSlideId: null,
       },
     },
   );

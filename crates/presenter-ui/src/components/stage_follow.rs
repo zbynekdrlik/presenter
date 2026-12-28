@@ -165,20 +165,39 @@ fn sync_step(
 /// A stage snapshot reached the operator page. A pending open whose song the
 /// stage has left is stale in any mode — in Edit mode no later stage event
 /// replaces a Follow ON open, so without this it could still replace the
-/// song being edited. In Live mode with Follow on, the stage song is opened.
+/// song being edited. In Live mode with Follow on, the stage song is opened when
+/// the stage has moved: a frame may also bring only a corrected word or a changed
+/// playlist, and the operator may have opened another song meanwhile (#1142).
 pub(crate) fn on_stage_snapshot(ctx: AppContext, snapshot: &StageDisplaySnapshot) {
     if is_songless_api_frame(snapshot) {
         return;
     }
+    let place = |stage: &StageDisplaySnapshot| (stage.presentation_id, stage.current_slide_id);
+    let before = ctx
+        .follow_stage
+        .with_value(|stage| stage.as_ref().map(place));
+    let moved = before != Some(place(snapshot));
     remember_stage(ctx, snapshot);
     ctx.follow_pending.update_value(|open| {
         if stage_left_open(open.as_ref(), snapshot.presentation_id) {
             *open = None;
         }
     });
-    if follow_navigation(ctx.ableset_status, ctx.mode) {
+    let selected = ctx.selected_presentation_id.get_untracked();
+    let concerns = concerns_follow(moved, snapshot.presentation_id, selected);
+    if concerns && follow_navigation(ctx.ableset_status, ctx.mode) {
         sync_to_stage(ctx, snapshot, false);
     }
+}
+
+/// A stage that stands still opens nothing. On the selected song it may still
+/// tell another place in the playlist.
+fn concerns_follow(
+    moved: bool,
+    stage_song: Option<PresentationId>,
+    selected: Option<PresentationId>,
+) -> bool {
+    moved || (stage_song.is_some() && stage_song == selected)
 }
 
 /// Follow the stage: open its song when it differs from the selected one, or
@@ -369,6 +388,15 @@ mod tests {
             request: 0,
             opened_at_start: None,
         }
+    }
+
+    #[test]
+    fn a_stage_that_stands_still_opens_nothing() {
+        let (stage, other) = (Some(id("A")), Some(id("B")));
+        assert!(concerns_follow(true, stage, other));
+        assert!(!concerns_follow(false, stage, other));
+        assert!(concerns_follow(false, stage, stage));
+        assert!(!concerns_follow(false, None, None));
     }
 
     #[test]

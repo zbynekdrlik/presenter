@@ -7,6 +7,7 @@ use std::{
 use anyhow::anyhow;
 use chrono::Utc;
 use presenter_core::{OscSettings, PresentationId, Slide, VelocityMode};
+use presenter_program::{NoteOrigin, NoteOutcome, NoteStamp};
 use rosc::{decoder, OscPacket};
 use tokio::{
     net::UdpSocket,
@@ -17,8 +18,6 @@ use tracing::{debug, info, warn};
 
 use crate::ableset::{ReadPace, SongObservation};
 use crate::log_budget::LogBudget;
-use crate::state::ableset::AbleSetResolution;
-use crate::state::song_start::{NoteOrigin, NoteOutcome, NoteStamp};
 use crate::state::AppState;
 
 use super::parser::{extract_note_velocity, Extracted};
@@ -214,19 +213,8 @@ impl Drop for WaitGuard {
         }
         app_state.set_ableset_read_pace(ReadPace::Normal);
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            runtime.spawn(async move { end_wait(&app_state).await });
+            runtime.spawn(async move { app_state.program().end_wait().await });
         }
-    }
-}
-
-/// The notes that still wait are dropped with the listener; the empty stage of
-/// their wait must not stay.
-async fn end_wait(app_state: &AppState) {
-    if let Err(err) = app_state.end_song_start_wait().await {
-        warn!(
-            ?err,
-            "failed to restore the stage when the osc listener stopped"
-        );
     }
 }
 
@@ -286,7 +274,9 @@ pub(super) async fn run_listener(
     }
 
     app_state.set_ableset_read_pace(ReadPace::Normal);
-    end_wait(&app_state).await;
+    // The notes that still wait are dropped with the listener; the empty stage
+    // of their wait must not stay.
+    app_state.program().end_wait().await;
     guard.0 = None;
     let mut status = inner.status.write().await;
     status.listening = false;
@@ -390,9 +380,7 @@ async fn trigger_slide(
         debug!("AbleSet integration is off; skipping OSC trigger");
         // #655 F16: warned about once and recorded, with the last known song.
         if let Some(song) = &observation.song {
-            app_state
-                .resolve_ableset_presentation_detailed(&song.prefix)
-                .await?;
+            app_state.resolve_ableset_presentation(&song.prefix).await?;
         }
         return Ok(());
     }
@@ -429,10 +417,7 @@ async fn trigger_slide(
         if session.song_start.follows_a_change(&observation) {
             return Ok(());
         }
-        let prefix = observation.song.as_ref().map(|song| song.prefix.as_str());
-        return app_state
-            .hold_stage_for_song_start(note.stamp, prefix)
-            .await;
+        return app_state.program().hold(note.stamp).await;
     }
     if session.song_start.is_waiting() {
         session.song_start.push(note);
@@ -488,14 +473,14 @@ async fn decide_start(
         return Ok(());
     }
     // Whatever happened: the stage must not stay empty for a wait that is over.
-    let ended = app_state.end_song_start_wait().await;
+    app_state.program().end_wait().await;
     // Also when nothing could be shown: the notes may be another song's.
     session.song_start.decided(reason, &notes, &observation);
     let shown = shown?;
     if let Some(first) = notes.first() {
         session.log_decision(reason, shown.outcome, shown.target.as_ref(), first);
     }
-    shown.failed.map_or(ended, Err)
+    shown.failed.map_or(Ok(()), Err)
 }
 
 /// What became of the notes of a decided start.
@@ -632,32 +617,11 @@ async fn resolve_song(
         return Ok(None);
     };
 
-    // #655 F16: the tri-state resolution lets this log the ACCURATE reason
-    // instead of always claiming "prefix missing in library" even when the
-    // integration is simply disabled.
-    let presentation_id = match app_state
-        .resolve_ableset_presentation_detailed(&song.prefix)
-        .await?
-    {
-        AbleSetResolution::Resolved(id) => id,
-        AbleSetResolution::Disabled => {
-            debug!(
-                prefix = %song.prefix,
-                song = %song.name,
-                "AbleSet OSC trigger skipped — AbleSet integration is disabled"
-            );
-            return Ok(None);
-        }
-        AbleSetResolution::NoMatch => {
-            warn!(
-                prefix = %song.prefix,
-                song = %song.name,
-                "AbleSet prefix missing in library — resolution miss"
-            );
-            return Ok(None);
-        }
+    // Why there is none is logged there.
+    let found = app_state.resolve_ableset_presentation(&song.prefix).await?;
+    let Some(presentation_id) = found else {
+        return Ok(None);
     };
-
     let found = app_state.songbook().songs.read(presentation_id).await?;
     let found = found.ok_or_else(|| anyhow!("presentation not found for AbleSet trigger"))?;
     let slides = found.presentation.slides;
@@ -680,13 +644,13 @@ async fn show_note(
     let Some(current) = target.slides.get(index) else {
         return Ok(NoteOutcome::NoSong);
     };
-    let next_id = target.slides.get(index + 1).map(|slide| slide.id);
     let origin = NoteOrigin {
         stamp: note.stamp,
         song_id: target.observation.song_id.clone(),
     };
     let outcome = app_state
-        .show_ableset_slide(target.presentation_id, current.id, next_id, origin)
+        .program()
+        .note(target.presentation_id, current.id, &origin)
         .await?;
     if outcome != NoteOutcome::Shown {
         debug!(?outcome, prefix = %target.prefix, slide_index = index, "OSC note not shown");

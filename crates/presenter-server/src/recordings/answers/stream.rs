@@ -193,6 +193,9 @@ async fn stream_presets() {
 async fn stream_nameplates() {
     let mut on = Answers::start("stream_nameplates").await;
     let (plates, guest) = (format!("{OUTPUT}/nameplates"), on.church.guest_plate);
+    let grace = &on.church.grace;
+    let song = json!({ "presentationId": grace.id, "currentSlideId": grace.slides[0] });
+    on.post("/stage/state", song).await;
     on.get(&plates).await;
     let made = on
         .post(&plates, json!({ "primaryText": "Anna Nová" }))

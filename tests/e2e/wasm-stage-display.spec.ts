@@ -87,8 +87,6 @@ test.describe("WASM Stage Display", () => {
         data: {
           presentationId: pres.id,
           currentSlideId: pres.slides[0].id,
-          nextSlideId:
-            pres.slides.length > 1 ? pres.slides[1].id : undefined,
         },
       },
     );

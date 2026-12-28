@@ -9,10 +9,13 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use presenter_api::library::slides::SlideTexts;
+use presenter_api::stage::SlideOnStage;
 use presenter_core::{
     AbleSetSettingsDraft, Library, LibraryId, OscSettings, Presentation, PresentationId, Slide,
     SlideContent, SlideGroup, SlideId, SlideText, StageDisplaySnapshot, VelocityMode,
 };
+use presenter_library::Edit;
 use presenter_persistence::SettingsAuditSource;
 use rosc::{encoder, OscMessage, OscPacket, OscType};
 use tokio::net::UdpSocket;
@@ -88,7 +91,6 @@ impl Rig {
         let state = AppState::in_memory().await.unwrap();
         let songs = seed_songs(&state).await;
         let (ableset, addr) = AbleSetHandle::start(&SONGS).await;
-        state.spawn_ableset_rebroadcast(&state.ableset_bridge);
         let rig = Self::assemble(state, ableset, songs).await;
         rig.track(addr).await;
         rig.wait_for_song("077").await;
@@ -214,18 +216,38 @@ impl Rig {
 
     /// The operator clicks slide `index` of song number `song`.
     pub(super) async fn click(&self, song: usize, index: usize) {
-        let presentation = &self.songs[song];
-        let next = presentation.slides.get(index + 1).map(|slide| slide.id);
-        self.state
-            .update_stage_state(
-                presentation.id,
-                presentation.slides[index].id,
-                next,
-                None,
-                None,
-            )
-            .await
-            .unwrap();
+        let slide = self.slide(song, index);
+        self.state.program.choose(slide).await.unwrap();
+    }
+
+    pub(super) fn slide(&self, song: usize, index: usize) -> SlideOnStage {
+        SlideOnStage {
+            presentation_id: self.songs[song].id,
+            current_slide_id: self.songs[song].slides[index].id,
+            playlist_id: None,
+            entry_index: None,
+        }
+    }
+
+    /// Somebody corrects slide `index` of song number `song`.
+    pub(super) async fn write(&self, song: usize, index: usize, words: &str) {
+        let texts = SlideTexts {
+            main: words.to_string(),
+            ..SlideTexts::default()
+        };
+        let slide = self.songs[song].slides[index].id;
+        let write = Edit::Write { slide, texts };
+        let slides = &self.state.songbook.slides;
+        slides.edit(self.songs[song].id, write).await.unwrap();
+    }
+
+    /// The layout of the displays.
+    pub(super) fn layout(&self) -> String {
+        self.state.program.shown().layout.code
+    }
+
+    pub(super) async fn choose_layout(&self, code: &str) {
+        self.state.program.choose_layout(code).await.unwrap();
     }
 
     pub(super) fn frames_since(&self, since: Instant) -> Vec<StageDisplaySnapshot> {
@@ -294,9 +316,8 @@ impl Rig {
 }
 
 /// What the stage shows now, as `GET /stage/snapshot` answers it.
-pub(super) async fn stage_now(rig: &Rig) -> StageDisplaySnapshot {
-    let read = rig.state.stage_display_snapshot("worship-snv").await;
-    read.unwrap().unwrap()
+pub(super) fn stage_now(rig: &Rig) -> StageDisplaySnapshot {
+    rig.state.program.shown().picture("worship-snv").unwrap()
 }
 
 async fn seed_songs(state: &AppState) -> Vec<Presentation> {

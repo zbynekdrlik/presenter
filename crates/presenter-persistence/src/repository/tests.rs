@@ -137,19 +137,6 @@ async fn round_trip_library() {
 }
 
 #[tokio::test]
-async fn fetch_first_presentation_detail_returns_sample() {
-    let repo = Repository::connect_in_memory().await.unwrap();
-    let library = sample_library();
-    repo.upsert_library(&library).await.unwrap();
-
-    let detail = repo.fetch_first_presentation_detail().await.unwrap();
-    assert!(detail.is_some());
-    let (_, name, presentation) = detail.unwrap();
-    assert_eq!(name, "Default");
-    assert_eq!(presentation.slides.len(), 2);
-}
-
-#[tokio::test]
 async fn update_slide_content_persists_changes() {
     let repo = Repository::connect_in_memory().await.unwrap();
     let library = sample_library();
@@ -197,7 +184,11 @@ async fn purge_presentation_content_clears_tables() {
 
     let presentation = &library.presentations[0];
     let current = presentation.slides[0].id;
-    let state = StageState::new(Some(presentation.id), Some(current), None, None);
+    let state = StageState {
+        presentation_id: Some(presentation.id),
+        current_slide_id: Some(current),
+        ..StageState::cleared()
+    };
     repo.upsert_stage_state(&state).await.unwrap();
 
     repo.purge_presentation_content().await.unwrap();
@@ -853,19 +844,17 @@ async fn stage_state_round_trip() {
     repo.upsert_library(&library).await.unwrap();
 
     let current = presentation.slides[0].id;
-    let next = presentation.slides.get(1).map(|slide| slide.id);
-    // #496: a non-None active_entry_index must survive the DB round-trip so
-    // rebuilds keep targeting the triggered occurrence of a repeated song.
-    let state = StageState::new(Some(presentation.id), Some(current), next, None)
-        .with_active_entry_index(Some(2));
+    // #496: which entry of the playlist it is survives a restart.
+    let state = StageState {
+        presentation_id: Some(presentation.id),
+        current_slide_id: Some(current),
+        playlist_id: None,
+        active_entry_index: Some(2),
+    };
 
     repo.upsert_stage_state(&state).await.unwrap();
 
-    let stored = repo.get_stage_state().await.unwrap().unwrap();
-    assert_eq!(stored.presentation_id, Some(presentation.id));
-    assert_eq!(stored.current_slide_id, Some(current));
-    assert_eq!(stored.next_slide_id, next);
-    assert_eq!(stored.active_entry_index, Some(2));
+    assert_eq!(repo.get_stage_state().await.unwrap(), Some(state));
 }
 
 // ── create_presentation tests ───────────────────────────────────────

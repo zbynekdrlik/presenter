@@ -4,7 +4,7 @@ use presenter_api::library::libraries::TrashedLibrary;
 use presenter_core::{Library, LibraryId, LibrarySummary, SearchResult};
 use presenter_persistence::Repository;
 
-use crate::names::Names;
+use crate::changes::{Changed, Changes};
 
 const HITS: u32 = 25;
 const MOST_HITS: u32 = 100;
@@ -12,12 +12,15 @@ const MOST_HITS: u32 = 100;
 #[derive(Clone)]
 pub struct Libraries {
     repository: Repository,
-    names: Names,
+    changes: Changes,
 }
 
 impl Libraries {
-    pub(crate) fn new(repository: Repository, names: Names) -> Self {
-        Self { repository, names }
+    pub(crate) fn new(repository: Repository, changes: Changes) -> Self {
+        Self {
+            repository,
+            changes,
+        }
     }
 
     /// With the names of their songs; `part` = only those with it in their name.
@@ -41,7 +44,7 @@ impl Libraries {
     pub async fn add(&self, name: &str) -> anyhow::Result<Library> {
         let (repository, name) = (self.repository.clone(), name.to_string());
         let store = async move { repository.create_library(&name).await };
-        self.names.change(store).await
+        self.changes.store(Changed::Names, store).await
     }
 
     /// # Errors
@@ -49,7 +52,7 @@ impl Libraries {
     pub async fn rename(&self, library: LibraryId, name: &str) -> anyhow::Result<()> {
         let (repository, name) = (self.repository.clone(), name.to_string());
         let store = async move { repository.rename_library(library, &name).await };
-        self.names.change(store).await
+        self.changes.store(Changed::Names, store).await
     }
 
     /// Into the bin, its songs with it.
@@ -59,7 +62,7 @@ impl Libraries {
     pub async fn delete(&self, library: LibraryId) -> anyhow::Result<()> {
         let repository = self.repository.clone();
         let store = async move { repository.delete_library(library).await };
-        self.names.change(store).await
+        self.changes.store(Changed::Names, store).await
     }
 
     /// # Errors
@@ -81,7 +84,7 @@ impl Libraries {
     pub async fn restore(&self, library: LibraryId) -> anyhow::Result<()> {
         let repository = self.repository.clone();
         let store = async move { repository.restore_library(library).await };
-        self.names.change(store).await
+        self.changes.store(Changed::Names, store).await
     }
 
     /// # Errors

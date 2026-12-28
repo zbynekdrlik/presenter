@@ -32,35 +32,13 @@ mod tests {
 
     #[test]
     fn live_event_stage_roundtrip() {
-        let snapshot = StageDisplaySnapshot {
-            layout: StageDisplayLayout {
-                code: "worship-snv".to_string(),
-                name: "WORSHIP SNV".to_string(),
-                description: "Test".to_string(),
-            },
-            generated_at: Utc::now(),
-            presentation_id: None,
-            presentation_name: None,
-            library_name: None,
-            song_name: None,
-            song_number: None,
-            next_song_name: None,
-            current_slide_id: None,
-            current: None,
-            next_slide_id: None,
-            next: None,
-            timers: TimersOverview::demo(Utc::now()),
-            latency_ms: None,
-            current_position: None,
-            total_slides: None,
-            playlist_id: None,
-            playlist_name: None,
-            playlist_entries: None,
-            active_entry_index: None,
-            upcoming_groups: Vec::new(),
-            text_mode: None,
-            song_start_pending: false,
+        let now = Utc::now();
+        let layout = StageDisplayLayout {
+            code: "worship-snv".to_string(),
+            name: "WORSHIP SNV".to_string(),
+            description: "Test".to_string(),
         };
+        let snapshot = StageDisplaySnapshot::empty(layout, now, TimersOverview::demo(now));
         let event = LiveEvent::Stage { snapshot };
         let json = serde_json::to_string(&event).expect("serialize");
         assert!(json.contains(r#""type":"stage""#));
@@ -88,28 +66,10 @@ mod tests {
     fn stage_snapshot_text_mode_is_optional_on_the_wire() {
         // #799: non-api snapshots omit `textMode`; an old payload without it
         // still deserializes (None); an api snapshot carries it camelCased.
-        let mut snapshot = StageDisplaySnapshot::new(
-            StageDisplayLayout::api_ambient(),
-            Utc::now(),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            TimersOverview::demo(Utc::now()),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Vec::new(),
-        );
+        let now = Utc::now();
+        let timers = TimersOverview::demo(now);
+        let layout = StageDisplayLayout::api_ambient();
+        let mut snapshot = StageDisplaySnapshot::empty(layout, now, timers);
         let json = serde_json::to_string(&snapshot).expect("serialize");
         assert!(!json.contains("textMode"), "None must be omitted: {json}");
         let back: StageDisplaySnapshot = serde_json::from_str(&json).expect("old shape");
@@ -323,35 +283,13 @@ mod tests {
 
     #[test]
     fn stage_display_snapshot_empty_optional_fields() {
-        let snapshot = StageDisplaySnapshot {
-            layout: StageDisplayLayout {
-                code: "worship-snv".to_string(),
-                name: "Test".to_string(),
-                description: "Test".to_string(),
-            },
-            generated_at: Utc::now(),
-            presentation_id: None,
-            presentation_name: None,
-            library_name: None,
-            song_name: None,
-            song_number: None,
-            next_song_name: None,
-            current_slide_id: None,
-            current: None,
-            next_slide_id: None,
-            next: None,
-            timers: TimersOverview::demo(Utc::now()),
-            latency_ms: None,
-            current_position: None,
-            total_slides: None,
-            playlist_id: None,
-            playlist_name: None,
-            playlist_entries: None,
-            active_entry_index: None,
-            upcoming_groups: Vec::new(),
-            text_mode: None,
-            song_start_pending: false,
+        let now = Utc::now();
+        let layout = StageDisplayLayout {
+            code: "worship-snv".to_string(),
+            name: "Test".to_string(),
+            description: "Test".to_string(),
         };
+        let snapshot = StageDisplaySnapshot::empty(layout, now, TimersOverview::demo(now));
         let json = serde_json::to_string(&snapshot).expect("serialize");
         let result: StageDisplaySnapshot = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(result.layout.code, "worship-snv");
@@ -363,13 +301,10 @@ mod tests {
         let state = StageState {
             presentation_id: Some(crate::PresentationId::new()),
             current_slide_id: Some(crate::SlideId::new()),
-            next_slide_id: None,
             playlist_id: None,
-            active_entry_index: None,
+            active_entry_index: Some(2),
         };
-        let result = roundtrip_json(&state);
-        assert_eq!(result.presentation_id, state.presentation_id);
-        assert!(result.next_slide_id.is_none());
+        assert_eq!(roundtrip_json(&state), state);
     }
 
     #[test]

@@ -15,6 +15,7 @@ presenter-core = { path = "../presenter-core" }
 presenter-kit = { path = "../presenter-kit" }
 presenter-listen = { path = "../presenter-listen" }
 presenter-persistence = { path = "../presenter-persistence" }
+presenter-program = { path = "../presenter-program" }
 presenter-scripture = { path = "../presenter-scripture" }
 presenter-library = { path = "../presenter-library" }
 presenter-sermons = { path = "../presenter-sermons" }

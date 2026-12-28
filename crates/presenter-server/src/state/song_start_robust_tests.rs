@@ -4,36 +4,13 @@
 
 use std::time::Instant;
 
-use futures_util::FutureExt;
-use presenter_core::SlideId;
-use sea_orm::{ConnectionTrait, Statement};
+use sea_orm::ConnectionTrait;
 
 use super::song_start_rig::*;
 
-/// Every write of the stage state that names `slide` fails until
-/// [`let_writes_through`].
-async fn refuse_writes_of(rig: &Rig, slide: SlideId) {
-    let db = rig.state.repository.connection();
-    for (name, event) in [("refuse_insert", "INSERT"), ("refuse_update", "UPDATE")] {
-        let sql = format!(
-            "CREATE TRIGGER {name} BEFORE {event} ON stage_state \
-             WHEN NEW.current_slide_id = '{slide}' \
-             BEGIN SELECT RAISE(ABORT, 'refused by the test'); END"
-        );
-        db.execute(Statement::from_string(db.get_database_backend(), sql))
-            .await
-            .unwrap();
-    }
-}
-
-async fn let_writes_through(rig: &Rig) {
-    let db = rig.state.repository.connection();
-    for name in ["refuse_insert", "refuse_update"] {
-        let sql = format!("DROP TRIGGER {name}");
-        db.execute(Statement::from_string(db.get_database_backend(), sql))
-            .await
-            .unwrap();
-    }
+async fn sql(rig: &Rig, command: &str) {
+    let database = rig.state.repository.connection();
+    database.execute_unprepared(command).await.unwrap();
 }
 
 // ─── Repeated first notes ───
@@ -77,10 +54,11 @@ async fn repeated_first_notes_do_not_keep_restarting_the_read() {
 
 // ─── Database errors ───
 
+/// What is on the screens is stored for the next start only.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_failed_note_of_the_queue_does_not_cost_the_notes_after_it() {
+async fn notes_are_shown_also_when_the_stage_cannot_be_stored() {
     let rig = Rig::playing_alpha().await;
-    refuse_writes_of(&rig, rig.songs[1].slides[1].id).await;
+    sql(&rig, "ALTER TABLE stage_state RENAME TO stage_state_off").await;
     // The answer that names Beta takes 700 ms: the start waits that long.
     rig.ableset.with(|fake| fake.latency = ms(700));
     rig.ableset.set_active(BETA);
@@ -90,7 +68,7 @@ async fn a_failed_note_of_the_queue_does_not_cost_the_notes_after_it() {
     tokio::time::sleep(ms(100)).await;
     rig.note(2).await;
     rig.wait_for_slide(1, 2).await;
-    assert_eq!(rig.slides_since(sent), [(1, 0), (1, 2)]);
+    assert_eq!(rig.slides_since(sent), [(1, 0), (1, 1), (1, 2)]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -98,11 +76,14 @@ async fn a_correction_that_fails_is_made_once_the_database_works_again() {
     let rig = Rig::playing_alpha().await;
     rig.note(0).await;
     rig.wait_for_slide(0, 0).await;
-    refuse_writes_of(&rig, rig.songs[1].slides[0].id).await;
+    sql(&rig, "ALTER TABLE slides RENAME TO slides_off").await;
     rig.ableset.set_active(BETA);
     rig.wait_for_song("085").await;
     tokio::time::sleep(ms(300)).await;
-    let_writes_through(&rig).await;
+    // Nobody knows our song for it yet, so the stage stays.
+    let on = stage_now(&rig).current_slide_id;
+    assert_eq!(on, Some(rig.songs[0].slides[0].id));
+    sql(&rig, "ALTER TABLE slides_off RENAME TO slides").await;
     rig.wait_for_slide(1, 0).await;
 }
 
@@ -124,75 +105,6 @@ async fn a_correction_is_not_used_up_by_a_song_presenter_lacks() {
 
 // ─── The stage never stays empty by accident ───
 
-/// A request can be dropped at any await (the client went away). Dropped
-/// after its write but before its broadcast, the displays kept the empty stage
-/// of the wait while the stage was the click's or the broom's.
-///
-/// The drop point is made exact: the test holds the stage layout lock, which
-/// the broadcast needs right after the write and nothing before it does,
-/// waits until the write is in the database, drops the request, then lets go.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_click_or_broom_dropped_between_its_write_and_its_broadcast_still_reaches_the_displays() {
-    let rig = Rig::playing_alpha().await;
-    for click in [true, false] {
-        // Past the duplicate window of the round before.
-        tokio::time::sleep(ms(90)).await;
-        rig.note(0).await;
-        rig.wait_for("the empty stage of the wait", |frame| {
-            frame.song_name.is_none() && frame.current.is_none()
-        })
-        .await;
-        let gamma = &rig.songs[2];
-        let slide = gamma.slides[1].id;
-        let written = |state: Option<presenter_core::StageState>| {
-            let state = state.unwrap_or_else(presenter_core::StageState::cleared);
-            if click {
-                state.current_slide_id == Some(slide)
-            } else {
-                state.current_slide_id.is_none()
-            }
-        };
-
-        let held = rig.state.stage_layout.write().await;
-        let mut request = if click {
-            rig.state
-                .update_stage_state(gamma.id, slide, None, None, None)
-                .boxed()
-        } else {
-            rig.state.clear_stage().boxed()
-        };
-        let in_database = async {
-            while !written(rig.state.repository.get_stage_state().await.unwrap()) {
-                tokio::time::sleep(ms(2)).await;
-            }
-        };
-        tokio::select! {
-            done = &mut request => panic!("click {click}: ended before its broadcast: {done:?}"),
-            () = in_database => {}
-            () = tokio::time::sleep(ms(3000)) => panic!("click {click}: never written"),
-        }
-        drop(request);
-        drop(held);
-
-        // What a new display reads and what the old ones were told agree.
-        let deadline = Instant::now() + ms(1000);
-        loop {
-            let read = stage_now(&rig).await;
-            let told = rig.frames.lock().unwrap().last().cloned();
-            let told = told.map(|(_, frame)| (frame.current_slide_id, frame.song_name));
-            let read = (read.current_slide_id, read.song_name);
-            if told.as_ref() == Some(&read) {
-                break;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "click {click}: displays show {told:?}, the stage is {read:?}"
-            );
-            tokio::time::sleep(ms(20)).await;
-        }
-    }
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_dead_listener_never_leaves_the_stage_empty() {
     let rig = Rig::playing_alpha().await;
@@ -206,28 +118,6 @@ async fn a_dead_listener_never_leaves_the_stage_empty() {
         current_text(frame) == "alpha verse two"
     })
     .await;
-}
-
-/// A read for a (re)connecting display must not overtake a stage change in
-/// progress: it could put a slide read before the change under a wait flag
-/// read after it. Held here the way a trigger holds it.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_snapshot_read_never_overtakes_a_stage_change_in_progress() {
-    let rig = Rig::playing_alpha().await;
-    let change = rig.state.stage_trigger_lock.clone().lock_owned().await;
-    let state = rig.state.clone();
-    let read = tokio::spawn(async move { state.stage_display_snapshot("worship-snv").await });
-    tokio::time::sleep(ms(300)).await;
-    let beta = &rig.songs[1];
-    let next = presenter_core::StageState::new(Some(beta.id), Some(beta.slides[1].id), None, None);
-    rig.state
-        .repository
-        .upsert_stage_state(&next)
-        .await
-        .unwrap();
-    drop(change);
-    let frame = read.await.unwrap().unwrap().unwrap();
-    assert_eq!(current_text(&frame), "beta verse one");
 }
 
 // ─── The reads ───
@@ -316,5 +206,6 @@ async fn a_note_while_ableset_is_off_is_warned_about_and_recorded() {
     assert!(warned
         .iter()
         .any(|event| event.level == tracing::Level::WARN));
-    assert_eq!(rig.slides_since(sent), []);
+    // The slide that is on is told again without AbleSet's names.
+    assert!(!rig.slides_since(sent).contains(&(0, 3)));
 }
