@@ -105,8 +105,8 @@ scratch on EVERY case — firing the SAME three non-buggy `tracing::warn!` sourc
 (~880 WARN lines in the #662 smoke-run, even at `RUST_LOG=warn`): `presenter_bible::parsers`'s
 content-parsing quirks (dominant contributor — once per skipped/malformed row, times 5
 translations, times 23 cases), `presenter_server::android_stage`'s "launcher URL unset" line (once
-per boot — `PRESENTER_ANDROID_STAGE_URL` is never set for `ai_eval`), and `state/mod.rs`'s "NDI SDK
-not found" line (once per boot — no NDI SDK on a headless eval box). None of these are bugs; they
+per boot — `PRESENTER_ANDROID_STAGE_URL` is never set for `ai_eval`), and `presenter_cameras`' "the NDI
+library did not start" line (once per boot — no NDI SDK on a headless eval box). None of these are bugs; they
 are genuine WARN-level signals in a REAL deploy, just structurally noisy under this harness's
 re-ingest-per-case design.
 

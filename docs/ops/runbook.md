@@ -62,23 +62,24 @@ Load Ableton's Connection Kit “OSC Send” Max for Live device on the automati
 
 ## NDI Runtime
 
-NDI source discovery (`/ndi/sources`, the operator's "Scan" button) requires the **NDI Advanced SDK v6 runtime** at `/usr/lib/ndi/libndi.so.6` on the presenter host. The library is loaded via `libloading` at startup; without it the binary still runs but `/ndi/status` reports `{"available":false}` and `/ndi/sources` always returns `[]`. NewTek does not allow redistribution, so it is not bundled with the build.
+Presenter finds and receives video sources with our own library, nstack, in `/usr/lib/nstack/libndi.so.6`. Every deploy of SNV, PP and dev puts the version of `scripts/deploy/nstack_pin.json` there and fails when the library does not start. Without it the rest of presenter runs; `/ndi/status` says `{"available":false}` and `/ndi/sources` is empty.
 
-Bootstrap a host (one-time, idempotent):
-
-```bash
-# From a machine that already has /usr/lib/ndi populated
-scripts/ops/install-ndi-runtime.sh newlevel@<host> --service presenter
-```
-
-The script copies the runtime, runs `ldconfig`, and (when `--service` is given) restarts the service so the library is picked up.
-
-The dev (`pipeline.yml`), main-deploy (`deploy.yml`), and release (`release.yml`) workflows all run an **Ensure NDI SDK and avahi-daemon are installed** step that downloads the SDK from `downloads.ndi.tv` if `/usr/lib/ndi/libndi.so.6` is missing on the target, then verifies presence. The step is idempotent and skips silently when the library is already there. After a clean reinstall, verify with:
+To look:
 
 ```bash
-curl http://<host>/ndi/status   # → {"available":true}
-curl http://<host>/ndi/sources  # → [{...}, ...] when senders are reachable
+curl http://<host>/ndi/status   # {"available":true}
+curl http://<host>/ndi/sources  # the sources that are on
+journalctl -u presenter | grep -iE 'NDI library|nstack' | tail   # which file, which version, or why it did not start
 ```
+
+To put it there by hand (outside an event; the restart takes a few seconds), from a checkout on dev2:
+
+```bash
+bash scripts/deploy/nstack.sh install newlevel@<host>
+ssh newlevel@<host> sudo systemctl restart presenter
+```
+
+A version that makes trouble in a hall: put the previous `version` and `sha256` back into the pin (`git log -p scripts/deploy/nstack_pin.json`), run the same two commands, and commit the pin, or the next deploy brings the bad one again.
 
 Source discovery uses mDNS, so `avahi-daemon` must be running on the host (`systemctl is-active avahi-daemon`). An empty list with `available:true` means the library is loaded but no NDI senders are reachable on the target's LAN — verify Resolume / cameras are powered on and not isolated by VLAN/Tailscale.
 

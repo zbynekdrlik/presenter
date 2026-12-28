@@ -23,6 +23,8 @@ triggers:
 - **New version:** `version` and `sha256` (the release's `libnstack.so.sha256`) in the pin, push to dev, then
   `ndi-latency.yml`. Never below 0.5.4: an older one that joins a sender on Windows can stop it for a second, for
   everybody (nstack#31).
+- **Way back:** the previous pin and `nstack.sh install <host>`, `docs/ops/runbook.md` "NDI Runtime". A rollback of
+  presenter's binary leaves the library as it is.
 - **It never uses the Dante network:** `NSTACK_KEEP_OFF=10.77.7.0/24`, beside `DANTE_SUBNET` in the drop-in
   `dante-subnet.conf` (dev: in the unit). Presenter runs in `dleg.slice`, so the Dante filter of the PC would let NDI
   through. No `ndi-config.v1.json`: an address in its `adapters.allowed` closes NDI when the router gives another one.

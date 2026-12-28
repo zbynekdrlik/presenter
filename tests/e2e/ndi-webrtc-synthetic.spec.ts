@@ -1632,12 +1632,18 @@ function ndiSenderCommand(): string {
 }
 
 /** Start a DEDICATED synthetic NDI sender under `ndiName`, isolated from the
- * shared lane sender so this test can kill/restart it freely. */
+ * shared lane sender so this test can kill/restart it freely. Like that one it
+ * sends with the closed library, as Resolume and the cameras do; the job's own
+ * NDI_RUNTIME_DIR_V6 names nstack, which only presenter receives with. */
 function startDedicatedSyntheticSender(ndiName: string): ChildProcess {
   return spawn(
     "bash",
     ["-lc", `PRESENTER_NDI_TEST_NAME=${ndiName} ${ndiSenderCommand()}`],
-    { cwd: REPO_ROOT, env: { ...process.env }, stdio: "inherit" },
+    {
+      cwd: REPO_ROOT,
+      env: { ...process.env, NDI_RUNTIME_DIR_V6: "/usr/lib/ndi" },
+      stdio: "inherit",
+    },
   );
 }
 

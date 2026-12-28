@@ -42,10 +42,14 @@ case "${1:-} ${2:-}" in
       exit 0
     fi
     download
-    # Checked again at the far end, then renamed: a server that runs keeps the file it has open.
+    # Checked again at the far end and loaded once (a build for a newer system would leave the hall without
+    # a picture), then renamed: a server that runs keeps the file it has open.
     ssh "$2" "set -e; sudo install -d -m 0755 $FOLDER; sudo tee $FOLDER/$FILE.new > /dev/null
-      echo '$SHA  $FOLDER/$FILE.new' | sha256sum --check --quiet - || { sudo rm -f $FOLDER/$FILE.new; exit 1; }
-      sudo chmod 0755 $FOLDER/$FILE.new; sudo mv -f $FOLDER/$FILE.new $FOLDER/$FILE" < "$WORK/libnstack.so"
+      sudo chmod 0755 $FOLDER/$FILE.new
+      { echo '$SHA  $FOLDER/$FILE.new' | sha256sum --check --quiet - &&
+        python3 -I -c 'import ctypes, sys; ctypes.CDLL(sys.argv[1])' $FOLDER/$FILE.new; } ||
+        { sudo rm -f $FOLDER/$FILE.new; exit 1; }
+      sudo mv -f $FOLDER/$FILE.new $FOLDER/$FILE" < "$WORK/libnstack.so"
     echo "nstack $VERSION is on $2"
     ;;
   *)

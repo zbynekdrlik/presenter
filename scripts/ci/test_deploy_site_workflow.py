@@ -51,6 +51,7 @@ SNV_STEPS = [
     "Configure Study place stories (#1089)",
     "Swap staged binaries and restart service",
     "Verify deployment",
+    "Check that the NDI library started",
     "Post-deploy smoke test",
     "Verify AI status",
     "NDI fan-out self-heal (#768)",
