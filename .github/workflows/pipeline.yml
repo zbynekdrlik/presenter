@@ -1819,6 +1819,20 @@ jobs:
           echo "Data check passed: the database has libraries"
           REMOTE_SCRIPT
 
+      # Without the library no camera reaches a TV, and nothing else of the deploy would notice.
+      - name: Check that the NDI library started
+        run: |
+          ssh deploy-target << 'REMOTE_SCRIPT'
+          set -e
+          STATUS=$(curl -sf http://localhost:8080/ndi/status)
+          if [ "$STATUS" != '{"available":true}' ]; then
+            echo "::error::the NDI library did not start: $STATUS"
+            sudo journalctl -u presenter-dev --since "-10min" --no-pager | grep -iE "NDI library|nstack" | tail -20
+            exit 1
+          fi
+          echo "NDI library: started"
+          REMOTE_SCRIPT
+
       # #739: the "Replace dev database with production snapshot" step above wipes
       # the dev DB (prod carries no stream demo scenes), so re-seed the owner's
       # demo scene set on every dev deploy to keep /ui/stream + /stream/stream

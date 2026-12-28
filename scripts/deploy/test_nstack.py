@@ -8,6 +8,7 @@ Run: python3 -m unittest discover -s scripts/deploy -p 'test_nstack.py' -v
 
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import json
 import os
@@ -19,7 +20,17 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-PINNED, OLD = b"the pinned library\n" * 5000, b"the library of before\n" * 5000
+
+
+def a_real_library() -> bytes:
+    ctypes.CDLL("libm.so.6")
+    maps = Path("/proc/self/maps").read_text().splitlines()
+    return Path(next(line.split()[-1] for line in maps if "/libm.so" in line)).read_bytes()
+
+
+# A library this computer can load, and two files it cannot.
+PINNED = a_real_library()
+OLD, FOREIGN = b"the library of before\n" * 5000, b"a build for another system\n" * 5000
 
 GH = r"""#!/usr/bin/env bash
 echo "gh $*" >> "$MODEL/calls"
@@ -47,9 +58,7 @@ class NstackTest(unittest.TestCase):
             (programs / name).write_text(text)
             (programs / name).chmod(0o755)
         shutil.copy(HERE / "nstack.sh", self.model)
-        pin = {"version": "1.2.3", "sha256": hashlib.sha256(PINNED).hexdigest()}
-        (self.model / "nstack_pin.json").write_text(json.dumps(pin))
-        (self.model / "release").write_bytes(PINNED)
+        self.pin(PINNED)
         self.on_host = self.model / "usr-lib/nstack/libndi.so.6"
         self.env = {**os.environ, "MODEL": str(self.model), "PATH": f"{programs}:{os.environ['PATH']}"}
 
@@ -62,6 +71,11 @@ class NstackTest(unittest.TestCase):
     def calls(self) -> str:
         log = self.model / "calls"
         return log.read_text() if log.exists() else ""
+
+    def pin(self, content: bytes) -> None:
+        pin = {"version": "1.2.3", "sha256": hashlib.sha256(content).hexdigest()}
+        (self.model / "nstack_pin.json").write_text(json.dumps(pin))
+        (self.model / "release").write_bytes(content)
 
     def host_has(self, content: bytes) -> None:
         self.on_host.parent.mkdir(parents=True)
@@ -107,6 +121,15 @@ class NstackTest(unittest.TestCase):
         done = self.run_script("install", "hall")
         self.assertNotEqual(done.returncode, 0)
         self.assertEqual(self.on_host.read_bytes(), OLD)
+
+    def test_a_library_the_computer_cannot_load_leaves_the_old_one(self) -> None:
+        self.host_has(OLD)
+        self.pin(FOREIGN)
+        done = self.run_script("install", "hall")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("invalid ELF header", done.stderr)
+        self.assertEqual(self.on_host.read_bytes(), OLD)
+        self.assertEqual([p.name for p in self.on_host.parent.iterdir()], ["libndi.so.6"])
 
     def test_a_computer_that_does_not_answer_is_told(self) -> None:
         (self.model / "away").touch()

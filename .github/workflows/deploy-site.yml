@@ -452,11 +452,13 @@ jobs:
           # or permission change would otherwise keep being judged by the old cache.
           # #850 O1: drop two leftover drop-ins — ableset-debug.conf (closed #600) overrides
           # the unit's RUST_LOG with tower_http=info, which hides the request log; noresolume.conf
-          # sets an env var no code reads. rm -f keeps this idempotent.
+          # sets an env var no code reads. ndi-library.conf (#1142) was put there by hand; the unit and
+          # nstack.sh do its work now, and the address it allowed closes NDI after a change by DHCP.
+          # rm -f keeps this idempotent.
           ssh deploy-target "sudo cp /tmp/${{ env.SERVICE_NAME }}.service /etc/systemd/system/ && \
             sudo rm -f ${{ env.DEPLOY_DIR }}/gstreamer-registry.bin && \
             sudo mkdir -p /etc/systemd/system/${{ env.SERVICE_NAME }}.service.d && \
-            sudo rm -f /etc/systemd/system/${{ env.SERVICE_NAME }}.service.d/ableset-debug.conf /etc/systemd/system/${{ env.SERVICE_NAME }}.service.d/noresolume.conf && \
+            sudo rm -f /etc/systemd/system/${{ env.SERVICE_NAME }}.service.d/ableset-debug.conf /etc/systemd/system/${{ env.SERVICE_NAME }}.service.d/noresolume.conf /etc/systemd/system/${{ env.SERVICE_NAME }}.service.d/ndi-library.conf && \
             sudo systemctl daemon-reload"
           # #915: verified Access logins + the remembered device. Both values reach a root-written
           # drop-in, so only a host name and hex tags pass (#1114: the study has an Access app of its own).
@@ -854,6 +856,21 @@ jobs:
             exit 1
           fi
           echo "Data check passed: libraries endpoint returned data"
+          REMOTE_SCRIPT
+
+      # Without the library no camera reaches a TV, and nothing else of the deploy would notice.
+      - name: Check that the NDI library started
+        if: ${{ inputs.hardware }}
+        run: |
+          ssh deploy-target << 'REMOTE_SCRIPT'
+          set -e
+          STATUS=$(curl -sf http://localhost:${{ env.HTTP_PORT }}/ndi/status)
+          if [ "$STATUS" != '{"available":true}' ]; then
+            echo "::error::the NDI library did not start: $STATUS"
+            sudo journalctl -u ${{ env.SERVICE_NAME }} --since "-10min" --no-pager | grep -iE "NDI library|nstack" | tail -20
+            exit 1
+          fi
+          echo "NDI library: started"
           REMOTE_SCRIPT
 
       - name: Post-deploy smoke test
