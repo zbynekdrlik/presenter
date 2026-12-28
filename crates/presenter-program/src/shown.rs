@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use presenter_api::stage::Texts;
+use presenter_core::bible::wall_tap::WallState;
 use presenter_core::{
     is_api_stage_layout, StageDisplayLayout, StageDisplaySlide, StageDisplaySnapshot,
     StageTextMode, TimersOverview, TimersState,
@@ -13,6 +14,7 @@ use uuid::Uuid;
 
 use crate::memory;
 use crate::song::SongOnStage;
+use crate::verse::Verse;
 
 #[derive(Debug, Clone)]
 pub struct Shown {
@@ -28,6 +30,11 @@ pub struct Shown {
     pub(crate) timers: TimersState,
     /// Another number every second and after a command to the timers.
     pub ticks: u64,
+    pub verse: Option<Arc<Verse>>,
+    /// The newest change of the verse and the tap that made it.
+    pub wall: WallState,
+    /// The service is broadcast.
+    pub live: bool,
     /// When this was so; the timers are counted for this moment.
     pub at: DateTime<Utc>,
 }

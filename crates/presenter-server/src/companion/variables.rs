@@ -1,4 +1,4 @@
-// extracted variables and helpers
+//! The variables of the module, and what they are written from.
 use super::*;
 
 #[derive(Debug, Clone, Serialize)]
@@ -9,88 +9,81 @@ pub(super) struct CompanionVariable {
 
 #[derive(Default, Clone)]
 pub(super) struct CompanionVariableState {
-    pub(super) stage: Option<StageVariables>,
-    pub(super) timers: Option<TimersOverview>,
-    pub(super) bible: Option<BibleBroadcast>,
-    pub(super) stage_layout: Option<StageLayoutVariables>,
-    stage_layouts: HashMap<String, StageDisplayLayout>,
-    pub(super) broadcast_live: bool,
-    pub(super) bible_slide: Option<BibleSlideOverride>,
-    pub(super) stream: Option<super::stream::StreamVariables>,
+    screens: Screens,
+    stream: Option<super::stream::StreamVariables>,
     /// #779: the output's person-plate list (drives per-plate variables).
-    pub(super) nameplates: Vec<super::nameplates::NameplatePlate>,
+    nameplates: Vec<super::nameplates::NameplatePlate>,
     /// #779: the plate currently on air (drives `nameplate_active_*`).
-    pub(super) nameplate_active: Option<presenter_core::ActiveNameplate>,
+    nameplate_active: Option<presenter_core::ActiveNameplate>,
     /// #814: the module catalog (stage layouts + stream outputs/scenes) last
     /// sent to this session — kept so a re-send happens only on a real change.
     catalog: super::catalog::CompanionCatalog,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct BibleSlideOverride {
-    pub(super) translation_code: String,
-    pub(super) reference: String,
-    pub(super) text: String,
-    pub(super) triggered_at: String,
+/// What the screens show, as far as a button can say it.
+#[derive(Debug, Default, Clone, PartialEq)]
+struct Screens {
+    layout: Option<StageDisplayLayout>,
+    stage: StageVariables,
+    /// The texts of the song's plate: the title without its number, and the
+    /// library, the same as the plate shows (#956). They are those of the song
+    /// also under the layouts of another program.
+    song_plate: (String, String),
+    timers: Option<TimersOverview>,
+    verse: VerseVariables,
+    live: bool,
+}
+
+impl From<&Shown> for Screens {
+    fn from(shown: &Shown) -> Self {
+        let title = shown.song.presentation_name.as_deref();
+        let title = presenter_core::song_plate_title(title).unwrap_or_default();
+        let library = shown.song.library_name.clone().unwrap_or_default();
+        let verse = shown.verse.as_ref();
+        Self {
+            layout: Some(shown.layout.clone()),
+            stage: StageVariables::from_snapshot(&shown.on_the_displays()),
+            song_plate: (title, library),
+            timers: Some(shown.timers()),
+            verse: verse.map_or_else(VerseVariables::default, |verse| (&verse.slide).into()),
+            live: shown.live,
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+struct VerseVariables {
+    translation: String,
+    reference: String,
+    text: String,
+    shown_at: String,
+}
+
+impl From<&BibleSlideOutput> for VerseVariables {
+    fn from(slide: &BibleSlideOutput) -> Self {
+        Self {
+            translation: translation_in(&slide.main_reference),
+            reference: slide.main_reference.clone(),
+            text: slide.main_text.clone(),
+            shown_at: slide.triggered_at.to_rfc3339(),
+        }
+    }
+}
+
+/// `KJV` of "John 3:16 (KJV)".
+fn translation_in(reference: &str) -> String {
+    let after = reference.rsplit_once('(').map(|(_, after)| after);
+    let code = after.and_then(|after| after.split_once(')'));
+    code.map(|(code, _)| code.to_string()).unwrap_or_default()
 }
 
 impl CompanionVariableState {
-    pub(super) fn apply_live_event(&mut self, event: crate::live::LiveEvent) -> bool {
-        match event {
-            crate::live::LiveEvent::Stage { snapshot } => self.apply_stage_snapshot(snapshot),
-            crate::live::LiveEvent::Heartbeat { .. } => false,
-            crate::live::LiveEvent::StageConnection { .. } => false,
-            crate::live::LiveEvent::Timers { overview } => self.apply_timers(overview),
-            crate::live::LiveEvent::Bible { broadcast } => self.apply_bible(broadcast),
-            crate::live::LiveEvent::BibleSlide { output } => self.apply_bible_slide(output),
-            crate::live::LiveEvent::BibleCleared => self.clear_bible(),
-            crate::live::LiveEvent::StageLayout { code } => self.set_stage_layout_code(&code),
-            crate::live::LiveEvent::BiblePreferencesChanged { .. } => false,
-            crate::live::LiveEvent::BroadcastLive { enabled } => self.apply_broadcast_live(enabled),
-            // #799: the API layouts' text mode drives no Companion variable.
-            crate::live::LiveEvent::StageTextMode { .. } => false,
-            crate::live::LiveEvent::BibleSlidesChanged { .. } => {
-                // Bible slide changes are for tablet sync, not Companion variables.
-                false
-            }
-            crate::live::LiveEvent::NdiSourceActivated { .. }
-            | crate::live::LiveEvent::NdiSourceDeactivated
-            | crate::live::LiveEvent::NdiConnectionStatus { .. } => {
-                // NDI events are handled by stage display, not Companion.
-                false
-            }
-            crate::live::LiveEvent::StreamState { .. }
-            | crate::live::LiveEvent::StreamConfigChanged { .. } => {
-                // `StreamState` drives the `stream_scene`/`stream_overlays`
-                // variables, but resolving scene ids → names needs an async
-                // repository read, so it is handled in the companion live-loop
-                // (`stream::apply_stream_state_event`), never this sync path.
-                // `StreamConfigChanged` drives no Companion variable — the live
-                // loop handles it (`protocol::handle_live_event`) by re-resolving
-                // the #814 module catalog; this arm stays only for exhaustiveness.
-                false
-            }
-            crate::live::LiveEvent::StreamNameplate { .. }
-            | crate::live::LiveEvent::StreamNameplatesChanged { .. } => {
-                // #779: both need an async repository / stage-snapshot read to
-                // rebuild the plate list + variables, so they are handled in the
-                // companion live-loop (`stream::apply_nameplate*_event`), never
-                // this sync path.
-                false
-            }
-            // #1022: the preset list re-resolves the module catalog in the
-            // live loop (`protocol::handle_live_event`); no variable here.
-            crate::live::LiveEvent::StreamPresetsChanged { .. } => false,
-            // #852: šepkár tips are for the interpreter page, not Companion.
-            crate::live::LiveEvent::InterpreterTips { .. } => false,
-            // #852 C4: verse suggestions are for the operator's console.
-            crate::live::LiveEvent::BibleSuggestions { .. } => false,
-            // #1042: the guest's places are for the interpreter page.
-            crate::live::LiveEvent::InterpreterPlaces { .. } => false,
-            crate::live::LiveEvent::TranscriptionDemand { .. } => false,
-            // #1009: the time of a wall change orders the tablet's taps.
-            crate::live::LiveEvent::BibleWall { .. } => false,
-        }
+    /// Take over what the screens show. Returns whether a button changes.
+    pub(super) fn apply_shown(&mut self, shown: &Shown) -> bool {
+        let screens = Screens::from(shown);
+        let changed = self.screens != screens;
+        self.screens = screens;
+        changed
     }
 
     /// Store the resolved stream variables (base scene + overlay names). Returns
@@ -157,156 +150,20 @@ impl CompanionVariableState {
         self.nameplate_active.as_ref()
     }
 
-    /// The song plate's texts, mirrored from the live stage snapshot: primary =
-    /// the on-stage presentation's title without its setlist number (never
-    /// AbleSet's song name, #962), secondary = band/library. Uses the SAME
-    /// `presenter_core::song_plate_title` the on-air plate resolves with
-    /// (`state/stream_nameplates.rs::resolve_song_texts`, #956) so the Companion
-    /// button label never diverges from the rendered plate. Empty when no
-    /// worship is on stage.
-    pub(super) fn stage_song_texts(&self) -> (String, String) {
-        match &self.stage {
-            Some(stage) => {
-                let primary = presenter_core::song_plate_title(Some(&stage.presentation_name))
-                    .unwrap_or_default();
-                (primary, stage.band_name.clone())
-            }
-            None => (String::new(), String::new()),
-        }
-    }
-
-    pub(super) fn apply_broadcast_live(&mut self, enabled: bool) -> bool {
-        if self.broadcast_live == enabled {
-            false
-        } else {
-            self.broadcast_live = enabled;
-            true
-        }
-    }
-
-    pub(super) fn apply_stage_snapshot(&mut self, snapshot: StageDisplaySnapshot) -> bool {
-        let mut changed = self.apply_stage_layout(snapshot.layout.clone());
-        let stage_variables = StageVariables::from_snapshot(&snapshot);
-        if self.stage.as_ref() != Some(&stage_variables) {
-            self.stage = Some(stage_variables);
-            changed = true;
-        }
-
-        if self.apply_timers(snapshot.timers.clone()) {
-            changed = true;
-        }
-        changed
-    }
-
-    pub(super) fn set_stage_layouts(&mut self, layouts: Vec<StageDisplayLayout>) {
-        let current = self.stage_layout.as_ref().map(|layout| layout.code.clone());
-        self.stage_layouts = layouts
-            .into_iter()
-            .map(|layout| (layout.code.clone(), layout))
-            .collect();
-
-        if let Some(code) = current {
-            let _ = self.set_stage_layout_code(&code);
-        }
-    }
-
-    pub(super) fn apply_stage_layout(&mut self, layout: StageDisplayLayout) -> bool {
-        let info = StageLayoutVariables::from_layout(&layout);
-        self.stage_layouts.insert(layout.code.clone(), layout);
-
-        if self.stage_layout.as_ref() == Some(&info) {
-            false
-        } else {
-            self.stage_layout = Some(info);
-            true
-        }
-    }
-
-    pub(super) fn set_stage_layout_code(&mut self, code: &str) -> bool {
-        if let Some(layout) = self.stage_layouts.get(code) {
-            self.apply_stage_layout(layout.clone())
-        } else {
-            let info = StageLayoutVariables::from_code(code);
-            if self.stage_layout.as_ref() == Some(&info) {
-                false
-            } else {
-                self.stage_layout = Some(info);
-                true
-            }
-        }
-    }
-
-    pub(super) fn apply_timers(&mut self, overview: TimersOverview) -> bool {
-        if self.timers.as_ref() == Some(&overview) {
-            false
-        } else {
-            self.timers = Some(overview);
-            true
-        }
-    }
-
-    pub(super) fn apply_bible(&mut self, broadcast: BibleBroadcast) -> bool {
-        if self.bible.as_ref() == Some(&broadcast) && self.bible_slide.is_none() {
-            false
-        } else {
-            self.bible_slide = None;
-            self.bible = Some(broadcast);
-            true
-        }
-    }
-
-    pub(super) fn apply_bible_slide(
-        &mut self,
-        output: presenter_core::bible::BibleSlideOutput,
-    ) -> bool {
-        let translation_code = output
-            .main_reference
-            .rfind('(')
-            .and_then(|start| {
-                output.main_reference[start + 1..]
-                    .find(')')
-                    .map(|end| output.main_reference[start + 1..start + 1 + end].to_string())
-            })
-            .unwrap_or_default();
-
-        let override_data = BibleSlideOverride {
-            translation_code,
-            reference: output.main_reference,
-            text: output.main_text,
-            triggered_at: output.triggered_at.to_rfc3339(),
-        };
-
-        if self.bible_slide.as_ref() == Some(&override_data) {
-            return false;
-        }
-
-        self.bible = None;
-        self.bible_slide = Some(override_data);
-        true
-    }
-
-    pub(super) fn clear_bible(&mut self) -> bool {
-        if self.bible.is_some() || self.bible_slide.is_some() {
-            self.bible = None;
-            self.bible_slide = None;
-            true
-        } else {
-            false
-        }
+    pub(super) fn song_plate(&self) -> &(String, String) {
+        &self.screens.song_plate
     }
 
     pub(super) fn to_variables(&self) -> Vec<CompanionVariable> {
         let mut builder = VariableBuilder::default();
-        write_stage_layout_variables(&mut builder, self.stage_layout.as_ref());
-        write_stage_variables(&mut builder, self.stage.as_ref());
-        write_timer_variables(&mut builder, self.timers.as_ref());
-        write_bible_variables(&mut builder, self.bible.as_ref(), self.bible_slide.as_ref());
+        let on = &self.screens;
+        write_layout_variables(&mut builder, on.layout.as_ref());
+        on.stage.write(&mut builder);
+        write_timer_variables(&mut builder, on.timers.as_ref());
+        on.verse.write(&mut builder);
         super::stream::write_stream_variables(&mut builder, self.stream.as_ref());
         super::nameplates::write_nameplate_variables(&mut builder, self);
-        builder.set(
-            "broadcast_live",
-            if self.broadcast_live { "true" } else { "false" }.to_string(),
-        );
+        builder.set("broadcast_live", on.live.to_string());
         builder.finish()
     }
 }
@@ -381,33 +238,14 @@ impl StageVariables {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub(super) struct StageLayoutVariables {
-    code: String,
-    name: String,
-    description: String,
-}
-
-impl StageLayoutVariables {
-    fn from_layout(layout: &StageDisplayLayout) -> Self {
-        Self {
-            code: layout.code.clone(),
-            name: layout.name.clone(),
-            description: layout.description.clone(),
-        }
-    }
-
-    fn from_code(code: &str) -> Self {
-        Self {
-            code: code.to_string(),
-            ..Self::default()
-        }
-    }
-
+impl VerseVariables {
     fn write(&self, builder: &mut VariableBuilder) {
-        builder.set("stage_layout_code", self.code.clone());
-        builder.set("stage_layout_name", self.name.clone());
-        builder.set("stage_layout_description", self.description.clone());
+        builder.set("bible_translation_code", self.translation.clone());
+        // A slide does not say the long name of its translation.
+        builder.set("bible_translation_name", self.translation.clone());
+        builder.set("bible_reference", self.reference.clone());
+        builder.set("bible_text", self.text.clone());
+        builder.set("bible_triggered_at", self.shown_at.clone());
     }
 }
 
@@ -433,21 +271,14 @@ impl VariableBuilder {
     }
 }
 
-pub(super) fn write_stage_variables(builder: &mut VariableBuilder, stage: Option<&StageVariables>) {
-    match stage {
-        Some(vars) => vars.write(builder),
-        None => StageVariables::default().write(builder),
-    }
-}
-
-pub(super) fn write_stage_layout_variables(
-    builder: &mut VariableBuilder,
-    layout: Option<&StageLayoutVariables>,
-) {
-    match layout {
-        Some(layout) => layout.write(builder),
-        None => StageLayoutVariables::default().write(builder),
-    }
+fn write_layout_variables(builder: &mut VariableBuilder, layout: Option<&StageDisplayLayout>) {
+    let layout = layout.cloned();
+    let (code, name, description) = layout
+        .map(|layout| (layout.code, layout.name, layout.description))
+        .unwrap_or_default();
+    builder.set("stage_layout_code", code);
+    builder.set("stage_layout_name", name);
+    builder.set("stage_layout_description", description);
 }
 
 pub(super) fn write_timer_variables(
@@ -532,40 +363,6 @@ pub(super) fn write_timer_variables(
             builder.set("timer_preach_elapsed_readable", "0s".into());
             builder.set("timer_preach_limit_seconds", "".into());
         }
-    }
-}
-
-pub(super) fn write_bible_variables(
-    builder: &mut VariableBuilder,
-    broadcast: Option<&BibleBroadcast>,
-    slide_override: Option<&BibleSlideOverride>,
-) {
-    if let Some(ov) = slide_override {
-        builder.set("bible_translation_code", ov.translation_code.clone());
-        // BibleSlideOutput doesn't carry translation name; use code as fallback
-        builder.set("bible_translation_name", ov.translation_code.clone());
-        builder.set("bible_reference", ov.reference.clone());
-        builder.set("bible_text", ov.text.clone());
-        builder.set("bible_triggered_at", ov.triggered_at.clone());
-    } else if let Some(broadcast) = broadcast {
-        let reference = broadcast.passage.reference.to_human_readable();
-        builder.set(
-            "bible_translation_code",
-            broadcast.passage.translation.code.clone(),
-        );
-        builder.set(
-            "bible_translation_name",
-            broadcast.passage.translation.name.clone(),
-        );
-        builder.set("bible_reference", reference);
-        builder.set("bible_text", broadcast.passage.text.clone());
-        builder.set("bible_triggered_at", broadcast.triggered_at.to_rfc3339());
-    } else {
-        builder.set("bible_translation_code", "".into());
-        builder.set("bible_translation_name", "".into());
-        builder.set("bible_reference", "".into());
-        builder.set("bible_text", "".into());
-        builder.set("bible_triggered_at", "".into());
     }
 }
 

@@ -18,13 +18,14 @@ use axum::{
 use chrono::{DateTime, Utc};
 use futures_util::{SinkExt, StreamExt};
 use presenter_core::{
-    BibleBroadcast, BibleReference, PresentationId, SlideId, StageDisplayLayout,
-    StageDisplaySnapshot, TimerCommand, TimerState, TimersOverview, DEFAULT_STAGE_LAYOUT_CODE,
+    BibleReference, BibleSlideOutput, PresentationId, SlideId, StageDisplayLayout,
+    StageDisplaySnapshot, TimerCommand, TimerState, TimersOverview,
 };
+use presenter_program::Shown;
 use protocol::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 use tokio::sync::{broadcast::error::RecvError, Mutex};
 use tracing::{info, warn};
 use uuid::Uuid;
@@ -59,6 +60,7 @@ pub async fn serve_companion_socket(state: AppState, socket: WebSocket) {
     // (a stale catalog / variable). Events buffered meanwhile re-apply as diffs
     // after the initial sends — an unchanged value sends nothing.
     let mut live_rx = state.live_hub().subscribe();
+    let mut program = state.program().follow();
     let mut variables = initialise_variable_state(&state).await;
 
     if let Err(err) = send_message(
@@ -86,13 +88,19 @@ pub async fn serve_companion_socket(state: AppState, socket: WebSocket) {
 
     loop {
         tokio::select! {
+            // The newest picture: a button needs none of those in between.
+            Ok(()) = program.changed() => {
+                let shown = program.borrow_and_update().clone();
+                if variables.apply_shown(&shown) {
+                    if let Err(err) = send_variables(&sender, &variables).await {
+                        warn!(?err, "failed to send companion variables");
+                        break;
+                    }
+                }
+            }
             event = live_rx.recv() => {
                 match event {
                     Ok(live_event) => {
-                        // `StreamState`, the #779 nameplate events and the #814
-                        // catalog (`StreamConfigChanged`) need an async repository
-                        // read, so they are resolved in `handle_live_event` (not the
-                        // sync `apply_live_event`); it sends what changed.
                         if let Err(err) = handle_live_event(&state, &sender, &mut variables, live_event).await {
                             warn!(?err, "failed to handle companion live event");
                             break;

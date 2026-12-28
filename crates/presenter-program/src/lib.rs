@@ -1,6 +1,7 @@
 //! What is on the screens now (#1142), and the one place that changes it: the
 //! song, its slide and playlist, a song start that waits for AbleSet, the
-//! layout of the displays, the texts of another program, the timers.
+//! layout of the displays, the texts of another program, the timers, the verse
+//! on the wall and the order of its changes.
 //!
 //! A command of [`Program`] has three parts. It reads what it needs; then it
 //! decides, changes and publishes under a short lock that waits for nothing;
@@ -26,16 +27,20 @@ mod song;
 mod start;
 #[cfg(test)]
 mod tests;
+mod today;
+mod verse;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use chrono::Utc;
+use presenter_api::bible::wall::ShownVerse;
 use presenter_api::stage::{SlideOnStage, Texts};
+use presenter_core::bible::wall_tap::{WallState, WallTap};
 use presenter_core::{
     PresentationId, SlideId, StageDisplayLayout, StageLayoutRefusal, StageTextMode, Tell,
     TimerCommand, TimersOverview,
 };
-use presenter_kit::Refusal;
+use presenter_kit::{local_today, Refusal};
 use presenter_library::Songbook;
 use presenter_persistence::Repository;
 use tokio::sync::watch;
@@ -46,6 +51,7 @@ pub use playing::{NowPlaying, PlayedSong, STEADY};
 pub use shown::{Shown, TextsOnStage};
 pub use song::{DrawnSlide, PlaylistOnStage, SongOnStage};
 pub use start::{NoteOrigin, NoteOutcome, NoteStamp};
+pub use verse::{Tapped, Verse};
 
 use kept::Keeper;
 use memory::Memory;
@@ -271,6 +277,34 @@ impl Program {
         let overview = self.change(|memory| memory.command_timers(command, Utc::now()))?;
         self.store().await;
         Ok(overview)
+    }
+
+    /// A verse on the wall instead of what is there; `None` = it goes off.
+    pub fn show_verse(&self, verse: Option<Verse>) {
+        self.change(|memory| memory.show_verse(verse, local_today()));
+    }
+
+    /// The same for a tap on the tablet, only when it is the newest (#1009).
+    #[must_use]
+    pub fn tap_verse(&self, verse: Option<Verse>, tap: &WallTap) -> Tapped {
+        self.change(|memory| memory.tap_verse(verse, tap, local_today()))
+    }
+
+    /// The newest change of the verse and the time now.
+    #[must_use]
+    pub fn wall(&self) -> WallState {
+        self.memory().wall.state()
+    }
+
+    /// The verses that were on the wall today, the newest first.
+    #[must_use]
+    pub fn verses_today(&self) -> Vec<ShownVerse> {
+        self.memory().wall.verses_of(local_today())
+    }
+
+    /// The service is broadcast, or not.
+    pub fn set_live(&self, live: bool) {
+        self.change(|memory| memory.set_live(live));
     }
 
     /// Every second: the timers go on, and what could not be stored is tried

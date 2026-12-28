@@ -174,17 +174,7 @@ pub(super) fn parse_uuid_field(field: &str, value: &str) -> Result<Uuid, String>
 pub(super) async fn initialise_variable_state(state: &AppState) -> CompanionVariableState {
     let mut variables = CompanionVariableState::default();
 
-    variables.set_stage_layouts(StageDisplayLayout::operator_selectable());
-    let shown = state.program().shown();
-    if let Some(snapshot) = shown.picture(DEFAULT_STAGE_LAYOUT_CODE) {
-        variables.apply_stage_snapshot(snapshot);
-    }
-
-    if let Some(broadcast) = state.active_bible_broadcast().await {
-        variables.apply_bible(broadcast);
-    }
-
-    variables.apply_broadcast_live(state.broadcast_live());
+    variables.apply_shown(&state.program().shown());
 
     // #780: seed the stream scene/overlay variables from the CURRENT show state
     // of the default output, so a freshly (re)connected module immediately
@@ -382,11 +372,11 @@ async fn carry_out(state: &AppState, command: CompanionCommand) -> Result<(), St
                 .map_err(|err| format!("bible trigger failed: {err}"))
         }
         CompanionCommand::BibleClear => {
-            state.clear_bible_broadcast().await;
+            state.program().show_verse(None);
             Ok(())
         }
         CompanionCommand::BroadcastSetLive { enabled } => {
-            state.set_broadcast_live(enabled);
+            state.program().set_live(enabled);
             Ok(())
         }
         CompanionCommand::Stream(command) => {
@@ -457,13 +447,8 @@ pub(super) async fn send_catalog(
     .await
 }
 
-/// Route ONE live event into the companion variable/message state and send what
-/// changed. Kept out of the select-loop so `serve_companion_socket` stays small.
-///
-/// `StreamState` + `StreamNameplatesChanged` + `StreamConfigChanged` (#814, the
-/// catalog) need an async repository read, so they resolve here (not the sync
-/// `variables::apply_live_event`); `StreamNameplate` carries its resolved texts,
-/// so it applies synchronously.
+/// The graphics of the stream and its nameplates: send what one live event
+/// changed. What the screens show comes from the program instead.
 pub(super) async fn handle_live_event(
     state: &AppState,
     sender: &Arc<Mutex<futures_util::stream::SplitSink<WebSocket, Message>>>,
@@ -471,43 +456,36 @@ pub(super) async fn handle_live_event(
     event: crate::live::LiveEvent,
 ) -> Result<(), CompanionSessionError> {
     use crate::live::LiveEvent;
-    if matches!(event, LiveEvent::StreamState { .. }) {
-        if super::stream::apply_stream_state_event(state, variables, &event).await {
-            send_variables(sender, variables).await?;
+    match &event {
+        LiveEvent::StreamState { .. } => {
+            if super::stream::apply_stream_state_event(state, variables, &event).await {
+                send_variables(sender, variables).await?;
+            }
         }
-        return Ok(());
-    }
-    if let LiveEvent::StreamNameplate { output, active } = &event {
-        if output == super::nameplates::DEFAULT_OUTPUT
-            && variables.apply_nameplate_active(active.clone())
-        {
-            send_variables(sender, variables).await?;
+        LiveEvent::StreamNameplate { output, active } => {
+            if output == super::nameplates::DEFAULT_OUTPUT
+                && variables.apply_nameplate_active(active.clone())
+            {
+                send_variables(sender, variables).await?;
+            }
         }
-        return Ok(());
-    }
-    if matches!(
-        event,
-        LiveEvent::StreamConfigChanged { .. } | LiveEvent::StreamPresetsChanged { .. }
-    ) {
         // #814: a stream config write may add/rename/remove an output or scene
         // (#1022: or a preset) — re-send the catalog only when its content
         // actually changed.
-        if super::catalog::refresh_catalog(state, variables).await {
-            send_catalog(sender, variables).await?;
+        LiveEvent::StreamConfigChanged { .. } | LiveEvent::StreamPresetsChanged { .. } => {
+            if super::catalog::refresh_catalog(state, variables).await {
+                send_catalog(sender, variables).await?;
+            }
         }
-        return Ok(());
-    }
-    if let LiveEvent::StreamNameplatesChanged { output } = &event {
-        if output == super::nameplates::DEFAULT_OUTPUT {
-            let plates = super::nameplates::resolve_nameplates(state, output).await;
-            variables.apply_nameplates(plates);
-            send_nameplates(sender, variables).await?;
-            send_variables(sender, variables).await?;
+        LiveEvent::StreamNameplatesChanged { output } => {
+            if output == super::nameplates::DEFAULT_OUTPUT {
+                let plates = super::nameplates::resolve_nameplates(state, output).await;
+                variables.apply_nameplates(plates);
+                send_nameplates(sender, variables).await?;
+                send_variables(sender, variables).await?;
+            }
         }
-        return Ok(());
-    }
-    if variables.apply_live_event(event) {
-        send_variables(sender, variables).await?;
+        _ => {}
     }
     Ok(())
 }

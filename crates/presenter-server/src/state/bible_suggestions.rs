@@ -13,19 +13,20 @@
 
 use presenter_kit::ticker;
 use presenter_kit::{retry_pause, worth_a_line};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use presenter_api::bible::wall::ShownVerse;
 use presenter_core::bible::resolver::Versification;
 use presenter_core::listen::ai_tips::{speaker_of, Speaker};
-use presenter_core::listen::detect::suggestions::SuggestionDto;
+use presenter_core::listen::detect::suggestions::{SuggestionDto, SuggestionList};
 use presenter_core::listen::detect::{Detection, Detector, HeardSentence, Structures};
 use presenter_core::listen::ws::{ListenWsMessage, TranscriptSentence};
 use presenter_core::{BibleReference, LiveEvent};
+use presenter_program::Shown;
 use presenter_scripture::KJV;
 use tokio::sync::broadcast::error::RecvError;
 
-use super::bible_shown::verse_on_wall;
 use super::AppState;
 
 const TARGET: &str = "presenter::listen::suggest";
@@ -41,6 +42,22 @@ const MAX_TEXT_VERSES: u16 = 12;
 /// per restart up to [`RESTART_PAUSE_MAX`].
 const RESTART_PAUSE: Duration = Duration::from_secs(5);
 const RESTART_PAUSE_MAX: Duration = Duration::from_secs(300);
+
+/// The current suggestions, the same on every device.
+#[derive(Clone)]
+pub(crate) struct Suggestions(Arc<Mutex<SuggestionList>>);
+
+impl Default for Suggestions {
+    fn default() -> Self {
+        Self(Arc::new(Mutex::new(SuggestionList::new())))
+    }
+}
+
+impl Suggestions {
+    fn list(&self) -> MutexGuard<'_, SuggestionList> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
 
 /// The structures the detector resolves against, read from the database.
 #[derive(Default)]
@@ -138,7 +155,7 @@ async fn main_translation(state: &AppState) -> anyhow::Result<Option<String>> {
 impl AppState {
     /// The current suggestions, newest first.
     pub(crate) fn bible_suggestions(&self) -> Vec<SuggestionDto> {
-        self.bible.suggestions_lock().items()
+        self.suggestions.list().items()
     }
 
     fn publish_suggestions(&self) {
@@ -146,9 +163,13 @@ impl AppState {
         self.live_hub.publish(LiveEvent::BibleSuggestions { items });
     }
 
-    /// A verse went on the wall: its cards are marked.
-    pub(super) fn mark_suggestions_shown(&self, verse: &ShownVerse) {
-        let changed = self.bible.suggestions_lock().mark_shown(
+    /// The cards of the verse that is on the wall are marked.
+    fn mark_suggestions_shown(&self, shown: &Shown) {
+        let verse = shown.verse.as_ref().and_then(|verse| verse.passage());
+        let Some(verse) = verse else {
+            return;
+        };
+        let changed = self.suggestions.list().mark_shown(
             &verse.book_code,
             verse.chapter,
             verse.verse_start,
@@ -189,15 +210,14 @@ impl AppState {
         for detection in &detections {
             texts.push(self.suggestion_text(&main_code, detection).await);
         }
-        // After the reads: a show recorded meanwhile is found here (one
-        // recorded after this read marks the card itself).
-        let mut shown = self.shown_verses_today().await;
+        // After the reads: a verse shown later than this marks the card itself.
+        let mut shown = self.program.verses_today();
         // The wall itself: a sermon's slide is never in "Táto bohoslužba".
-        let on_wall = self.bible.broadcast.read().await.clone();
-        shown.extend(on_wall.as_ref().and_then(verse_on_wall));
+        let on_wall = self.program.shown().verse;
+        shown.extend(on_wall.and_then(|verse| verse.passage()));
         let speaker = self.speaker_of_mic(&sentence.mic_id);
         {
-            let mut list = self.bible.suggestions_lock();
+            let mut list = self.suggestions.list();
             for (detection, text) in detections.iter().zip(texts) {
                 let on_wall = shown.iter().any(|verse| was_shown(verse, detection));
                 let added = list.add(detection, &main_code, text, on_wall);
@@ -248,14 +268,14 @@ impl AppState {
     }
 
     fn expire_suggestions(&self) {
-        let changed = self.bible.suggestions_lock().expire(chrono::Utc::now());
+        let changed = self.suggestions.list().expire(chrono::Utc::now());
         if changed {
             self.publish_suggestions();
         }
     }
 
-    /// The detection task: every closed sentence of every mic, and the
-    /// expiry tick. A reader that falls behind the hub subscribes again
+    /// The detection task: every closed sentence of every mic, the verses that
+    /// go on the wall, and the expiry tick. A reader that falls behind the hub subscribes again
     /// (the sentences it missed are not detected). Supervised: a panic in
     /// one pass is logged and the pass starts again after a pause, so one bad
     /// sentence never ends detection for the rest of the service.
@@ -293,6 +313,8 @@ impl AppState {
         let mut detector = Detector::new();
         let mut cache = StructureCache::default();
         let mut ticker = ticker(EXPIRY_TICK);
+        let mut program = self.program.follow();
+        let mut marked = 0;
         loop {
             let (_snapshot, mut rx) = hub.subscribe();
             loop {
@@ -308,6 +330,13 @@ impl AppState {
                         }
                         Err(RecvError::Closed) => return,
                     },
+                    Ok(()) = program.changed() => {
+                        let shown = program.borrow_and_update().clone();
+                        if shown.wall.changed_at != marked {
+                            marked = shown.wall.changed_at;
+                            self.mark_suggestions_shown(&shown);
+                        }
+                    }
                     _ = ticker.tick() => self.expire_suggestions(),
                 }
             }

@@ -48,5 +48,30 @@ pub(crate) fn told(last: &Shown, next: &Shown) -> Vec<LiveEvent> {
     if layout || anew {
         picture(next.layout.clone());
     }
+    if last.wall.changed_at != next.wall.changed_at {
+        told.extend(verse(next));
+    }
+    if last.live != next.live {
+        let enabled = next.live;
+        told.push(LiveEvent::BroadcastLive { enabled });
+    }
+    told
+}
+
+/// The time of the change comes last: the tablet orders its taps by it (#1009).
+fn verse(next: &Shown) -> Vec<LiveEvent> {
+    let mut told = match next.verse.as_deref() {
+        Some(verse) => vec![
+            LiveEvent::Bible {
+                broadcast: verse.broadcast.clone(),
+            },
+            LiveEvent::BibleSlide {
+                output: verse.slide.clone(),
+            },
+        ],
+        None => vec![LiveEvent::BibleCleared],
+    };
+    let wall = next.wall.clone();
+    told.push(LiveEvent::BibleWall { wall });
     told
 }
