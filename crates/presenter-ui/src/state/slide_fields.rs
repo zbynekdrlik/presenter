@@ -9,10 +9,10 @@ use presenter_core::{Presentation, PresentationId, SlideId};
 use wasm_bindgen::JsCast;
 use web_sys::Element;
 
+use super::app_context::AppContext;
 use super::operator::OperatorState;
 use super::saves::page::look_after;
 use super::slide_saves::{with_unsent, SlideAt, SlideSaves};
-use super::AppContext;
 use crate::utils::window::document;
 
 /// A field of the slide was left: saves the texts as they are in its fields,

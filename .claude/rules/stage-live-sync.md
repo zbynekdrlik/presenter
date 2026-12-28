@@ -17,7 +17,7 @@ paths:
   - "tests/e2e/settings-android-announce.spec.ts"
   - "tests/e2e/stage-layout-sync.spec.ts"
   - "tests/e2e/stage-boot-recovery.spec.ts"
-  - "crates/presenter-ui/index.html"
+  - "crates/presenter-ui/page.html"
   - "scripts/build-ui.sh"
   - "android/presenter-stage/app/src/main/java/sk/newlevel/presenterstage/StageActivity.kt"
 ---
@@ -122,7 +122,7 @@ A page that can never decode (a tunnel, 2026-10-12) reloaded every 61 s, a new N
 SNV SD2, 2026-11-21: the wasm download was reset at boot, Trunk's loader rejected, and the TV stayed
 dark 11 h with our app foreground. Three layers, each sees a failure the others cannot:
 
-- **Boot guard** (`crates/presenter-ui/index.html`, inline, before Trunk's loader, every page): an
+- **Boot guard** (`crates/presenter-ui/page.html`, inline, before Trunk's loader, every page): an
   `unhandledrejection` / `error` before `body[data-wasm-ready="true"]`, or not ready in time → reload
   after 5, 10, 20, 40, 60 s (`presenter.bootAttempts` in sessionStorage, try/catch, cleared once
   ready). The ready deadline is 20 s and DOUBLES per failed attempt (cap 160 s): a flat deadline

@@ -2,7 +2,7 @@
 //!
 //! This file holds the watchdog CORE: the `Watchdog` lifecycle (install / stop /
 //! drop), the page-session `ReloadEscalation` (#401 last-resort reload), the ICE
-//! failure listener, and the shared `now_ms()` clock + tuning constants. The
+//! failure listener and the tuning constants. The
 //! frame counters, profile-fallback, beacons, and health ticker live in focused
 //! sibling modules (`ndi_frame_stats`, `ndi_profile`, `ndi_beacon`,
 //! `ndi_health_ticker`) — split out (#418) to keep every file well under the
@@ -25,6 +25,7 @@ use super::ndi_frame_stats::{start_rvfc_frame_observer, FrameStats, StageSignalS
 use super::ndi_half_rate::{start_half_rate_monitor, HalfRateBudget};
 use super::ndi_health_ticker::start_health_ticker;
 use super::ndi_session_stats;
+use crate::utils::window::now_ms;
 
 // Re-export the profile-mode query so `ndi_video.rs` keeps importing it from
 // this module's public surface (it owns the whep_url profile decision).
@@ -525,15 +526,6 @@ fn reload_threshold_ms_from_url() -> f64 {
         .and_then(|v| v.parse::<f64>().ok())
         .filter(|v| *v > 0.0);
     parsed.unwrap_or(Watchdog::RELOAD_NO_FRAME_MS)
-}
-
-/// Monotonic now in milliseconds: `performance.now()`, with a `Date.now()`
-/// fallback when the Performance API is unavailable.
-pub(crate) fn now_ms() -> f64 {
-    leptos::web_sys::window()
-        .and_then(|w| w.performance())
-        .map(|p| p.now())
-        .unwrap_or_else(js_sys::Date::now)
 }
 
 /// ICE state listener for the Watchdog: fires `on_failure` once on

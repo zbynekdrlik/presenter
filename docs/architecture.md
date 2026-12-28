@@ -34,7 +34,7 @@ and access from outside need it.
 | `presenter-library` | The church's songs: libraries, songs and their slides, playlists, what the two halls take from each other. Says that something changed to whoever follows it | core, api, kit, persistence |
 | `presenter-program` | What is on the screens now: the song and its slide, the song start from AbleSet, the layout of the displays, the texts of another program, the timers, the verse on the wall and the order of its changes. The one place that changes it | core, api, kit, persistence, library |
 | `presenter-server` | The process: HTTP, live socket, state, integrations, the AI chat with its tools | all of the above |
-| `presenter-ui` | All pages, WebAssembly. Outside the workspace, with its own lock file and build (`scripts/build-ui.sh`) | core, api |
+| `presenter-ui` | All pages, WebAssembly: one library and seven small programs, one for each kind of device (`programs.json`). Outside the workspace, with its own lock file and build (`scripts/build-ui.sh`) | core, api |
 
 ## Inside the server
 
@@ -61,6 +61,17 @@ and access from outside need it.
 | `/ui/sepkar` | Anybody in the room who sends the interpreter a short tip |
 | `/stage`, `/ui/camera` | What the TVs on stage and the camera crew see |
 | `/ui/settings` | Settings |
+
+Each kind of device downloads a program of its own, so a change of one page cannot break the start of another
+and a TV does not carry the operator's code:
+
+| Program | Pages |
+|---|---|
+| `operator` | the operator with its songs, Bible, nameplates and settings |
+| `display` | `/stage`, `/ui/camera`, `/stream/{slug}`: what only shows |
+| `tablet`, `study`, `settings` | the one page each |
+| `editor` | the stream editor |
+| `listen` | the interpreter, the tips, the guests and their code |
 
 ## How a slide reaches the screens
 

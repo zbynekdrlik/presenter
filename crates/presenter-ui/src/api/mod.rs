@@ -1,6 +1,6 @@
 pub mod call;
+pub mod chapter;
 pub mod limited;
-pub mod study;
 
 use gloo_net::http::{Request, Response};
 use wasm_bindgen::{JsCast, JsValue};

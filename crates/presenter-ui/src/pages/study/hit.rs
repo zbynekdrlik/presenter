@@ -10,7 +10,7 @@ use presenter_core::BiblePassage;
 
 use super::scroll::ScrollPlan;
 use super::{add_to_sermon, compare, nav, study_error, Study};
-use crate::api::study::load_chapter;
+use crate::api::chapter::load_chapter;
 use crate::state::study::{chapter_key, mark_matches, StudyRoute};
 use crate::state::study_search::{hit_translations, passage_text};
 

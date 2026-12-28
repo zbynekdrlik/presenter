@@ -568,6 +568,12 @@ jobs:
           set -euo pipefail
           python3 -m unittest discover -s scripts/ci -p 'test_bundle_ui_css.py' -v
 
+      # #1142: the list of the interface's programs and the check of their stylesheets.
+      - name: Test the interface's programs and their stylesheets (#1142)
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts/ci -p 'test_ui_programs.py' -v
+
       # #850 O1: the Cloudflare Access reconcile planner (pure functions, no network).
       - name: Test Cloudflare Access reconcile script (#850)
         run: |

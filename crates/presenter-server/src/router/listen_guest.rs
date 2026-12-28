@@ -35,6 +35,7 @@ use tokio::time::Instant;
 
 use super::contract::{Call, Reply, Serve};
 use super::integrations::extract_client_ip;
+use super::wasm_ui::{wasm_ui_asset, Program};
 use super::AppError;
 use crate::live::{close_frame_reason, WsEndReason};
 use crate::state::AppState;
@@ -64,7 +65,7 @@ const NO_CACHE: &str = "no-cache";
 /// operator's QR page. The guest PAGE is never served here.
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/ui/guest-qr", get(super::wasm_ui::wasm_ui_shell))
+        .route("/ui/guest-qr", get(|| Program::Listen.page()))
         .serve(ReadGuestCode, code)
         .serve(ReadGuestLanguages, languages)
         .route(HearTranslation::PATH, get(guest_websocket))
@@ -74,13 +75,13 @@ pub(super) fn routes() -> Router<AppState> {
 /// tunnel in front of it has no login).
 pub(super) fn guest_routes() -> Router<AppState> {
     Router::new()
-        .route("/", get(super::wasm_ui::wasm_ui_shell))
+        .route("/", get(|| Program::Listen.page()))
         .route("/sw.js", get(|| async { js(SERVICE_WORKER) }))
         .route("/manifest.json", get(manifest))
         .route("/favicon.ico", get(|| async { png(ICON_192) }))
         .route("/icon-192.png", get(|| async { png(ICON_192) }))
         .route("/icon-512.png", get(|| async { png(ICON_512) }))
-        .route("/ui-pkg/{*path}", get(super::wasm_ui::wasm_ui_asset))
+        .route("/ui-pkg/{*path}", get(wasm_ui_asset))
         .route(ReadHealth::PATH, get(guest_health))
         .serve(ReadGuestLanguages, languages)
         .route(HearTranslation::PATH, get(guest_websocket))

@@ -12,7 +12,7 @@ use presenter_core::{PresentationId, SlideId};
 use wasm_bindgen::JsCast;
 
 use crate::api::call::call;
-use crate::state::AppContext;
+use crate::state::app_context::AppContext;
 
 /// Badge / option label for a layout code: the layout's display name when the
 /// picker list knows it, otherwise the uppercased code (stale marker whose

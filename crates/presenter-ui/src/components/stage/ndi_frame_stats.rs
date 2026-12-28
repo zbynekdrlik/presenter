@@ -17,8 +17,9 @@ use leptos::web_sys::{HtmlVideoElement, RtcPeerConnection};
 use super::ndi_beacon::post_stats_beacon;
 use super::ndi_clock_offset::{ClockOffsetEstimator, ClockOffsetSetter};
 use super::ndi_profile::persist_proven_profile_mode;
-use super::ndi_watchdog::{now_ms, ReloadEscalation, Watchdog};
+use super::ndi_watchdog::{ReloadEscalation, Watchdog};
 use crate::state::stage::{StageHealth, StageHealthReading};
+use crate::utils::window::now_ms;
 
 /// Callback that publishes the smoothed stage-side video latency (ms) to the
 /// on-screen readout signal (`StageContext::video_latency_ms`). `Some(ms)`

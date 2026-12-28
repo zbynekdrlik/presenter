@@ -21,7 +21,8 @@ use super::ndi_frame_stats::{
     refresh_frames_live_staleness, FrameStats, HealthSetter, StageSignalSetters,
 };
 use super::ndi_profile::maybe_profile_fallback;
-use super::ndi_watchdog::{now_ms, ReloadEscalation, Watchdog};
+use super::ndi_watchdog::{ReloadEscalation, Watchdog};
+use crate::utils::window::now_ms;
 
 /// Should this ticker's beacon push a health verdict (#532 review fix)? NO on
 /// rVFC-less browsers: `approximate_frame_from_current_time` below counts AT

@@ -29,7 +29,7 @@ use crate::api::ApiError;
 
 use super::ndi_beacon::extract_inbound_video;
 use super::ndi_frame_stats::FrameStats;
-use super::ndi_watchdog::now_ms;
+use crate::utils::window::now_ms;
 
 /// Report cadence. ~5s keeps the snapshot fresh (the boot-restore E2E asserts a
 /// live sample within ~10s) without adding meaningful load — one small POST per

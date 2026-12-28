@@ -2,9 +2,9 @@ use leptos::prelude::*;
 
 use crate::components::catalog_open::open_library;
 use crate::components::modal::Dialog;
+use crate::state::app_context::AppContext;
 use crate::state::catalog::Opened;
 use crate::state::operator::OperatorState;
-use crate::state::AppContext;
 
 #[component]
 pub fn LibraryList() -> impl IntoView {

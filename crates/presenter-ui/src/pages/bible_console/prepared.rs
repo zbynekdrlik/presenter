@@ -12,10 +12,10 @@ use presenter_api::bible::sermons::ReadTodaysSermons;
 
 use super::{Console, Preview};
 use crate::api::call::call;
+use crate::state::app_context::AppContext;
 use crate::state::bible_console_prepared::{
     prepared_sermons, PreparedItem, PreparedPick, PreparedSermon,
 };
-use crate::state::AppContext;
 
 const DATE_CHECK: Duration = Duration::from_secs(60);
 

@@ -1,6 +1,6 @@
 /* Settings LIST rows — Resolume connections, Android displays, video sources,
    trash — their status badges and the inline add/edit editor (#819). Split
-   out of settings.css; loaded right after it (index.html). */
+   out of settings.css; listed right after it (programs.json). */
 
 /* "+ Add …" sits right above its list; the new-item editor opens at the top
    of the list, directly under it (#819). */

@@ -44,8 +44,8 @@ paths:
   frame, "Vytvoriť menovkovú vrstvu".
 - `utils/dom_attr.rs::bool_attr` — the `"true"`/`"false"` attribute helper, shared by the
   editor and the plate list (the shared component imports nothing from `stream_editor`).
-- CSS: the list is `nameplates__*` in `styles/nameplates.css` (linked after
-  `stream_editor.css` in `index.html`). Its buttons are the shared `.ui-button` (`--primary`
+- CSS: the list is `nameplates__*` in `styles/nameplates.css` (after
+  `stream_editor.css` in `programs.json`). Its buttons are the shared `.ui-button` (`--primary`
   Pridať, `--danger` Zmazať; the drag handle `ui-button nameplates__handle`) and its fields the
   shared field look (controls.css, #875 H4) in both places; no `nameplates__btn` any more. The
   operator view's touch sizes (44 px controls, 16 px inputs) are scoped to `.nameplates-view`

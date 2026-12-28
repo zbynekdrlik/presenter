@@ -9,11 +9,11 @@
 use leptos::prelude::*;
 
 use super::{Console, Picked};
+use crate::state::app_context::AppContext;
 use crate::state::bible_console_pick::{
     apply_change, book_options, chapter_options, on_air_target, selection_of, selection_target,
     selector_source, verse_options, PickChange, Selection,
 };
-use crate::state::AppContext;
 
 #[component]
 pub(super) fn PassageSelectors(console: Console) -> impl IntoView {

@@ -6,7 +6,7 @@
  * (`WebAssembly compilation aborted: Network error`) and nothing ever retried —
  * a dark display until an operator power-cycled it.
  *
- * The fix is an inline boot guard in `crates/presenter-ui/index.html`, placed
+ * The fix is an inline boot guard in `crates/presenter-ui/page.html`, placed
  * before Trunk's loader: an unhandled rejection / error before
  * `body[data-wasm-ready="true"]`, or no ready within 20 s, reloads the page
  * after a back-off (5 s, doubling to 60 s; the attempt count lives in
@@ -21,7 +21,7 @@
 import { test, expect, type Page, type Route } from "@playwright/test";
 import { useTestServer } from "./support";
 
-const WASM_ROUTE = /\/ui-pkg\/presenter-ui-[^/]*_bg\.wasm/;
+const WASM_ROUTE = /\/ui-pkg\/display-[^/]*_bg\.wasm/;
 const ATTEMPTS_KEY = "presenter.bootAttempts";
 
 test.describe.configure({ timeout: 180_000 });

@@ -9,7 +9,7 @@ use leptos::prelude::*;
 use presenter_core::bible::place_story::{photo_caption, PlaceArticle};
 
 use super::sheet_story::Held;
-use crate::api::study::Subject;
+use super::subject::Subject;
 use crate::state::study_place_story::{poll_delay_ms, MAX_POLLS};
 
 /// The source text → Slovak, as far as it is known.

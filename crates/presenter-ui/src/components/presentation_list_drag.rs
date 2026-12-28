@@ -9,9 +9,9 @@ use presenter_api::library::playlists::Entry;
 use presenter_core::{PlaylistEntryId, PlaylistId, PresentationId};
 use wasm_bindgen::JsCast;
 
+use crate::state::app_context::AppContext;
 use crate::state::operator::OperatorState;
 use crate::state::playlist_edit::{insert_before, move_to};
-use crate::state::AppContext;
 
 /// The kind of drag data that holds a song's id.
 const SONG: &str = "application/x-presentation-id";

@@ -9,9 +9,9 @@ use presenter_api::bible::wall::{ReadShownToday, ShownVerse};
 use super::prepared::local_date_signal;
 use super::{Console, Picked, Preview};
 use crate::api::call::call;
+use crate::state::app_context::AppContext;
 use crate::state::bible_console_shown::shown_target;
 use crate::state::bible_console_step::rebase;
-use crate::state::AppContext;
 
 #[component]
 pub(super) fn ShownTodaySection(console: Console) -> impl IntoView {

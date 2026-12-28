@@ -26,9 +26,9 @@ use super::place_texts::{slovak_texts, SlovakTexts};
 use super::sheet::Sheet;
 use super::sheet_left::{self, chapter_label, open_verse, verse_label, SheetLeft};
 use super::sheet_story::{follow, stored_line, Ask, Held};
+use super::subject::Subject;
 use super::{nav, reader, study_error, Study};
 use crate::api::call::call;
-use crate::api::study::Subject;
 use crate::state::study::{place_id, place_number, StudySheet};
 use crate::state::study_place_story::area_colour;
 use crate::state::study_places::{

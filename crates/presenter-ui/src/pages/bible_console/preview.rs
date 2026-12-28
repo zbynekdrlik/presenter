@@ -7,7 +7,7 @@
 use leptos::prelude::*;
 
 use super::{show, Console, Preview};
-use crate::state::AppContext;
+use crate::state::app_context::AppContext;
 
 #[component]
 pub(super) fn ConsolePreview(console: Console) -> impl IntoView {

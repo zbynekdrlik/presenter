@@ -3,8 +3,8 @@ use presenter_api::stage::{SetTextMode, TextMode};
 use presenter_core::{is_api_stage_layout, StageTextMode};
 
 use crate::api::call::call;
+use crate::state::app_context::AppContext;
 use crate::state::choice::Choice;
-use crate::state::AppContext;
 
 /// Operator-facing label of a text mode.
 pub fn text_mode_label(mode: StageTextMode) -> &'static str {
