@@ -4,10 +4,11 @@
 //!
 //! The picture of the screens comes from the program itself: the page is told
 //! the difference between the picture it has and the newest one. A display that
-//! was slow gets the newest picture and none of those in between. What does not
-//! belong to the program comes over the [hub](LiveHub); its owners say it once at
-//! the opening ([`AppState::open_line`]). Some of that is read from the database,
-//! which can be busy for seconds, and nothing else waits for it.
+//! was slow gets the newest picture and none of those in between. The video of the
+//! displays comes from its owner in the same way. What belongs to neither comes
+//! over the [hub](super::LiveHub); its owners say it once at the opening
+//! ([`AppState::open_line`]). Some of that is read from the database, which can be
+//! busy for seconds, and nothing else waits for it.
 //!
 //! The messages of the hub are changes. A page that missed one cannot know what
 //! it missed, so its line ends ([`WsEndReason::Behind`]) and the page opens
@@ -17,12 +18,13 @@ use std::collections::VecDeque;
 use std::future::Future;
 use std::pin::Pin;
 
+use presenter_cameras::Video;
 use presenter_core::LiveEvent;
-use presenter_program::{told, Shown};
+use presenter_program::Shown;
 use tokio::sync::broadcast::{self, error::RecvError};
 use tokio::sync::watch;
 
-use super::{LiveHub, WsEndReason};
+use super::WsEndReason;
 use crate::state::AppState;
 
 #[cfg(test)]
@@ -35,6 +37,9 @@ pub struct Line {
     program: watch::Receiver<Shown>,
     /// The picture the page has.
     shown: Option<Shown>,
+    video: watch::Receiver<Video>,
+    /// The source the page knows as the one that is on.
+    seen: Option<Video>,
     others: broadcast::Receiver<LiveEvent>,
     /// The changes of the others wait for it: what was read is older than they.
     opening: Option<Opening>,
@@ -45,13 +50,17 @@ pub struct Line {
 
 impl Line {
     /// Of a page that hears everything.
-    fn new(mut program: watch::Receiver<Shown>, hub: &LiveHub) -> Self {
-        // The picture that is on when the line opens is the first one.
+    fn new(state: &AppState) -> Self {
+        let (mut program, mut video) = (state.program().follow(), state.cameras().follow());
+        // What is on when the line opens is the first change.
         program.mark_changed();
+        video.mark_changed();
         Self {
             program,
             shown: None,
-            others: hub.subscribe(),
+            video,
+            seen: None,
+            others: state.live_hub().subscribe(),
             opening: None,
             waiting: VecDeque::new(),
             hears: |_| true,
@@ -73,8 +82,16 @@ impl Line {
                 changed = self.program.changed() => {
                     changed.map_err(|_| WsEndReason::HubClosed)?;
                     let shown = self.program.borrow_and_update().clone();
-                    self.waiting.extend(told(self.shown.as_ref(), &shown));
+                    let told = presenter_program::told(self.shown.as_ref(), &shown);
+                    self.waiting.extend(told);
                     self.shown = Some(shown);
+                }
+                changed = self.video.changed() => {
+                    changed.map_err(|_| WsEndReason::HubClosed)?;
+                    let video = self.video.borrow_and_update().clone();
+                    let told = presenter_cameras::told(self.seen.as_ref(), &video);
+                    self.waiting.extend(told);
+                    self.seen = Some(video);
                 }
                 told = read(&mut self.opening) => {
                     self.waiting.extend(told);
@@ -134,7 +151,7 @@ impl AppState {
     pub async fn open_line(&self) -> Line {
         // It listens before the others are asked: a change in between is told
         // again, never missed.
-        let mut line = Line::new(self.program().follow(), &self.live_hub());
+        let mut line = Line::new(self);
         line.waiting.extend(self.told_at_once().await);
         let state = self.clone();
         line.opening = Some(Box::pin(async move { state.told_when_read().await }));
@@ -146,7 +163,7 @@ impl AppState {
     pub(crate) fn open_study_line(&self) -> Line {
         Line {
             hears: is_of_the_study,
-            ..Line::new(self.program().follow(), &self.live_hub())
+            ..Line::new(self)
         }
     }
 
@@ -172,7 +189,6 @@ impl AppState {
     async fn told_when_read(&self) -> Vec<LiveEvent> {
         let mut told = Vec::new();
         told.extend(self.told_tips().await);
-        told.extend(self.told_of_the_video().await);
         told.extend(self.told_of_the_stream().await);
         told
     }

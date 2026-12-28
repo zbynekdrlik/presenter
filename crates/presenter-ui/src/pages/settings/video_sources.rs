@@ -24,6 +24,7 @@ pub(crate) fn status_label(state: Option<VideoSourceState>) -> &'static str {
     match state {
         None => "Zisťujem…",
         Some(VideoSourceState::Live) => "Naživo",
+        Some(VideoSourceState::Failed) => "Nespustil sa",
         Some(VideoSourceState::NotBroadcasting) => "Nevysiela",
         Some(VideoSourceState::NotFound) => "Nie je v sieti",
         Some(VideoSourceState::Unreachable) => "Nedá sa pripojiť",
@@ -100,6 +101,11 @@ pub(crate) fn status_hint(
         ),
         VideoSourceState::NotBroadcasting => Some(
             "V sieti je, ale neposiela obraz. Zapni výstup NDI na vysielacom počítači.".to_string(),
+        ),
+        VideoSourceState::Failed => Some(
+            "Presenter nevie spustiť príjem obrazu. Chyba je v tomto serveri, nie vo vysielacom \
+             počítači. Skúša to znova každých 30 sekúnd."
+                .to_string(),
         ),
         VideoSourceState::Parked => Some(
             "Žiadna obrazovka ho práve nezobrazuje, preto server obraz neprijíma. Spustí sa \
@@ -263,11 +269,11 @@ pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
 
     let activate = move |id: VideoSourceId| {
         leptos::task::spawn_local(async move {
-            match call(ActivateCamera, id, ()).await {
-                Ok(_) => {
-                    refresh();
-                    toast.show("Zdroj je aktívny", "success");
-                }
+            let switched = call(ActivateCamera, id, ()).await;
+            // Also after an error: a source that could not start is the active one.
+            refresh();
+            match switched {
+                Ok(_) => toast.show("Zdroj je aktívny", "success"),
                 Err(err) => toast.show(&format!("Chyba: {err}"), "error"),
             }
         });
@@ -513,7 +519,7 @@ fn NdiNameParts(ndi_name: String, chip: bool) -> impl IntoView {
 mod tests {
     use super::*;
     use VideoSourceState::{
-        Connecting, Live, NotBroadcasting, NotFound, Parked, Ready, Unknown, Unreachable,
+        Connecting, Failed, Live, NotBroadcasting, NotFound, Parked, Ready, Unknown, Unreachable,
     };
 
     /// The words the operator reads. The PP outage was not caused by a missing feature —
@@ -529,6 +535,18 @@ mod tests {
         assert_eq!(status_label(Some(Unknown)), "NDI nedostupné");
         assert_eq!(status_label(Some(Unreachable)), "Nedá sa pripojiť");
         assert_eq!(status_label(Some(Parked)), "Čaká na obrazovku");
+        assert_eq!(status_label(Some(Failed)), "Nespustil sa");
+    }
+
+    /// The fault is in this server, so nobody is sent to the sending machine.
+    #[test]
+    fn a_source_that_did_not_start_points_at_this_server() {
+        let hint = status_hint(Some(Failed), None).expect("it says what is wrong");
+        assert!(hint.contains("Chyba je v tomto serveri"), "{hint}");
+        assert_eq!(
+            status_class(Some(Failed)),
+            "settings__status settings__status--failed"
+        );
     }
 
     /// #979: a parked source is fine — it says why no video is pulled and that it

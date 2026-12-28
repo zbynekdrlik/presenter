@@ -157,13 +157,6 @@ impl NdiManager {
         self.park_book.parked_since(source_id).is_some()
     }
 
-    /// How long `source_id` has been parked; `None` when it is not.
-    pub fn parked_for(&self, source_id: &str) -> Option<Duration> {
-        self.park_book
-            .parked_since(source_id)
-            .map(|since| since.elapsed())
-    }
-
     /// Every parked source with how long it has been parked (for `/healthz`).
     pub fn parked_sources(&self) -> Vec<(String, Duration)> {
         self.park_book

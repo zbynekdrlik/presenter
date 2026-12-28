@@ -525,36 +525,6 @@
   "message": "Failed to deserialize the JSON body into the target type: missing field `ndiName` at line 1 column 2"
 }
 
-== PUT /integrations/video-sources/<id 9>
-{"ndiName":"HALL (Camera 1)"}
-< 200
-{
-  "createdAt": "<time>",
-  "id": "<id 9>",
-  "isActive": false,
-  "ndiName": "HALL (Camera 1)",
-  "updatedAt": "<time>"
-}
-
-== PUT /integrations/video-sources/<id 9>
-{}
-< 422
-{
-  "message": "Failed to deserialize the JSON body into the target type: missing field `ndiName` at line 1 column 2"
-}
-
-== PUT /integrations/video-sources/<id 2>
-{"ndiName":"HALL (Camera 1)"}
-< 404
-{"message":"video source not found"}
-
-== PUT /integrations/video-sources/wrong
-{"ndiName":"HALL (Camera 1)"}
-< 400
-{
-  "message": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
-}
-
 == GET /integrations/video-sources
 < 200
 [

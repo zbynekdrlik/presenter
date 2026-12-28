@@ -116,7 +116,8 @@
 }
 
 /* #546 — video-source liveness. Green = video is flowing; amber = on the network but
-   sending nothing; red = the mapped name is not out there at all (the PP outage). */
+   sending nothing; red = the mapped name is not out there at all (the PP outage), or
+   this server could not start it. */
 .settings__status--live {
   background: #dcfcef;
   color: #047857;
@@ -127,6 +128,7 @@
   color: #b45309;
 }
 
+.settings__status--failed,
 .settings__status--not-found,
 .settings__status--unreachable {
   background: #fee2e2;

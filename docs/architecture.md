@@ -24,6 +24,7 @@ and access from outside need it.
 | `presenter-bible` | Reading Bible modules into our form | core |
 | `presenter-importer` | Command-line imports of ProPresenter songs and of Bibles | core, bible, persistence |
 | `presenter-ndi` | NDI in, H.264 out to the TVs over WebRTC (GStreamer). Knows nothing about songs or the database | kit |
+| `presenter-cameras` | The video source of the stage displays: which NDI source is on, whether its picture comes and why not, its receiver and the displays connected to it. The one place that changes it | core, api, kit, persistence, ndi |
 | `presenter-kit` | What every part that runs by itself needs: settings from the environment, the clock, how a failing thing is tried again and logged | nothing of ours |
 | `presenter-listen` | The four microphones, channels of Presenter's own Dante device: recording, transcription, the guests' translation, the transcript. The server gives it a folder, a key and a place to store | core, kit |
 | `presenter-ai` | The AI provider: one call with its price, time and failure remembered, one question with one checked answer, whether the AI works | kit |

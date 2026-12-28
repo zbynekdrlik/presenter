@@ -82,6 +82,7 @@ pub enum NdiSessionError {
 }
 
 /// One operation in the WHEP signaller protocol.
+#[derive(Clone)]
 pub enum WhepOp {
     /// SDP offer (or session-scoped re-offer). `profile` is parsed from the
     /// `?profile=` query at the HTTP layer; only the single shared 720p H264

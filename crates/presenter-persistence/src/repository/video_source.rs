@@ -85,48 +85,6 @@ impl Repository {
     }
 
     #[instrument(skip_all)]
-    pub async fn update_video_source(
-        &self,
-        id: VideoSourceId,
-        draft: &VideoSourceDraft,
-        source: SettingsAuditSource,
-        actor: &str,
-    ) -> anyhow::Result<VideoSource> {
-        draft.validate().map_err(|err| anyhow!(err))?;
-        let txn = self.db.begin().await?;
-        let existing = video_source::Entity::find_by_id(id.to_string())
-            .one(&txn)
-            .await?
-            // #586: typed refusal (#584 pattern).
-            .ok_or(RepositoryError::NotFound("video source not found"))?;
-        let before = video_source_model_to_domain(existing.clone())?;
-        let before_json = serde_json::to_value(&before)?;
-
-        let mut model = existing.into_active_model();
-        let ndi_name = draft.ndi_name.trim().to_string();
-        // #789: keep the legacy label column in step with the NDI name.
-        model.label = Set(ndi_name.clone());
-        model.ndi_name = Set(ndi_name);
-        model.updated_at = Set(Utc::now().into());
-
-        let updated = model.update(&txn).await?;
-        let domain = video_source_model_to_domain(updated)?;
-        let after_json = serde_json::to_value(&domain)?;
-        Self::record_settings_audit_on(
-            &txn,
-            "video_source",
-            &id.to_string(),
-            source,
-            actor,
-            Some(before_json),
-            after_json,
-        )
-        .await?;
-        txn.commit().await?;
-        Ok(domain)
-    }
-
-    #[instrument(skip_all)]
     pub async fn delete_video_source(
         &self,
         id: VideoSourceId,
@@ -200,10 +158,8 @@ impl Repository {
         // is no sibling to deactivate, this activation changes nothing (before
         // == after). Returning early — without bumping `updated_at` and without
         // writing an audit row — keeps the settings_audit log a record of real
-        // CHANGES, not no-ops. The NDI 30s auto-reconnect loop re-calls this
-        // every tick while an active source is unreachable (its pipeline start
-        // fails but the DB row stays `is_active=true`); without this guard that
-        // wrote one audit row every ~30s forever. A genuine activate (the row
+        // CHANGES, not no-ops: an operator who waits for the picture presses the
+        // button of the source that is already on again. A genuine activate (the row
         // was inactive) or switch (a sibling is active) still falls through and
         // writes exactly the audit rows it always did.
         if target_before.is_active && siblings.is_empty() {

@@ -1,7 +1,6 @@
-//! WHEP HTTP shim — bridges browser WHEP HTTP operations
-//! (POST/PATCH/DELETE) into the active source's `NdiPipeline` methods
-//! (add_consumer / add_ice_candidate / remove_consumer) via
-//! `NdiManager::whep_signaller_call`.
+//! A display's connection to the picture (WHEP): what the browser asks over HTTP
+//! goes to [`Cameras::connect`](presenter_cameras::Cameras::connect), and its
+//! refusals get the status a display can go on with.
 
 use axum::{
     body::Bytes,
@@ -9,11 +8,11 @@ use axum::{
     http::HeaderMap,
     response::Response,
 };
-use presenter_ndi::manager::{NdiSessionError, WhepOp, WhepReply};
-use presenter_ndi::StreamProfile;
+use presenter_cameras::{NdiSessionError, StreamProfile, WhepOp, WhepReply};
 use tracing::instrument;
 
 use super::super::AppError;
+use super::ndi::not_now;
 use crate::state::AppState;
 
 /// Query parameters on the WHEP POST. `?profile=` is parsed but always resolves
@@ -59,7 +58,7 @@ fn map_signaller_error(err: anyhow::Error) -> AppError {
         Some(NdiSessionError::ConsumerCapReached { .. }) => {
             AppError::service_unavailable_with_retry(format!("WHEP: {err}"), 60)
         }
-        _ => AppError::service_unavailable(format!("WHEP: {err}")),
+        _ => not_now("WHEP", &err),
     }
 }
 
@@ -76,10 +75,7 @@ fn map_signaller_error(err: anyhow::Error) -> AppError {
 /// browser-console-zero-errors. Any OTHER error maps via `map_signaller_error`
 /// (404 for unknown on the session-scoped paths, 503 otherwise).
 ///
-/// Pure + directly unit-tested (no live NdiManager needed) so the
-/// `SourceNotActive` → 204 vs the fall-through → error distinction is
-/// exercised even on a host without libndi — which is required to KILL the
-/// mutation-testing mutants on this match guard.
+/// Pure and tested directly, which kills the mutants of this match guard.
 fn map_post_whep_error(err: anyhow::Error) -> Result<WhepReply, AppError> {
     match err.downcast_ref::<NdiSessionError>() {
         Some(NdiSessionError::SourceNotActive) => Ok(WhepReply {
@@ -98,12 +94,7 @@ fn map_post_whep_error(err: anyhow::Error) -> Result<WhepReply, AppError> {
 /// logged a browser console error ("Failed to load resource") on every
 /// deactivate/navigation cycle.
 ///
-/// Pure + directly unit-tested (no live NdiManager needed) so the idempotency
-/// guard is exercised on every host — killing the cargo-mutants mutants that
-/// replace the match arms with `true`/`false` (which the handler-level test
-/// can't catch on a libndi-less CI runner, where the manager-missing 503
-/// short-circuits before the guard is reached). Same extraction shape as
-/// `map_post_whep_error` above (#431) and #616 Gap B.
+/// Pure and tested directly, like `map_post_whep_error` above (#431, #616).
 fn map_delete_whep_error(err: anyhow::Error) -> Result<WhepReply, AppError> {
     match err.downcast_ref::<NdiSessionError>() {
         Some(NdiSessionError::SourceNotActive) | Some(NdiSessionError::SessionNotFound { .. }) => {
@@ -128,25 +119,13 @@ pub(crate) async fn post_whep_endpoint(
     // consumer webrtcbin gathers a relay candidate. `None` when TURN is
     // unconfigured → today's LAN-only behavior.
     let turn_server = state.turn().turn_uri().await;
-    let manager = state
-        .ndi_manager()
-        .ok_or_else(|| AppError::service_unavailable("NDI SDK not available"))?;
-    // #979: a source parked for lack of a viewer starts again for this one.
-    let profile = StreamProfile::from_query(query.profile.as_deref());
-    let reply = match state
-        .post_whep_waking(&source_id, || {
-            manager.whep_signaller_call(
-                &source_id,
-                WhepOp::Post {
-                    id: None,
-                    body: body.to_vec(),
-                    profile,
-                    turn_server: turn_server.clone(),
-                },
-            )
-        })
-        .await
-    {
+    let opens = WhepOp::Post {
+        id: None,
+        body: body.to_vec(),
+        profile: StreamProfile::from_query(query.profile.as_deref()),
+        turn_server,
+    };
+    let reply = match state.cameras().connect(&source_id, opens).await {
         Ok(reply) => reply,
         Err(err) => map_post_whep_error(err)?,
     };
@@ -159,24 +138,16 @@ pub(crate) async fn post_whep_session(
     State(state): State<AppState>,
     body: Bytes,
 ) -> Result<Response, AppError> {
-    let manager = state
-        .ndi_manager()
-        .ok_or_else(|| AppError::service_unavailable("NDI SDK not available"))?;
-    let reply = manager
-        .whep_signaller_call(
-            &source_id,
-            WhepOp::Post {
-                id: Some(session_id),
-                body: body.to_vec(),
-                // Session-scoped re-offer is unsupported (501) — the profile
-                // and TURN URI are irrelevant on this path.
-                profile: StreamProfile::Default,
-                turn_server: None,
-            },
-        )
-        .await
-        .map_err(map_signaller_error)?;
-    into_response(reply)
+    let offers_again = WhepOp::Post {
+        id: Some(session_id),
+        body: body.to_vec(),
+        // Session-scoped re-offer is unsupported (501) — the profile
+        // and TURN URI are irrelevant on this path.
+        profile: StreamProfile::Default,
+        turn_server: None,
+    };
+    let reply = state.cameras().connect(&source_id, offers_again).await;
+    into_response(reply.map_err(map_signaller_error)?)
 }
 
 #[instrument(skip_all, fields(source_id = %source_id, session_id = %session_id))]
@@ -186,9 +157,6 @@ pub(crate) async fn patch_whep_session(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, AppError> {
-    let manager = state
-        .ndi_manager()
-        .ok_or_else(|| AppError::service_unavailable("NDI SDK not available"))?;
     let hs: Vec<(String, String)> = headers
         .iter()
         .filter_map(|(k, v)| {
@@ -197,18 +165,13 @@ pub(crate) async fn patch_whep_session(
                 .map(|s| (k.as_str().to_string(), s.to_string()))
         })
         .collect();
-    let reply = manager
-        .whep_signaller_call(
-            &source_id,
-            WhepOp::Patch {
-                id: session_id,
-                body: body.to_vec(),
-                headers: hs,
-            },
-        )
-        .await
-        .map_err(map_signaller_error)?;
-    into_response(reply)
+    let candidates = WhepOp::Patch {
+        id: session_id,
+        body: body.to_vec(),
+        headers: hs,
+    };
+    let reply = state.cameras().connect(&source_id, candidates).await;
+    into_response(reply.map_err(map_signaller_error)?)
 }
 
 #[instrument(skip_all, fields(source_id = %source_id, session_id = %session_id))]
@@ -216,20 +179,11 @@ pub(crate) async fn delete_whep_session(
     Path((source_id, session_id)): Path<(String, String)>,
     State(state): State<AppState>,
 ) -> Result<Response, AppError> {
-    let manager = state
-        .ndi_manager()
-        .ok_or_else(|| AppError::service_unavailable("NDI SDK not available"))?;
-    let reply = match manager
-        .whep_signaller_call(&source_id, WhepOp::Delete { id: session_id })
-        .await
-    {
+    let leaves = WhepOp::Delete { id: session_id };
+    let reply = match state.cameras().connect(&source_id, leaves).await {
         Ok(reply) => reply,
         // Idempotent DELETE: a session (or its whole source) that is already
         // gone means the client's desired state holds — answer 204, not 404.
-        // Extracted into `map_delete_whep_error` (#616 Gap B) so the guard is
-        // directly unit-testable on CI runners without libndi (the handler
-        // short-circuits to 503 before reaching the guard when the manager is
-        // missing, mirroring #431's extraction of `map_post_whep_error`).
         Err(err) => map_delete_whep_error(err)?,
     };
     into_response(reply)
@@ -258,13 +212,11 @@ pub(crate) async fn kill_pipeline_for_test(
     Path(source_id): Path<String>,
     State(state): State<AppState>,
 ) -> Result<Response, AppError> {
-    let manager = state
-        .ndi_manager()
-        .ok_or_else(|| AppError::service_unavailable("NDI SDK not available"))?;
-    if !manager
-        .simulate_pipeline_error(&source_id, "simulated ndisrc crash")
-        .await
-    {
+    let broken = state
+        .cameras()
+        .break_receiver(&source_id, "simulated ndisrc crash")
+        .await;
+    if !broken.map_err(|err| AppError::service_unavailable(err.to_string()))? {
         return Err(AppError::not_found("NDI source not active"));
     }
     into_response(WhepReply {
@@ -277,231 +229,89 @@ pub(crate) async fn kill_pipeline_for_test(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::{FakeNdiControl, NdiManagerHandle, WhepOutcome};
     use axum::http::StatusCode;
     use axum::response::IntoResponse;
+    use presenter_cameras::Answer;
 
-    /// Build a fresh in-memory AppState that may or may not have a real NDI
-    /// manager attached depending on whether libndi is loadable on the host.
-    async fn fresh_state() -> AppState {
-        AppState::in_memory().await.expect("in-memory AppState")
+    const NOBODY: &str = "00000000-0000-0000-0000-000000000000";
+
+    /// A hall whose receiver knows no source, or refuses with `answer`.
+    async fn hall(answer: Answer) -> AppState {
+        let (state, receiver) = AppState::with_a_receiver().await;
+        receiver.answers(answer);
+        state
     }
 
-    fn empty_body() -> Bytes {
-        Bytes::new()
+    fn at() -> Path<(String, String)> {
+        Path((NOBODY.to_string(), "session-id".to_string()))
     }
 
-    /// Pre-#431 this asserted a 404/503 contract for a not-active POST. #431
-    /// deliberately changed the not-producing POST to 204 (see
-    /// `post_whep_endpoint_returns_204_for_configured_not_producing_source`),
-    /// because the stage only POSTs for configured sources and a 404 logged a
-    /// browser console error. Kept as a regression guard that the POST handler
-    /// NEVER returns 404 for the not-active case — only 204 (libndi) or 503
-    /// (no libndi).
-    #[tokio::test]
-    async fn post_whep_endpoint_never_404_for_inactive_source() {
-        let state = fresh_state().await;
-        let result = post_whep_endpoint(
-            Path("00000000-0000-0000-0000-000000000000".to_string()),
-            Query(WhepPostQuery::default()),
-            State(state),
-            empty_body(),
-        )
-        .await;
-        let status = match result {
-            // With libndi: manager exists but the source isn't active → 204.
-            Ok(resp) => resp.status(),
-            // Without libndi: ndi_manager() is None → 503.
+    fn status(answer: Result<Response, AppError>) -> StatusCode {
+        match answer {
+            Ok(response) => response.status(),
             Err(err) => err.into_response().status(),
-        };
-        assert!(
-            matches!(
-                status,
-                StatusCode::NO_CONTENT | StatusCode::SERVICE_UNAVAILABLE
-            ),
-            "POST for a not-active source must be 204 or 503, never 404 (#431), got {status}"
-        );
-    }
-
-    /// `?profile=compat` must not change the contract for a not-active source:
-    /// the query is parsed but always resolves to the single shared 720p H264
-    /// stream (see `StreamProfile::from_query`), so it still yields the same
-    /// 204/503 path as a bare-profile POST (#431).
-    #[tokio::test]
-    async fn post_whep_endpoint_with_compat_profile_keeps_inactive_source_contract() {
-        let state = fresh_state().await;
-        let result = post_whep_endpoint(
-            Path("00000000-0000-0000-0000-000000000000".to_string()),
-            Query(WhepPostQuery {
-                profile: Some("compat".to_string()),
-            }),
-            State(state),
-            empty_body(),
-        )
-        .await;
-        let status = match result {
-            Ok(resp) => resp.status(),
-            Err(err) => err.into_response().status(),
-        };
-        assert!(
-            matches!(
-                status,
-                StatusCode::NO_CONTENT | StatusCode::SERVICE_UNAVAILABLE
-            ),
-            "compat-profile POST for a not-active source must be 204 or 503, never 404 (#431), got {status}"
-        );
-    }
-
-    /// Both 404 (manager present, source not active) and 503 (no manager) are
-    /// expected for an unknown source — same logic as post_whep_endpoint.
-    fn assert_not_found_or_unavailable(resp_status: StatusCode) {
-        assert!(
-            matches!(
-                resp_status,
-                StatusCode::NOT_FOUND | StatusCode::SERVICE_UNAVAILABLE
-            ),
-            "expected 404 or 503, got {resp_status}"
-        );
-    }
-
-    #[tokio::test]
-    async fn post_whep_session_returns_not_found_or_unavailable_for_unknown_source() {
-        let state = fresh_state().await;
-        let result = post_whep_session(
-            Path((
-                "00000000-0000-0000-0000-000000000000".to_string(),
-                "session-id".to_string(),
-            )),
-            State(state),
-            empty_body(),
-        )
-        .await;
-        let Err(err) = result else {
-            panic!("expected Err for unknown source");
-        };
-        assert_not_found_or_unavailable(err.into_response().status());
-    }
-
-    #[tokio::test]
-    async fn patch_whep_session_returns_not_found_or_unavailable_for_unknown_source() {
-        let state = fresh_state().await;
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            "content-type",
-            "application/trickle-ice-sdpfrag".parse().unwrap(),
-        );
-        let result = patch_whep_session(
-            Path((
-                "00000000-0000-0000-0000-000000000000".to_string(),
-                "session-id".to_string(),
-            )),
-            State(state),
-            headers,
-            empty_body(),
-        )
-        .await;
-        let Err(err) = result else {
-            panic!("expected Err for unknown source");
-        };
-        assert_not_found_or_unavailable(err.into_response().status());
-    }
-
-    /// DELETE on a WHEP session must be IDEMPOTENT: a session (or its whole
-    /// source) that is already gone means the client's desired state holds,
-    /// so the reply is 204 — NOT 404. A 404 here made every stage-display
-    /// teardown after a server-side deactivate log a browser console error
-    /// ("Failed to load resource: 404") from both the on_cleanup and the
-    /// pagehide DELETE dispatches.
-    ///
-    /// With libndi: manager exists, source not active → 204 (idempotent).
-    /// Without libndi: ndi_manager() is None → Err 503 (different failure).
-    #[tokio::test]
-    async fn delete_whep_session_is_idempotent_for_unknown_source() {
-        let state = fresh_state().await;
-        let result = delete_whep_session(
-            Path((
-                "00000000-0000-0000-0000-000000000000".to_string(),
-                "session-id".to_string(),
-            )),
-            State(state),
-        )
-        .await;
-        match result {
-            Ok(resp) => assert_eq!(
-                resp.status(),
-                StatusCode::NO_CONTENT,
-                "DELETE on an already-gone session must be 204 (idempotent)"
-            ),
-            Err(err) => assert_eq!(
-                err.into_response().status(),
-                StatusCode::SERVICE_UNAVAILABLE,
-                "only the no-libndi (manager missing) branch may error"
-            ),
         }
     }
 
-    /// #431: a WHEP POST for a source that is configured (the stage only
-    /// renders `<NdiVideo>` for an operator-activated source) but not currently
-    /// producing a pipeline must return 204 No Content — NOT 404. This is a
-    /// transient, expected state (the NDI sender went quiet / the pipeline
-    /// hasn't started yet); 404 made the browser log a "Failed to load
-    /// resource: 404" console error on the prod stage on every reconnect poll,
-    /// violating browser-console-zero-errors. 404 is reserved for a genuinely
-    /// unknown source, which the stage never POSTs for. Mirrors the DELETE
-    /// idempotency fix below.
-    ///
-    /// With libndi: manager exists, source not active → 204.
-    /// Without libndi: ndi_manager() is None → Err 503 (different failure).
+    /// The stage asks only for the source that is on, so "not active" means that
+    /// its sender is quiet: 204, and the stage asks again. A 404 was an error in
+    /// the browser's console on every try (#431). The profile of an old page
+    /// changes nothing.
     #[tokio::test]
-    async fn post_whep_endpoint_returns_204_for_configured_not_producing_source() {
-        let state = fresh_state().await;
-        let result = post_whep_endpoint(
-            Path("00000000-0000-0000-0000-000000000000".to_string()),
-            Query(WhepPostQuery::default()),
-            State(state),
-            empty_body(),
-        )
-        .await;
-        match result {
-            Ok(resp) => assert_eq!(
-                resp.status(),
-                StatusCode::NO_CONTENT,
-                "POST on a configured-but-not-producing source must be 204, not 404 (#431)"
-            ),
-            Err(err) => assert_eq!(
-                err.into_response().status(),
-                StatusCode::SERVICE_UNAVAILABLE,
-                "only the no-libndi (manager missing) branch may error"
-            ),
+    async fn a_source_without_a_picture_is_no_error_for_a_display() {
+        for profile in [None, Some("compat".to_string())] {
+            let state = State(hall(Answer::NotActive).await);
+            let query = Query(WhepPostQuery { profile });
+            let source = Path(NOBODY.to_string());
+            let answer = post_whep_endpoint(source, query, state, Bytes::new()).await;
+            assert_eq!(status(answer), StatusCode::NO_CONTENT);
         }
     }
 
-    /// `?profile=compat` must follow the same 204 contract for a
-    /// configured-but-not-producing source (the profile query is a no-op
-    /// server-side; it must not change the not-producing status code).
+    /// The later steps belong to a connection, and one that is gone is 404.
     #[tokio::test]
-    async fn post_whep_endpoint_with_compat_profile_returns_204_for_not_producing_source() {
-        let state = fresh_state().await;
-        let result = post_whep_endpoint(
-            Path("00000000-0000-0000-0000-000000000000".to_string()),
-            Query(WhepPostQuery {
-                profile: Some("compat".to_string()),
-            }),
-            State(state),
-            empty_body(),
-        )
-        .await;
-        match result {
-            Ok(resp) => assert_eq!(
-                resp.status(),
-                StatusCode::NO_CONTENT,
-                "compat-profile POST on a not-producing source must also be 204 (#431)"
-            ),
-            Err(err) => assert_eq!(
-                err.into_response().status(),
-                StatusCode::SERVICE_UNAVAILABLE,
-                "only the no-libndi (manager missing) branch may error"
-            ),
+    async fn the_later_steps_of_a_connection_that_is_gone_are_refused() {
+        let state = State(hall(Answer::NotActive).await);
+        let again = post_whep_session(at(), state, Bytes::new()).await;
+        assert_eq!(status(again), StatusCode::NOT_FOUND);
+
+        let state = State(hall(Answer::NotActive).await);
+        let candidates = patch_whep_session(at(), state, HeaderMap::new(), Bytes::new()).await;
+        assert_eq!(status(candidates), StatusCode::NOT_FOUND);
+    }
+
+    /// Leaving twice is no error: a display says it when it stops and once more
+    /// when its page closes, and a source that was switched off has ended the
+    /// connection before both.
+    #[tokio::test]
+    async fn leaving_a_connection_that_is_gone_is_no_error() {
+        let state = State(hall(Answer::NotActive).await);
+        let left = delete_whep_session(at(), state).await;
+        assert_eq!(status(left), StatusCode::NO_CONTENT);
+    }
+
+    /// Too many displays: they are told when to come again.
+    #[tokio::test]
+    async fn a_receiver_that_is_full_says_when_to_come_again() {
+        let state = State(hall(Answer::Full { max: 8 }).await);
+        let query = Query(WhepPostQuery::default());
+        let source = Path(NOBODY.to_string());
+        let refused = post_whep_endpoint(source, query, state, Bytes::new()).await;
+        let refused = refused.expect_err("it is full").into_response();
+        assert_eq!(refused.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(refused.headers()["retry-after"], "60");
+    }
+
+    #[test]
+    fn without_the_ndi_library_no_step_is_possible() {
+        let no_library = || anyhow::Error::from(presenter_cameras::NoLibrary);
+        for refused in [
+            map_post_whep_error(no_library()),
+            map_delete_whep_error(no_library()),
+            Err(map_signaller_error(no_library())),
+        ] {
+            let refused = status(refused.and_then(into_response));
+            assert_eq!(refused, StatusCode::SERVICE_UNAVAILABLE);
         }
     }
 
@@ -520,11 +330,8 @@ mod tests {
 
     /// #431 + mutation-kill: `map_post_whep_error` must return a 204 reply for a
     /// `NdiSessionError::SourceNotActive` (configured-but-not-producing) and an
-    /// Err for anything else. Tested directly (no NdiManager) so the
-    /// downcast-match guard is exercised on every host — killing the
-    /// cargo-mutants mutants that replace it with `true`/`false` (which the
-    /// handler-level tests couldn't catch on a libndi-less CI runner, where
-    /// the manager-missing 503 short-circuits before the guard).
+    /// Err for anything else, which kills the mutants that replace the guard with
+    /// `true`/`false`.
     #[test]
     fn map_post_whep_error_returns_204_for_source_not_active() {
         // Guard MUST be true for a not-active error → 204 reply, NOT an Err.
@@ -598,10 +405,8 @@ mod tests {
 
     /// #616 Gap B: `map_delete_whep_error` must return 204 for a
     /// `SourceNotActive` — the DELETE is idempotent, a source that's already
-    /// gone means the client's desired state holds. The handler-level test
-    /// can't exercise this guard on a CI runner without libndi (the manager
-    /// is `None` → 503 short-circuit), so the extracted pure function is
-    /// tested directly. Kills the "guard with false" mutant.
+    /// gone means the client's desired state holds. Kills the "guard with false"
+    /// mutant.
     #[test]
     fn map_delete_whep_error_returns_204_for_source_not_active() {
         match map_delete_whep_error(NdiSessionError::SourceNotActive.into()) {
@@ -726,156 +531,14 @@ mod tests {
         );
     }
 
-    /// #630 (Gap A from #616): the two existing `map_signaller_error` tests
-    /// above call the pure function DIRECTLY — they never prove it is still
-    /// wired via `.map_err(map_signaller_error)?` at `post_whep_session`'s
-    /// real call site. On a libndi-free CI runner `ndi_manager()` is always
-    /// `None`, so that line is never reached by any existing handler-level
-    /// test (the "manager missing" 503 short-circuits first) — if the wiring
-    /// were dropped (e.g. swapped for a bare `?` that loses the typed
-    /// downcast), every existing test would stay green. `set_ndi_handle`
-    /// injects a `Fake` manager so the call site is reached deterministically,
-    /// regardless of libndi.
-    #[tokio::test]
-    async fn post_whep_session_wires_map_signaller_error_at_its_call_site() {
-        let mut state = fresh_state().await;
-        state.set_ndi_handle(NdiManagerHandle::Fake(FakeNdiControl::with_whep_outcome(
-            WhepOutcome::ConsumerCapReached { max: 8 },
-        )));
-        let result = post_whep_session(
-            Path((
-                "00000000-0000-0000-0000-000000000000".to_string(),
-                "session-id".to_string(),
-            )),
-            State(state),
-            empty_body(),
-        )
-        .await;
-        let Err(err) = result else {
-            panic!("expected an Err mapped via map_signaller_error");
-        };
-        let resp = err.into_response();
-        assert_eq!(
-            resp.status(),
-            StatusCode::SERVICE_UNAVAILABLE,
-            "ConsumerCapReached must map to 503 via map_signaller_error"
-        );
-        assert_eq!(
-            resp.headers()
-                .get("retry-after")
-                .and_then(|v| v.to_str().ok()),
-            Some("60"),
-            "map_signaller_error must set Retry-After: 60 for the consumer cap"
-        );
-    }
-
-    /// Same call-site-wiring gap as above, for `patch_whep_session`'s
-    /// `.map_err(map_signaller_error)?`. Uses `SourceNotActive` to also pin
-    /// that the session-scoped PATCH path has NO special "not active" → 204
-    /// branch (unlike `post_whep_endpoint`/`delete_whep_session`) — it always
-    /// falls through to `map_signaller_error`'s 404, per the doc comment on
-    /// `map_signaller_error` ("404 for unknown on the session-scoped paths").
-    #[tokio::test]
-    async fn patch_whep_session_wires_map_signaller_error_at_its_call_site() {
-        let mut state = fresh_state().await;
-        state.set_ndi_handle(NdiManagerHandle::Fake(FakeNdiControl::with_whep_outcome(
-            WhepOutcome::SourceNotActive,
-        )));
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            "content-type",
-            "application/trickle-ice-sdpfrag".parse().unwrap(),
-        );
-        let result = patch_whep_session(
-            Path((
-                "00000000-0000-0000-0000-000000000000".to_string(),
-                "session-id".to_string(),
-            )),
-            State(state),
-            headers,
-            empty_body(),
-        )
-        .await;
-        let Err(err) = result else {
-            panic!("expected an Err mapped via map_signaller_error");
-        };
-        assert_eq!(
-            err.into_response().status(),
-            StatusCode::NOT_FOUND,
-            "SourceNotActive must map to 404 via map_signaller_error on the session-scoped PATCH path"
-        );
-    }
-
-    /// #630 follow-up: the two wiring tests above cover `post_whep_session`
-    /// and `patch_whep_session`'s `.map_err(map_signaller_error)?` call
-    /// sites, but leave `post_whep_endpoint`'s `map_post_whep_error(err)?`
-    /// (line ~139) unproven the same way — on a libndi-free CI runner
-    /// `ndi_manager()` is always `None`, so the "manager missing" 503
-    /// short-circuits before that line is ever reached by an existing
-    /// handler-level test. `set_ndi_handle` injects a `Fake` manager so the
-    /// call site is reached deterministically, regardless of libndi.
-    #[tokio::test]
-    async fn post_whep_endpoint_wires_map_post_whep_error_at_its_call_site() {
-        let mut state = fresh_state().await;
-        state.set_ndi_handle(NdiManagerHandle::Fake(FakeNdiControl::with_whep_outcome(
-            WhepOutcome::SourceNotActive,
-        )));
-        let result = post_whep_endpoint(
-            Path("00000000-0000-0000-0000-000000000000".to_string()),
-            Query(WhepPostQuery::default()),
-            State(state),
-            empty_body(),
-        )
-        .await;
-        let resp = result.expect(
-            "map_post_whep_error must translate SourceNotActive into an Ok(204) reply, not an Err",
-        );
-        assert_eq!(
-            resp.status(),
-            StatusCode::NO_CONTENT,
-            "map_post_whep_error must map SourceNotActive to 204, not fall through to map_signaller_error's 404"
-        );
-    }
-
-    /// Same call-site-wiring gap as above, for `delete_whep_session`'s
-    /// `map_delete_whep_error(err)?` (line ~221).
-    #[tokio::test]
-    async fn delete_whep_session_wires_map_delete_whep_error_at_its_call_site() {
-        let mut state = fresh_state().await;
-        state.set_ndi_handle(NdiManagerHandle::Fake(FakeNdiControl::with_whep_outcome(
-            WhepOutcome::SourceNotActive,
-        )));
-        let result = delete_whep_session(
-            Path((
-                "00000000-0000-0000-0000-000000000000".to_string(),
-                "session-id".to_string(),
-            )),
-            State(state),
-        )
-        .await;
-        let resp = result.expect(
-            "map_delete_whep_error must translate SourceNotActive into an Ok(204) reply, not an Err",
-        );
-        assert_eq!(
-            resp.status(),
-            StatusCode::NO_CONTENT,
-            "map_delete_whep_error must map SourceNotActive to 204 (idempotent delete), not fall through to map_signaller_error's 404"
-        );
-    }
-
     #[cfg(feature = "test-helpers")]
     #[tokio::test]
-    async fn kill_pipeline_for_test_returns_404_or_503_for_unknown_source() {
-        let state = fresh_state().await;
-        let result = kill_pipeline_for_test(
-            axum::extract::Path("unknown".to_string()),
-            axum::extract::State(state),
-        )
-        .await;
-        assert!(result.is_err(), "expected error for unknown source");
-        let err = result.unwrap_err();
-        // With libndi: manager exists but the source isn't active → 404.
-        // Without libndi: ndi_manager() is None → 503.
-        assert_not_found_or_unavailable(err.into_response().status());
+    async fn only_a_receiver_that_is_there_can_be_broken() {
+        let (state, receiver) = AppState::with_a_receiver().await;
+        let break_it = || kill_pipeline_for_test(Path(NOBODY.to_string()), State(state.clone()));
+        assert_eq!(status(break_it().await), StatusCode::NOT_FOUND);
+        let streams = presenter_cameras::ReceiverState::Streaming;
+        receiver.has_the_pipeline(NOBODY, Some(streams));
+        assert_eq!(status(break_it().await), StatusCode::NO_CONTENT);
     }
 }

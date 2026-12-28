@@ -323,7 +323,7 @@ D5 is a load-reduction, not the drop fix.
 ### Boot-restore fan-out drop bug — dropRatio + self-heal (#768)
 
 **Symptom (2026-09-13 SNV incident):** the NDI pipeline the service restores
-AUTOMATICALLY at startup (`restore_active_ndi_source` → `activate_video_source` →
+AUTOMATICALLY at startup (`Cameras::restore` → `Turn::start` →
 `start_pipeline`) fed every WHEP consumer ~9.5 fps and DROPPED ~75% of encoded frames in
 the `StreamProducer`→appsrc bridge, while `/healthz` `state` stayed `"streaming"`. Pattern:
 25% pushed = exactly the 500 ms appsrc `max-time` queue out of each 2 s GOP (`key-int-max/
@@ -331,7 +331,7 @@ gop-size=60`) — the queue fills, `enough_data` re-arms `needs_keyframe`, the r
 is dropped until the next IDR. **A pipeline built by API `deactivate`+`activate` at runtime is
 healthy (0 drops, 30 fps); the SAME server code builds both — the only difference is TIMING
 (source-live-at-build + hours of encoder uptime before join) and synthetic-vs-real source, NOT
-a different build path (`restore_active_ndi_source` calls the SAME `activate_video_source`).**
+a different build path (both go through `Turn::start` of `presenter-cameras`).**
 **Root cause found in #854** (see the chapter below): the shared vah264enc 1.24 output is stamped
 by a frame counter that runs ahead of the clock on a fast source; "hours of encoder uptime before
 the join" is exactly the time the lead needs to pass 500 ms. A fresh pipeline has no lead.
@@ -818,7 +818,7 @@ never came up because `NDIlib_find_create_v2` returned null) is NOT an empty net
 "nothing is on the air" makes a broken server tell the operator that every sending machine at the
 site is off. Model the two apart (`Discovery::Blind` vs `Discovery::Names(..)`) and say *NDI
 unavailable*, never *not found on the network*, when blind. The classifier that encodes all of this
-is `presenter-server/src/state/video_source_status.rs` — pure, unit-tested, and the rule ORDER is the
+is `presenter-cameras/src/status.rs` — pure, unit-tested, and the rule ORDER is the
 part that lies to the operator when it is wrong.
 
 **E2E consequence:** never hard-assert `ndiAvailable === false` in a default-lane spec. The GitHub

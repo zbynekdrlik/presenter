@@ -212,22 +212,18 @@ async fn health(
     // manager could not be read in time. That last case is flagged by
     // `ndi_pipelines_busy`, so a reader (the stage's last-resort reload
     // guard) never takes "could not look" for "no pipelines".
-    let health = match state.ndi_manager() {
-        Some(manager) => manager.pipeline_health_snapshots().await,
-        None => Some(Vec::new()),
-    };
-    let ndi_pipelines_busy = health.is_none();
+    let health = state.cameras().health().await;
+    let ndi_pipelines_busy = health.receivers.is_none();
     // #979: sources whose receiver is parked because no stage watches them.
-    let ndi_parked: Vec<serde_json::Value> = state
-        .ndi_manager()
-        .map(|manager| manager.parked_sources())
-        .unwrap_or_default()
+    let ndi_parked: Vec<serde_json::Value> = health
+        .parked
         .into_iter()
         .map(|(source_id, parked_for)| {
             serde_json::json!({ "sourceId": source_id, "parkedSecs": parked_for.as_secs() })
         })
         .collect();
     let ndi_pipelines: Vec<serde_json::Value> = health
+        .receivers
         .unwrap_or_default()
         .iter()
         .map(integrations::ndi::render_ndi_health_entry)

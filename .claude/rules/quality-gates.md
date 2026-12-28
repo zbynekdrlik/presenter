@@ -127,8 +127,7 @@ git grep -n '<EnumName>::' crates/ tests/   # every match/construct/consume site
 
 ## Re-pointing a caller ORPHANS a `pub(crate)` forward → `dead_code` fails `-D warnings` (#768)
 
-When you switch a handler from method A to a new method B (e.g. `/healthz` moved from
-`NdiManagerHandle::pipeline_snapshots` to `pipeline_health_snapshots`), the OLD forward method
+When you switch a handler from method A to a new method B, the OLD forward method
 can lose its last caller and become dead code. A `pub(crate)` (or private) inherent method with
 no caller triggers `dead_code`, which `cargo clippy --workspace --all-targets -- -D warnings`
 (pipeline.yml) turns into a HARD FAIL. A `pub` method
@@ -195,15 +194,11 @@ cd crates/presenter-ui && cargo fmt --check   # run `cargo fmt` first if it repo
 
 Run the root `cargo fmt --all --check` too — the two cover disjoint file sets.
 
-## A new method on `presenter_ndi::NdiManager` used by a router handler needs its forward on the seam (#768)
+## A new method of `NdiManager` needs its line in `Receiver` (#768)
 
-A router handler never calls the real `NdiManager` directly — it goes through the
-`NdiManagerHandle` seam in `crates/presenter-server/src/state/ndi_control.rs` (`ndi_manager()`
-returns `Option<&NdiManagerHandle>`). So a new `pub async fn` you add to `NdiManager` and call
-from a handler needs a matching `pub(crate)` forward on `NdiManagerHandle` covering BOTH arms —
-`Real(m)` calls through; `#[cfg(test)] Fake(f)` returns a coherent stand-in (for a typed-error
-method, the same error variant the router maps, e.g. `NdiSessionError::SessionNotFound`). Without
-the forward you get `E0599: no method named <name> found for &NdiManagerHandle`.
+Nobody but `presenter-cameras` calls `NdiManager`. A handler asks `Cameras`, and `Cameras` its `Receiver`
+(`crates/presenter-cameras/src/receiver.rs`), which is the real manager or the stand-in of the tests: a new method
+of the manager needs both arms there.
 
 ## `clippy.toml` pins `msrv = "1.85.0"` — a std API stabilised AFTER 1.85 fails `incompatible_msrv` (#778)
 
@@ -246,17 +241,6 @@ Before adding tests to a `*_tests.rs` file, run `bash scripts/dev/count_prod_lin
 Near the cap, put the new tests in their own `<area>_tests.rs`: import the shared helpers via
 `use super::<sibling>_tests::{repo, …};` after making them `pub(super)`, and register it with
 `#[cfg(test)] mod <area>_tests;` in the parent.
-
-## `state::ndi_control` is a PRIVATE module — Fake-NDI tests live under `state/` (E0603)
-
-`state/mod.rs` declares `mod ndi_control;` (not `pub(crate)`), so `FakeNdiControl`,
-`NdiManagerHandle` and `StartOutcome` are `pub(crate)` items inside a module only `state` and its
-descendants can name. A test in `router/tests.rs` that writes `use crate::state::ndi_control::…`
-fails `E0603: module ndi_control is private`. Put a
-Fake-backed test (e.g. a `/healthz` assertion that needs `set_snapshots_unreadable`) in
-`state/tests.rs` or a `state/*` test module (`use super::ndi_control::…`) and drive the router
-from there with `crate::router::build_router(state.clone())` — the existing validate-mode
-`/healthz` test does exactly this.
 
 ## `FuturesUnordered::push` takes `&self`: drop the `mut` when the loop stops polling (#841)
 

@@ -1447,11 +1447,8 @@ async fn activate_video_source_audits_each_deactivated_sibling() {
 
 /// #375: re-activating the SAME source that is already active (and the only
 /// active row) must be a no-op — it must NOT write a settings_audit row, and a
-/// genuine switch must still write its audit rows. The 30s NDI auto-reconnect
-/// loop re-calls `activate_video_source` every tick while an active source is
-/// unreachable (pipeline start fails but the DB row stays `is_active=true`);
-/// before this fix each tick wrote a fresh audit row, spamming the forensic log
-/// with one no-op row every ~30s forever.
+/// genuine switch must still write its audit rows. An operator who waits for the
+/// picture presses the button of the source that is already on again.
 #[tokio::test]
 async fn reactivating_already_active_source_writes_no_audit_row() {
     use crate::audit::SettingsAuditSource;

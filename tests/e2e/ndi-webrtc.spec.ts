@@ -121,8 +121,8 @@ test("stage page mounts NdiVideo with correct data attributes when source active
 // empty-video play-arrow.
 //
 // SCOPE OF THIS TEST = the CLIENT rendering. It runs on the GitHub-hosted `e2e`
-// lane, which has NO NDI SDK (`ndi_manager()` is None), so `activate` succeeds
-// without ever starting a pipeline: the client holds the neutral `connecting`
+// lane, which has NO NDI SDK, so `activate` succeeds without ever starting a
+// pipeline: the client holds the neutral `connecting`
 // state (from the `NdiSourceActivated` WS event + the REST-resync seed in
 // pages/stage.rs). Either neutral status — `connecting` or the server's
 // `no-signal` — maps to NdiOverlayKind::Neutral and the SAME covering gray
@@ -131,10 +131,9 @@ test("stage page mounts NdiVideo with correct data attributes when source active
 // load AND on a reload (the #447-frequent relaunch path).
 //
 // The SERVER-side `SourceSilent → no-signal` classification (the other half of
-// #448) is covered directly by the unit test
-// `state::integrations::tests::silent_source_maps_to_neutral_no_signal_and_is_not_a_hard_error`,
-// which runs in `cargo test` on every CI run (the no-SDK e2e lane cannot
-// exercise the pipeline path that produces `no-signal`).
+// #448) is covered directly by the test `a_silent_sender_is_no_error` of
+// `presenter-cameras`, which runs in `cargo test` on every CI run (the no-SDK
+// e2e lane cannot exercise the pipeline path that produces `no-signal`).
 // ─────────────────────────────────────────────────────────────────────────
 test("ndi-fullscreen renders a neutral covering placeholder (no red error, no bare-video play-arrow) for a not-producing source (#448)", async ({
   page,

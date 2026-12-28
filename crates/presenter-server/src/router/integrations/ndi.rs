@@ -1,6 +1,9 @@
 use axum::{extract::State, Json};
 use presenter_api::pages::{Pipeline, PipelineState};
 use presenter_api::picture::{Clock, Picture, ReadClock, ReportConnection, ReportPicture};
+use presenter_cameras::{
+    ClientStatsSample, NdiSessionError, NoLibrary, PipelineDropHealth, ReceiverState,
+};
 use serde::Serialize;
 use tracing::instrument;
 
@@ -18,21 +21,15 @@ pub(crate) struct NdiSourceDto {
 pub(crate) async fn discover_ndi_sources(
     State(state): State<AppState>,
 ) -> Result<Json<Vec<NdiSourceDto>>, AppError> {
-    let manager = state
-        .ndi_manager()
-        .ok_or_else(|| AppError::service_unavailable("NDI SDK not available"))?;
-    let sources = manager.discover_sources(0)?;
-    Ok(Json(
-        sources
-            .into_iter()
-            .map(|s| NdiSourceDto { name: s.name })
-            .collect(),
-    ))
+    let names = state.cameras().network();
+    let names = names.map_err(|err| AppError::service_unavailable(err.to_string()))?;
+    let source = |name| NdiSourceDto { name };
+    Ok(Json(names.into_iter().map(source).collect()))
 }
 
 #[instrument(skip_all)]
 pub(crate) async fn ndi_status(State(state): State<AppState>) -> Json<serde_json::Value> {
-    Json(serde_json::json!({ "available": state.ndi_manager().is_some() }))
+    Json(serde_json::json!({ "available": state.cameras().has_library() }))
 }
 
 /// `GET /ndi/time` (#510, T3 of the NDI true-latency rework) — returns the
@@ -90,11 +87,9 @@ pub(crate) async fn ndi_snapshot(
     axum::extract::Path(source_id): axum::extract::Path<String>,
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let manager = state
-        .ndi_manager()
-        .ok_or_else(|| AppError::service_unavailable("NDI SDK not available"))?;
-    let snap = manager
-        .pipeline_snapshot(&source_id)
+    let snap = state
+        .cameras()
+        .snapshot(&source_id)
         .await
         .map_err(snapshot_error)?
         .ok_or_else(|| AppError::not_found("NDI source not active"))?;
@@ -240,10 +235,7 @@ pub(crate) async fn ndi_session_client_stats(
     call: Call<ReportConnection>,
 ) -> Result<(), AppError> {
     let report = call.ask;
-    let manager = state
-        .ndi_manager()
-        .ok_or_else(|| AppError::service_unavailable("NDI SDK not available"))?;
-    let sample = presenter_ndi::pipeline::client_stats::ClientStatsSample {
+    let sample = ClientStatsSample {
         presented_fps: report.presented_fps,
         max_present_gap_ms: report.max_present_gap_ms,
         jitter_buffer_ms: report.jitter_buffer_ms,
@@ -251,7 +243,7 @@ pub(crate) async fn ndi_session_client_stats(
         frames_live: report.frames_live,
         received_at: std::time::Instant::now(),
     };
-    let kept = manager.record_client_stats(&call.at, sample).await;
+    let kept = state.cameras().report(&call.at, sample).await;
     kept.map_err(client_stats_error)
 }
 
@@ -262,13 +254,10 @@ pub(crate) async fn ndi_session_client_stats(
 /// - `last_error`: present ONLY when `state == "errored"`; never null
 ///
 /// Extracted as a free function so the schema can be unit-tested without
-/// constructing a full NdiManager (which requires libndi-loadable runtime).
-fn render_ndi_pipeline_entry(
-    source_id: &str,
-    pipeline_state: &presenter_ndi::pipeline::PipelineState,
-) -> serde_json::Value {
-    use presenter_ndi::pipeline::PipelineState as Now;
-    let (state, last_error) = match pipeline_state {
+/// an NDI library.
+fn render_ndi_pipeline_entry(source_id: &str, receiver: &ReceiverState) -> serde_json::Value {
+    use ReceiverState as Now;
+    let (state, last_error) = match receiver {
         Now::Starting => (PipelineState::Starting, None),
         Now::Streaming => (PipelineState::Streaming, None),
         Now::Stopped => (PipelineState::Stopped, None),
@@ -285,9 +274,7 @@ fn render_ndi_pipeline_entry(
 }
 
 /// One `/healthz.ndi_pipelines[]` entry: state (+ last_error) and delivery health.
-pub(crate) fn render_ndi_health_entry(
-    h: &presenter_ndi::pipeline::health::PipelineDropHealth,
-) -> serde_json::Value {
+pub(crate) fn render_ndi_health_entry(h: &PipelineDropHealth) -> serde_json::Value {
     let mut entry = render_ndi_pipeline_entry(&h.source_id, &h.state);
     // #768: per-pipeline delivery health so an external watchdog AND
     // the post-deploy self-heal gate detect a pipeline dropping most
@@ -318,28 +305,29 @@ pub(crate) fn render_ndi_health_entry(
     entry
 }
 
-/// HTTP status for a refused `/ndi/snapshot`. "Not active" is `Ok(None)`
-/// (→ 404), never an error, so every refusal — `Busy`, the lock wait expired
-/// mid source switch — answers 503: retry, the source may well be active.
-/// Pure → unit-tested without libndi.
-fn snapshot_error(err: presenter_ndi::manager::NdiSessionError) -> AppError {
-    AppError::service_unavailable(format!("NDI snapshot not taken: {err}"))
+/// 503, retry: `what` could not be done now. Without the NDI library it never can.
+pub(super) fn not_now(what: &str, err: &anyhow::Error) -> AppError {
+    if err.is::<NoLibrary>() {
+        return AppError::service_unavailable(err.to_string());
+    }
+    AppError::service_unavailable(format!("{what}: {err}"))
 }
 
-/// HTTP status for a refused client-stats sample. Only an unknown/expired
-/// session may answer 404 — the stage reporter stops for good on it — so
-/// every other refusal (a busy manager, `Busy`; variants this path cannot
-/// produce today) answers 503 and the reporter retries. Pure → unit-tested
-/// without libndi.
-fn client_stats_error(err: presenter_ndi::manager::NdiSessionError) -> AppError {
-    use presenter_ndi::manager::NdiSessionError;
-    match err {
-        NdiSessionError::SessionNotFound { .. } => AppError::not_found("NDI session not found"),
-        NdiSessionError::Busy
-        | NdiSessionError::SourceNotActive
-        | NdiSessionError::ConsumerCapReached { .. } => {
-            AppError::service_unavailable(format!("NDI client stats not stored: {err}"))
+/// A refused `/ndi/snapshot`. "Not active" is `Ok(None)` (404) and never an
+/// error: a server that is busy with a switch says 503, the source may well be
+/// on.
+fn snapshot_error(err: anyhow::Error) -> AppError {
+    not_now("NDI snapshot not taken", &err)
+}
+
+/// A refused report of a display. Only a connection that is gone may answer 404:
+/// the display stops reporting for good on it. On a 503 it tries again.
+fn client_stats_error(err: anyhow::Error) -> AppError {
+    match err.downcast_ref() {
+        Some(NdiSessionError::SessionNotFound { .. }) => {
+            AppError::not_found("NDI session not found")
         }
+        _ => not_now("NDI client stats not stored", &err),
     }
 }
 
@@ -378,9 +366,7 @@ mod tests {
     /// shape so mutations to state labels or last_error inclusion are caught.
     #[test]
     fn render_ndi_pipeline_entry_emits_correct_shape_per_variant() {
-        use presenter_ndi::pipeline::PipelineState;
-
-        let starting = render_ndi_pipeline_entry("src-1", &PipelineState::Starting);
+        let starting = render_ndi_pipeline_entry("src-1", &ReceiverState::Starting);
         assert_eq!(starting["source_id"], "src-1");
         assert_eq!(starting["state"], "starting");
         assert!(
@@ -388,17 +374,17 @@ mod tests {
             "Starting must NOT include last_error: {starting:?}"
         );
 
-        let streaming = render_ndi_pipeline_entry("src-2", &PipelineState::Streaming);
+        let streaming = render_ndi_pipeline_entry("src-2", &ReceiverState::Streaming);
         assert_eq!(streaming["state"], "streaming");
         assert!(streaming.get("last_error").is_none());
 
-        let stopped = render_ndi_pipeline_entry("src-3", &PipelineState::Stopped);
+        let stopped = render_ndi_pipeline_entry("src-3", &ReceiverState::Stopped);
         assert_eq!(stopped["state"], "stopped");
         assert!(stopped.get("last_error").is_none());
 
         let errored = render_ndi_pipeline_entry(
             "src-4",
-            &PipelineState::Errored("pipeline died: ndisrc EOS".to_string()),
+            &ReceiverState::Errored("pipeline died: ndisrc EOS".to_string()),
         );
         assert_eq!(errored["state"], "errored");
         assert_eq!(
@@ -412,12 +398,9 @@ mod tests {
     /// (never omitted) when no frame was in the window.
     #[test]
     fn render_ndi_health_entry_emits_encoder_timestamp_fields() {
-        use presenter_ndi::pipeline::health::PipelineDropHealth;
-        use presenter_ndi::pipeline::PipelineState;
-
         let mut h = PipelineDropHealth {
             source_id: "src-1".to_string(),
-            state: PipelineState::Streaming,
+            state: ReceiverState::Streaming,
             drop_ratio: 0.0,
             consumers: 2,
             drop_ratio_30s: Some(0.0),
@@ -453,12 +436,9 @@ mod tests {
     /// connected by name.
     #[test]
     fn render_ndi_health_entry_emits_the_sender_addresses() {
-        use presenter_ndi::pipeline::health::PipelineDropHealth;
-        use presenter_ndi::pipeline::PipelineState;
-
         let mut h = PipelineDropHealth {
             source_id: "src-1".to_string(),
-            state: PipelineState::Starting,
+            state: ReceiverState::Starting,
             drop_ratio: 0.0,
             consumers: 0,
             drop_ratio_30s: None,
@@ -489,10 +469,9 @@ mod tests {
     /// 503 for every refusal; only `Ok(None)` reaches the 404.
     #[test]
     fn snapshot_busy_is_503_never_404() {
-        use presenter_ndi::manager::NdiSessionError;
-        let busy = snapshot_error(NdiSessionError::Busy).into_response();
+        let busy = snapshot_error(NdiSessionError::Busy.into()).into_response();
         assert_eq!(busy.status(), StatusCode::SERVICE_UNAVAILABLE);
-        let other = snapshot_error(NdiSessionError::SourceNotActive).into_response();
+        let other = snapshot_error(NdiSessionError::SourceNotActive.into()).into_response();
         assert_eq!(
             other.status(),
             StatusCode::SERVICE_UNAVAILABLE,
@@ -506,13 +485,11 @@ mod tests {
     /// retries on its next tick.
     #[test]
     fn client_stats_busy_is_503_and_unknown_session_is_404() {
-        use presenter_ndi::manager::NdiSessionError;
-        let busy = client_stats_error(NdiSessionError::Busy).into_response();
+        let busy = client_stats_error(NdiSessionError::Busy.into()).into_response();
         assert_eq!(busy.status(), StatusCode::SERVICE_UNAVAILABLE);
-        let gone = client_stats_error(NdiSessionError::SessionNotFound {
-            session_id: "s-1".to_string(),
-        })
-        .into_response();
+        let session_id = "s-1".to_string();
+        let gone = NdiSessionError::SessionNotFound { session_id };
+        let gone = client_stats_error(gone.into()).into_response();
         assert_eq!(gone.status(), StatusCode::NOT_FOUND);
     }
 
@@ -520,13 +497,12 @@ mod tests {
     /// may use it, even one `record_client_stats` cannot produce today.
     #[test]
     fn client_stats_only_an_unknown_session_is_404() {
-        use presenter_ndi::manager::NdiSessionError;
         for err in [
             NdiSessionError::SourceNotActive,
             NdiSessionError::ConsumerCapReached { max: 8 },
         ] {
             let label = err.to_string();
-            let status = client_stats_error(err).into_response().status();
+            let status = client_stats_error(err.into()).into_response().status();
             assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{label}");
         }
     }
@@ -646,22 +622,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ndi_snapshot_returns_not_found_or_unavailable_for_unknown_source() {
-        let state = fresh_state().await;
-        let result = ndi_snapshot(
-            axum::extract::Path("00000000-0000-0000-0000-000000000000".to_string()),
-            State(state),
-        )
-        .await;
-        assert!(result.is_err(), "expected Err for unknown source");
-        let resp = result.unwrap_err().into_response();
-        assert!(
-            matches!(
-                resp.status(),
-                StatusCode::NOT_FOUND | StatusCode::SERVICE_UNAVAILABLE,
-            ),
-            "expected 404 or 503, got {}",
-            resp.status(),
-        );
+    async fn a_source_that_is_not_received_has_no_snapshot() {
+        let (state, receiver) = AppState::with_a_receiver().await;
+        let address = "/ndi/snapshot/00000000-0000-0000-0000-000000000000";
+        let (status, _) = raw(&state, Method::GET, address, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        receiver.is_busy(true);
+        let (status, _) = raw(&state, Method::GET, address, None).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn the_names_in_the_network_are_listed() {
+        let (state, receiver) = AppState::with_a_receiver().await;
+        receiver.sees(Some(&["HALL (church)", "HALL (balcony)"]));
+        let (status, names) = raw(&state, Method::GET, "/ndi/sources", None).await;
+        assert_eq!(status, StatusCode::OK);
+        let expected =
+            serde_json::json!([{ "name": "HALL (church)" }, { "name": "HALL (balcony)" }]);
+        assert_eq!(names, expected);
     }
 }

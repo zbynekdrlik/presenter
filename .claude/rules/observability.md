@@ -78,7 +78,7 @@ paths:
   the test's thread, field values as the fmt layer prints them (`field("attempt")` is the text `"3"`,
   a `&str` field is quoted). `events(target)` / `spans(target)` filter by TARGET;
   `events_with_message(needle)` filters events by message text across targets (the #858 silent-streak
-  tests in `state/integrations.rs`). Never write a second capture subscriber: extend this one. It keeps
+  tests in `presenter-cameras`). Never write a second capture subscriber: extend this one. It keeps
   a SECOND live dispatcher: tracing-core caches callsite interest, and with one dispatcher a callsite
   first hit by a sibling test's thread is cached "never" and silently drops this test's records. Bind the value for the whole test; never count ALL events.
 - **Drop-ins override the unit's `RUST_LOG`.** SNV carried `ableset-debug.conf` (`tower_http=info`)
