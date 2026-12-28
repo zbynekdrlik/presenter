@@ -1,0 +1,110 @@
+//! A word corrected in the slide that is on (#1142; the owner, 28.12.2026): it
+//! is written into the clips that show the slide.
+//!
+//! No clip is started and no side changes. So there is no crossfade from a text
+//! to nearly the same one, and a clip somebody took off in Arena stays off.
+
+use std::sync::Arc;
+
+use tokio::sync::RwLock;
+
+use super::clip_map::{MAIN_KINDS, TRANSLATION_KINDS};
+use super::driver::HostDriver;
+use super::types::SlotKind;
+use super::{ResolumeConnectionSnapshot, StageWords};
+
+impl HostDriver {
+    pub(super) async fn handle_correction(
+        &mut self,
+        words: &StageWords,
+        status: &Arc<RwLock<ResolumeConnectionSnapshot>>,
+    ) -> anyhow::Result<()> {
+        // Like a slide: a host that is down gets the next one (#484).
+        if !self.config.is_enabled || self.in_backoff() {
+            return Ok(());
+        }
+        let kinds = [MAIN_KINDS, TRANSLATION_KINDS].concat();
+        self.ensure_mapping_for_push(&kinds).await?;
+        if let Some(mapping) = self.mapping.clone() {
+            let main = self.lane_state.shown(SlotKind::Main);
+            let translation = self.lane_state.shown(SlotKind::Translation);
+            let (a, b) = (&mapping.main_a, &mapping.main_b);
+            self.update_lane_text(main, a, b, Some(&words.main), status)
+                .await?;
+            let (a, b) = (&mapping.translation_a, &mapping.translation_b);
+            self.update_lane_text(translation, a, b, Some(&words.translation), status)
+                .await?;
+            tracing::info!(
+                host = %self.config.host,
+                main = main.label(),
+                translation = translation.label(),
+                "resolume has the corrected words of the slide"
+            );
+        }
+        self.mark_connected(status).await;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{build_driver, mount_full_composition, stage_all};
+    use super::*;
+    use wiremock::MockServer;
+
+    /// What the server wrote and started since the last look, in its order.
+    async fn done(server: &MockServer) -> Vec<String> {
+        let requests = server.received_requests().await.unwrap();
+        let changes = requests.iter().filter(|one| one.method.as_str() != "GET");
+        let changes = changes.map(|one| {
+            let path = one.url.path().trim_start_matches("/api/v1/");
+            let body: serde_json::Value = serde_json::from_slice(&one.body).unwrap_or_default();
+            format!("{path} {}", body["value"].as_str().unwrap_or("-"))
+        });
+        changes.collect()
+    }
+
+    fn words(main: &str, translation: &str) -> StageWords {
+        StageWords {
+            main: main.to_string(),
+            translation: translation.to_string(),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_corrected_word_is_written_where_the_slide_is_and_starts_nothing() {
+        let server = MockServer::start().await;
+        mount_full_composition(&server).await;
+        let (mut driver, status) = build_driver(&server);
+        for (main, corrected, params) in [("One", "One!", [1, 10]), ("Two", "Two!", [2, 20])] {
+            let slide = stage_all(main, "Preklad", "Song", "Library");
+            driver.handle_stage(slide, &status).await.unwrap();
+            let before = done(&server).await.len();
+            let corrected_words = words(corrected, "Preklad");
+            for _ in 0..2 {
+                driver
+                    .handle_correction(&corrected_words, &status)
+                    .await
+                    .unwrap();
+            }
+            let [text, translation] = params.map(|param| format!("parameter/by-id/{param}"));
+            let once = [
+                format!("{text} {corrected}"),
+                format!("{translation} Preklad"),
+            ];
+            let done = done(&server).await.split_off(before);
+            assert_eq!(done, [once.clone(), once].concat());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_host_that_is_switched_off_gets_no_corrected_word() {
+        let server = MockServer::start().await;
+        mount_full_composition(&server).await;
+        let (mut driver, status) = build_driver(&server);
+        driver.config.is_enabled = false;
+        let word = words("One!", "");
+        driver.handle_correction(&word, &status).await.unwrap();
+        assert!(server.received_requests().await.unwrap().is_empty());
+    }
+}

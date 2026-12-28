@@ -3084,6 +3084,7 @@ dependencies = [
  "presenter-library",
  "presenter-persistence",
  "sea-orm",
+ "serde",
  "tempfile",
  "tokio",
  "tracing",

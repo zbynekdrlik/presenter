@@ -12,12 +12,15 @@ use presenter_persistence::{Repository, StoredSetting};
 use tokio::sync::{watch, Mutex};
 
 use crate::start::StageDriver;
+use crate::verse::KeptVerse;
 
 /// They are changed during a service like a slide, so nobody audits them.
 pub(crate) const LAYOUT: StoredSetting<String> = StoredSetting::text("feature.stage.layout");
 pub(crate) const TEXT_MODE: StoredSetting<StageTextMode> =
     StoredSetting::text("feature.stage.text_mode");
 pub(crate) const DRIVER: StoredSetting<StageDriver> = StoredSetting::text("feature.stage.driver");
+pub(crate) const VERSE: StoredSetting<Option<KeptVerse>> =
+    StoredSetting::json("feature.stage.verse");
 
 /// After a failure the database is tried again, after each one later.
 pub(crate) const RETRY: Duration = Duration::from_millis(250);
@@ -30,6 +33,7 @@ pub(crate) struct Kept {
     pub(crate) layout: String,
     pub(crate) text_mode: StageTextMode,
     pub(crate) timers: TimersState,
+    pub(crate) verse: Option<KeptVerse>,
 }
 
 pub(crate) struct Keeper {
@@ -159,6 +163,10 @@ impl Store {
         if before.is_none_or(|before| before.timers != newest.timers) {
             let written = repository.upsert_timers_state(&newest.timers).await;
             written.context("the timers")?;
+        }
+        if before.is_none_or(|before| before.verse != newest.verse) {
+            let written = repository.store_setting(&VERSE, &newest.verse).await;
+            written.context("the verse")?;
         }
         Ok(())
     }

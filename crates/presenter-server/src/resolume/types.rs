@@ -64,6 +64,14 @@ impl SlotState {
         }
     }
 
+    /// The side that was filled last, so the one the wall shows.
+    pub(super) fn shown(&self, slot: SlotKind) -> LaneTarget {
+        match self.current(slot) {
+            LaneTarget::A => LaneTarget::B,
+            LaneTarget::B => LaneTarget::A,
+        }
+    }
+
     pub(super) fn set(&mut self, slot: SlotKind, lane: LaneTarget) {
         *self.lane_mut(slot) = lane;
     }

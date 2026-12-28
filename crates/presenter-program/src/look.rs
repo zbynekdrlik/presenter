@@ -8,9 +8,10 @@ use presenter_api::stage::SlideOnStage;
 use presenter_core::{
     PlaylistId, PresentationId, SlideGroup, SlideId, StageDisplayLayout, StageState,
 };
-use presenter_kit::{retry_pause, worth_a_line};
+use presenter_kit::{local_today, retry_pause, worth_a_line};
 use presenter_persistence::StoredSetting;
 use tokio::time::Instant;
+use uuid::Uuid;
 
 use crate::kept::{self, LONGEST_RETRY, RETRY};
 use crate::memory::{self, Memory};
@@ -244,6 +245,7 @@ impl Program {
                 stage.playlist_read(now);
             }
             memory.settle(Instant::now());
+            memory.correct_chosen();
         });
         all
     }
@@ -267,6 +269,7 @@ impl Program {
         });
         let text_mode = self.setting(&kept::TEXT_MODE).await;
         let driver = self.setting(&kept::DRIVER).await;
+        let verse = self.setting(&kept::VERSE).await.flatten();
         let kept = {
             let mut memory = self.memory();
             memory.stage = or_as_it_was("the song", stage).unwrap_or_default();
@@ -274,8 +277,14 @@ impl Program {
             memory.layout = layout.unwrap_or_else(|| memory.layout.clone());
             memory.text_mode = text_mode.unwrap_or_default();
             memory.start.driver = driver.unwrap_or_default();
-            // Nobody is told: no page is connected yet, and the wall has kept what
-            // was on it.
+            if let Some(kept) = verse.filter(|kept| kept.day == local_today()) {
+                memory.wall.bring_back(kept);
+            }
+            if memory.stage.slide.is_some() {
+                memory.chosen_now(Uuid::new_v4());
+            }
+            // Nobody is told: no page is connected yet, and the wall, which has kept
+            // what was on it, follows only from here on.
             self.0.shown.send_replace(memory.shown(chrono::Utc::now()));
             memory.to_keep()
         };

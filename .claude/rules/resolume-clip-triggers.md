@@ -1,6 +1,7 @@
 ---
 paths:
   - "crates/presenter-server/src/resolume/batch.rs"
+  - "crates/presenter-server/src/resolume/correction.rs"
   - "crates/presenter-server/src/resolume/lane_seed.rs"
   - "crates/presenter-server/src/resolume/handlers.rs"
   - "crates/presenter-server/src/resolume/bible_clear*.rs"
@@ -323,6 +324,14 @@ Unknown (neither or both) keeps A. It runs once (`SlotState::seeded`, reset with
 `Empty`, `Disconnected`, `Previewing`, `Connected`, `Connected & previewing`; SNV verified
 2026-10-11: `#bible-a` Connected on layer 30, the old blank `#bible-clear` Connected at opacity
 0 on 29; since 2026-10-12 the SNV `#bible-clear` is the sermon title on layer 12).
+
+## A corrected word is written, never triggered (`correction.rs`, #1142, owner 2026-12-28)
+
+The texts go into the side that was filled LAST (`SlotState::shown`, the opposite of the next one). Do not send
+the slide again instead: that starts the other clip, so the wall blends between two nearly equal texts, and a
+clip somebody took off in Arena comes back. The lane does not flip, and `#song-name` / `#band-name` stay as
+they are. When Arena shows neither or both sides connected after a start, the correction may go to the hidden
+side; the next choice repairs it.
 
 ## Testing a fade
 

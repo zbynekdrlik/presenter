@@ -9,7 +9,7 @@ use super::provisional_mapping::{follow_up_deadline, selected_deck_id, Provision
 use super::types::{ClipTarget, ResolvedEndpoint, SlotState};
 use super::{
     BibleUpdate, MappingRefreshResult, PortDriftEvent, ResolumeConnectionSnapshot,
-    ResolumeConnectionState, ResolumeErrorKind, StageUpdate, TimerFrame,
+    ResolumeConnectionState, ResolumeErrorKind, StageUpdate, StageWords, TimerFrame,
 };
 use anyhow::{anyhow, Context};
 use chrono::Utc;
@@ -131,6 +131,7 @@ pub(super) struct MappingFetchOutcome {
 #[derive(Debug)]
 pub(super) enum HostCommand {
     Stage(StageUpdate),
+    Correct(StageWords),
     Bible(BibleUpdate),
     Timer(TimerFrame),
     RefreshConfig(ResolumeHost),
@@ -166,6 +167,9 @@ pub(super) async fn run_host_worker(
                 match maybe_cmd {
                     Some(HostCommand::Stage(payload)) => {
                         driver.dispatch_push(Push::Stage(payload), &status).await;
+                    }
+                    Some(HostCommand::Correct(words)) => {
+                        driver.dispatch_push(Push::Correct(words), &status).await;
                     }
                     Some(HostCommand::Bible(payload)) => {
                         driver.dispatch_push(Push::Bible(payload), &status).await;
