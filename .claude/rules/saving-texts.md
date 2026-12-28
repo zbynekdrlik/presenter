@@ -42,6 +42,9 @@ What only one kind has, and why:
   too. It tries again with a `look`, and an overtaken text stays put. Only typing on (`touched`) or an action on the
   thing (Zobraziť) writes over the other person's text.
 
+- **A field that goes away while the page stays** (`field_gone`: the stream editor switches its output) sends its text at
+  once like a page being closed. A `look` reads the list of the output on the page, so there the plate would be "gone"
+  and its text thrown away.
 - Another write of the same thing: `hold` before it and `free` after it, only where that write needs the newest text on
   the server. A held text does not go out when the page is closed.
 - With each new line of the page (`live-events.md`) everything that waits goes: the server is back.

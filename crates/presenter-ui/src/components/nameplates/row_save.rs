@@ -93,9 +93,13 @@ pub(super) enum Why {
     /// Enter, Zobraziť): an empty name is refused with a toast.
     FieldLeft,
     /// The focus went away without the operator leaving the field (the
-    /// window lost it: alt-tab, OBS, Companion, another tab), or an editor
-    /// output switch took the row away: an empty name is kept as typed.
+    /// window lost it: alt-tab, OBS, Companion, another tab): an empty name is
+    /// kept as typed.
     FocusAway,
+    /// An editor output switch takes the row away: as `FocusAway`, and the
+    /// texts go at once. The list of the other output does not have the plate,
+    /// so the page can not look at it any more.
+    RowTaken,
     /// The page is being hidden or closed: as `FocusAway`, and the store sends
     /// the texts at once (`state/saves/page.rs`).
     PageHidden,
@@ -185,6 +189,7 @@ impl RowSave {
     pub(super) fn commit(self, why: Why) {
         let (store, id, saved) = (self.store, self.id, Some(self.saved()));
         match (self.typed(why), why) {
+            (texts, Why::RowTaken) => run::field_gone(store, id, texts, saved),
             (Some(texts), Why::PageHidden) => run::hand_over(store, id, texts, saved),
             (Some(texts), _) => run::commit(store, id, texts, saved),
             (None, Why::PageHidden) => {}
@@ -274,7 +279,7 @@ impl RowSave {
     pub(super) fn leave(self) {
         let id = self.id;
         if self.store.output_slug.get_untracked() != self.slug.get_value() {
-            self.commit(Why::FocusAway);
+            self.commit(Why::RowTaken);
             return;
         }
         if self.has_drafts() && (self.name.value(), self.role.value()) != self.saved() {
