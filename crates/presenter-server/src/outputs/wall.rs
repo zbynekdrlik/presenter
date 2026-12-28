@@ -6,7 +6,7 @@ use presenter_core::format_countdown;
 use presenter_program::{Chosen, Shown};
 use tokio::sync::watch;
 
-use crate::resolume::{ResolumeRegistry, StageUpdate, TimerFrame};
+use crate::resolume::{BibleUpdate, ResolumeRegistry, StageUpdate, TimerFrame};
 
 /// Send the walls what they do not have yet, until the program is gone.
 ///
@@ -20,6 +20,12 @@ pub(crate) async fn follow(mut program: watch::Receiver<Shown>, walls: ResolumeR
         let chosen = shown.chosen.as_ref();
         if let Some(chosen) = chosen.filter(|chosen| sent.chosen.as_ref() != Some(*chosen)) {
             walls.stage_update(slide(chosen)).await;
+        }
+        if shown.wall.changed_at != sent.wall.changed_at {
+            let verse = shown.verse.as_ref().map(|verse| verse.slide.clone());
+            walls
+                .bible_update(BibleUpdate::from_slide_output(verse))
+                .await;
         }
         if shown.ticks != sent.ticks {
             let left = shown.timers().countdown_to_start.seconds_remaining;

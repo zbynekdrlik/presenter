@@ -30,6 +30,7 @@ STAYS = {
         "rig_status",  # read by the map of the rig (dcontroller)
         "rig_status/displays",
         "rig_status/links",
+        "rig_status/machine",
         "rig_status/walls",
         "transcripts",  # read by the program that cuts clips (content-creator)
         "ui_usage",  # the summary; what the pages send is in the contract

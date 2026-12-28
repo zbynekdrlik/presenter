@@ -469,7 +469,8 @@ test.describe("@companion Companion control socket", () => {
     expect(triggerResult.vars).toBeTruthy();
     if (triggerResult.vars) {
       const vars = extractVarMap(triggerResult.vars);
-      expect(vars.get("bible_translation_code")).toBe("eng-kjv");
+      // The code a person reads, the same one the wall shows.
+      expect(vars.get("bible_translation_code")).toBe("KJV");
       expect(vars.get("bible_reference")).toContain("John");
       const text = vars.get("bible_text") ?? "";
       expect(text.length).toBeGreaterThan(0);

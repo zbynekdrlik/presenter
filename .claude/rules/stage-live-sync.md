@@ -233,8 +233,11 @@ readiness reads every rig thing's verdict from its own project, through the rig-
   so a switched-off old row never hides the live TV). An event set reads one with `pointer
   /stage_displays/<id>/health`, `equals "ok"`.
 - **Presenter's own `health` stays `ok`:** a TV off between events must not paint presenter red on
-  the Map. `state: "on"`, `switchable: false` (no `PUT /api/state`), `machine` only from
-  `/etc/mediabox/machine.json` (read once per process), never the hostname.
+  the Map. `state: "on"`, `switchable: false` (no `PUT /api/state`).
+- **`machine`** (`router/rig_status/machine.rs`, #1159): mediabox's `/etc/mediabox/machine.json` where it
+  exists (read once per process); elsewhere, so at both halls, the PC's host name and the IPv4 addresses of
+  its cards and their VLANs, read on every request. dcontroller asked for the host name although its
+  contract speaks of a rig name: at both halls they are the same, and a new PC must be named accordingly.
 - **The verdict is pure core** (`presenter_core::stage_readiness::judge_display`): ok = row enabled,
   page bound, connection `connected` with a heartbeat < 30 s (not only the ticker's status), the
   displayed layout = the selected one, and on `ndi-fullscreen` / `api-ambient` a video report < 20 s
@@ -262,5 +265,5 @@ readiness reads every rig thing's verdict from its own project, through the rig-
   workers' snapshots.
   `/api/status` is a quiet GET (`is_quiet_get_path`): dcontroller reads it every round, so a failed
   read of the Android rows WARNs on the 1st failure and every power of two, then one INFO when it
-  reads again; the machine file is read once on the blocking pool and only a finished read is kept.
+  reads again.
 - **Problems are Slovak** (the owner reads them on dcontroller's Map); the tests pin the texts.

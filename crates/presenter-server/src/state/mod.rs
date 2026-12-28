@@ -11,10 +11,9 @@
 //!    and dropped before performing other async operations or acquiring other locks.
 //!
 //! 3. **Lock inventory**:
-//!    - `bible`: Current active Bible passage broadcast
 //!    - `stream`: StreamManager show-state cache (own lock; never held across a repository await)
 //!
-//! What the stage shows is not here: `presenter_program::Program` keeps it and
+//! What the screens show is not here: `presenter_program::Program` keeps it and
 //! orders its changes itself.
 //!
 //! If future changes require holding multiple locks, establish and document a consistent
@@ -28,9 +27,7 @@ mod ai_tips;
 mod background_tasks;
 pub(crate) mod bible;
 mod bible_labels;
-mod bible_manager;
 pub(crate) mod bible_show_log;
-pub(crate) mod bible_shown;
 pub(crate) mod bible_suggestions;
 mod companion;
 mod companion_manager;
@@ -85,7 +82,7 @@ use crate::{
     ableset::AbleSetBridge,
     android_stage::AndroidStageRegistry,
     config::ServerConfig,
-    live::{LiveEvent, LiveHub},
+    live::LiveHub,
     osc::OscBridge,
     resolume::ResolumeRegistry,
     stage_connections::{StageConnections, StageHeartbeatConfig},
@@ -98,10 +95,9 @@ use presenter_program::Program;
 use presenter_scripture::Scripture;
 use presenter_sermons::Preparation;
 use presenter_study::Study;
-use std::sync::{atomic::AtomicBool, atomic::Ordering, Arc};
+use std::sync::{atomic::Ordering, Arc};
 use tracing::instrument;
 
-use bible_manager::BibleManager;
 use companion::{Switch, COMPANION_ENABLED, COMPANION_PORT};
 pub(crate) use companion_manager::CompanionConfig;
 use companion_manager::CompanionManager;
@@ -127,8 +123,8 @@ pub struct AppState {
     program: Program,
     /// What the study page reads, keeps and has written (#1142).
     study: Arc<Study>,
-    /// Bible broadcast / slide-output state (see [`BibleManager`]).
-    bible: BibleManager,
+    /// The verses heard from the microphones (#852).
+    suggestions: bible_suggestions::Suggestions,
     /// Companion (Bitfocus) integration state (see [`CompanionManager`]).
     companion: CompanionManager,
     resolume_registry: ResolumeRegistry,
@@ -148,7 +144,6 @@ pub struct AppState {
     osc_bridge: OscBridge,
     ableset_bridge: AbleSetBridge,
     asked_songs: Arc<ableset::AskedSongs>,
-    broadcast_live: Arc<AtomicBool>,
     ai_config: Arc<crate::ai::config::AiConfig>,
     /// The AI chat's conversations, one per browser (#1076), each with its
     /// own #665 idle clear. `Arc` so every `AppState` clone shares them.
@@ -254,7 +249,7 @@ impl AppState {
             songbook,
             program,
             study: Arc::new(study),
-            bible: BibleManager::new(),
+            suggestions: bible_suggestions::Suggestions::default(),
             companion: CompanionManager::new(&config.companion),
             resolume_registry: ResolumeRegistry::new()?,
             android_stage_registry,
@@ -264,7 +259,6 @@ impl AppState {
             osc_bridge: OscBridge::new(&config.osc),
             ableset_bridge,
             asked_songs: Arc::default(),
-            broadcast_live: Arc::new(AtomicBool::new(false)),
             ai_config: Arc::new(config.ai.clone()),
             ai_conversations: Arc::default(),
             ai,
@@ -606,18 +600,6 @@ impl AppState {
 
     pub fn companion_port(&self) -> u16 {
         self.companion.port.load(Ordering::SeqCst)
-    }
-
-    // Broadcast live state
-    pub fn broadcast_live(&self) -> bool {
-        self.broadcast_live.load(Ordering::SeqCst)
-    }
-
-    pub fn set_broadcast_live(&self, enabled: bool) {
-        let previous = self.broadcast_live.swap(enabled, Ordering::SeqCst);
-        if previous != enabled {
-            self.live_hub.publish(LiveEvent::BroadcastLive { enabled });
-        }
     }
 
     pub async fn configure_companion_service(

@@ -12,9 +12,8 @@
 //! (`StageDisplayLayout::operator_selectable`), so they only change with a
 //! deploy, which restarts the server and reconnects the module.
 //!
-//! Resolving the stream part needs async repository reads, so — like
-//! `StreamState` — it runs in the companion live-loop (`protocol.rs`
-//! `handle_live_event`), never the sync `variables::apply_live_event`.
+//! Resolving the stream part reads the database, so — like `StreamState` — it
+//! runs in `protocol::handle_live_event`.
 
 use super::variables::CompanionVariableState;
 use crate::state::AppState;

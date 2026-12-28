@@ -241,9 +241,6 @@ buttons
     stage_current_main = "Amazing grace"
     stage_current_slide_id = "<001 Amazing Grace, slide 1>"
     stage_current_translation = "Úžasná milosť"
-    stage_layout_code = "camera-crew", then "worship-snv"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
-    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
     stage_next_group = "Verse 1"
     stage_next_main = "How sweet\nthe sound"
     stage_next_slide_id = "<001 Amazing Grace, slide 2>"
@@ -282,10 +279,6 @@ TV worship-snv
     playlistEntries[1].isActive = true
     playlistEntries[1].name = "Amazing Grace"
     playlistEntries[1].presentationId = "<001 Amazing Grace>"
-buttons
-    stage_layout_code = "camera-crew", then "worship-snv"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
-    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
 
 == the song that is on leaves the playlist
 > PUT /playlists/<playlist Sunday>/entries {"entries":[{"presentationId":"<002 Silent Night>","type":"presentation"}]}
@@ -302,10 +295,6 @@ TV worship-snv
     playlistEntries[1].isActive = (empty)
     playlistEntries[1].name = (empty)
     playlistEntries[1].presentationId = (empty)
-buttons
-    stage_layout_code = "camera-crew", then "worship-snv"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
-    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
 
 == the playlist gets another name
 > PATCH /playlists/<playlist Sunday> {"name":"Evening"}
@@ -314,10 +303,6 @@ TV camera-crew
     playlistName = "Evening"
 TV worship-snv
     playlistName = "Evening"
-buttons
-    stage_layout_code = "camera-crew", then "worship-snv"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
-    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
 
 == the playlist is deleted
 > DELETE /playlists/<playlist Sunday>
@@ -336,10 +321,6 @@ TV worship-snv
     playlistEntries[0].presentationId = (empty)
     playlistId = (empty)
     playlistName = (empty)
-buttons
-    stage_layout_code = "camera-crew", then "worship-snv"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
-    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
 
 == the library gets another name
 > PATCH /libraries/<library Hymns> {"name":"Old hymns"}
@@ -351,9 +332,6 @@ TV worship-snv
 buttons
     band_name = "Old hymns"
     nameplate_song_role = "Old hymns"
-    stage_layout_code = "camera-crew", then "worship-snv"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
-    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
 
 == the song that is on is copied
 > POST /presentations/<001 Amazing Grace>/copy {"targetLibraryId":"<library Hymns>"}
@@ -414,9 +392,6 @@ buttons
     stage_current_main = ""
     stage_current_slide_id = ""
     stage_current_translation = ""
-    stage_layout_code = "camera-crew", then "worship-snv"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
-    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
     stage_next_group = ""
     stage_next_main = ""
     stage_next_slide_id = ""

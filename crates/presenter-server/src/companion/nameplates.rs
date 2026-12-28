@@ -6,9 +6,8 @@
 //! display the plate's name/role), and an ACTIVE marker (so a feedback lights
 //! while a plate is on air). The plate list + active plate travel to the plugin
 //! as a new outgoing `nameplates` message (list) plus the normal `variables`
-//! message (texts). Resolving the list needs an async repository read, so — like
-//! `StreamState` — it runs in the companion live-loop (`mod.rs`), not the sync
-//! `variables::apply_live_event`.
+//! message (texts). Resolving the list needs a read of the database, so — like
+//! `StreamState` — it runs in `protocol::handle_live_event`.
 //!
 //! #870 adds SLOT variables for the Stream Deck grid: slot `n` is the n-th plate
 //! of the SAME list (`list_stream_nameplates` order: position, then id) that the
@@ -72,11 +71,10 @@ pub(super) fn write_nameplate_variables(
         builder.set(&format!("nameplate_{}_role", plate.id), plate.role.clone());
     }
     write_slot_variables(builder, state.nameplate_plates());
-    // The song plate's texts mirror the live stage snapshot (current song +
-    // library), so they track worship changes without a plate edit.
-    let (song_name, song_role) = state.stage_song_texts();
-    builder.set("nameplate_song_name", song_name);
-    builder.set("nameplate_song_role", song_role);
+    // The song that is on, so they follow it without an edit of the plate.
+    let (song_name, song_role) = state.song_plate();
+    builder.set("nameplate_song_name", song_name.clone());
+    builder.set("nameplate_song_role", song_role.clone());
 
     match state.nameplate_active() {
         Some(active) => {

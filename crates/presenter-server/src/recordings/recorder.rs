@@ -59,6 +59,8 @@ const EXTRA: Duration = Duration::from_millis(60);
 const SLOWEST: Duration = Duration::from_secs(10);
 /// What the stream page loads when it is told that its scenes changed.
 const RELOAD: &str = "the stream page loads again";
+/// The variables of the module.
+const BUTTONS: &str = "buttons";
 /// The part of a step that compares with a screen switched on now.
 const LATE: &str = "a screen switched on now";
 
@@ -79,6 +81,9 @@ pub(super) struct Recorder {
     buttons: SplitSink<Socket, Message>,
     /// What each screen shows, as it follows the messages.
     shown: BTreeMap<String, Values>,
+    /// What the buttons showed before the command. They take the newest state
+    /// and may skip one that lasted a moment, so only its end is written.
+    buttons_before: Values,
     /// How each screen opened now differs from that, as last written.
     late: BTreeMap<String, Vec<String>>,
     /// The stream page was told to load its scenes again.
@@ -118,6 +123,7 @@ impl Recorder {
             seen,
             buttons,
             shown: BTreeMap::new(),
+            buttons_before: Values::new(),
             late: BTreeMap::new(),
             stream_reloads: false,
             wall_clock: String::new(),
@@ -241,6 +247,7 @@ impl Recorder {
         let shown = self
             .shown
             .values_mut()
+            .chain([&mut self.buttons_before])
             .flat_map(|values| values.values_mut());
         for value in shown.chain(self.late.values_mut().flatten()) {
             *value = value.replace(&before, &name);
@@ -264,6 +271,9 @@ impl Recorder {
         // After the first difference nothing that follows can be waited for.
         if expected.is_some_and(|expected| expected != lines) {
             self.expected = None;
+        }
+        if let Some(buttons) = self.shown.get(BUTTONS) {
+            self.buttons_before.clone_from(buttons);
         }
         let title = title.to_string();
         self.written.push(Written { title, lines });
@@ -351,7 +361,12 @@ impl Recorder {
 
     fn take_buttons(&mut self, message: Value) {
         match message["type"].as_str().unwrap() {
-            "variables" => self.show("buttons", &message["values"]),
+            "variables" => {
+                let values = values_of(&message["values"], &mut self.names);
+                self.step
+                    .screen_ends(BUTTONS, &self.buttons_before, &values);
+                self.shown.insert(BUTTONS.to_string(), values);
+            }
             "catalog" => self.show("buttons, lists", &message),
             "nameplates" => self.show("buttons, nameplates", &message),
             "welcome" => {}

@@ -57,8 +57,8 @@ async fn a_show_logs_one_line_with_who_sent_it_and_the_reference() {
     let sender = HeaderValue::from_static("203.0.113.9");
     show.headers_mut().insert("x-forwarded-for", sender);
     assert_eq!(sent(&state, show).await.0, StatusCode::OK);
-    let active = state.active_bible_slide_output().await.unwrap();
-    assert_eq!(active.main_reference, "Hebrejom 11:1 (SEB)");
+    let verse = state.program().shown().verse.unwrap();
+    assert_eq!(verse.slide.main_reference, "Hebrejom 11:1 (SEB)");
 
     let lines = capture.events("presenter::bible::show");
     assert_eq!(lines.len(), 1, "exactly one show line per show: {lines:?}");

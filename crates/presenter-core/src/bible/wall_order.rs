@@ -13,7 +13,7 @@
 //! 4. `tapped_after >=` the newest change by any OTHER source: it is proven
 //!    newer than all of them. The page's own changes are ordered by rule 2.
 //!
-//! The server checks and records under one lock (`BibleManager::wall_order`).
+//! The server checks and records under one lock (the memory of `presenter-program`).
 //! No clock of one device is ever compared with a clock of another.
 
 use super::wall_tap::{TapAnswer, TapRefusal, TapSource, WallState, WallTap, TAP_LIFETIME_MS};

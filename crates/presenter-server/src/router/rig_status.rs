@@ -15,13 +15,11 @@
 //! verdict for each wall (#1148).
 
 use std::collections::BTreeMap;
-use std::path::Path;
 use std::sync::LazyLock;
 
 use axum::{extract::State, Json};
 use chrono::Utc;
-use serde::{Deserialize, Serialize};
-use tokio::sync::OnceCell;
+use serde::Serialize;
 use tracing::{info, instrument, warn};
 use uuid::Uuid;
 
@@ -32,18 +30,11 @@ use presenter_kit::FailureStreak;
 
 mod displays;
 mod links;
+mod machine;
 mod walls;
-
-/// The machine identity file mediabox writes on the boxes it sets up
-/// (contract §2). Elsewhere it is absent and `machine` is left out (§7).
-const MACHINE_FILE: &str = "/etc/mediabox/machine.json";
 
 /// One id per server start (contract §1 `run_id`).
 static RUN_ID: LazyLock<String> = LazyLock::new(|| Uuid::new_v4().to_string());
-
-/// Read once per process: root writes it when the box is set up, and a
-/// polled route must not WARN about a bad file on every read.
-static MACHINE: OnceCell<Option<Machine>> = OnceCell::const_new();
 
 /// Failed reads of the Settings rows in a row: dcontroller polls this route
 /// every round, so a broken database must not say it on every read.
@@ -58,7 +49,7 @@ pub(crate) struct RigStatus {
     run_id: String,
     contract: u8,
     #[serde(skip_serializing_if = "Option::is_none")]
-    machine: Option<Machine>,
+    machine: Option<machine::Machine>,
     state: &'static str,
     switchable: bool,
     health: &'static str,
@@ -66,13 +57,6 @@ pub(crate) struct RigStatus {
     stage_displays: BTreeMap<String, displays::StageDisplayStatus>,
     walls: BTreeMap<String, walls::WallStatus>,
     links: Vec<links::RigLink>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub(crate) struct Machine {
-    name: String,
-    #[serde(default)]
-    addresses: Vec<String>,
 }
 
 #[instrument(skip_all)]
@@ -98,7 +82,7 @@ pub(super) async fn rig_status(State(state): State<AppState>) -> Result<Json<Rig
         version: VERSION,
         run_id: RUN_ID.clone(),
         contract: 2,
-        machine: machine().await,
+        machine: machine::machine().await,
         state: "on",
         switchable: false,
         health: "ok",
@@ -136,49 +120,6 @@ async fn read_rows(state: &AppState) -> Result<Rows, AppError> {
                 warn!(%err, streak, "rig status: reading the Settings rows failed (#1092)");
             }
             Err(err.into())
-        }
-    }
-}
-
-/// The machine identity, read on the blocking pool once. Only a finished
-/// read is kept: a read that did not finish is tried again next time (the
-/// read cannot panic, so that is only a runtime shutting down: no gate). A
-/// file that appears later is seen after a restart.
-async fn machine() -> Option<Machine> {
-    let read = MACHINE
-        .get_or_try_init(|| async {
-            tokio::task::spawn_blocking(|| read_machine(Path::new(MACHINE_FILE))).await
-        })
-        .await;
-    match read {
-        Ok(machine) => machine.clone(),
-        Err(err) => {
-            warn!(%err, "machine identity file read did not finish (#1092)");
-            None
-        }
-    }
-}
-
-/// The machine identity file, or `None` when there is none; a file that is
-/// there but unreadable is said once (the read is cached).
-fn read_machine(path: &Path) -> Option<Machine> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return None,
-        Err(err) => {
-            warn!(path = %path.display(), %err, "machine identity file unreadable (#1092)");
-            return None;
-        }
-    };
-    match serde_json::from_str::<Machine>(&text) {
-        Ok(machine) if !machine.name.trim().is_empty() => Some(machine),
-        Ok(_) => {
-            warn!(path = %path.display(), "machine identity file has no name (#1092)");
-            None
-        }
-        Err(err) => {
-            warn!(path = %path.display(), %err, "machine identity file is not valid JSON (#1092)");
-            None
         }
     }
 }
@@ -470,26 +411,14 @@ mod tests {
         assert_eq!(status["health"], "ok", "a wall is not presenter's own");
     }
 
-    #[test]
-    fn the_machine_file_is_read_when_it_is_there_and_valid() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("machine.json");
-        assert_eq!(read_machine(&path), None, "no file = no machine");
-        std::fs::write(
-            &path,
-            r#"{"name":"linux-pp","venue":"pp","addresses":["192.0.2.4","198.51.100.4"]}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            read_machine(&path),
-            Some(Machine {
-                name: "linux-pp".to_string(),
-                addresses: vec!["192.0.2.4".to_string(), "198.51.100.4".to_string()],
-            })
-        );
-        std::fs::write(&path, r#"{"name":" "}"#).unwrap();
-        assert_eq!(read_machine(&path), None, "a nameless machine is none");
-        std::fs::write(&path, "not json").unwrap();
-        assert_eq!(read_machine(&path), None);
+    /// #1159: the Map puts together what runs on one PC.
+    #[tokio::test]
+    async fn the_status_says_which_pc_it_is() {
+        let state = AppState::in_memory().await.unwrap();
+        let machine = read_status(&state).await["machine"].clone();
+        let name = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap();
+        assert_eq!(machine["name"], name.trim(), "{machine}");
+        let addresses = machine["addresses"].as_array().unwrap();
+        assert!(!addresses.contains(&"127.0.0.1".into()), "{machine}");
     }
 }

@@ -1,34 +1,19 @@
 ---
 paths:
   - "crates/presenter-core/src/live.rs"
-  - "crates/presenter-server/src/companion/variables.rs"
+  - "crates/presenter-program/src/screens.rs"
+  - "crates/presenter-server/src/live.rs"
+  - "crates/presenter-server/src/companion/protocol.rs"
 ---
 
-# Adding a `LiveEvent` variant — the one exhaustive match that breaks
+# Live messages (`LiveEvent`)
 
-`LiveEvent` (`crates/presenter-core/src/live.rs`) is consumed in many places, but only ONE match on
-it is EXHAUSTIVE with no `_` catch-all: **`companion/variables.rs::apply_live_event`**. Adding a
-variant without an arm there is a hard compile error (`E0004: non-exhaustive patterns`). **When you add a `LiveEvent` variant, add an arm to
-`apply_live_event`** — return `false` when the event doesn't drive a Companion variable (that is how
-NDI + stream events are handled there). This was the #706 review's 🔴: the `StreamState` /
-`StreamConfigChanged` variants broke it.
-
-Every OTHER consumer already has a catch-all and needs no change:
-- WASM UI pages (`presenter-ui/src/pages/{camera,operator,stage,tablet}.rs`) — `_ => {}`.
-- `presenter-ui/src/ws/stage.rs` — `Ok(event) => …` binds the rest.
-- `companion/mod.rs` — matches the `live_rx.recv()` `Result`, delegates to `apply_live_event`.
-- test matches (`state/tests.rs`, `companion/tests.rs`) — `other =>` / `_ => continue`.
-
-# A Companion variable that needs ASYNC data can't be set in `apply_live_event`
-
-`apply_live_event` is SYNC (`fn(&mut self, event) -> bool`) with no `AppState` handle — it can only
-set variables from data already inside the event. When a new event carries IDs but the variable needs
-NAMES (or any repository / DB read), resolve it ASYNC in the `companion/mod.rs` live-loop BEFORE
-storing — NOT in `apply_live_event`. Pattern (#711: `StreamState` → `stream_scene`/`stream_overlays`):
-the loop does `if matches!(ev, LiveEvent::StreamState { .. })` → `stream::apply_stream_state_event(&state,
-&mut vars, &ev).await` (async id→name via `repository().load_output_def`) → the sync `apply_stream_state`
-setter; every other event keeps the `variables.apply_live_event(ev)` path. The event's own arm in
-`apply_live_event` then stays a documented no-op kept ONLY for exhaustiveness (a genuinely variable-less
-event like `StreamConfigChanged` legitimately returns `false` there). The `matches!`-then-branch shape
-(borrow in the if-arm, move in the else-arm) compiles under NLL because the branches are mutually
-exclusive and the event is unused afterwards.
+- **What is on the screens is told only by the program** (`presenter-program/src/screens.rs::told`), inside its
+  lock, so the messages come in the order of the changes. Nobody else publishes `Stage`, `StageLayout`,
+  `Timers`, `Bible*` or `BroadcastLive`.
+- No match on `LiveEvent` is exhaustive, so the compiler does not point at a page that should follow a new
+  message. Look for the pages yourself: `presenter-ui/src/pages/` and `presenter-ui/src/ws/`.
+- **The buttons of Companion take the screens from the program's picture** (`CompanionVariableState::apply_shown`):
+  what the displays show, so under the layouts `api` and `api-ambient` the other program's texts and no song of ours;
+  and only streams, nameplates and the lists from live messages (`protocol.rs::handle_live_event`). A message
+  carries ids; the names are read there, because it may wait for the database.
