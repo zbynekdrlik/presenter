@@ -330,8 +330,10 @@ Unknown (neither or both) keeps A. It runs once (`SlotState::seeded`, reset with
 The texts go into the side that was filled LAST (`SlotState::shown`, the opposite of the next one). Do not send
 the slide again instead: that starts the other clip, so the wall blends between two nearly equal texts, and a
 clip somebody took off in Arena comes back. The lane does not flip, and `#song-name` / `#band-name` stay as
-they are. When Arena shows neither or both sides connected after a start, the correction may go to the hidden
-side; the next choice repairs it.
+they are. A host that fails or is in its backoff gets the words with its next good 10 s tick (`owed_words`), unless
+a new slide came: a missed slide is followed by another one, a missed correction is not.
+Accepted: the words go to the hidden side when Arena shows neither or both sides connected after a start, and to the
+new deck when somebody switched the deck over a slide that still plays. The next choice repairs both.
 
 ## Testing a fade
 

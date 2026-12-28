@@ -95,9 +95,9 @@ with another device's.
   once (the deploys stop the old one first, the validation run has its own port).
 - **A restart is not another device's change.** The new server refuses the old id, so nothing sent
   to the old one can apply; the page works out the bound on the new clock and sends the tap again.
-  The wall starts empty, so the tap is shown unless someone changed it since the start. The one
-  gap: a change by another device after the tap, on the old server, that the page never heard of
-  (nobody knows it any more). If the page DID hear of one and cannot prove the tap newer, the tap
+  The verse that was on is brought back as no change (`changed_at` 0), so the tap is shown unless
+  someone changed the wall since the start. The one gap: a change by another device after the tap, on
+  the old server, that the page never heard of (nobody knows WHEN it was any more). If the page DID hear of one and cannot prove the tap newer, the tap
   ends (`lost_with_server`).
 
 ## The server side

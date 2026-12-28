@@ -233,6 +233,9 @@ pub(super) struct HostDriver {
     /// (exponential backoff keyed on `consecutive_failures`). `None` when the
     /// host is healthy.
     pub(super) next_retry_at: Option<Instant>,
+    /// #1142: corrected words of the slide that is on, which this host does not
+    /// have yet (`correction.rs`).
+    pub(super) owed_words: Option<StageWords>,
     pub(super) last_timer_payload: Option<String>,
     pub(super) last_song_name_payload: Option<String>,
     pub(super) last_band_name_payload: Option<String>,
@@ -282,6 +285,7 @@ impl HostDriver {
             stale_refetch_paused_until: None,
             product_verified: false,
             next_retry_at: None,
+            owed_words: None,
             last_timer_payload: None,
             last_song_name_payload: None,
             last_band_name_payload: None,
@@ -308,6 +312,7 @@ impl HostDriver {
         self.stale_refetch_paused_until = None;
         self.product_verified = false;
         self.next_retry_at = None;
+        self.owed_words = None;
         self.last_timer_payload = None;
         self.last_song_name_payload = None;
         self.last_band_name_payload = None;

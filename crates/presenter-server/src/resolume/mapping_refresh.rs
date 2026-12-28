@@ -172,7 +172,10 @@ impl HostDriver {
             self.ensure_mapping().await.map(|_| ())
         };
         match result {
-            Ok(()) => self.mark_connected(status).await,
+            Ok(()) => {
+                self.mark_connected(status).await;
+                self.write_owed_words(status).await;
+            }
             Err(err) => self.record_error(err, status).await,
         }
     }

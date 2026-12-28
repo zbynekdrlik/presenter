@@ -3,6 +3,9 @@
 //!
 //! No clip is started and no side changes. So there is no crossfade from a text
 //! to nearly the same one, and a clip somebody took off in Arena stays off.
+//!
+//! A slide that a failing host missed is followed by the next one. A corrected
+//! word is not, so it waits for the host's next good tick, or for a new slide.
 
 use std::sync::Arc;
 
@@ -10,6 +13,7 @@ use tokio::sync::RwLock;
 
 use super::clip_map::{MAIN_KINDS, TRANSLATION_KINDS};
 use super::driver::HostDriver;
+use super::mapping_refresh::Push;
 use super::types::SlotKind;
 use super::{ResolumeConnectionSnapshot, StageWords};
 
@@ -19,8 +23,16 @@ impl HostDriver {
         words: &StageWords,
         status: &Arc<RwLock<ResolumeConnectionSnapshot>>,
     ) -> anyhow::Result<()> {
-        // Like a slide: a host that is down gets the next one (#484).
-        if !self.config.is_enabled || self.in_backoff() {
+        if !self.config.is_enabled {
+            return Ok(());
+        }
+        self.owed_words = Some(words.clone());
+        if self.in_backoff() {
+            tracing::info!(
+                host = %self.config.host,
+                next_retry_in_secs = self.next_retry_in_secs(),
+                "resolume host in backoff; the corrected words wait for it"
+            );
             return Ok(());
         }
         let kinds = [MAIN_KINDS, TRANSLATION_KINDS].concat();
@@ -29,26 +41,40 @@ impl HostDriver {
             let main = self.lane_state.shown(SlotKind::Main);
             let translation = self.lane_state.shown(SlotKind::Translation);
             let (a, b) = (&mapping.main_a, &mapping.main_b);
-            self.update_lane_text(main, a, b, Some(&words.main), status)
+            let main_clips = self
+                .update_lane_text(main, a, b, Some(&words.main), status)
                 .await?;
             let (a, b) = (&mapping.translation_a, &mapping.translation_b);
-            self.update_lane_text(translation, a, b, Some(&words.translation), status)
+            let translation_clips = self
+                .update_lane_text(translation, a, b, Some(&words.translation), status)
                 .await?;
             tracing::info!(
                 host = %self.config.host,
                 main = main.label(),
+                main_clips = main_clips.len(),
                 translation = translation.label(),
-                "resolume has the corrected words of the slide"
+                translation_clips = translation_clips.len(),
+                "resolume clips have the corrected words of the slide"
             );
         }
+        self.owed_words = None;
         self.mark_connected(status).await;
         Ok(())
+    }
+
+    /// The host answers: the words it missed.
+    pub(super) async fn write_owed_words(
+        &mut self,
+        status: &Arc<RwLock<ResolumeConnectionSnapshot>>,
+    ) {
+        if let Some(words) = self.owed_words.clone() {
+            self.dispatch_push(Push::Correct(words), status).await;
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::mapping_refresh::Push;
     use super::super::tests::{build_driver, mount_full_composition, stage_all};
     use super::*;
     use std::time::Duration;

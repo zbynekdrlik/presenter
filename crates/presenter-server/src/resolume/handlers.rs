@@ -55,6 +55,8 @@ impl HostDriver {
         if !self.config.is_enabled {
             return Ok(());
         }
+        // Words of the slide before this one.
+        self.owed_words = None;
         // #484: skip pushes while the host is in its post-error backoff window,
         // so a down host does not re-fetch /composition (and re-log) per line.
         if self.in_backoff() {
