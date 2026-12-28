@@ -23,13 +23,14 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use leptos::prelude::*;
-use presenter_api::library::songs::ReadSong;
 use presenter_core::{
     AbleSetStatusSnapshot, LibraryId, PresentationId, SlideId, StageDisplaySnapshot,
 };
 
-use crate::api::call::call;
 use crate::state::catalog::Opened;
+use crate::state::operator::OperatorState;
+use crate::state::slide_fields::show_song;
+use crate::state::slide_saves::SlideSaves;
 use crate::state::{is_still_selected, song_load, AppContext, FollowPending};
 
 static NEXT_OPEN_TOKEN: AtomicU64 = AtomicU64::new(1);
@@ -137,6 +138,7 @@ fn sync_step(
 /// another song meanwhile (#1142).
 pub(crate) fn on_stage_song(
     ctx: AppContext,
+    op: OperatorState,
     before: Option<StagePlace>,
     stage: &StageDisplaySnapshot,
 ) {
@@ -156,7 +158,7 @@ pub(crate) fn on_stage_song(
     let selected = ctx.selected_presentation_id.get_untracked();
     let concerns = concerns_follow(before != now, now.song, selected);
     if concerns && follow_navigation(ctx.ableset_status, ctx.mode) {
-        sync_to_stage(ctx, stage, false);
+        sync_to_stage(ctx, op, stage, false);
     }
 }
 
@@ -175,7 +177,12 @@ fn concerns_follow(
 /// later keyboard advance targets the repeated-song row the stage is on.
 /// Stage events check `follow_navigation` first; `forced` (the Follow ON
 /// click) opens the song in Edit mode too.
-pub(crate) fn sync_to_stage(ctx: AppContext, snapshot: &StageDisplaySnapshot, forced: bool) {
+pub(crate) fn sync_to_stage(
+    ctx: AppContext,
+    op: OperatorState,
+    snapshot: &StageDisplaySnapshot,
+    forced: bool,
+) {
     let entry_index = snapshot.active_entry_index;
     // No song on stage: nothing to follow, and the occurrence the operator
     // picked stays (#496).
@@ -224,7 +231,7 @@ pub(crate) fn sync_to_stage(ctx: AppContext, snapshot: &StageDisplaySnapshot, fo
                 }
             });
             if let Some((token, request)) = retry {
-                fetch_stage_song(ctx, token, request, pres_id);
+                fetch_stage_song(ctx, op, token, request, pres_id);
             }
         }
         SyncStep::Open => {
@@ -239,20 +246,27 @@ pub(crate) fn sync_to_stage(ctx: AppContext, snapshot: &StageDisplaySnapshot, fo
                 request: 0,
                 opened_at_start: ctx.catalog.opened.get_untracked(),
             }));
-            fetch_stage_song(ctx, token, 0, pres_id);
+            fetch_stage_song(ctx, op, token, 0, pres_id);
         }
     }
 }
 
 /// Fetch the stage song (request `request` of the open `token`) and show it if
 /// that open is still current; then its library context.
-fn fetch_stage_song(ctx: AppContext, token: u64, request: u32, pres_id: PresentationId) {
+fn fetch_stage_song(
+    ctx: AppContext,
+    op: OperatorState,
+    token: u64,
+    request: u32,
+    pres_id: PresentationId,
+) {
     leptos::task::spawn_local(async move {
-        let fetched = call(ReadSong, pres_id, ()).await;
-        let Some(open) = take_current_open(ctx, token, request, fetched.is_ok()) else {
+        let fetched = SlideSaves { ctx, op }.read_song(pres_id).await;
+        let fetched = fetched.ok().flatten();
+        let Some(open) = take_current_open(ctx, token, request, fetched.is_some()) else {
             return;
         };
-        let Ok(song) = fetched else {
+        let Some(song) = fetched else {
             return;
         };
         if !may_navigate(
@@ -277,7 +291,7 @@ fn fetch_stage_song(ctx: AppContext, token: u64, request: u32, pres_id: Presenta
             .with_untracked(|p| p.as_ref().is_some_and(|p| p.id == pres_id));
         if !already_shown {
             ctx.follow_landing.set_value(Some(pres_id));
-            ctx.selected_presentation.set(Some(song.presentation));
+            show_song(ctx, op, song.presentation);
         }
         show_song_library(ctx, &open, song.library_id).await;
     });
@@ -325,14 +339,14 @@ fn take_current_open(
 
 /// On the switch from Edit back to Live, catch up with the stage once (no
 /// further stage event needed).
-pub(crate) fn setup_follow_on_live(ctx: AppContext) {
+pub(crate) fn setup_follow_on_live(ctx: AppContext, op: OperatorState) {
     let mode = ctx.mode;
     Effect::new(move |prev: Option<String>| {
         let current = mode.get();
         let back_to_live = prev.as_deref() == Some("edit") && current == "live";
         if back_to_live && follow_navigation(ctx.ableset_status, ctx.mode) {
             if let Some(snapshot) = ctx.on_now.song.get_untracked() {
-                sync_to_stage(ctx, &snapshot, false);
+                sync_to_stage(ctx, op, &snapshot, false);
             }
         }
         current

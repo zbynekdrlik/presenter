@@ -14,7 +14,7 @@ use crate::api::call::call;
 use crate::state::operator::{ClipboardMode, OperatorState, SlideClipboard};
 use crate::state::AppContext;
 
-use super::slide_save::{change_slides, is_shown, read_again};
+use super::slide_changes::{change_slides, is_shown, read_again};
 use super::slide_selection_logic::{
     cut_splice_order, range_select_by_anchor_id, shortcut_action, ShortcutAction,
 };

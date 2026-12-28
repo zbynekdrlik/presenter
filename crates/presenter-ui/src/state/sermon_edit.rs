@@ -47,6 +47,17 @@ impl SermonDraft {
         self.text != self.stored || self.sent.iter().any(|sent| *sent != self.text)
     }
 
+    /// The text the server has; `None` while it may have another one that was
+    /// sent.
+    pub fn on_server(&self) -> Option<&str> {
+        self.sent.is_empty().then_some(self.stored.as_str())
+    }
+
+    /// The last text the server is known to have had.
+    pub fn stored(&self) -> &str {
+        &self.stored
+    }
+
     pub fn write(&mut self, text: String) {
         self.text = text;
     }

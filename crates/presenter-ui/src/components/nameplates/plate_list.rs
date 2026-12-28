@@ -8,18 +8,20 @@
 //! `stream-nameplate-add` form. #871 adds the drag handle
 //! (`stream-nameplate-drag`). [`RowOptions`] carries the per-page extras.
 
+use std::collections::HashMap;
+
 use leptos::prelude::*;
 use presenter_core::{ActiveNameplate, NameplateSource};
 use wasm_bindgen::JsCast;
 use web_sys::{KeyboardEvent, PointerEvent};
 
 use super::drag::{capture, slot_under_pointer, PlateDrag, PRIMARY_BUTTON};
-use super::focus::page_hidden;
 use super::numbering::{beyond_grid, button_title, person_button, SONG_BUTTON};
 use super::order::drop_marker;
 use super::row_save::{PlateText, RowSave, Why};
-use super::save_control::Texts;
+use super::save_rules::Texts;
 use super::{song_line, NameplateStore};
+use crate::state::saves::page::look_after;
 use crate::utils::dom_attr::bool_attr;
 
 /// Plays a plate in a preview frame: its source, its id and its two lines.
@@ -99,30 +101,16 @@ pub fn NameplateSongRow(store: NameplateStore, options: RowOptions) -> impl Into
 
 /// The person plates in list order, keyed by plate id (a reorder moves rows).
 /// Owns the one drag in progress, so every row can show the drop line, and
-/// the list's save triggers: back online or back in view, every failed save
-/// goes again (a phone fires `visibilitychange` on unlock before its Wi-Fi
-/// is back, so that try alone often fails; the timers follow). Hidden or
-/// closed, a save waiting whose row has left the list (an editor output
-/// switch) goes at once: no row is left to send it (#871 review).
+/// knows its rows: what is typed in them goes when the page is closed.
 #[component]
 pub fn NameplateRows(store: NameplateStore, options: RowOptions) -> impl IntoView {
-    let network_back = window_event_listener_untyped("online", move |_| {
-        store.retry_failed("the network is back");
-    });
-    let page_shown = window_event_listener_untyped("visibilitychange", move |_| {
-        if page_hidden() {
-            store.send_waiting();
-        } else {
-            store.retry_failed("the page is back in view");
-        }
-    });
-    let page_closes = window_event_listener_untyped("pagehide", move |_| {
-        store.send_waiting();
-    });
-    on_cleanup(move || {
-        network_back.remove();
-        page_shown.remove();
-        page_closes.remove();
+    let rows = StoredValue::new(HashMap::<i64, RowSave>::new());
+    look_after(store, move || {
+        rows.with_value(|rows| {
+            for row in rows.values() {
+                row.commit(Why::PageHidden);
+            }
+        });
     });
     let drag = RwSignal::new(None::<PlateDrag>);
     // #871 review: a plate deleted elsewhere while it is dragged ends its
@@ -146,7 +134,7 @@ pub fn NameplateRows(store: NameplateStore, options: RowOptions) -> impl IntoVie
             <For
                 each=plate_ids
                 key=|id| *id
-                children=move |id| view! { <NameplateRow store=store id=id options=options drag=drag /> }
+                children=move |id| view! { <NameplateRow store=store id=id options=options drag=drag rows=rows /> }
             />
         </ul>
     }
@@ -176,6 +164,7 @@ fn NameplateRow(
     id: i64,
     options: RowOptions,
     drag: RwSignal<Option<PlateDrag>>,
+    rows: StoredValue<HashMap<i64, RowSave>>,
 ) -> impl IntoView {
     // A row's saved text. #871 review: it KEEPS its last value once the plate
     // is missing from the list (an output switch clears the list, a delete
@@ -200,21 +189,12 @@ fn NameplateRow(
         pending(|(_, role)| role),
     );
     let save = RowSave::new(store, id, name, role);
-    // A hidden page may be frozen or killed (a phone), and a reload or a
-    // closed tab fires `pagehide` (Safari may skip `visibilitychange` then),
-    // so both commit what is typed, urgently. The row leaving the list hands
-    // its drafts over or reports them (`RowSave::leave`).
-    let page_hides = window_event_listener_untyped("visibilitychange", move |_| {
-        if page_hidden() {
-            save.commit(Why::PageHidden);
-        }
+    rows.update_value(|rows| {
+        rows.insert(id, save);
     });
-    let page_closes = window_event_listener_untyped("pagehide", move |_| {
-        save.commit(Why::PageHidden);
-    });
+    // The row leaving the list hands its drafts over or reports them.
     on_cleanup(move || {
-        page_hides.remove();
-        page_closes.remove();
+        let _ = rows.try_update_value(|rows| rows.remove(&id));
         save.leave();
     });
     let unsaved = move || save.unsaved();

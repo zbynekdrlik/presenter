@@ -1,47 +1,60 @@
-//! The bookmark writes of the page (#951, #1110): ONE at a time, owned by the
-//! page, so a write still waiting when the sheet closes is sent. A typed text
-//! waits [`SAVE_AFTER_MS`] after the last key; everything else goes at once,
-//! after the texts typed before it. A text that failed to go out stays here
-//! and is tried again; every list read lays the unsent texts over the answer.
+//! The bookmark writes of the page (#951, #1110), owned by the page, so what
+//! still waits when the sheet closes is sent.
+//!
+//! The reader's own texts are on their way as every other text of the pages
+//! (`state/saves.rs`): one that did not go out stays and is tried again, and
+//! every list read lays the unsent ones over the answer. The other writes go
+//! ONE at a time; one of a place goes after the text typed there before it.
 
-use presenter_api::study::bookmarks::{
-    AddBookmark, Bookmark, BookmarkPlace, Bookmarks, DeleteBookmarks, Extend, ExtendBookmark,
-    NewBookmark, OwnText, RewriteBookmark, Side,
-};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
+use std::fmt;
 use std::future::Future;
 
-use gloo_timers::callback::Timeout;
+use leptos::ev;
 use leptos::prelude::*;
+use presenter_api::study::bookmarks::{
+    AddBookmark, Bookmark, BookmarkPlace, Bookmarks, DeleteBookmarks, Extend, ExtendBookmark,
+    InFolder, ListBookmarks, NewBookmark, OwnText, RewriteBookmark, Side,
+};
 
-use super::bookmarks::{keep_folder, load, scroll_to_top, update_row};
+use super::bookmarks::{keep_folder, load, scroll_to_top, update_row, BookmarkList};
 use super::{end_undo_toast, sermon_error, Study, Undo};
-use crate::api::call::send;
+use crate::api::call::{call_within, send};
 use crate::api::ApiError;
+use crate::state::saves::page::look_after;
+use crate::state::saves::run::{self, go, Kept, Looked, SavesOf, LOOK_WITHIN_MS};
+use crate::state::saves::{End, Saves, Step};
 use crate::state::study_bookmarks::{added_notice, label};
 
-/// After the last key, as a sermon's edits.
-const SAVE_AFTER_MS: u32 = 800;
-/// A text that could not be sent is tried again after this.
-const RETRY_AFTER_MS: u32 = 5_000;
-
-/// The reader's own text of a bookmark (`None` = the Bible's again).
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct TextWrite {
+/// A saved place, in the list it was read from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct PlaceAt {
     folder: Option<i64>,
-    text: Option<String>,
+    id: i64,
 }
+
+impl fmt::Display for PlaceAt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.id)
+    }
+}
+
+/// The reader's own texts on their way (`None` = the Bible's again).
+pub(super) type UnsentTexts = Saves<PlaceAt, Option<String>>;
+
+/// No line to the server is held open for the bookmarks, so nothing says that
+/// it is back: a text that did not go out is tried again as long as it takes.
+pub(super) const TRY_EVERY_MS: u32 = 15_000;
+
+const OVERTAKEN: &str =
+    "Miesto medzitým zmenilo iné zariadenie. Tvoja úprava ostala tu; uloží sa, \
+     keď do nej ťukneš a znova ju opustíš.";
 
 #[derive(Default)]
 pub(super) struct BookmarkWrites {
     /// A write on its way.
     sending: bool,
-    /// The newest unsent text per bookmark.
-    texts: BTreeMap<i64, TextWrite>,
-    /// The text on its way.
-    sent: Option<(i64, TextWrite)>,
     waiting: VecDeque<Write>,
-    timer: Option<Timeout>,
     /// The preacher was told that texts are not stored.
     told: bool,
 }
@@ -57,53 +70,119 @@ enum Write {
         busy: RwSignal<bool>,
     },
     Delete {
-        folder: Option<i64>,
-        id: i64,
+        at: PlaceAt,
         busy: RwSignal<bool>,
     },
     Extend {
-        folder: Option<i64>,
-        id: i64,
+        at: PlaceAt,
         side: Side,
         busy: RwSignal<bool>,
     },
 }
 
-enum Next {
-    Text(i64, TextWrite),
-    Other(Write),
+impl Write {
+    /// The place whose text goes first: a delete's Späť holds the newest one,
+    /// and "+ verš N" adds to the text the server has.
+    fn after_the_text_of(&self) -> Option<PlaceAt> {
+        match self {
+            Self::Create { .. } => None,
+            Self::Delete { at, .. } | Self::Extend { at, .. } => Some(*at),
+        }
+    }
 }
 
-/// The page-wide moments an unsent text must not wait for, as the sermon's.
-pub(super) fn install(s: Study) {
-    let _ = window_event_listener(leptos::ev::online, move |_| flush(s));
-    let _ = window_event_listener(leptos::ev::pagehide, move |_| leave(s));
-    let _ = window_event_listener_untyped("visibilitychange", move |_| {
-        if crate::utils::window::document().hidden() {
-            leave(s);
+#[derive(Clone, Copy)]
+struct Texts(Study);
+
+impl Kept for Texts {
+    type Key = PlaceAt;
+    type Text = Option<String>;
+    type Answer = ();
+
+    const WHAT: &'static str = "bookmark";
+    const MAY_GO_BESIDE: bool = true;
+
+    fn saves(self) -> SavesOf<Self> {
+        self.0.bookmark_texts
+    }
+
+    fn send(
+        self,
+        PlaceAt { folder, id }: PlaceAt,
+        text: Option<String>,
+    ) -> impl Future<Output = Result<(), ApiError>> + 'static {
+        send(RewriteBookmark, (), OwnText { id, folder, text })
+    }
+
+    fn look(
+        self,
+        PlaceAt { folder, id }: PlaceAt,
+    ) -> Option<impl Future<Output = Looked<Option<String>>> + 'static> {
+        Some(async move {
+            let ask = InFolder { folder };
+            let rows = call_within(ListBookmarks, (), ask, LOOK_WITHIN_MS).await?;
+            let row = rows.into_iter().find(|row| row.id == id);
+            Ok(row.map(|row| row.edited))
+        })
+    }
+
+    fn changed(self, at: PlaceAt, step: &Step<Option<String>>, error: Option<&ApiError>) {
+        let Self(s) = self;
+        if step.waits_after_failure {
+            tell_once(s);
         }
-    });
-    let _ = window_event_listener(leptos::ev::beforeunload, move |event| {
-        let unsaved = s.bookmark_writes.with_value(|writes| {
-            !writes.texts.is_empty() || writes.sent.is_some() || !writes.waiting.is_empty()
-        });
-        if unsaved {
+        if step.is_overtaken {
+            s.tell(OVERTAKEN.to_string());
+        }
+        match step.end {
+            None => return,
+            Some(End::Stored(_)) => {
+                let _ = s
+                    .bookmark_writes
+                    .try_update_value(|writes| writes.told = false);
+                edited(s);
+            }
+            // Deleted on another device, or a text the server does not take:
+            // the list as stored.
+            Some(_) => {
+                if let Some(error) = error {
+                    s.tell(sermon_error(error));
+                }
+                edited(s);
+                load(s, at.folder);
+            }
+        }
+        pump(s);
+    }
+}
+
+fn tell_once(s: Study) {
+    let told = s
+        .bookmark_writes
+        .try_update_value(|writes| std::mem::replace(&mut writes.told, true));
+    if told == Some(false) {
+        s.tell("Úprava sa zatiaľ neuložila, skúšam znova".to_string());
+    }
+}
+
+/// The page-wide moments a write must not wait for.
+pub(super) fn install(s: Study) {
+    look_after(Texts(s), || ());
+    let _ = window_event_listener(ev::beforeunload, move |event| {
+        if s.bookmark_writes
+            .with_value(|writes| !writes.waiting.is_empty())
+        {
             event.prevent_default();
         }
     });
 }
 
 /// The texts typed and not stored yet, laid over what the server answered.
-pub(super) fn with_unsent(s: Study, rows: &mut [Bookmark]) {
-    s.bookmark_writes.with_value(|writes| {
+pub(super) fn with_unsent(s: Study, folder: Option<i64>, rows: &mut [Bookmark]) {
+    s.bookmark_texts.with_value(|texts| {
         for row in rows {
-            let sent = writes
-                .sent
-                .as_ref()
-                .filter(|(id, _)| *id == row.id)
-                .map(|(_, write)| write);
-            if let Some(write) = writes.texts.get(&row.id).or(sent) {
-                row.edited.clone_from(&write.text);
+            if let Some(text) = texts.newest(PlaceAt { folder, id: row.id }) {
+                row.edited.clone_from(text);
             }
         }
     });
@@ -112,46 +191,34 @@ pub(super) fn with_unsent(s: Study, rows: &mut [Bookmark]) {
 /// The reader's text of a place changed: on screen at once, stored soon.
 pub(super) fn write_text(s: Study, folder: Option<i64>, id: i64, text: Option<String>) {
     keep_folder(folder);
-    update_row(s, id, |row| row.edited.clone_from(&text));
-    s.bookmark_writes.update_value(|writes| {
-        writes.texts.insert(id, TextWrite { folder, text });
-    });
-    save_in(s, SAVE_AFTER_MS);
-}
-
-fn save_in(s: Study, wait_ms: u32) {
-    s.bookmark_writes.update_value(|writes| {
-        writes.timer = Some(Timeout::new(wait_ms, move || flush(s)));
-    });
-}
-
-/// Out now, whatever the timer planned.
-pub(super) fn flush(s: Study) {
-    s.bookmark_writes.update_value(|writes| writes.timer = None);
-    pump(s);
-}
-
-/// The page may be gone in a moment: every unsent text goes out now, also past
-/// a write still on its way. They stay in the queue, for a page that lives on
-/// stores them again and learns the answer.
-fn leave(s: Study) {
-    flush(s);
-    s.bookmark_writes.with_value(|writes| {
-        for (id, write) in &writes.texts {
-            drop(send_text(*id, write));
+    let saved = s.bookmarks.with_untracked(|list| match list {
+        BookmarkList::Ready(rows) => {
+            let row = rows.iter().find(|row| row.id == id)?;
+            Some(row.edited.clone())
         }
+        _ => None,
     });
+    update_row(s, id, |row| row.edited.clone_from(&text));
+    run::typed(Texts(s), PlaceAt { folder, id }, text, saved);
 }
 
-/// On its way before this returns.
-fn send_text(id: i64, write: &TextWrite) -> impl Future<Output = Result<(), ApiError>> {
-    let TextWrite { folder, text } = write.clone();
-    send(RewriteBookmark, (), OwnText { id, folder, text })
+/// The field of a place was left: its text goes now.
+pub(super) fn field_left(s: Study, folder: Option<i64>, id: i64) {
+    go(Texts(s), PlaceAt { folder, id });
+}
+
+/// The list is left: the texts that wait go now.
+pub(super) fn list_left(s: Study) {
+    run::again(Texts(s), "the list was left");
 }
 
 fn queue(s: Study, write: Write) {
+    let first = write.after_the_text_of();
     s.bookmark_writes
         .update_value(|writes| writes.waiting.push_back(write));
+    if let Some(at) = first {
+        go(Texts(s), at);
+    }
     pump(s);
 }
 
@@ -181,7 +248,8 @@ pub(super) fn create(
 pub(super) fn delete(s: Study, folder: Option<i64>, id: i64, busy: RwSignal<bool>) {
     keep_folder(folder);
     busy.set(true);
-    queue(s, Write::Delete { folder, id, busy });
+    let at = PlaceAt { folder, id };
+    queue(s, Write::Delete { at, busy });
 }
 
 /// "+ verš N", after the texts typed before it: the server adds the verse to
@@ -195,58 +263,33 @@ pub(super) fn extend(s: Study, folder: Option<i64>, id: i64, side: Side, busy: R
     }
     keep_folder(folder);
     busy.set(true);
-    queue(
-        s,
-        Write::Extend {
-            folder,
-            id,
-            side,
-            busy,
-        },
-    );
+    let at = PlaceAt { folder, id };
+    queue(s, Write::Extend { at, side, busy });
 }
 
-/// Send the next waiting write, if none is on its way: the texts first, so a
-/// delete's Späť holds the newest one.
+/// Send the first waiting write whose place has no unsent text, if none is on
+/// its way.
 fn pump(s: Study) {
     let next = s.bookmark_writes.try_update_value(|writes| {
         if writes.sending {
             return None;
         }
-        let next = match writes.texts.pop_first() {
-            Some((id, write)) => {
-                writes.sent = Some((id, write.clone()));
-                Some(Next::Text(id, write))
-            }
-            None => writes.waiting.pop_front().map(Next::Other),
+        let is_ready = |write: &Write| {
+            let is_unsent = |at| s.bookmark_texts.with_value(|texts| texts.is_busy(at));
+            !write.after_the_text_of().is_some_and(is_unsent)
         };
-        writes.sending = next.is_some();
-        next
+        let next = writes.waiting.iter().position(is_ready)?;
+        writes.sending = true;
+        writes.waiting.remove(next)
     });
-    let Some(next) = next.flatten() else {
+    let Some(write) = next.flatten() else {
         return;
     };
-    // Sent before the task: a page being closed never polls it.
-    let sent = match &next {
-        Next::Text(id, write) => Some(send_text(*id, write)),
-        Next::Other(_) => None,
-    };
     leptos::task::spawn_local(async move {
-        let go_on = match (next, sent) {
-            (Next::Text(id, write), Some(sent)) => text_sent(s, id, write, sent.await),
-            (Next::Text(..), None) => true,
-            (Next::Other(write), _) => {
-                other_sent(s, write).await;
-                true
-            }
-        };
+        write_out(s, write).await;
         s.bookmark_writes
             .update_value(|writes| writes.sending = false);
-        if go_on {
-            pump(s);
-        } else {
-            save_in(s, RETRY_AFTER_MS);
-        }
+        pump(s);
     });
 }
 
@@ -257,38 +300,7 @@ fn edited(s: Study) {
         .try_update(|edits| *edits = edits.wrapping_add(1));
 }
 
-/// `false` = the server could not be reached: the text waits for the next try.
-fn text_sent(s: Study, id: i64, write: TextWrite, answer: Result<(), ApiError>) -> bool {
-    s.bookmark_writes.update_value(|writes| writes.sent = None);
-    match answer {
-        Ok(()) => {
-            s.bookmark_writes.update_value(|writes| writes.told = false);
-            edited(s);
-            true
-        }
-        // Refused for good (deleted on another device): the list as stored.
-        Err(err @ (ApiError::Refused(400..=499, _) | ApiError::Status(400..=499, _))) => {
-            s.tell(sermon_error(&err));
-            edited(s);
-            load(s, write.folder);
-            true
-        }
-        Err(_) => {
-            let folder = write.folder;
-            let told = s.bookmark_writes.try_update_value(|writes| {
-                writes.texts.entry(id).or_insert(write);
-                std::mem::replace(&mut writes.told, true)
-            });
-            leptos::logging::warn!("bookmark {id} in {folder:?}: text not stored, trying again");
-            if told == Some(false) {
-                s.tell("Úprava sa zatiaľ neuložila, skúšam znova".to_string());
-            }
-            false
-        }
-    }
-}
-
-async fn other_sent(s: Study, write: Write) {
+async fn write_out(s: Study, write: Write) {
     match write {
         Write::Create {
             folder,
@@ -323,7 +335,8 @@ async fn other_sent(s: Study, write: Write) {
             }
             busy.try_set(false);
         }
-        Write::Delete { folder, id, busy } => {
+        Write::Delete { at, busy } => {
+            let PlaceAt { folder, id } = at;
             let answer = send(
                 DeleteBookmarks,
                 (),
@@ -357,12 +370,8 @@ async fn other_sent(s: Study, write: Write) {
                 }
             }
         }
-        Write::Extend {
-            folder,
-            id,
-            side,
-            busy,
-        } => {
+        Write::Extend { at, side, busy } => {
+            let PlaceAt { folder, id } = at;
             let answer = send(ExtendBookmark, (), Extend { id, side, folder }).await;
             edited(s);
             match answer {

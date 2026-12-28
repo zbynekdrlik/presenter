@@ -12,42 +12,6 @@ pub enum SaveStatus {
     Failed,
 }
 
-/// Wait (bounded) until NO slide save is in flight (#556 F6 + #515).
-///
-/// A `get_presentation` refetch dropped by the `slide_edit_seq` staleness
-/// guard may retry ONCE with a freshly captured seq — but the retry is only
-/// safe AFTER the save whose bump invalidated the first response has
-/// actually COMMITTED on the server. The seq bumps at save-START, so a
-/// retry issued immediately can still be served from pre-save state, and
-/// its tracked apply would blank the just-typed edit back out (the exact
-/// #515 symptom, reproduced by `slide-stage-field-bugs.spec.ts`). Polling
-/// the save-status map until no entry is `Saving` guarantees the retried
-/// GET's server-side read postdates every save that caused the mismatch.
-///
-/// Returns `true` once quiescent; `false` if still saving after
-/// `max_wait_ms` (callers then keep the old drop-the-response behavior,
-/// which is always safe).
-pub async fn await_saves_quiescent(
-    save_status: RwSignal<HashMap<SlideId, (SaveStatus, u64)>>,
-    max_wait_ms: u32,
-) -> bool {
-    let mut waited: u32 = 0;
-    loop {
-        let any_saving = save_status
-            .get_untracked()
-            .values()
-            .any(|(status, _)| *status == SaveStatus::Saving);
-        if !any_saving {
-            return true;
-        }
-        if waited >= max_wait_ms {
-            return false;
-        }
-        gloo_timers::future::TimeoutFuture::new(50).await;
-        waited += 50;
-    }
-}
-
 /// Clipboard mode for slide copy/cut (#554): `Copy` pastes clones, `Cut` MOVES
 /// the originals (only when a paste actually succeeds).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,19 +71,15 @@ pub struct OperatorState {
     /// Per-slide save status keyed by slide_id, with a monotonic token to
     /// prevent stale fade timers from clearing a newer save's entry (#313).
     pub save_status: RwSignal<HashMap<SlideId, (SaveStatus, u64)>>,
-    /// Monotonic counter bumped every time a slide-content save (main /
-    /// translation / stage / group) completes successfully (#515). A
-    /// `get_presentation` refetch captures this value before it is issued;
-    /// if the counter has moved by the time the fetch resolves, a save
-    /// landed while the fetch was in flight, so the response reflects
-    /// pre-edit content and must be dropped instead of clobbering the newer
-    /// edit — otherwise a slide's stage text could vanish from the editor
-    /// right after typing it (the presentation-open refetch resolving late).
+    /// Rises with every change of a slide (a text, the number or the order of
+    /// the slides) as it is sent, and again as it is answered. A reading of a
+    /// song during which it moved may be from before the change: it is not
+    /// shown (#515, `SlideSaves::read_song`).
     pub slide_edit_seq: RwSignal<u64>,
     /// Monotonic counter bumped after every slide-content save that can
     /// affect the Group cascade (#556 F2). The Group field's blur save goes
     /// through the same `update_untracked` path as every other field (see
-    /// `apply_saved_content_locally` in `slide_save.rs`) to avoid forcing a
+    /// `SlideSaves::write`) to avoid forcing a
     /// full, unkeyed slide-list rebuild on every save — but that means the
     /// header badge/placeholder markup, which is derived from the WHOLE
     /// presentation's group cascade, can't just read `selected_pres.get()`

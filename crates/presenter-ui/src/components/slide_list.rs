@@ -11,9 +11,11 @@ use crate::api::call::call;
 use crate::api::ApiError;
 use crate::state::operator::{OperatorState, SaveStatus};
 use crate::state::show_slide::show_slide;
+use crate::state::slide_fields::save_fields;
 use crate::state::AppContext;
 use crate::utils::color::group_pill_style;
 
+use super::slide_changes::change_slides;
 use super::slide_columns::SlideColumnsControl;
 use super::slide_list_scroll::{
     handle_wheel_event, scroll_slide_into_view, setup_scroll_on_song_shown,
@@ -23,7 +25,6 @@ use super::slide_list_utils::{
     slide_has_any_warning,
 };
 use super::slide_reorder::{handle_slide_drop, render_song_bubble};
-use super::slide_save::{change_slides, save_fields};
 use super::slide_selection::{
     cut_memo, render_insertion_bar, render_select_checkbox, selected_memo,
     setup_clipboard_keyboard, setup_paste_chooser_clear_on_live, setup_selection_clear_on_switch,
@@ -268,7 +269,7 @@ pub fn SlideList() -> impl IntoView {
                         // change from ANOTHER slide's save without this
                         // per-slide-list render pass re-running at all — the
                         // Group save path is deliberately untracked (see
-                        // `slide_save.rs`). Recompute both from a fresh
+                        // `SlideSaves::write`). Recompute both from a fresh
                         // `resolve_group_display` call inside a small
                         // fine-grained Memo, gated on `groups_version`
                         // (bumped after every save) — the same isolation

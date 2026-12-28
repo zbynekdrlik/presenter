@@ -77,6 +77,7 @@ use presenter_core::{BiblePassage, BiblePresentationId, BibleTranslation};
 use crate::api::call::call;
 use crate::api::study::{load_chapter, ChapterCache};
 use crate::state::bible_console::versification;
+use crate::state::saves::Saves;
 use crate::state::sermon_edit::TextChange;
 use crate::state::session;
 use crate::state::study::search_marker;
@@ -90,7 +91,7 @@ use crate::state::study_word::KEY_NUMBERS;
 
 use add_to_sermon::AddToSermonSheet;
 use audio::{ListenSheet, PlayerBar};
-use bookmark_writes::BookmarkWrites;
+use bookmark_writes::{BookmarkWrites, UnsentTexts};
 use bookmarks::{BookmarkList, BookmarksSheet};
 use compare::{CompareCell, CompareView};
 use crossrefs::{CrossRefSheet, CrossRefs};
@@ -261,7 +262,11 @@ struct Study {
     bookmark_folders: RwSignal<Option<bookmarks_api::Folders>>,
     /// Their reads: only the newest lands (#952).
     folder_reads: RwSignal<bookmark_folders::FolderReads>,
-    /// Their writes, one at a time, outliving the sheet (#951).
+    /// The sermons' texts the server does not have yet.
+    sermon_texts: StoredValue<Saves<BiblePresentationId, String>>,
+    /// The reader's own texts of the bookmarks the server does not have yet.
+    bookmark_texts: StoredValue<UnsentTexts>,
+    /// Their other writes, one at a time, outliving the sheet (#951).
     bookmark_writes: StoredValue<BookmarkWrites, LocalStorage>,
     /// Bumped when a bookmark write landed (#1070: the folder view reads again).
     bookmark_edits: RwSignal<u64>,
@@ -663,6 +668,8 @@ pub fn StudyPage() -> impl IntoView {
         bookmarks: RwSignal::new(BookmarkList::default()),
         bookmark_folders: RwSignal::new(None),
         folder_reads: RwSignal::new(bookmark_folders::FolderReads::default()),
+        sermon_texts: StoredValue::new(Saves::default()),
+        bookmark_texts: StoredValue::new(UnsentTexts::trying_every(bookmark_writes::TRY_EVERY_MS)),
         bookmark_writes: StoredValue::new_local(BookmarkWrites::default()),
         bookmark_edits: RwSignal::new(0),
         retry: RwSignal::new(0),

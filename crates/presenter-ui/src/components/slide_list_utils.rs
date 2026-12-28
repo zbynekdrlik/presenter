@@ -38,7 +38,7 @@ pub(super) fn slide_has_any_warning(main: &str, translation: &str, limit: u32) -
 /// The group-cascade-derived pieces of a single slide's rendering that must
 /// recompute live after ANY slide's group is saved (#556 F2) — not just once
 /// per full slide-list render, since the Group save path deliberately uses
-/// `update_untracked` (see `slide_save.rs::apply_saved_content_locally`) to
+/// `update_untracked` (see `SlideSaves::write`) to
 /// avoid a full, unkeyed list rebuild on every save.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct GroupDisplay {

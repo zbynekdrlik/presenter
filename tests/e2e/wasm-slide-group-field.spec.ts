@@ -216,7 +216,7 @@ test.describe("WASM Operator Group field (#553)", () => {
     // #556 F2/F7: the cascade must be visible LIVE, before any reload. The
     // Group field's save uses `update_untracked` for `selected_pres` (to
     // avoid a full, unkeyed slide-list rebuild / focus loss — see
-    // `slide_save.rs`), so an assertion that only ever checks AFTER a
+    // `slide_saves.rs`), so an assertion that only ever checks AFTER a
     // reload would pass on the OLD buggy code too (a reload always
     // re-fetches fresh data) — it can't distinguish "cascades live" from
     // "cascades only after a full reload", which was exactly the #553

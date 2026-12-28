@@ -7,12 +7,12 @@ use std::collections::HashMap;
 
 use gloo_timers::future::TimeoutFuture;
 use leptos::prelude::*;
-use presenter_api::library::songs::ReadSong;
 use presenter_core::{Presentation, PresentationId};
 
-use super::operator::{await_saves_quiescent, OperatorState};
+use super::operator::OperatorState;
+use super::slide_fields::show_song;
+use super::slide_saves::SlideSaves;
 use super::{is_still_selected, session, AppContext};
-use crate::api::call::call;
 use crate::components::phone_column;
 
 const SONG_KEY: &str = "currentPresentationId";
@@ -101,11 +101,6 @@ struct SongLoad {
     id: PresentationId,
     ctx: AppContext,
     op: OperatorState,
-    /// `slide_edit_seq` read at the click itself (#515): a `spawn_local` body
-    /// runs as a microtask after the rest of the event handler, so a blur-save
-    /// fired in the same script would bump the counter first and make a stale
-    /// pre-save answer look fresh, blanking the edit.
-    seq_at_select: u64,
     /// What to do when the song cannot be shown (failed fetch, saves that
     /// never settle, a second edit race) while it is still selected.
     on_failure: OnFailure,
@@ -182,48 +177,29 @@ fn load(ctx: AppContext, op: OperatorState, id: PresentationId, on_failure: OnFa
         id,
         ctx,
         op,
-        seq_at_select: op.slide_edit_seq.get_untracked(),
         on_failure,
     };
     leptos::task::spawn_local(show_when_loaded(load));
 }
 
 /// Fetch the song and show it — only while it is still the selected song (a
-/// later click or a Follow open wins, #853) and only if no slide edit landed
-/// since the fetch began (#515: the answer would carry pre-edit content).
-///
-/// #556 F6: reorder/insert/duplicate/delete also bump `slide_edit_seq`, so an
-/// edit landing during the fetch is likely; a bare drop would leave the song
-/// never loading. Retry ONCE with a fresh seq, but only after in-flight saves
-/// have committed (`await_saves_quiescent`): a retry issued at once can be
-/// served from pre-save state and blank the just-typed edit.
+/// later click or a Follow open wins, #853).
 async fn show_when_loaded(load: SongLoad) {
     let SongLoad { id, ctx, op, .. } = load;
     let flight = InFlight::start(id);
-    let mut seq_at_fetch = load.seq_at_select;
-    for attempt in 0..2 {
-        let Ok(song) = call(ReadSong, id, ()).await else {
-            give_up(load, &flight);
-            return;
-        };
-        if !is_still_selected(ctx.selected_presentation_id, id) {
-            return;
-        }
-        if op.slide_edit_seq.get_untracked() == seq_at_fetch {
-            // The occurrence selected now: the click's, or the one the stage
-            // moved to while the song was loading (#496).
-            ctx.shown_entry_index
-                .set_value(ctx.selected_entry_index.get_untracked());
-            ctx.selected_presentation.set(Some(song.presentation));
-            return;
-        }
-        // Still saving after the bounded wait: keep the always-safe drop.
-        if attempt == 1 || !await_saves_quiescent(op.save_status, 3_000).await {
-            give_up(load, &flight);
-            return;
-        }
-        seq_at_fetch = op.slide_edit_seq.get_untracked();
+    let read = SlideSaves { ctx, op }.read_song(id).await;
+    if !is_still_selected(ctx.selected_presentation_id, id) {
+        return;
     }
+    let Ok(Some(song)) = read else {
+        give_up(load, &flight);
+        return;
+    };
+    // The occurrence selected now: the click's, or the one the stage
+    // moved to while the song was loading (#496).
+    ctx.shown_entry_index
+        .set_value(ctx.selected_entry_index.get_untracked());
+    show_song(ctx, op, song.presentation);
 }
 
 /// The song could not be shown. While another load of it still counts, that

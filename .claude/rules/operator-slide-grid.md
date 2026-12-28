@@ -14,7 +14,7 @@ paths:
   - "crates/presenter-ui/src/components/stage_follow.rs"
   - "crates/presenter-ui/src/components/stage_preview.rs"
   - "crates/presenter-ui/src/components/search.rs"
-  - "crates/presenter-ui/src/components/slide_save.rs"
+  - "crates/presenter-ui/src/components/slide_changes.rs"
   - "crates/presenter-ui/src/components/slide_reorder.rs"
   - "crates/presenter-ui/src/components/slide_selection.rs"
   - "crates/presenter-ui/src/state/song_load.rs"
@@ -143,8 +143,8 @@ paths:
   fails the old one stays open.
 - **No late answer may replace a newer song.** A song-list click, a search
   result and the session restore load through `state::song_load`
-  (`show_when_loaded`: the #515 seq guard, the #556 F6
-  retry, `is_still_selected`); a song that cannot be shown never stays
+  (`show_when_loaded`: `SlideSaves::read_song`, which reads once more when a change
+  was sent or answered meanwhile, #515, then `is_still_selected`); a song that cannot be shown never stays
   selected: the shown song (if any) becomes the selection again with the
   occurrence it is shown as — `AppContext::shown_entry_index`: when a song is
   shown it records the occurrence selected at that moment (the click's, or a
@@ -162,7 +162,7 @@ paths:
   becomes the shown one. A Follow open that started while the failing song
   was selected is re-pointed at the new selection (the move is not an
   operator pick);
-  every change of the number or order of the slides (`slide_save::change_slides`:
+  every change of the number or order of the slides (`slide_changes::change_slides`:
   insert, duplicate, delete, paste, reorder) is shown only while its song is
   still SHOWN, and saves what is being typed before the list is built again.
   Otherwise the shown and selected songs disagree, or one song's slides land

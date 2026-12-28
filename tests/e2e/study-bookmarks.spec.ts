@@ -458,16 +458,16 @@ test("a text the server did not take stays on screen and is stored on the next t
   await expect(notice(page)).toContainText("Záložka je späť");
   expect((await stored(page)).map((item) => item.edited)).toEqual(["Napísané bez spojenia."]);
 
-  const deliberate = /Failed to load resource: the server responded with a status of 503\b|text not stored, trying again/;
+  const deliberate = /Failed to load resource: the server responded with a status of 503\b/;
   opened.errors.splice(0, opened.errors.length, ...opened.errors.filter((line) => !deliberate.test(line)));
   await finish(opened);
 });
 
-test("texts typed just before the page goes are stored, also behind a write with no answer yet", async ({ browser }) => {
+test("texts typed just before the page goes are stored, also while the write of another place hangs", async ({ browser }) => {
   const opened = await open(browser, PHONE_390);
   const { page } = opened;
   const [one, two, three] = await seed(page, [1, 2, 3]);
-  // The first text hangs on its way; the others wait for it in the queue.
+  // The first text hangs on its way; no other place waits for it.
   let hung = 0;
   await page.route("**/bible/study/bookmarks/text", (route) => {
     if (route.request().postDataJSON().id !== one) return route.continue();
@@ -479,7 +479,7 @@ test("texts typed just before the page goes are stored, also behind a write with
   await expect.poll(() => hung).toBe(1);
   await field(page, two).fill("Druhý.");
   await field(page, three).fill("Tretí.");
-  expect(await edited(page, two)).toBeNull();
+  await expect.poll(() => edited(page, two)).toBe("Druhý.");
   // The browser asks before it drops the text still on its way.
   let asked = 0;
   page.on("dialog", (dialog) => {
@@ -489,8 +489,6 @@ test("texts typed just before the page goes are stored, also behind a write with
   await page.reload();
   expect(asked).toBe(1);
   await expect.poll(async () => [await edited(page, two), await edited(page, three)]).toEqual(["Druhý.", "Tretí."]);
-  // The hanging text was cut off by the reload: the page says so while it goes.
-  opened.errors.splice(0, opened.errors.length, ...opened.errors.filter((line) => !/text not stored, trying again/.test(line)));
   await finish(opened);
 });
 

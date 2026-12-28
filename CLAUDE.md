@@ -100,6 +100,7 @@ Songs and the operator
 - operator slide grid and edit mode → `.claude/rules/operator-slide-grid.md`
 - song start with AbleSet → `.claude/rules/song-start.md`
 - nameplates → `.claude/rules/nameplates-ui.md`
+- saving what somebody writes (slides, nameplates, saved places, sermons) → `.claude/rules/saving-texts.md`
 - phone layout → `.claude/rules/phone-shell.md`
 - settings page → `.claude/rules/settings-ui.md`
 - usage log → `.claude/rules/ui-usage.md`
