@@ -36,20 +36,25 @@ async fn ask(app: &Router, method: &str, host: &str, path: &str) -> (StatusCode,
     (status, String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// The shell answers 503 in a build without the wasm bundle: the route is there.
-fn is_shell(status: StatusCode) -> bool {
-    matches!(status, StatusCode::OK | StatusCode::SERVICE_UNAVAILABLE)
+/// The study's page. In a build without the interface it is the 503 that names
+/// the study's missing file, so another program's page never passes for it.
+async fn the_study() -> (StatusCode, String) {
+    let page = Program::Study.page().await;
+    let status = page.status();
+    let bytes = axum::body::to_bytes(page.into_body(), usize::MAX)
+        .await
+        .expect("body");
+    (status, String::from_utf8_lossy(&bytes).into_owned())
 }
 
 #[tokio::test]
 async fn the_study_stands_at_the_root_of_its_own_address_only() {
     let (app, _) = app().await;
     for host in [HOST, "Study.Example.org:443"] {
-        let (status, body) = ask(&app, "GET", host, "/").await;
-        assert!(is_shell(status), "{host}: {status}");
-        assert!(
-            !body.contains("/ui/operator"),
-            "{host} is not the home page"
+        assert_eq!(
+            ask(&app, "GET", host, "/").await,
+            the_study().await,
+            "{host}"
         );
     }
     let (status, manifest) = ask(&app, "GET", HOST, "/manifest.json").await;
@@ -75,7 +80,7 @@ async fn the_study_stands_at_the_root_of_its_own_address_only() {
 #[tokio::test]
 async fn the_study_finds_there_what_it_asks_for() {
     let (app, _) = app().await;
-    assert!(is_shell(ask(&app, "GET", HOST, "/ui/study").await.0));
+    assert_eq!(ask(&app, "GET", HOST, "/ui/study").await, the_study().await);
     for path in [
         "/healthz",
         "/favicon.ico",

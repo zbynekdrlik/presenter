@@ -76,6 +76,20 @@ class StylesTests(unittest.TestCase):
         self.assertEqual(len(extra), 1)
         self.assertIn("tablet.css is listed, but", extra[0])
 
+    def test_a_plain_name_counts_unless_a_listed_sheet_styles_it_too(self):
+        sheets = {
+            "base": Sheet(""),
+            "controls": Sheet(".ui-button{} .is-active{}"),
+            "guest": Sheet(".guest-line{} .is-active{} .empty{}"),
+            "study": Sheet(".sermon-bar{} .is-active{}"),
+        }
+        self.assertEqual(sheets["guest"].classes, {"guest-line", "is-active"})
+        found = problems("listen", b"guest-line ui-button is-active", ["base", "guest"], sheets)
+        self.assertEqual(found, ["listen: controls.css is not listed, but the program sets ui-button"])
+        self.assertEqual(problems("listen", b"guest-line is-active", ["base", "guest"], sheets), [])
+        # In another program it is a `data-role`.
+        self.assertEqual(problems("listen", b"guest-line sermon-bar", ["base", "guest"], sheets), [])
+
     def test_a_rule_for_bare_elements_belongs_in_base(self):
         css = "@media (pointer: coarse){ input, select { font-size: 16px } .stage__line input {} } @keyframes a{from{} to{}}"
         self.assertEqual(Sheet(css).bare, ["input", "select"])

@@ -123,17 +123,17 @@ purge, is the actual fix; purging just reclaims space already spent.
 
 **`scripts/build-ui.sh` is what CI's build job runs.** Why it exists and what it avoids:
 
-The #465 symptom (`failed to find the __wbindgen_externref_table_alloc function`) happens
-when you run a **plain `trunk build` on the stable toolchain**: rustc 1.82+ enables wasm
-`reference-types` by default, emitting an externref table the wasm-bindgen step can't
-resolve. `scripts/build-ui.sh` avoids this entirely: it runs `RUSTUP_TOOLCHAIN=nightly
-trunk build` with `crates/presenter-ui/.cargo/config.toml`'s `-Zbuild-std` +
+It writes the page of each program (`programs.json`, #1142) and builds them one after the
+other; a bare `trunk build` in `crates/presenter-ui` finds no page to build.
+
+The #465 symptom (`failed to find the __wbindgen_externref_table_alloc function`) comes from
+the stable toolchain: rustc 1.82+ enables wasm `reference-types` by default, emitting an
+externref table the wasm-bindgen step can't resolve. The script avoids this entirely: it runs
+Trunk with `RUSTUP_TOOLCHAIN=nightly` and `crates/presenter-ui/.cargo/config.toml`'s `-Zbuild-std` +
 `-Ctarget-cpu=mvp`, which recompiles std for the MVP wasm target (reference-types OFF).
 `RUSTFLAGS=-Ctarget-feature=-reference-types` does NOT help — the fix is the nightly +
 build-std-mvp path, not RUSTFLAGS.
 
-- A plain `cd crates/presenter-ui && trunk build` on stable WILL fail by design — that is
-  expected, not a bug.
 - A cheap Rust-only check, no wasm-bindgen, no trunk: `cd crates/presenter-ui && cargo
   check --target wasm32-unknown-unknown` (+ `cargo clippy --target wasm32-unknown-unknown --all-targets -- -D warnings`).
   `presenter-ui` is OUTSIDE the workspace (own `Cargo.lock`, version `0.1.x`): `cargo

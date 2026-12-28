@@ -6,7 +6,8 @@ shows up as an ugly page and nowhere else. The class names a page can set are
 texts in its .wasm, after the linker threw away what the program does not reach.
 So for every program:
 
-- a sheet that styles a class of the program is listed;
+- a sheet that styles a class of the program is listed, unless a listed one styles
+  that class too;
 - a listed sheet styles at least one class of the program (else it is a download
   for nothing);
 - a rule for bare elements (`input`, `html`) stands in `base`: it is meant for
@@ -14,8 +15,8 @@ So for every program:
 - a variable (`--x`) and an animation that a listed sheet uses, and some sheet
   defines, is defined in a listed one.
 
-Only names with `__` or `--` count (`stage__current-slide`): `empty` or `stage`
-are also words of other texts. `base` is every program's.
+Only names of several words count (`stage__current-slide`, `ui-button`): `empty`
+or `stage` are also words of other texts. `base` is every program's.
 
 Usage: check_ui_styles.py <crates/presenter-ui> <dist dir>
 """
@@ -29,7 +30,10 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from ui_programs import programs  # noqa: E402
 
 COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
-CLASS = re.compile(r"\.([A-Za-z_][\w-]*(?:__|--)[\w-]*)")
+CLASS = re.compile(r"\.([A-Za-z_]\w*(?:__|-)[\w-]*)")
+
+# Classes of one program that are a `data-role` in another one.
+ROLES = {"sermon-bar", "stream-element", "stream-scene"}
 
 # What stands before a `{`, without `@media …`, and a selector of element names alone.
 HEAD = re.compile(r"(?:^|(?<=[{};]))\s*([^@{};][^{};]*)\{")
@@ -76,8 +80,10 @@ def problems(program: str, wasm: bytes, listed: list, sheets: dict) -> list:
         if not sheet.classes:
             continue
         hits = sorted(cls for cls in sheet.classes if has_class(wasm, cls))
-        if hits and name not in listed:
-            found.append(f"{program}: {name}.css is not listed, but the program sets {', '.join(hits[:5])}")
+        styled = ROLES.union(*(sheets[one].classes for one in listed))
+        missing = [cls for cls in hits if cls not in styled]
+        if missing and name not in listed:
+            found.append(f"{program}: {name}.css is not listed, but the program sets {', '.join(missing[:5])}")
         if not hits and name in listed:
             found.append(f"{program}: {name}.css is listed, but the program sets none of its classes")
     for what, uses, defines in (("variable", "uses", "defines"), ("animation", "animations", "keyframes")):

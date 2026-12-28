@@ -27,6 +27,15 @@ const PAGES: [string, string, string][] = [
   ["/ui/guest-qr", "listen", ".guest-qr"],
 ];
 
+/** Kept for a year like the other files, a page would go stale after a deploy;
+ * and the guests' port serves these files too. */
+test("a page is served at its address and not as a file", async ({ request }) => {
+  for (const program of new Set(PAGES.map(([, program]) => program))) {
+    const answer = await request.get(`${app.baseURL}/ui-pkg/${program}.html`);
+    expect(answer.status(), program).toBe(404);
+  }
+});
+
 for (const [address, program, shows] of PAGES) {
   test(`${address} is the program ${program}`, async ({ page }) => {
     const errors: string[] = [];

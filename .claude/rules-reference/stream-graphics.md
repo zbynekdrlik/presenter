@@ -380,7 +380,7 @@ bundled as latin-subset `woff2` so the OBS output page renders identically OFFLI
   gstatic `url()` → `curl -A "<chrome UA>" -o <file>.woff2 <url>`; gstatic 404s without the UA).
 - `page.html` carries `<link data-trunk rel="copy-dir" href="../../fonts">`; trunk copies the dir to
   `dist/fonts/`, served under `/ui-pkg/fonts/` by `wasm_ui_asset` (`include_dir!` of `../presenter-ui/dist`).
-- `@font-face` lives in `styles/stream_output.css` with a RELATIVE `src: url("fonts/<f>.woff2")` — trunk
+- `@font-face` lives in `styles/base.css` with a RELATIVE `src: url("fonts/<f>.woff2")` — trunk
   copies `rel="css"` verbatim (no `url()` rewrite), so it resolves against the CSS's own `/ui-pkg/` path.
   The `font-family` name MUST match `components/stream/style.rs::css_font_family`'s output (`"Inter"` /
   `"Bebas Neue"` / `"Oswald"`), which keeps a `system-ui, sans-serif` fallback; add `font-display: swap`.

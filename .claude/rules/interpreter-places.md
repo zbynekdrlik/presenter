@@ -48,7 +48,7 @@ right column. He never sees the wall.
   the place he read last is teal with "Späť". The reader replaces the side column
   (`data-reading="true"` hides list / tips / numbers, they stay MOUNTED); its state is the device's
   (`PlacesModel::reading`), nothing else moves it. Chapter = `GET /bible/study/chapter`
-  (`api::study::load_chapter`, whose `ChapterText` carries `prev`/`next` across books); settle marker
+  (`api::chapter::load_chapter`, whose `ChapterText` carries `prev`/`next` across books); settle marker
   `interpreter-reader-text[data-loaded-for="<code>:<BOOK>.<ch>"][data-state]`, only the newest read
   lands; landing = scroll the verse's `offsetTop` in a rAF (`try_` reads). A newer settled place = the
   yellow bar "Nové miesto … Otvoriť", never a jump; "‹ Miesta" stores the verse at the top for Späť.

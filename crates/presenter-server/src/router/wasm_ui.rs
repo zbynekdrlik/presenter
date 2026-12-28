@@ -60,16 +60,17 @@ impl Program {
                 let html = String::from_utf8_lossy(file.contents());
                 ([(header::CACHE_CONTROL, "no-store")], Html(html)).into_response()
             }
-            None => (
-                StatusCode::SERVICE_UNAVAILABLE,
-                Html(
+            None => {
+                let html = format!(
                     "<!DOCTYPE html><html><body>\
                      <h1>The interface is not built</h1>\
-                     <p>Run <code>scripts/build-ui.sh</code> before building the server.</p>\
+                     <p><code>{}</code> is missing: run <code>scripts/build-ui.sh</code> \
+                     before building the server.</p>\
                      </body></html>",
-                ),
-            )
-                .into_response(),
+                    self.file()
+                );
+                (StatusCode::SERVICE_UNAVAILABLE, Html(html)).into_response()
+            }
         }
     }
 }
@@ -80,7 +81,13 @@ impl Program {
 /// `.wasm` / `.js` / `.css`; the one the client accepts is sent as it is (a
 /// 5.4 MB wasm is 1.3 MB as brotli, 1.9 MB as gzip), never compressed per
 /// request on the N100.
+///
+/// The pages are not among them: each has its address, a page kept for a year
+/// would go stale, and the guests' port must not know the operator's.
 pub(super) async fn wasm_ui_asset(Path(path): Path<String>, headers: HeaderMap) -> Response {
+    if path.ends_with(".html") {
+        return (StatusCode::NOT_FOUND, "Asset not found").into_response();
+    }
     let accept = headers
         .get(header::ACCEPT_ENCODING)
         .and_then(|value| value.to_str().ok())
@@ -202,8 +209,6 @@ fn mime_from_path(path: &str) -> &'static str {
         "application/javascript"
     } else if path.ends_with(".css") {
         "text/css"
-    } else if path.ends_with(".html") {
-        "text/html"
     } else if path.ends_with(".json") {
         "application/json"
     } else if path.ends_with(".woff2") {
@@ -308,9 +313,9 @@ mod tests {
 
     #[test]
     fn a_file_without_siblings_is_sent_as_it_is_and_a_missing_one_is_none() {
-        let files = dist(&[("tablet.html", WASM)]);
-        let html = pick(&files, "tablet.html", "br").unwrap();
-        assert_eq!((html.body, html.encoding, html.varies), (WASM, None, false));
+        let files = dist(&[("icon.png", WASM)]);
+        let icon = pick(&files, "icon.png", "br").unwrap();
+        assert_eq!((icon.body, icon.encoding, icon.varies), (WASM, None, false));
         assert_eq!(pick(&files, "gone.wasm", "br"), None);
     }
 }
