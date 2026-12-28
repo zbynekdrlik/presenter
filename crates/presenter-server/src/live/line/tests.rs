@@ -1,4 +1,8 @@
 use std::collections::BTreeSet;
+use std::future::Future;
+use std::time::Duration;
+
+use sea_orm::TransactionTrait;
 
 use super::*;
 
@@ -34,6 +38,62 @@ async fn a_page_is_told_everything_when_it_opens() {
         "transcription_demand",
     ];
     assert_eq!(told, all.map(str::to_string).into());
+}
+
+/// Something writes for seconds (Bibles are imported beside the service): a TV
+/// that is switched on then has its picture at once, and the rest when the
+/// database answers. A change in between is never overtaken by what was read.
+#[tokio::test]
+async fn a_page_hears_the_screens_while_the_database_is_busy() {
+    let state = AppState::in_memory().await.unwrap();
+    let busy = state.repository().connection().begin().await.unwrap();
+    let screens = async {
+        let mut line = state.open_line().await;
+        until(&mut line, |event| {
+            matches!(event, LiveEvent::BroadcastLive { .. })
+        })
+        .await;
+        line
+    };
+    let mut line = soon(screens).await;
+
+    state.live_hub().publish(LiveEvent::StreamState {
+        output: "stream".to_string(),
+        active_scene_id: None,
+        active_overlay_ids: Vec::new(),
+        config_revision: 99,
+    });
+    busy.rollback().await.unwrap();
+    let mut revisions = Vec::new();
+    while revisions.last() != Some(&99) {
+        let told = soon(until(
+            &mut line,
+            |event| matches!(event, LiveEvent::StreamState { output, .. } if output == "stream"),
+        ))
+        .await;
+        let LiveEvent::StreamState {
+            config_revision, ..
+        } = told
+        else {
+            unreachable!("it waited for this one");
+        };
+        revisions.push(config_revision);
+    }
+    assert_eq!(revisions.len(), 2, "first what was read: {revisions:?}");
+}
+
+async fn until(line: &mut Line, is_it: impl Fn(&LiveEvent) -> bool) -> LiveEvent {
+    loop {
+        let event = line.next().await.expect("the line is open");
+        if is_it(&event) {
+            return event;
+        }
+    }
+}
+
+async fn soon<T>(work: impl Future<Output = T>) -> T {
+    let within = tokio::time::timeout(Duration::from_secs(5), work).await;
+    within.expect("the page waits for the database")
 }
 
 /// A page that opens late, or again after its line broke, has the same as one
