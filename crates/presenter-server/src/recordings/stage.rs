@@ -4,7 +4,7 @@
 use serde_json::{json, Value};
 
 use super::recorder::Recorder;
-use super::songs::slide_of;
+use super::songs::{slide_of, slide_path};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn stage() {
@@ -144,6 +144,13 @@ async fn restart() {
     )
     .await;
     on.restart().await;
+    on.patch(
+        "the text of the slide is corrected after the restart",
+        &slide_path(&church.grace, 1),
+        json!({ "main": "How sweet\nthe sound!", "translation": "Aký sladký zvuk", "stage": "",
+            "group": "Verse 1" }),
+    )
+    .await;
     on.post(
         "the next slide after the restart",
         "/stage/state",

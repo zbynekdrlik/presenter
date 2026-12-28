@@ -9,7 +9,7 @@ pub(super) fn slide_of(song: &Song, index: usize) -> Value {
     json!({ "presentationId": song.id, "currentSlideId": song.slides[index] })
 }
 
-fn slide_path(song: &Song, index: usize) -> String {
+pub(super) fn slide_path(song: &Song, index: usize) -> String {
     format!("/presentations/{}/slides/{}", song.id, song.slides[index])
 }
 

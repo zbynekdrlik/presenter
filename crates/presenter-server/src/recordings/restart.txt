@@ -345,28 +345,21 @@ timers
     preachTimer.state = "running"
 
 == the server is restarted
+
+== the text of the slide is corrected after the restart
+> PATCH /presentations/<001 Amazing Grace>/slides/<001 Amazing Grace, slide 2> {"group":"Verse 1","main":"How sweet\nthe sound!","stage":"","translation":"Aký sladký zvuk"}
+< 200
+TV camera-crew
+    current.main = "How sweet\nthe sound!"
+TV fulltext
+    current.main = "How sweet\nthe sound!"
 buttons
-    bible_reference = ""
-    bible_text = ""
-    bible_triggered_at = ""
-verse
-    mainReference = (empty)
-    mainText = (empty)
-    secondaryReference = (empty)
-    secondaryText = (empty)
-    triggeredAt = (empty)
-verse, old form
-    passage.reference.book = (empty)
-    passage.reference.chapter = (empty)
-    passage.reference.verseEnd = (empty)
-    passage.reference.verseStart = (empty)
-    passage.text = (empty)
-    passage.translation.code = (empty)
-    passage.translation.language = (empty)
-    passage.translation.name = (empty)
-    passage.translation.showInDashboard = (empty)
-    referenceLabel = (empty)
-    triggeredAt = (empty)
+    stage_current_main = "How sweet\nthe sound!"
+message to the screens: bible_slides_changed presentation_id "<001 Amazing Grace>"
+wall main
+    a := "How sweet\nthe sound!"
+wall translate
+    a := "Aký sladký zvuk"
 
 == the next slide after the restart
 > POST /stage/state {"currentSlideId":"<001 Amazing Grace, slide 3>","presentationId":"<001 Amazing Grace>"}
@@ -411,17 +404,39 @@ buttons
 wall band-name
     clip := "Hymns"
 wall main
-    a := "I once was lost"
-    start a
+    b := "I once was lost"
+    start b
 wall song-name
     clip := "Amazing Grace"
 wall translate
-    a := "Bol som stratený"
-    start a
+    b := "Bol som stratený"
+    start b
 
 == the verse is cleared after the restart
 > POST /bible/clear
 < 204
+buttons
+    bible_reference = ""
+    bible_text = ""
+    bible_triggered_at = ""
+verse
+    mainReference = (empty)
+    mainText = (empty)
+    secondaryReference = (empty)
+    secondaryText = (empty)
+    triggeredAt = (empty)
+verse, old form
+    passage.reference.book = (empty)
+    passage.reference.chapter = (empty)
+    passage.reference.verseEnd = (empty)
+    passage.reference.verseStart = (empty)
+    passage.text = (empty)
+    passage.translation.code = (empty)
+    passage.translation.language = (empty)
+    passage.translation.name = (empty)
+    passage.translation.showInDashboard = (empty)
+    referenceLabel = (empty)
+    triggeredAt = (empty)
 message to the screens: bible_cleared
 wall bible
     opacity of a: 0.0

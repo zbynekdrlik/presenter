@@ -6,7 +6,10 @@ use std::time::Duration;
 
 use presenter_api::library::slides::SlideTexts;
 use presenter_core::timer::TimerError;
-use presenter_core::{LibraryId, LiveEvent, Playlist, Presentation, StageState};
+use presenter_core::{
+    BibleBroadcast, BiblePassage, BibleReference, BibleSlideOutput, BibleTranslation, LibraryId,
+    LiveEvent, Playlist, Presentation, StageState,
+};
 use presenter_kit::{capture::Capture, Why};
 use presenter_library::Edit;
 use presenter_persistence::DatabaseSettings;
@@ -104,6 +107,14 @@ impl Site {
         told.collect()
     }
 
+    /// The number of the choice the wall shows, and its text.
+    fn wall(&self) -> (Option<Uuid>, String) {
+        let chosen = self.program.shown().chosen;
+        let on = chosen.as_ref().and_then(|on| on.song.current.as_ref());
+        let words = on.map_or("-", |on| on.texts.main.as_str()).to_string();
+        (chosen.map(|on| on.id), words)
+    }
+
     fn shows(&self) -> String {
         words(&self.program.shown().on_the_displays())
     }
@@ -191,8 +202,12 @@ async fn a_chosen_slide_is_shown_and_survives_a_restart() {
     assert_eq!(picture.playlist_id, Some(sunday.id));
     assert_eq!(picture.active_entry_index, Some(1));
     assert_eq!(shown.timers().preach_timer, timers.preach_timer);
-    // Nobody has chosen it, so the wall keeps what it has.
-    assert_eq!(shown.chosen, None);
+    // The wall has it already, and gets what is corrected in it from now on.
+    let (chosen, words) = site.wall();
+    assert_eq!(words, "two");
+    site.write(&grace, 1, "two!").await;
+    site.comes("Grace: two! > three").await;
+    assert_eq!(site.wall(), (chosen, "two!".to_string()));
 }
 
 #[tokio::test]
@@ -231,18 +246,19 @@ async fn the_screens_follow_every_change_of_the_song_that_is_on() {
     let grace = site.song("001 Grace", &["one", "two", "three"]).await;
     let joy = site.song("Joy", &["one"]).await;
     site.program.choose(slide_of(&grace, 0)).await.unwrap();
-    let chosen = site.program.shown().chosen;
+    let (chosen, _) = site.wall();
 
+    // The wall too, and it is no new choice: its clip is not started again.
     site.write(&grace, 0, "edited").await;
     site.comes("Grace: edited > two").await;
+    assert_eq!(site.wall(), (chosen, "edited".to_string()));
     site.write(&grace, 1, "after it").await;
     site.comes("Grace: edited > after it").await;
     let order = [2, 0, 1].map(|at: usize| grace.slides[at].id).to_vec();
     slides.edit(grace.id, Edit::Order(order)).await.unwrap();
     songs.rename(grace.id, "001 Grace again").await.unwrap();
     site.comes("Grace again: edited > after it").await;
-    // Nobody chose a slide meanwhile.
-    assert_eq!(site.program.shown().chosen, chosen);
+    assert_eq!(site.wall(), (chosen, "edited".to_string()));
 
     // What is not on is not told.
     site.told();
@@ -251,11 +267,13 @@ async fn the_screens_follow_every_change_of_the_song_that_is_on() {
     site.comes("Grace again: edited too > after it").await;
     assert_eq!(site.told(), ["Grace again: edited too > after it"]);
 
+    // A deletion takes nothing off the wall.
     let delete = Edit::Delete(grace.slides[0].id);
     slides.edit(grace.id, delete).await.unwrap();
     site.comes("Grace again: - > -").await;
     songs.delete(grace.id).await.unwrap();
     site.comes("-: - > -").await;
+    assert_eq!(site.wall(), (chosen, "edited too".to_string()));
     let kept = site.repository.get_stage_state();
     assert_eq!(kept.await.unwrap(), Some(StageState::cleared()));
 }
@@ -592,8 +610,44 @@ async fn the_broom_on_an_empty_stage_is_a_choice() {
     assert_eq!(site.told(), ["-: - > -"]);
 }
 
+/// The operator took the slide off: a word corrected in it since does not bring
+/// it back.
+#[tokio::test]
+async fn a_word_corrected_after_the_broom_is_not_for_the_wall() {
+    let site = Site::new().await;
+    let grace = site.song("Grace", &["one", "two"]).await;
+    site.program.choose(slide_of(&grace, 0)).await.unwrap();
+    site.program.sweep().await.unwrap();
+    let swept = site.wall();
+    assert_eq!(swept.1, "-");
+    site.write(&grace, 0, "edited").await;
+    site.songbook.songs.rename(grace.id, "Joy").await.unwrap();
+    site.comes("Joy: - > -").await;
+    assert_eq!(site.wall(), swept);
+}
+
+/// The song on the wall is the last one until a slide of the next is shown.
+#[tokio::test]
+async fn a_word_corrected_while_the_next_song_waits_is_on_the_wall() {
+    let site = Site::new().await;
+    let grace = site.song("001 Grace", &["one", "two"]).await;
+    site.song("002 Joy", &["one"]).await;
+    site.program.choose(slide_of(&grace, 0)).await.unwrap();
+    site.ableset.send_replace(now_plays("002 Joy"));
+    let stamp = site.program.note_arrived();
+    site.program.hold(stamp).await.unwrap();
+    assert_eq!(site.shows(), "-: - > -");
+    let (chosen, _) = site.wall();
+    site.write(&grace, 0, "edited").await;
+    let mut shown = site.program.follow();
+    let edited = shown.wait_for(|_| site.wall().1 == "edited");
+    let edited = tokio::time::timeout(Duration::from_secs(5), edited).await;
+    assert!(edited.is_ok(), "{:?} is on the wall", site.wall());
+    assert_eq!(site.wall().0, chosen);
+}
+
 /// Whatever comes at the same time, the screens end with the song as it is
-/// stored.
+/// stored, and the wall with the same words.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_edit_during_a_choice_is_never_lost() {
     let site = Site::new().await;
@@ -606,7 +660,64 @@ async fn an_edit_during_a_choice_is_never_lost() {
         );
         chosen.unwrap();
         site.comes(&format!("Grace: {text} > two")).await;
+        assert_eq!(site.wall().1, text);
     }
+}
+
+fn verse(text: &str) -> Verse {
+    let reference = BibleReference::new("Žalm", 23, 1, 1).unwrap();
+    let translation = BibleTranslation::new("slk-seb", "", "");
+    let passage = BiblePassage::new(reference, translation, text.to_string());
+    let now = Utc::now();
+    Verse {
+        slide: BibleSlideOutput::new(text, "Žalm 23:1 (SEB)", "", "", now),
+        broadcast: BibleBroadcast::new(passage, now),
+        cut: false,
+    }
+}
+
+#[tokio::test]
+async fn the_verse_that_is_on_survives_a_restart() {
+    let mut site = Site::new().await;
+    let on = verse("Verš");
+    site.program.show_verse(Some(on.clone()));
+    let before = site.program.wall();
+    site.program.stored().await;
+    site.restarted().await;
+    let shown = site.program.shown();
+    assert_eq!(shown.verse.as_deref(), Some(&on));
+    // Another server, and nothing was changed on the wall since its start: a
+    // tap from before it is refused, one made after it is the newest.
+    assert_ne!(shown.wall.server_id, before.server_id);
+    assert_eq!(shown.wall.changed_at, 0);
+    let verses = site.program.verses_today().into_iter();
+    let verses: Vec<_> = verses.map(|verse| verse.label).collect();
+    assert_eq!(verses, ["Žalm 23:1"]);
+
+    site.program.show_verse(None);
+    site.program.stored().await;
+    site.restarted().await;
+    assert_eq!(site.program.shown().verse, None);
+}
+
+/// Resolume shows another file on another day, or nothing.
+#[tokio::test]
+async fn a_verse_of_another_day_is_forgotten() {
+    let mut site = Site::new().await;
+    site.program.show_verse(Some(verse("Verš")));
+    site.program.stored().await;
+    let today = presenter_kit::local_today();
+    let yesterday = today.pred_opt().unwrap();
+    let older = format!(
+        "UPDATE app_settings SET value = REPLACE(value, '{today}', '{yesterday}') \
+         WHERE key = 'feature.stage.verse' AND value LIKE '%\"day\":\"{today}\"%'"
+    );
+    let changed = site.repository.connection();
+    let changed = changed.execute_unprepared(&older).await.unwrap();
+    assert_eq!(changed.rows_affected(), 1);
+    site.restarted().await;
+    assert_eq!(site.program.shown().verse, None);
+    assert!(site.program.verses_today().is_empty());
 }
 
 #[tokio::test]
