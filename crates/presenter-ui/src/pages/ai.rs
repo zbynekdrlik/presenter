@@ -32,6 +32,8 @@ pub fn AiPage() -> impl IntoView {
     let error: RwSignal<Option<String>> = RwSignal::new(None);
     let connected: RwSignal<bool> = RwSignal::new(false);
     let tool_progress: RwSignal<Vec<ToolProgress>> = RwSignal::new(Vec::new());
+    // How many times the conversation was cleared.
+    let clears: RwSignal<u32> = RwSignal::new(0);
 
     // Settings signals
     let settings_open: RwSignal<bool> = RwSignal::new(false);
@@ -80,9 +82,11 @@ pub fn AiPage() -> impl IntoView {
             });
         });
 
+        let clears_before = clears.get_untracked();
+        let cleared = move || clears.get_untracked() != clears_before;
         leptos::task::spawn_local(async move {
-            let answered = say(text, messages, tool_progress, error, connected).await;
-            if let Err(err) = answered {
+            let answered = say(text, messages, tool_progress, error, connected, cleared).await;
+            if let (Err(err), false) = (answered, cleared()) {
                 error.set(Some(format!("AI neodpovedala: {err}")));
             }
             loading.set(false);
@@ -144,7 +148,9 @@ pub fn AiPage() -> impl IntoView {
     };
 
     let on_clear = move |_| {
+        clears.update(|times| *times += 1);
         messages.set(Vec::new());
+        tool_progress.set(Vec::new());
         error.set(None);
         leptos::task::spawn_local(async move {
             let _ = call(ClearConversation, (), this_conversation()).await;
@@ -448,12 +454,15 @@ fn this_conversation() -> WhichConversation {
 }
 
 /// Sends `message` and shows what the assistant does and answers, as it comes.
+/// After the conversation was `cleared` nothing of it is shown any more: the
+/// server drops that turn too.
 async fn say(
     message: String,
     messages: RwSignal<Vec<Message>>,
     tool_progress: RwSignal<Vec<ToolProgress>>,
     error: RwSignal<Option<String>>,
     connected: RwSignal<bool>,
+    cleared: impl Fn() -> bool,
 ) -> Result<(), ApiError> {
     let said = Said {
         message,
@@ -492,7 +501,8 @@ async fn say(
         }
     };
     stream(Say, (), said, |piece| {
-        incoming.take(piece).into_iter().for_each(&show);
+        let steps = incoming.take(piece).into_iter();
+        steps.filter(|_| !cleared()).for_each(&show);
     })
     .await
 }
