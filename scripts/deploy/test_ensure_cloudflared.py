@@ -214,7 +214,7 @@ if name == "systemctl":
         print("Restarting", unit, file=sys.stderr, flush=True)
         if flag("leaves-a-child"):
             # A helper that outlives the command, with everything it had open.
-            subprocess.Popen(["sleep", "3"], close_fds=False, start_new_session=True)
+            subprocess.Popen(["sleep", "9"], close_fds=False, start_new_session=True)
         if flag("slow-stop"):
             time.sleep(1.5)
         (run / unit).unlink(missing_ok=True)
@@ -781,7 +781,7 @@ class ServiceTests(HostModel):
         self.flag("leaves-a-child")
         started = time.monotonic()
         self.deploy_ok(NEW)
-        self.assertLess(time.monotonic() - started, 2.5, "a child kept the output open")
+        self.assertLess(time.monotonic() - started, 7, "a child kept the output open")
         free = subprocess.run(
             ["flock", "-n", self.env()["LOCK_FILE"], "true"], check=False
         )
@@ -863,10 +863,10 @@ class ServiceTests(HostModel):
         self.install(NEW)
         self.token_file.write_text(OLD)
         self.deploy_ok(NEW)
-        self.assertEqual((self.token_file.read_text(), self.loaded()), (NEW, NEW))
+        self.assert_only_the_file_has(NEW)
         self.token_file.unlink()
         self.deploy_ok(NEW)
-        self.assertEqual((self.token_file.read_text(), self.loaded()), (NEW, NEW))
+        self.assert_only_the_file_has(NEW)
         self.assertEqual(self.token_file.stat().st_mode & 0o777, 0o600)
 
     def test_the_token_wins_over_the_file_as_in_cloudflared(self) -> None:
