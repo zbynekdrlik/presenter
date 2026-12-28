@@ -189,6 +189,13 @@ impl Step {
         }
     }
 
+    /// `screen` showed `before` at the start of the command and shows `after`
+    /// now. What it went through is not written.
+    pub(super) fn screen_ends(&mut self, screen: &str, before: &Values, after: &Values) {
+        self.changes.remove(screen);
+        self.screen_changed(screen, before, after);
+    }
+
     pub(super) fn event(&mut self, told: &'static str, what: &str) {
         let events = self.events.entry(told).or_default();
         if events.last().map(String::as_str) != Some(what) {
@@ -245,6 +252,17 @@ fn fold_fades(writes: &[String]) -> Vec<String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn of_a_screen_that_may_skip_values_only_the_end_is_a_line() {
+        let values = |text: &str| Values::from([("text".to_string(), text.to_string())]);
+        let (one, two) = (values("one"), values("two"));
+        let mut step = Step::default();
+        step.screen_ends("buttons", &one, &two);
+        assert_eq!(step.lines(), ["buttons", "    text = two"]);
+        step.screen_ends("buttons", &one, &one);
+        assert!(step.lines().is_empty());
+    }
 
     #[test]
     fn only_a_changed_value_is_a_line_and_a_flash_stays_visible() {
