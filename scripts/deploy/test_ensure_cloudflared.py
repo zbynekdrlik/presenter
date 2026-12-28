@@ -5,10 +5,9 @@ and one that has to change it either succeeds or puts the old tunnel back.
 (STUB below). It follows systemd and cloudflared's own source (2026.7.2,
 `linux_service.go` / `common_service.go`): drop-ins are merged; a process keeps what it
 STARTED with, a token file included; a `Type=notify` start fails when the tunnel cannot
-connect (a revoked token); `service install` refuses a token it cannot parse and writes
-either format (`--token` before 2026.7.2, /etc/cloudflared/token + `--token-file` since);
-`service uninstall` removes the unit AND the token file. No test needs root or touches
-the host's services, and every token here is made up.
+connect (a revoked token); `service install`, which older deploys used, writes either
+format (`--token` before 2026.7.2, /etc/cloudflared/token + `--token-file` since). No test
+needs root or touches the host's services, and every token here is made up.
 
 Run: python3 -m unittest discover -s scripts/deploy -p 'test_ensure_cloudflared.py' -v
 """
@@ -41,7 +40,7 @@ OLD, NEW, NEXT, OTHER, REVOKED = (
 TOKENS = (OLD, NEW, NEXT, OTHER, REVOKED)
 
 STUB = r'''#!/usr/bin/env python3
-import base64, json, math, os, shlex, signal, subprocess, sys, time
+import json, math, os, shlex, subprocess, sys, time
 from datetime import datetime, timezone
 from pathlib import Path
 root = Path(os.environ["HOST_MODEL"])
@@ -211,42 +210,19 @@ if name == "systemctl":
         if not (run / unit).exists():
             sys.exit(0 if start(unit) else 1)
     elif verb == "restart":
+        # Said where the script sent it: a closed connection ends this command.
+        print("Restarting", unit, file=sys.stderr, flush=True)
+        if flag("leaves-a-child"):
+            # A helper that outlives the command, with everything it had open.
+            subprocess.Popen(["sleep", "9"], close_fds=False, start_new_session=True)
+        if flag("slow-stop"):
+            time.sleep(1.5)
         (run / unit).unlink(missing_ok=True)
         sys.exit(0 if start(unit) else 1)
     elif verb == "stop":
-        if flag("slow-stop"):
-            time.sleep(1.5)
         stop(unit)
-elif args[:2] == ["service", "uninstall"]:
-    if flag("slow-stop"):
-        time.sleep(1.5)
-    stop(unit)
-    installed = (units / unit).exists()
-    for part in (unit, "cloudflared-update.service", "cloudflared-update.timer"):
-        (units / part).unlink(missing_ok=True)
-        stop(part)
-    token_file.unlink(missing_ok=True)
-    for part in (unit, "cloudflared-update.timer"):
-        (root / f"enabled-{part}").unlink(missing_ok=True)
-    sys.exit(0 if installed else 1)
 elif args[:2] == ["service", "install"]:
-    # cloudflared logs as it goes; Go dies of SIGPIPE on a closed stdout or stderr, whatever
-    # the parent ignored.
-    try:
-        print("Installing cloudflared as a service", file=sys.stderr, flush=True)
-    except BrokenPipeError:
-        signal.signal(signal.SIGPIPE, signal.SIG_DFL)
-        os.kill(os.getpid(), signal.SIGPIPE)
-    if flag("leaves-a-child"):
-        # A helper that outlives the install, with everything it had open.
-        subprocess.Popen(["sleep", "3"], close_fds=False, start_new_session=True)
     token = args[2]
-    try:
-        json.loads(base64.b64decode(token, validate=True))
-    except ValueError:
-        sys.exit("Provided tunnel token is not valid")
-    if (units / unit).exists():
-        sys.exit("already installed")
     tail = f"run --token {token}"
     if flag("writes-token-file"):
         token_file.parent.mkdir(exist_ok=True)
@@ -257,18 +233,16 @@ elif args[:2] == ["service", "install"]:
         f"[Service]\nType=notify\nRestart=on-failure\n"
         f"ExecStart=/usr/bin/cloudflared --no-autoupdate tunnel {tail}\n")
     (units / "cloudflared-update.timer").write_text("[Timer]\nOnCalendar=daily\n")
-    if flag("install-fails"):
-        token_file.unlink(missing_ok=True)
-        sys.exit("error generating service template")
     (root / f"enabled-{unit}").touch()
     (root / "enabled-cloudflared-update.timer").touch()
     (run / "cloudflared-update.timer").write_text("0")
     sys.exit(0 if start(unit) else 1)
 '''
 
+# A drop-in as SNV has one: it replaces ExecStart, the token's place included.
 HTTP2 = (
     "[Service]\nExecStart=\n"
-    "ExecStart=/usr/bin/cloudflared --no-autoupdate tunnel --protocol http2 run --token {}\n"
+    "ExecStart=/usr/bin/cloudflared --no-autoupdate --protocol http2 tunnel run {}\n"
 )
 
 
@@ -325,12 +299,28 @@ class HostModel(unittest.TestCase):
     def clear_calls(self) -> None:
         (self.root / "calls.log").write_text("")
 
-    def install(self, token: str, *, drop_in: str | None = None) -> None:
-        """What an earlier deploy left, in the format the host's cloudflared writes."""
-        if drop_in is not None:
-            self.drop_in.parent.mkdir()
-            self.drop_in.write_text(drop_in)
+    def write_drop_in(self, text: str | None) -> None:
+        if text is not None:
+            self.drop_in.parent.mkdir(exist_ok=True)
+            self.drop_in.write_text(text)
             self.drop_in.chmod(0o640)
+
+    def http2(self) -> str:
+        """The drop-in as a deploy leaves it."""
+        return HTTP2.format(f"--token-file {self.token_file}")
+
+    def install(self, token: str, *, drop_in: str | None = None) -> None:
+        """What an earlier deploy left."""
+        self.write_drop_in(drop_in)
+        self.deploy_ok(token)
+        self.clear_calls()
+
+    def installed_by_cloudflared(
+        self, token: str, *, drop_in: str | None = None, token_file: bool = False
+    ) -> None:
+        """What `cloudflared service install` left, in the format of either version."""
+        self.write_drop_in(drop_in)
+        self.flag("writes-token-file", token_file)
         self.host("cloudflared", "service", "install", token)
         self.clear_calls()
 
@@ -440,14 +430,65 @@ class HostModel(unittest.TestCase):
         self.assertEqual(touched, [])
 
 
-class ServiceTests:
-    """Both formats `cloudflared service install` has written."""
+class ServiceTests(HostModel):
+    """The shared cloudflared.service."""
 
-    writes_token_file: bool
+    def assert_only_the_file_has(self, token: str) -> None:
+        """The token is in cloudflared's own root-only file, and nowhere everybody can read:
+        no unit, no drop-in, no command line."""
+        self.assertEqual(self.token_file.read_text().strip(), token)
+        self.assertEqual(self.token_file.stat().st_mode & 0o777, 0o600)
+        readable = [p.read_text() for p in self.systemd.rglob("*") if p.is_file()]
+        for text in [*readable, self.running()]:
+            for secret in TOKENS:
+                self.assertNotIn(secret, text)
+        self.assertEqual(self.loaded(), token)
 
-    def setUp(self) -> None:
-        super().setUp()
-        self.flag("writes-token-file", self.writes_token_file)
+    def test_a_token_in_the_unit_moves_into_the_file(self) -> None:
+        """What older deploys left, with the token on the command line and in the drop-in."""
+        for drop_in in (None, HTTP2.format(f"--token {OLD}"), HTTP2.format(f"--token={OLD}"),
+                        f'[Service]\nEnvironment="TUNNEL_TOKEN={OLD}"\n'):
+            for token in (OLD, NEW):
+                with self.subTest(drop_in=drop_in and drop_in[:60], changed=token == NEW):
+                    self.setUp()
+                    self.installed_by_cloudflared(OLD, drop_in=drop_in)
+                    self.deploy_ok(token)
+                    self.assert_only_the_file_has(token)
+                    if drop_in and "http2" in drop_in:
+                        self.assertIn("--protocol http2 tunnel run --token-file", self.running())
+                        self.assertEqual(self.drop_in.stat().st_mode & 0o777, 0o640)
+                    pid = self.pid()
+                    self.clear_calls()
+                    self.deploy_ok(token)
+                    self.assert_untouched(pid)
+
+    def test_the_file_a_newer_cloudflared_wrote_is_kept_in_use(self) -> None:
+        self.installed_by_cloudflared(OLD, token_file=True)
+        for token in (OLD, NEW):
+            self.deploy_ok(token)
+            self.assert_only_the_file_has(token)
+
+    def test_a_move_that_fails_puts_the_old_tunnel_back(self) -> None:
+        self.installed_by_cloudflared(OLD, drop_in=HTTP2.format(f"--token {OLD}"))
+        files = self.files()
+        self.deploy_fails(REVOKED)
+        self.assertIn("old tunnel is running again", self.output)
+        self.assertEqual((self.files(), self.loaded()), (files, OLD))
+        self.assertFalse(self.token_file.exists())
+
+    def test_a_token_that_cannot_be_moved_stops_before_anything_changes(self) -> None:
+        self.installed_by_cloudflared(OLD, drop_in=HTTP2.format(f"--token '{OLD}'"))
+        pid, files = self.pid(), self.files()
+        self.deploy_fails(OLD)
+        self.assertIn("http2.conf", self.output)
+        self.assert_untouched(pid)
+        self.assertEqual(self.files(), files)
+
+    def test_a_token_file_others_can_read_is_closed(self) -> None:
+        self.install(OLD)
+        self.token_file.chmod(0o644)
+        self.deploy_ok(OLD)
+        self.assert_only_the_file_has(OLD)
 
     def test_unchanged_token_leaves_the_running_tunnel_alone(self) -> None:
         self.install(OLD)
@@ -458,8 +499,8 @@ class ServiceTests:
             self.assert_untouched(pid)
         self.assertEqual(self.files(), files)
 
-    def test_unchanged_token_in_a_drop_in_leaves_both_alone(self) -> None:
-        self.install(OLD, drop_in=HTTP2.format(OLD))
+    def test_unchanged_token_with_a_drop_in_leaves_both_alone(self) -> None:
+        self.install(OLD, drop_in=self.http2())
         pid, files = self.pid(), self.files()
         self.deploy_ok(OLD)
         self.assert_untouched(pid)
@@ -474,24 +515,24 @@ class ServiceTests:
         self.assertTrue(enabled.exists())
         self.assert_untouched(pid)
 
-    def test_a_changed_token_reinstalls_once_and_runs_the_new_one(self) -> None:
+    def test_a_changed_token_restarts_once_and_runs_the_new_one(self) -> None:
         self.install(OLD)
         self.deploy_ok(NEW)
-        self.assertEqual(self.loaded(), NEW)
-        self.assertEqual(self.calls().count("cloudflared service install <TOKEN>"), 1)
+        self.assert_only_the_file_has(NEW)
+        self.assertEqual(self.calls().count("systemctl restart cloudflared"), 1)
+        self.assertEqual([c for c in self.calls() if "<TOKEN>" in c], [], "a token in an argument")
         pid = self.pid()
         self.clear_calls()
         self.deploy_ok(NEW)
         self.assert_untouched(pid)
 
     def test_two_token_changes_in_a_row_with_a_drop_in(self) -> None:
-        self.install(OLD, drop_in=HTTP2.format(OLD))
+        self.install(OLD, drop_in=self.http2())
         for token in (NEW, NEXT):
             self.deploy_ok(token)
-            self.assertEqual(self.drop_in.read_text(), HTTP2.format(token))
-            self.assertEqual(self.drop_in.stat().st_mode & 0o777, 0o640)
-            self.assertIn("--protocol http2 run --token", self.running())
-            self.assertEqual(self.loaded(), token)
+            self.assertEqual(self.drop_in.read_text(), self.http2())
+            self.assertIn("--protocol http2 tunnel run --token-file", self.running())
+            self.assert_only_the_file_has(token)
             pid = self.pid()
             self.clear_calls()
             self.deploy_ok(token)
@@ -499,7 +540,8 @@ class ServiceTests:
 
     def test_a_drop_in_with_its_own_token_fails_and_touches_nothing(self) -> None:
         """Neither the secret nor what the last deploy installed: nobody knows which is right."""
-        self.install(OLD, drop_in=HTTP2.format(OTHER))
+        self.install(OLD)
+        self.write_drop_in(HTTP2.format(f"--token {OTHER}"))
         pid, files = self.pid(), self.files()
         for token in (OLD, NEW):
             self.deploy_fails(token)
@@ -528,7 +570,7 @@ class ServiceTests:
         self.assertEqual(self.loaded(), NEW)
 
     def test_a_malformed_token_is_refused_before_anything_changes(self) -> None:
-        self.install(OLD, drop_in=HTTP2.format(OLD))
+        self.install(OLD, drop_in=self.http2())
         pid, files = self.pid(), self.files()
         for broken in (
             "",
@@ -566,10 +608,10 @@ class ServiceTests:
         self.assert_untouched(pid)
 
     def test_a_revoked_token_puts_the_old_tunnel_back(self) -> None:
-        for drop_in in (None, HTTP2.format(OLD)):
+        for drop_in in (None, HTTP2.format("--token-file {}")):
             with self.subTest(drop_in=drop_in is not None):
                 self.setUp()
-                self.install(OLD, drop_in=drop_in)
+                self.install(OLD, drop_in=drop_in and drop_in.format(self.token_file))
                 pid, files = self.pid(), self.files()
                 self.deploy_fails(REVOKED)
                 self.assertIn("old tunnel is running again", self.output)
@@ -577,7 +619,6 @@ class ServiceTests:
                 self.assertNotEqual(self.pid(), pid)
                 self.assertEqual(self.files(), files)
                 self.assertTrue((self.root / f"enabled-{self.unit}").exists())
-                self.assertTrue((self.root / "run" / "cloudflared-update.timer").exists())
 
                 # The old secret again is an unchanged token …
                 pid = self.pid()
@@ -587,15 +628,6 @@ class ServiceTests:
                 # … and a good new one works.
                 self.deploy_ok(NEW)
                 self.assertEqual(self.loaded(), NEW)
-
-    def test_a_failed_install_puts_the_old_tunnel_back(self) -> None:
-        self.install(OLD, drop_in=HTTP2.format(OLD))
-        files = self.files()
-        self.flag("install-fails")
-        self.deploy_fails(NEW)
-        self.assertIn("old tunnel is running again", self.output)
-        self.assertEqual(self.loaded(), OLD)
-        self.assertEqual(self.files(), files)
 
     def test_the_message_says_so_when_the_old_tunnel_cannot_come_back(self) -> None:
         self.install(OLD)
@@ -614,7 +646,7 @@ class ServiceTests:
         self.assertFalse((self.root / f"enabled-{self.unit}").exists())
 
     def test_a_comment_with_another_token_is_not_a_conflict(self) -> None:
-        self.install(OLD, drop_in=f"# was --token {OTHER}\n{HTTP2.format(OLD)}")
+        self.install(OLD, drop_in=f"# was --token {OTHER}\n{self.http2()}")
         pid = self.pid()
         self.deploy_ok(OLD)
         self.assert_untouched(pid)
@@ -679,21 +711,14 @@ class ServiceTests:
         self.assertEqual((self.state(), self.loaded()), ("active", OLD))
         self.assertEqual(self.files(), files)
 
-    def test_the_update_timer_is_put_back_as_it_was(self) -> None:
-        for enabled, active in ((True, True), (True, False), (False, True), (False, False)):
-            with self.subTest(enabled=enabled, active=active):
-                self.setUp()
-                self.install(OLD)
-                if not enabled:
-                    (self.root / "enabled-cloudflared-update.timer").unlink()
-                if not active:
-                    (self.root / "run" / "cloudflared-update.timer").unlink()
-                self.deploy_fails(REVOKED)
-                timer = (
-                    (self.root / "enabled-cloudflared-update.timer").exists(),
-                    (self.root / "run" / "cloudflared-update.timer").exists(),
-                )
-                self.assertEqual(timer, (enabled, active))
+    def test_the_update_units_an_older_install_left_are_not_touched(self) -> None:
+        self.installed_by_cloudflared(OLD)
+        timer = self.systemd / "cloudflared-update.timer"
+        for token, works in ((REVOKED, False), (NEW, True)):
+            (self.deploy_ok if works else self.deploy_fails)(token)
+            self.assertTrue(timer.exists())
+            self.assertTrue((self.root / "enabled-cloudflared-update.timer").exists())
+        self.assertEqual([c for c in self.calls() if "update" in c], [])
 
     def test_the_log_on_the_host_stays_bounded(self) -> None:
         log = self.root / "log" / "ensure-cloudflared.log"
@@ -721,7 +746,7 @@ class ServiceTests:
             self.assert_untouched(pid)
 
     def test_overlapping_deploys_change_the_tunnel_one_after_the_other(self) -> None:
-        self.install(OLD, drop_in=HTTP2.format(OLD))
+        self.install(OLD, drop_in=self.http2())
         self.flag("slow-stop")
         first = self.start_deploy(NEW, "a ")
         time.sleep(0.5)
@@ -730,7 +755,7 @@ class ServiceTests:
         tags = [c[:2] for c in self.calls() if c[:2] in ("a ", "b ")]
         self.assertEqual(tags, sorted(tags), "the second run started before the first ended")
         self.assertEqual(self.loaded(), NEW)
-        self.assertEqual(self.drop_in.read_text(), HTTP2.format(NEW))
+        self.assert_only_the_file_has(NEW)
 
     def test_a_deploy_waits_a_bounded_time_for_the_lock(self) -> None:
         self.install(OLD)
@@ -756,7 +781,7 @@ class ServiceTests:
         self.flag("leaves-a-child")
         started = time.monotonic()
         self.deploy_ok(NEW)
-        self.assertLess(time.monotonic() - started, 2.5, "a child kept the output open")
+        self.assertLess(time.monotonic() - started, 7, "a child kept the output open")
         free = subprocess.run(
             ["flock", "-n", self.env()["LOCK_FILE"], "true"], check=False
         )
@@ -764,8 +789,8 @@ class ServiceTests:
 
     def test_the_change_goes_on_when_the_deploys_connection_is_lost(self) -> None:
         """Nobody reads the output any more: it must not stop the change half way, nor
-        any command it runs (cloudflared, written in Go, dies on a closed pipe)."""
-        self.install(OLD, drop_in=HTTP2.format(OLD))
+        any command it runs (one that writes to a closed pipe dies)."""
+        self.install(OLD, drop_in=self.http2())
         reader, writer = os.pipe()
         os.close(reader)
         try:
@@ -780,47 +805,18 @@ class ServiceTests:
         self.assertEqual(self.loaded(), NEW)
         self.assert_no_copies()
 
-
-class TokenArgumentTests(ServiceTests, HostModel):
-    """Before cloudflared 2026.7.2: the token is in the unit's arguments."""
-
-    writes_token_file = False
-
     def test_the_running_process_and_the_next_start_both_count(self) -> None:
         unit = self.systemd / self.unit
+        self.install(OLD)
         # Changed on disk but not running: a half-done change must be finished.
-        self.install(OLD)
-        unit.write_text(unit.read_text().replace(OLD, NEW))
-        self.deploy_ok(NEW)
-        self.assertEqual(self.loaded(), NEW)
-        # Running, but an old token waits for the next start.
-        unit.write_text(unit.read_text().replace(NEW, OLD))
-        self.deploy_ok(NEW)
-        self.assertIn(NEW, unit.read_text())
-
-    def test_a_newer_cloudflared_moves_the_token_into_its_file(self) -> None:
-        self.install(OLD, drop_in=HTTP2.format(OLD))
-        self.flag("writes-token-file")
-        for token in (NEW, NEXT):
-            self.deploy_ok(token)
-            self.assertEqual(self.token_file.read_text(), token)
-            self.assertEqual(self.drop_in.read_text(), HTTP2.format(token))
-            self.assertEqual(self.loaded(), token)
-
-    def test_a_revoked_token_puts_the_older_format_back(self) -> None:
-        self.install(OLD)
-        files = self.files()
-        self.flag("writes-token-file")
-        self.deploy_fails(REVOKED)
-        self.assertEqual(self.files(), files)
-        self.assertEqual(self.loaded(), OLD)
-        self.assertFalse(self.token_file.exists())
-
-
-class TokenFileTests(ServiceTests, HostModel):
-    """Since cloudflared 2026.7.2: the token is in a root-only file."""
-
-    writes_token_file = True
+        unit.write_text(unit.read_text() + "# half done\n")
+        self.deploy_ok(OLD)
+        self.assertNotIn("half done", unit.read_text())
+        # Running, but a token on the command line waits for the next start.
+        right = unit.read_text()
+        unit.write_text(right.replace(f"--token-file {self.token_file}", f"--token {OLD}"))
+        self.deploy_ok(OLD)
+        self.assertEqual(unit.read_text(), right)
 
     def test_a_matching_file_is_no_proof_that_the_process_loaded_it(self) -> None:
         self.install(OLD)
@@ -867,15 +863,17 @@ class TokenFileTests(ServiceTests, HostModel):
         self.install(NEW)
         self.token_file.write_text(OLD)
         self.deploy_ok(NEW)
-        self.assertEqual((self.token_file.read_text(), self.loaded()), (NEW, NEW))
+        self.assert_only_the_file_has(NEW)
         self.token_file.unlink()
         self.deploy_ok(NEW)
-        self.assertEqual((self.token_file.read_text(), self.loaded()), (NEW, NEW))
+        self.assert_only_the_file_has(NEW)
         self.assertEqual(self.token_file.stat().st_mode & 0o777, 0o600)
 
     def test_the_token_wins_over_the_file_as_in_cloudflared(self) -> None:
         """`--token` (or TUNNEL_TOKEN) beats `--token-file` (or TUNNEL_TOKEN_FILE)."""
-        self.install(OLD, drop_in=f'[Service]\nEnvironment="TUNNEL_TOKEN={OTHER}"\n')
+        self.install(OLD)
+        self.write_drop_in(f'[Service]\nEnvironment="TUNNEL_TOKEN={OTHER}"\n')
+        self.host("systemctl", "restart", "cloudflared")
         self.assertEqual(self.loaded(), OTHER)
         self.deploy_fails(OLD)
         self.assertIn("http2.conf", self.output)
