@@ -133,7 +133,7 @@ test.describe("WASM Operator Stage Monitor Tests", () => {
     const frameWrap = page.locator('[data-role="stage-preview-frame"]');
     await expect(frameWrap).toBeVisible();
 
-    const iframe = frameWrap.locator("iframe.operator__stage-iframe");
+    const iframe = frameWrap.locator('[data-role="stage-mirror"]');
     await expect(iframe).toHaveCount(1);
     const src = await iframe.getAttribute("src");
     expect(src).toBe("/stage?preview=1");
@@ -141,7 +141,7 @@ test.describe("WASM Operator Stage Monitor Tests", () => {
     // The embedded /stage actually renders — its stage-container mounts inside
     // the iframe (proves the live mirror loads, not just an empty frame).
     const stageContainer = page
-      .frameLocator("iframe.operator__stage-iframe")
+      .frameLocator('[data-role="stage-mirror"]')
       .locator(".stage-container");
     await expect(stageContainer).toBeVisible({ timeout: 30_000 });
 

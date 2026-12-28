@@ -243,7 +243,7 @@ test.describe("WASM Operator Search", () => {
     );
 
     // Results should have meta (library name)
-    const meta = page.locator(".operator__search-result-meta").first();
+    const meta = page.locator('[data-role="search-result-library"]').first();
     if ((await meta.count()) > 0) {
       await expect(meta).not.toHaveText("");
     }

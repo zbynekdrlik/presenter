@@ -179,8 +179,15 @@ test.describe("WASM Operator Group field (#553)", () => {
 
     await openPresentation(page, libraryName);
 
-    const badge = (slideId: string) =>
-      page.locator(`[data-slide-id="${slideId}"] [data-role="slide-group"]`);
+    // Its own part stands in the field, one it has from a slide before it is
+    // the field's placeholder.
+    const shows = async (slideId: string, own: string, part: string) => {
+      const field = page.locator(`[data-slide-id="${slideId}"] input[data-field="group"]`);
+      await expect(field).toHaveValue(own);
+      if (own === "") {
+        await expect(field).toHaveAttribute("placeholder", part);
+      }
+    };
 
     const group0 = page.locator(
       `[data-slide-id="${slideIds[0]}"] input[data-field="group"]`,
@@ -221,21 +228,21 @@ test.describe("WASM Operator Group field (#553)", () => {
     // re-fetches fresh data) — it can't distinguish "cascades live" from
     // "cascades only after a full reload", which was exactly the #553
     // symptom this PR fixes.
-    await expect(badge(slideIds[0])).toHaveText("A");
-    await expect(badge(slideIds[1])).toHaveText("A");
-    await expect(badge(slideIds[2])).toHaveText("A");
-    await expect(badge(slideIds[3])).toHaveText("B");
-    await expect(badge(slideIds[4])).toHaveText("B");
+    await shows(slideIds[0], "A", "A");
+    await shows(slideIds[1], "", "A");
+    await shows(slideIds[2], "", "A");
+    await shows(slideIds[3], "B", "B");
+    await shows(slideIds[4], "", "B");
 
     await page.reload();
     await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
     // Re-open the same presentation after reload.
     await openPresentation(page, libraryName);
 
-    await expect(badge(slideIds[0])).toHaveText("A");
-    await expect(badge(slideIds[1])).toHaveText("A");
-    await expect(badge(slideIds[2])).toHaveText("A");
-    await expect(badge(slideIds[3])).toHaveText("B");
-    await expect(badge(slideIds[4])).toHaveText("B");
+    await shows(slideIds[0], "A", "A");
+    await shows(slideIds[1], "", "A");
+    await shows(slideIds[2], "", "A");
+    await shows(slideIds[3], "B", "B");
+    await shows(slideIds[4], "", "B");
   });
 });

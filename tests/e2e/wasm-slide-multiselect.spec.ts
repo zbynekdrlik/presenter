@@ -232,10 +232,10 @@ test.describe("WASM Operator Slide Multi-Select (#554)", () => {
       page.locator('[data-role="slide-selection-count"]'),
     ).toHaveText("Vybrané: 2");
     await expect(page.locator(`[data-slide-id="${slideIds[0]}"]`)).toHaveClass(
-      /operator__slide-card--selected/,
+      /is-picked/,
     );
     await expect(page.locator(`[data-slide-id="${slideIds[2]}"]`)).toHaveClass(
-      /operator__slide-card--selected/,
+      /is-picked/,
     );
   });
 
@@ -322,10 +322,10 @@ test.describe("WASM Operator Slide Multi-Select (#554)", () => {
     await checkboxFor(page, slideIds[1]).click();
     await page.locator('[data-role="slide-cut"]').click();
     await expect(page.locator(`[data-slide-id="${slideIds[0]}"]`)).toHaveClass(
-      /operator__slide-card--cut/,
+      /is-cut/,
     );
     await expect(page.locator(`[data-slide-id="${slideIds[1]}"]`)).toHaveClass(
-      /operator__slide-card--cut/,
+      /is-cut/,
     );
 
     await insertBar(page, 5).click();
@@ -358,11 +358,11 @@ test.describe("WASM Operator Slide Multi-Select (#554)", () => {
     await checkboxFor(page, slideIds[1]).click();
     await page.locator('[data-role="slide-cut"]').click();
     await expect(page.locator(`[data-slide-id="${slideIds[1]}"]`)).toHaveClass(
-      /operator__slide-card--cut/,
+      /is-cut/,
     );
 
     await page.keyboard.press("Escape");
-    await expect(page.locator(".operator__slide-card--cut")).toHaveCount(0);
+    await expect(page.locator(".is-cut")).toHaveCount(0);
     expect(await domSlideOrder(page)).toEqual(slideIds);
   });
 
@@ -397,7 +397,7 @@ test.describe("WASM Operator Slide Multi-Select (#554)", () => {
     const order = await domSlideOrder(page);
     await checkboxFor(page, order[0]!).click();
     await page.keyboard.press("Control+x");
-    await expect(page.locator(".operator__slide-card--cut")).toHaveCount(1);
+    await expect(page.locator(".is-cut")).toHaveCount(1);
     await insertBar(page, 5).hover();
     const reorderResponse = page.waitForResponse(
       (r) => r.url().includes("/slides/reorder") && r.request().method() === "POST",

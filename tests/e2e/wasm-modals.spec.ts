@@ -62,7 +62,7 @@ test.describe("WASM Operator Modals", () => {
     // Click a library in the modal (modal items are library-row)
     const modalLibrary = page
       .locator(
-        '[data-role="library-modal"] [data-role="library-row"] .operator__list-button',
+        '[data-role="library-modal"] [data-role="library-row"] [data-role="library-row-open"]',
       )
       .first();
     const libCount = await modalLibrary.count();
@@ -95,7 +95,7 @@ test.describe("WASM Operator Modals", () => {
     // Find a star button (uses data-action for toggle buttons)
     const starButton = page
       .locator(
-        '[data-role="library-modal"] [data-action="library-toggle-favorite"]',
+        '[data-role="library-modal"] [data-role="library-row-favorite"]',
       )
       .first();
     const starCount = await starButton.count();
@@ -115,7 +115,7 @@ test.describe("WASM Operator Modals", () => {
       await page.waitForFunction(
         (wasFav) => {
           const star = document.querySelector(
-            '[data-role="library-modal"] [data-action="library-toggle-favorite"]',
+            '[data-role="library-modal"] [data-role="library-row-favorite"]',
           );
           return star && star.getAttribute("aria-pressed") !== String(wasFav);
         },

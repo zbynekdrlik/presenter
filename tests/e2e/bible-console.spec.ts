@@ -397,7 +397,7 @@ test("desktop: on Biblia ←/→ step the preview and never the song; Space and 
     const blur = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 
     // A song slide on the wall first, from Piesne.
-    await page.locator('.operator__header [data-role="view-toggle"][data-view="worship"]').click();
+    await page.locator('[data-role="bar"] [data-role="view-toggle"][data-view="worship"]').click();
     const worship = page.locator('[data-view-panel="worship"]');
     await worship.locator('[data-role="library-item"]').first().click();
     await worship.locator('[data-role="presentation-item"]').first().click();
@@ -408,7 +408,7 @@ test("desktop: on Biblia ←/→ step the preview and never the song; Space and 
     await expect.poll(() => stagePosts.length).toBe(1);
 
     // Biblia: a verse in the preview, focus out of the field.
-    await page.locator('.operator__header [data-role="view-toggle"][data-view="bible"]').click();
+    await page.locator('[data-role="bar"] [data-role="view-toggle"][data-view="bible"]').click();
     const field = page.locator('[data-role="console-field"]');
     await expect(field).toBeFocused();
     await lookUp(page, "zid 11 1", "Hebrejom 11:1 (SEB)");
@@ -435,7 +435,7 @@ test("desktop: on Biblia ←/→ step the preview and never the song; Space and 
     await expect(field).toHaveValue("zid 11 1");
 
     // Piesne: the arrows still move the song.
-    await page.locator('.operator__header [data-role="view-toggle"][data-view="worship"]').click();
+    await page.locator('[data-role="bar"] [data-role="view-toggle"][data-view="worship"]').click();
     await blur();
     await page.keyboard.press("ArrowRight");
     await expect(songSlides.nth(1)).toHaveClass(/is-active/);

@@ -27,7 +27,7 @@ import { resolvePrebuiltCommand } from "./prebuilt-binary";
  * A phone context uses the tab bar (`[data-role="phone-tab"]`) instead.
  */
 export async function openView(page: Page, view: string): Promise<void> {
-  const toggle = page.locator(`.operator__header [data-role="view-toggle"][data-view="${view}"]`);
+  const toggle = page.locator(`[data-role="bar"] [data-role="view-toggle"][data-view="${view}"]`);
   if (!(await toggle.isVisible())) {
     await page.locator('[data-role="header-menu-toggle"][data-menu="pages"]').click();
   }

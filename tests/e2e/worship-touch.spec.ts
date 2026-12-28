@@ -77,11 +77,11 @@ async function openSong(browser: Browser, profile: BrowserContextOptions) {
   }, presentationId);
   await page.reload();
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
-  await page.waitForSelector(".operator__slides .operator__slide-card", { state: "visible" });
+  await page.waitForSelector('[data-role="slides"] [data-slide-id]', { state: "visible" });
   return { context, page, errors, sends };
 }
 
-const cards = (page: Page) => page.locator(".operator__slides [data-slide-id]");
+const cards = (page: Page) => page.locator('[data-role="slides"] [data-slide-id]');
 
 test("phone: a finger that scrolls from a slide sends nothing; a tap sends exactly that slide", async ({
   browser,

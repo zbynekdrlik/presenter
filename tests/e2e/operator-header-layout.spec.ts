@@ -31,7 +31,7 @@ const WIDTHS = [1024, 1280, 1366, 1440, 1600, 1920, 2560];
    box). On Timers & co. the stage counter and broom are row controls too. Each
    evaluate below carries its own copy of this filter (no eval in the page). */
 const ROW_SELECTOR =
-  ".operator__header a, .operator__header button, .operator__header select, .operator__header input";
+  '[data-role="bar"] a, [data-role="bar"] button, [data-role="bar"] select, [data-role="bar"] input';
 
 /** Pairs of header controls that overlap by more than a pixel each way. */
 async function overlappingControls(page: Page): Promise<string[]> {
@@ -60,7 +60,7 @@ async function overlappingControls(page: Page): Promise<string[]> {
  *  number of row controls and the page width. */
 async function rowFacts(page: Page) {
   return page.evaluate((selector) => {
-    const header = document.querySelector(".operator__header")!.getBoundingClientRect();
+    const header = document.querySelector('[data-role="bar"]')!.getBoundingClientRect();
     const controls = [...document.querySelectorAll<HTMLElement>(selector)].filter(
       (el) => el.getClientRects().length > 0,
     );
@@ -86,7 +86,7 @@ async function openOperator(page: Page, path: string) {
 }
 
 for (const path of ["/ui/operator", "/ui/bible", "/ui/operator/timers"]) {
-  test(`one 40 px header row, nothing covered or cut off, on ${path}`, async ({ page }) => {
+  test(`one header row of 56 px, nothing covered or cut off, on ${path}`, async ({ page }) => {
     const errors: string[] = [];
     attachConsoleErrorCollector(page, errors);
     await openOperator(page, path);
@@ -100,7 +100,7 @@ for (const path of ["/ui/operator", "/ui/bible", "/ui/operator/timers"]) {
       const where = `${path} at ${width} px`;
       await expect.poll(() => overlappingControls(page), { message: where }).toEqual([]);
       const facts = await rowFacts(page);
-      expect(facts.height, where).toBeLessThanOrEqual(44);
+      expect(facts.height, where).toBeLessThanOrEqual(56);
       expect(facts.outside, where).toEqual([]);
       // Piesne, Biblia, three menus, the search, a select, Live, Edit, ⚙.
       expect(facts.controls, where).toBeGreaterThanOrEqual(10);
@@ -118,7 +118,7 @@ test("menus open one at a time, overlay the page and close on Escape, outside pr
   attachConsoleErrorCollector(page, errors);
   await page.setViewportSize({ width: 1280, height: 800 });
   await openOperator(page, "/ui/operator");
-  const header = page.locator(".operator__header");
+  const header = page.locator('[data-role="bar"]');
   const pages = headerMenu(page, "pages");
   const screens = headerMenu(page, "screens");
   const connections = headerMenu(page, "connections");
@@ -139,7 +139,7 @@ test("menus open one at a time, overlay the page and close on Escape, outside pr
     }
     const headerBox = (await header.boundingBox())!;
     const panelBox = (await menu.panel.boundingBox())!;
-    expect(headerBox.height).toBeLessThanOrEqual(44);
+    expect(headerBox.height).toBeLessThanOrEqual(56);
     expect(panelBox.y).toBeGreaterThanOrEqual(headerBox.y + headerBox.height);
     expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(1280);
   }
@@ -170,8 +170,8 @@ test("menus open one at a time, overlay the page and close on Escape, outside pr
 
   // The Stránky items, in mockup order; picking one opens it and closes the menu.
   await pages.toggle.click();
-  await expect(pages.panel.locator(".header-menu__item")).toHaveText([
-    "Štúdium",
+  await expect(pages.panel.locator("a, button")).toHaveText([
+    "Študovanie Biblie",
     "Časovače",
     "AI",
     "Menovky",
@@ -186,7 +186,7 @@ test("menus open one at a time, overlay the page and close on Escape, outside pr
   await expect(page.locator("body")).toHaveAttribute("data-view", "menovky");
   await openView(page, "settings");
   await expect(page.locator("body")).toHaveAttribute("data-view", "settings");
-  await expect(page.locator('.operator__settings-button')).toHaveAttribute("data-active", "true");
+  await expect(page.locator('[data-role="bar"] [data-role="view-toggle"][data-view="settings"]')).toHaveAttribute("data-active", "true");
   await expect(pages.toggle).toHaveAttribute("data-active", "false");
   expect(new URL(page.url()).pathname).toBe("/ui/operator/settings");
   await openView(page, "worship");
@@ -195,7 +195,7 @@ test("menus open one at a time, overlay the page and close on Escape, outside pr
   expect(errors).toEqual([]);
 });
 
-test("a Resolume host that is down turns the closed Pripojenia button orange with its name", async ({
+test("a Resolume host that is down is named by the closed Pripojenia button, with a red dot", async ({
   page,
   request,
 }) => {
@@ -220,10 +220,10 @@ test("a Resolume host that is down turns the closed Pripojenia button orange wit
     await expect(connections.toggle).toHaveAttribute("data-state", "down", { timeout: 30_000 });
     await expect(connections.panel).toBeHidden();
     await expect(connections.toggle).toContainText(`Odpojené: ${label}`);
-    const border = await connections.toggle.evaluate((el) => getComputedStyle(el).borderTopColor);
-    expect(border).toBe("rgb(245, 158, 11)");
+    const dot = connections.toggle.locator(".status-dot");
+    await expect(dot).toHaveCSS("background-color", "rgb(255, 107, 120)");
     // Still one row, nothing covered, with the longer label.
-    expect((await rowFacts(page)).height).toBeLessThanOrEqual(44);
+    expect((await rowFacts(page)).height).toBeLessThanOrEqual(56);
     await expect.poll(() => overlappingControls(page)).toEqual([]);
 
     // The list names the same host.

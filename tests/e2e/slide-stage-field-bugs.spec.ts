@@ -104,7 +104,7 @@ async function openOperatorEditMode(page: Page) {
   await page.locator('[data-role="library-more"]').click();
   await page
     .locator('[data-role="library-row"]', { hasText: LIBRARY_NAME })
-    .locator("button.operator__list-button")
+    .locator('[data-role="library-row-open"]')
     .click();
   await page
     .locator('[data-role="presentation-item"]', { hasText: "Stage Field Cases" })
@@ -199,20 +199,9 @@ test("stage field text over the line limit never warns; main/translation still d
 }) => {
   const consoleErrors = collectConsoleErrors(page);
   await openOperatorEditMode(page);
-  // Slide 1 (own slide, independent of the race test's slide 0) — seeded
-  // with a short, non-empty stage value so its preview div is mounted from
-  // the start (mounting is gated on the PERSISTED value being non-empty,
-  // not on live typing — see the fixture setup above).
+  // Slide 1 (own slide, independent of the race test's slide 0).
   const slideId = slideIds[1];
   const overLimitText = "a".repeat(40); // default operator line limit is 32
-
-  // The preview div is present in the DOM but CSS-hidden while its own
-  // textarea is the visually active editor in edit mode — assert its
-  // attribute directly rather than requiring visibility.
-  const stagePreview = page.locator(
-    `[data-slide-id="${slideId}"] [data-field-display="stage"]`,
-  );
-  await expect(stagePreview).toHaveCount(1);
 
   const stageField = page.locator(
     `[data-slide-id="${slideId}"] [data-field="stage"]`,
@@ -223,11 +212,9 @@ test("stage field text over the line limit never warns; main/translation still d
   const warningBanner = page.locator(
     `[data-slide-id="${slideId}"] [data-role="slide-warning"]`,
   );
-  await expect(stagePreview).toHaveAttribute("data-warning", "false");
+  await expect(stageField).toHaveValue(overLimitText);
+  await expect(stageField).not.toHaveAttribute("data-warning", "true");
   await expect(warningBanner).toHaveAttribute("data-visible", "false");
-  await expect(
-    page.locator(`[data-slide-id="${slideId}"] .operator__slide-index sup`),
-  ).toHaveCount(0);
 
   // Sanity: the same long text on MAIN (on the SAME slide) still warns —
   // bug-2's fix is stage-field-specific, not a global disabling of the
@@ -238,11 +225,9 @@ test("stage field text over the line limit never warns; main/translation still d
   await mainField.click();
   await mainField.fill(overLimitText);
 
-  const mainPreview = page.locator(
-    `[data-slide-id="${slideId}"] [data-field-display="main"]`,
-  );
-  await expect(mainPreview).toHaveAttribute("data-warning", "true");
+  await expect(mainField).toHaveAttribute("data-warning", "true");
   await expect(warningBanner).toHaveAttribute("data-visible", "true");
+  await expect(warningBanner).toHaveText("40");
 
   expect(consoleErrors).toEqual([]);
 });

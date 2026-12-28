@@ -597,7 +597,7 @@ async function openOperator(page: Page) {
   // Only favourites are listed outside this dialog.
   await page.locator('[data-role="library-more"]').click();
   await page
-    .locator(`[data-role="library-row"][data-library-id="${libraryId}"] .operator__list-button`)
+    .locator(`[data-role="library-row"][data-library-id="${libraryId}"] [data-role="library-row-open"]`)
     .click();
   await expect(page.locator("body")).toHaveAttribute("data-mode", "live");
   const open = async (song: "alpha" | "beta" | "gamma") => {
