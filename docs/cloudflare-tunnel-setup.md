@@ -37,7 +37,7 @@ cloudflared tunnel create presenter-pp
 cloudflared tunnel route dns presenter-pp PP_NAME
 ```
 
-Each `cloudflared tunnel create` prints a Tunnel ID (UUID) and writes `~/.cloudflared/<tunnel-id>.json`. Keep both — you'll paste them into GitHub below.
+Each `cloudflared tunnel create` prints a Tunnel ID (UUID) and writes `~/.cloudflared/<tunnel-id>.json`. Keep the ID: it goes to GitHub below. `cloudflared tunnel token <name>` prints the token the server needs.
 
 ## Register GitHub secrets and variables
 
@@ -47,7 +47,7 @@ For each environment in the repository (Settings → Environments → Dev / Prod
 
 | Name | Value |
 |------|-------|
-| `CLOUDFLARED_CREDS_DEV` / `_PROD` / `_PP` | Full contents of `~/.cloudflared/<tunnel-id>.json` |
+| `CLOUDFLARED_CREDS_DEV` / `_PROD` / `_PP` | The tunnel's token: what `cloudflared tunnel token <name>` prints, one line |
 
 **Variables (plaintext):**
 
@@ -68,7 +68,7 @@ Optional override: set `PRESENTER_LOCAL_PUBLIC_IP` in the service env to force a
 ## Deploy + verify
 
 1. Trigger a deploy (push to dev / merge to main / create a GitHub Release for PP).
-2. The "Install & configure cloudflared" step activates the tunnel. Later deploys leave it running as long as its token is the same (#1009, `scripts/deploy/ensure_cloudflared.sh`). When you change a token, change the repository secret: the next deploy installs it and puts it into a drop-in that carries the old one. A drop-in with a token of its own stops the step. If the new token does not work (truncated, revoked), the step fails and the old tunnel keeps running or is started again (one systemd was still restarting is left retrying). Two deploys never change a tunnel at once (a lock on the host), and what `cloudflared` and `systemctl` print is in `/var/log/ensure-cloudflared.log` on the host (root only), not in the deploy log.
+2. The "Install & configure cloudflared" step activates the tunnel. Later deploys leave it running as long as its token is the same (#1009, `scripts/deploy/ensure_cloudflared.sh`). On the host the token is only in `/etc/cloudflared/token` (root, 0600), and the service reads it there. When you change a token, change the repository secret: the next deploy writes it into that file and restarts the tunnel once. A drop-in with a token of its own stops the step. If the new token does not work (truncated, revoked), the step fails and the old tunnel keeps running or is started again (one systemd was still restarting is left retrying). Two deploys never change a tunnel at once (a lock on the host), and what `systemctl` prints is in `/var/log/ensure-cloudflared.log` on the host (root only), not in the deploy log.
 3. From an external network (phone on cellular, not LAN), open `https://DEV_NAME` — page loads, "Add to home screen" installs the PWA as standalone.
 4. On the church LAN WiFi, reload the tablet — indicator should flip to `LAN`.
 
