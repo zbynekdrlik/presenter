@@ -225,8 +225,8 @@ Run it: `gh workflow run ndi-latency.yml --ref dev` (then `gh run watch <id>` on
 Actions tab → "NDI Glass-to-Glass Latency (on-demand)" → Run workflow.
 
 **Local latency check (quiet box):** `cargo build -p presenter-ndi --features test-helpers --bin
-ndi_test_sender && PRESENTER_NDI_TEST_NAME=PRESENTER-TEST ./target/debug/ndi_test_sender &` then
-`NDI_RUNTIME_DIR_V6=/usr/lib/ndi PRESENTER_SKIP_MOCK_INTEGRATIONS=1 npx playwright test --grep
+ndi_test_sender && NDI_RUNTIME_DIR_V6=/usr/lib/ndi PRESENTER_NDI_TEST_NAME=PRESENTER-TEST ./target/debug/ndi_test_sender &` then
+`NDI_RUNTIME_DIR_V6=/usr/lib/nstack PRESENTER_SKIP_MOCK_INTEGRATIONS=1 npx playwright test --grep
 "@latency-ndi" --project chrome-video --reporter=line` (needs `/usr/bin/google-chrome` for H.264 —
 bundled Chromium has none).
 

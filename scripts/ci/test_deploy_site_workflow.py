@@ -33,7 +33,8 @@ SNV_STEPS = [
     "Ensure the service user",
     "Create deploy directory",
     "Ensure ADB is installed",
-    "Ensure NDI SDK and avahi-daemon are installed",
+    "Ensure avahi-daemon is installed",
+    "Install our NDI library (nstack)",
     "Ensure GStreamer + VA-API are installed",
     "Stage binaries on prod (pull from GitHub, service keeps running)",
     "Require the site's database",
@@ -62,7 +63,8 @@ SNV_STEPS = [
 
 HARDWARE_STEPS = [
     "Ensure ADB is installed",
-    "Ensure NDI SDK and avahi-daemon are installed",
+    "Ensure avahi-daemon is installed",
+    "Install our NDI library (nstack)",
     "Ensure GStreamer + VA-API are installed",
     "Configure TURN credentials",
     "Apply the dstack NIC standard (rig PC)",
@@ -700,6 +702,7 @@ class PpReleaseTest(unittest.TestCase):
         run = run_of("Deploy systemd service")
         hardware_part = run[run.index('if [ "${{ inputs.hardware }}" != "true" ]'):]
         self.assertIn("Environment=DANTE_SUBNET=10.77.7.0/24", hardware_part)
+        self.assertIn("Environment=NSTACK_KEEP_OFF=10.77.7.0/24", hardware_part)
         self.assertIn("Environment=PRESENTER_LISTEN_DANTE_IFACE=enp2s0.70", hardware_part)
 
     def test_each_hardware_site_names_its_dante_device_after_itself(self) -> None:
