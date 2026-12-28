@@ -3,11 +3,13 @@
 //! were tapped in.
 
 use super::*;
+use crate::config::ServerConfig;
 use crate::router::asked::{raw, request, respond, sent};
 use axum::http::{Method, StatusCode};
 use presenter_core::bible::wall_tap::{TapSource, WallState, TAP_LIFETIME_MS};
 use presenter_core::LiveEvent;
 use presenter_kit::capture::{quoted, Capture};
+use presenter_persistence::{DatabaseSettings, Repository};
 use serde_json::{json, Value};
 use std::future::Future;
 use tokio::sync::broadcast::{error::TryRecvError, Receiver};
@@ -31,7 +33,10 @@ struct Wall {
 
 impl Wall {
     async fn new() -> Self {
-        let state = AppState::in_memory().await.unwrap();
+        Self::on(AppState::in_memory().await.unwrap()).await
+    }
+
+    async fn on(state: AppState) -> Self {
         let name = Some(json!({ "name": "Kázeň" }));
         let (_, created) = raw(&state, Method::POST, "/bible/presentations", name).await;
         let presentation = created["id"].as_str().unwrap().to_string();
@@ -431,7 +436,14 @@ async fn concurrent_taps_end_with_the_newest_one_on_the_wall_and_in_the_events()
 /// The tablet gives up at whatever moment and asks again: one show, whole.
 #[tokio::test]
 async fn a_request_the_tablet_aborted_is_never_half_applied() {
-    let wall = Wall::new().await;
+    // In a file: a question that is given up closes its connection, and with
+    // that a database in memory is gone.
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("wall.db");
+    let url = format!("sqlite://{}?mode=rwc", file.display());
+    let repository = Repository::connect(&DatabaseSettings::new(&url)).await;
+    let config = ServerConfig::for_tests(url);
+    let wall = Wall::on(AppState::new(repository.unwrap(), &config).unwrap()).await;
     for polls in 0..20 {
         let page = format!("page-gives-up-{polls}");
         let seen = wall.seen().await;
