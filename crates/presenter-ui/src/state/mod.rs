@@ -26,6 +26,7 @@ pub mod operator;
 pub mod phone_shell;
 pub mod playlist_edit;
 pub mod reading_plan;
+pub mod saves;
 pub mod sermon_edit;
 pub mod sermon_list;
 pub mod server_clock;

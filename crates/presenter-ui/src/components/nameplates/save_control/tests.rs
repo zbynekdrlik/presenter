@@ -549,11 +549,11 @@ fn an_older_save_failing_while_the_save_beside_it_is_still_on_its_way_reports_no
 
 #[test]
 fn a_plate_with_no_entry_starts_no_patch() {
-    // Review finding: `send` / `advance` on a plate with no entry built a
-    // PATCH with an empty name and role.
+    // Review finding: a plate with no entry built a PATCH with an empty name
+    // and role.
     let mut control = SaveControl::default();
-    assert_eq!(control.send(9), None);
-    assert_eq!(control.advance(9), Step::default());
+    assert_eq!(control.retry(9), Step::default());
+    assert_eq!(control.retry_due(9, 1), Step::default());
     assert!(!control.is_busy(9));
 }
 
