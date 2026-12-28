@@ -69,16 +69,21 @@ impl NdiLib {
     /// Loads the library the video plugin (gst-plugin-ndi) loads too.
     pub fn load() -> Result<Self> {
         let folder = std::env::var_os("NDI_RUNTIME_DIR_V6");
-        for path in library_paths(folder.map(PathBuf::from)) {
-            match unsafe { Library::new(&path) } {
+        Self::load_first(&library_paths(folder.map(PathBuf::from)))
+    }
+
+    fn load_first(paths: &[PathBuf]) -> Result<Self> {
+        let mut why = Vec::new();
+        for path in paths {
+            match unsafe { Library::new(path) } {
                 Ok(lib) => {
                     info!("loaded NDI library from {}", path.display());
                     return Self::init_from_library(lib);
                 }
-                Err(e) => debug!("no NDI library at {}: {e}", path.display()),
+                Err(e) => why.push(e.to_string()),
             }
         }
-        anyhow::bail!("no NDI library in the folder NDI_RUNTIME_DIR_V6 names")
+        anyhow::bail!("{}", why.join("; "))
     }
 
     // ------------------------------------------------------------------
@@ -178,16 +183,19 @@ mod tests {
     }
 
     #[test]
-    fn sdk_load_returns_graceful_error_without_library() {
-        // NDI SDK may not be installed on CI. Verify load() returns
-        // a graceful error (not a panic) when the shared library is absent.
-        let result = NdiLib::load();
-        if let Err(ref e) = result {
-            // On CI without NDI SDK: must produce a meaningful error message
-            let msg = format!("{e:?}");
-            assert!(!msg.is_empty(), "Error should have a non-empty description");
-        }
-        // If Ok: SDK loaded — test passes implicitly (didn't panic,
-        // and we can't meaningfully inspect opaque function pointers).
+    fn a_library_that_does_not_load_says_which_file_and_why() {
+        let folder = std::env::temp_dir().join(format!("presenter-ndi-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("libndi.so.6"), [b'x'; 4096]).unwrap();
+
+        let loaded = NdiLib::load_first(&library_paths(Some(folder.clone())));
+
+        std::fs::remove_dir_all(&folder).unwrap();
+        let why = loaded.err().expect("no library was there").to_string();
+        assert!(why.contains("libndi.so.6: invalid ELF header"), "{why}");
+        assert!(
+            why.contains("libndi.so.5: cannot open shared object file"),
+            "{why}"
+        );
     }
 }
