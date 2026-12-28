@@ -900,8 +900,8 @@ dependencies = [
 
 [[package]]
 name = "dlink"
-version = "1.4.0"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.4.0#c5fe9576b9b29119a7369f0ba223c2372caa401e"
+version = "1.5.2"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.5.2#02e12f2163b65438560603e693192284aa7a8322"
 dependencies = [
  "dstack",
  "dstack-audio-io",
@@ -918,8 +918,8 @@ checksum = "1aaf95b3e5c8f23aa320147307562d361db0ae0d51242340f558153b4eb2439b"
 
 [[package]]
 name = "dstack"
-version = "1.4.0"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.4.0#c5fe9576b9b29119a7369f0ba223c2372caa401e"
+version = "1.5.2"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.5.2#02e12f2163b65438560603e693192284aa7a8322"
 dependencies = [
  "dstack-audio-io",
  "dsync-ptp",
@@ -942,13 +942,13 @@ dependencies = [
 
 [[package]]
 name = "dstack-audio-io"
-version = "1.4.0"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.4.0#c5fe9576b9b29119a7369f0ba223c2372caa401e"
+version = "1.5.2"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.5.2#02e12f2163b65438560603e693192284aa7a8322"
 
 [[package]]
 name = "dstack-resample"
-version = "1.4.0"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.4.0#c5fe9576b9b29119a7369f0ba223c2372caa401e"
+version = "1.5.2"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.5.2#02e12f2163b65438560603e693192284aa7a8322"
 dependencies = [
  "rubato",
 ]
@@ -1000,7 +1000,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1305,7 +1305,7 @@ dependencies = [
  "gobject-sys",
  "libc",
  "system-deps",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2370,7 +2370,7 @@ dependencies = [
 [[package]]
 name = "mdns-sd"
 version = "0.21.6"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.4.0#c5fe9576b9b29119a7369f0ba223c2372caa401e"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.5.2#02e12f2163b65438560603e693192284aa7a8322"
 dependencies = [
  "fastrand",
  "flume 0.12.0",
@@ -2530,7 +2530,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2884,7 +2884,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-ai"
-version = "1.7.5"
+version = "1.7.6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2901,7 +2901,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-api"
-version = "1.7.5"
+version = "1.7.6"
 dependencies = [
  "chrono",
  "percent-encoding",
@@ -2913,7 +2913,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-bible"
-version = "1.7.5"
+version = "1.7.6"
 dependencies = [
  "anyhow",
  "presenter-core",
@@ -2931,7 +2931,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-cameras"
-version = "1.7.5"
+version = "1.7.6"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2948,7 +2948,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-core"
-version = "1.7.5"
+version = "1.7.6"
 dependencies = [
  "chrono",
  "serde",
@@ -2960,7 +2960,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-importer"
-version = "1.7.5"
+version = "1.7.6"
 dependencies = [
  "anyhow",
  "encoding_rs",
@@ -2981,7 +2981,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-kit"
-version = "1.7.5"
+version = "1.7.6"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2995,7 +2995,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-library"
-version = "1.7.5"
+version = "1.7.6"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3011,7 +3011,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-listen"
-version = "1.7.5"
+version = "1.7.6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3034,7 +3034,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-migration"
-version = "1.7.5"
+version = "1.7.6"
 dependencies = [
  "async-trait",
  "chrono",
@@ -3050,7 +3050,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-ndi"
-version = "1.7.5"
+version = "1.7.6"
 dependencies = [
  "anyhow",
  "futures-util",
@@ -3072,7 +3072,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-persistence"
-version = "1.7.5"
+version = "1.7.6"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3090,7 +3090,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-program"
-version = "1.7.5"
+version = "1.7.6"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3109,7 +3109,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-scripture"
-version = "1.7.5"
+version = "1.7.6"
 dependencies = [
  "anyhow",
  "presenter-core",
@@ -3125,7 +3125,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-sermons"
-version = "1.7.5"
+version = "1.7.6"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3142,7 +3142,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-server"
-version = "1.7.5"
+version = "1.7.6"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -3205,7 +3205,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-study"
-version = "1.7.5"
+version = "1.7.6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3423,7 +3423,7 @@ dependencies = [
  "once_cell",
  "socket2 0.6.3",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3834,7 +3834,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3891,7 +3891,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4745,7 +4745,7 @@ dependencies = [
  "getrandom 0.4.2",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5508,7 +5508,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]

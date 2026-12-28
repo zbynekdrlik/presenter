@@ -373,11 +373,11 @@ sha256 (dedup), NOT DB blobs. The bytes layer is `state/stream_assets.rs` (`Asse
 ## Bundled OFL fonts (#717) — trunk `copy-dir` + relative `@font-face url()`
 
 The three whitelisted OFL families (`STREAM_FONT_FAMILIES`: Inter / Bebas Neue / Oswald) are
-bundled as latin-subset `woff2` so the OBS output page renders identically OFFLINE at the rig:
-- Files live in `crates/presenter-ui/fonts/*.woff2` (+ `OFL.txt`). Grab the latin subset from Google
+bundled as `woff2`, two files each (`latin` and `latin-ext`, the Slovak letters: #1180), so the OBS output page renders identically OFFLINE at the rig:
+- Files live in `crates/presenter-ui/fonts/*.woff2` (+ `OFL.txt`). Grab both files from Google
   Fonts with a Chrome User-Agent so the API serves `woff2` (`curl -A "Mozilla/5.0 … Chrome/120 …"
-  "https://fonts.googleapis.com/css2?family=Inter:wght@100..900"` → take the `/* latin */` block's
-  gstatic `url()` → `curl -A "<chrome UA>" -o <file>.woff2 <url>`; gstatic 404s without the UA).
+  "https://fonts.googleapis.com/css2?family=Inter:wght@100..900"` → take the `/* latin */` and the `/* latin-ext */` block's
+  gstatic `url()` and its `unicode-range` → `curl -A "<chrome UA>" -o <file>.woff2 <url>`; gstatic 404s without the UA).
 - `page.html` carries `<link data-trunk rel="copy-dir" href="../../fonts">`; trunk copies the dir to
   `dist/fonts/`, served under `/ui-pkg/fonts/` by `wasm_ui_asset` (`include_dir!` of `../presenter-ui/dist`).
 - `@font-face` lives in `styles/base.css` with a RELATIVE `src: url("fonts/<f>.woff2")` — trunk
