@@ -69,11 +69,16 @@ fn a_song_does_not_go_to_a_layout_of_another_program() {
     });
     assert_eq!(told, ["camera-crew"]);
     assert_eq!(told_by(&mut memory, texts("Haleluja")), ["api"]);
-    assert!(told_by(&mut memory, texts("Haleluja")).is_empty());
+    // A display that missed them has them when they are sent again.
+    assert_eq!(told_by(&mut memory, texts("Haleluja")), ["api"]);
     let told = told_by(&mut memory, |memory| {
         memory.set_text_mode(StageTextMode::Original);
     });
     assert_eq!(told, ["text mode original", "api"]);
+    let told = told_by(&mut memory, |memory| {
+        memory.set_text_mode(StageTextMode::Original);
+    });
+    assert!(told.is_empty());
 
     choose_layout("worship-pp")(&mut memory);
     assert!(told_by(&mut memory, texts("Sláva")).is_empty());

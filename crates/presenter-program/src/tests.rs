@@ -10,7 +10,7 @@ use presenter_core::{LibraryId, LiveEvent, Playlist, Presentation, StageState};
 use presenter_kit::{capture::Capture, Why};
 use presenter_library::Edit;
 use presenter_persistence::DatabaseSettings;
-use sea_orm::ConnectionTrait;
+use sea_orm::{ConnectionTrait, TransactionTrait};
 
 use super::*;
 use crate::fixture::{now_plays, slides};
@@ -123,6 +123,21 @@ impl Site {
             "{expected:?} never came, {:?} is on",
             self.shows()
         );
+    }
+
+    /// Wait until the database has `slide` as the one that is on.
+    async fn is_stored(&self, slide: SlideId) {
+        let stored = async {
+            loop {
+                let stored = self.repository.get_stage_state().await.unwrap();
+                if stored.and_then(|stored| stored.current_slide_id) == Some(slide) {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let stored = tokio::time::timeout(Duration::from_secs(5), stored).await;
+        assert!(stored.is_ok(), "{slide} is not stored");
     }
 
     async fn sql(&self, command: &str) {
@@ -455,9 +470,10 @@ async fn give_up_after<T>(polls: usize, work: impl Future<Output = T>) {
     .await;
 }
 
-/// The page that chose the slide left before it was stored.
+/// The page that tapped a slide left, at whatever moment: the slide is on, and
+/// it is stored.
 #[tokio::test]
-async fn a_request_that_ends_early_leaves_nothing_half_done() {
+async fn a_tap_is_done_also_when_its_page_has_left() {
     // In a file: a question that is given up closes its connection, and with
     // that a database in memory is gone.
     let home = tempfile::tempdir().unwrap();
@@ -466,23 +482,128 @@ async fn a_request_that_ends_early_leaves_nothing_half_done() {
     let repository = Repository::connect(&DatabaseSettings::new(url)).await;
     let mut site = Site::on(repository.unwrap()).await;
     let grace = site.song("Grace", &["one", "two"]).await;
-    let mut shown = 0;
-    for polls in 0..40 {
-        let before = site.program.shown().chosen;
+    for polls in 1..20 {
         let choose = site.program.choose(slide_of(&grace, polls % 2));
         give_up_after(polls, choose).await;
-        shown += usize::from(site.program.shown().chosen != before);
-        site.program.clone().tick().await;
-        let kept = site.repository.get_stage_state().await.unwrap();
-        let kept = kept.and_then(|kept| kept.current_slide_id);
-        let on = site.program.shown().song.current.as_ref().map(|on| on.id);
-        assert_eq!(kept, on, "after {polls} polls");
+        let on = ["Grace: one > two", "Grace: two > -"][polls % 2];
+        site.comes(on).await;
+        site.is_stored(slide_of(&grace, polls % 2).current_slide_id)
+            .await;
     }
-    // Some were given up before the slide was shown and some after it.
-    assert!((1..40).contains(&shown), "{shown}");
     let on = site.shows();
     site.restarted().await;
     assert_eq!(site.shows(), on);
+}
+
+/// While the database takes nothing, the clock of the service goes on.
+#[tokio::test]
+async fn a_database_that_hangs_does_not_stop_the_timers() {
+    let site = Site::new().await;
+    let hangs = site.repository.connection().begin().await.unwrap();
+    let started = Program::clone(&site.program);
+    let started = tokio::spawn(async move {
+        let command = TimerCommand::StartPreach;
+        started.command_timers(&command).await.unwrap();
+    });
+    for _ in 0..3 {
+        let tick = site.program.clone().tick();
+        let ticked = tokio::time::timeout(Duration::from_secs(2), tick).await;
+        assert!(ticked.is_ok(), "the clock stands");
+        tokio::task::yield_now().await;
+    }
+    let ticks = site.told().iter().filter(|told| *told == "timers").count();
+    assert_eq!(ticks, 4);
+    hangs.rollback().await.unwrap();
+    started.await.unwrap();
+}
+
+/// A slide is in the database a moment before the songbook tells of it.
+#[tokio::test]
+async fn a_slide_nobody_was_told_of_yet_can_be_shown() {
+    let site = Site::new().await;
+    let grace = site.song("Grace", &["one", "two"]).await;
+    site.program.choose(slide_of(&grace, 0)).await.unwrap();
+    let silent = Songbook::new(site.repository.clone(), Arc::new(|_| ()));
+    let texts = SlideTexts {
+        main: "three".to_string(),
+        ..SlideTexts::default()
+    };
+    let add = Edit::Add { at: None, texts };
+    let slides = silent.slides.edit(grace.id, add).await.unwrap();
+    let origin = NoteOrigin {
+        stamp: site.program.note_arrived(),
+        song_id: None,
+    };
+    let note = site.program.note(grace.id, slides[2].id, &origin).await;
+    assert_eq!(note.unwrap(), NoteOutcome::Shown);
+    assert_eq!(site.shows(), "Grace: three > -");
+}
+
+/// The database failed at the moment AbleSet moved on: the screens follow when
+/// it is back, without another change.
+#[tokio::test]
+async fn what_could_not_be_read_is_read_again() {
+    let site = Site::new().await;
+    let a = site.song("001 A", &["a"]).await;
+    site.song("002 B", &["b"]).await;
+    site.ableset.send_replace(now_plays("001 A"));
+    let origin = NoteOrigin {
+        stamp: site.program.note_arrived(),
+        song_id: Some("001 A".to_string()),
+    };
+    let note = site.program.note(a.id, a.slides[0].id, &origin).await;
+    assert_eq!(note.unwrap(), NoteOutcome::Shown);
+    let log = Capture::install();
+    site.sql("ALTER TABLE slides RENAME TO slides_off").await;
+    site.ableset.send_replace(now_plays("002 B"));
+    let failed = async {
+        while log.events("presenter_program::look").is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let failed = tokio::time::timeout(Duration::from_secs(5), failed).await;
+    assert!(failed.is_ok(), "nothing was read");
+    site.sql("ALTER TABLE slides_off RENAME TO slides").await;
+    site.comes("002 B: - > -").await;
+}
+
+#[tokio::test]
+async fn the_countdown_ends_and_that_is_stored() {
+    let mut site = Site::new().await;
+    let target = Utc::now() + chrono::Duration::milliseconds(300);
+    for command in [
+        TimerCommand::SetCountdownTarget { target },
+        TimerCommand::StartCountdown,
+    ] {
+        site.program.command_timers(&command).await.unwrap();
+    }
+    let countdown = |site: &Site| site.program.shown().timers().countdown_to_start.state;
+    assert_eq!(countdown(&site), presenter_core::TimerState::Running);
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    site.program.clone().tick().await;
+    assert_eq!(countdown(&site), presenter_core::TimerState::Completed);
+    let stored = async {
+        loop {
+            let stored = site.repository.get_timers_state().await.unwrap();
+            let state = stored.map(|stored| stored.countdown.state);
+            if state == Some(presenter_core::TimerState::Completed) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let stored = tokio::time::timeout(Duration::from_secs(5), stored).await;
+    assert!(stored.is_ok(), "the end is not stored");
+    site.restarted().await;
+    assert_eq!(countdown(&site), presenter_core::TimerState::Completed);
+}
+
+#[tokio::test]
+async fn the_broom_on_an_empty_stage_is_a_choice() {
+    let site = Site::new().await;
+    site.program.sweep().await;
+    assert!(site.program.shown().chosen.is_some());
+    assert_eq!(site.told(), ["-: - > -"]);
 }
 
 /// Whatever comes at the same time, the screens end with the song as it is
