@@ -106,7 +106,7 @@ test("the select shows the layout that is on when the page was told of none in b
 test("the hint about the missing layer comes with the next line when it could not be read", async ({ page }) => {
   const line = await routeLive(page, "operator");
   let isDown = true;
-  await page.route(/\/stream\/api\/outputs\/stream(\?.*)?$/, (route) => (isDown ? route.abort() : route.continue()));
+  await page.route(/\/stream\/api\/outputs\/stream\/def(\?.*)?$/, (route) => (isDown ? route.abort() : route.continue()));
   await page.goto(new URL("/ui/operator", app.baseURL).toString());
   await ready(page);
   const refused = page.waitForEvent("requestfailed");
