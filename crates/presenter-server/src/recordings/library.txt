@@ -15,6 +15,12 @@ TV worship-snv
     timers.countdownToStart.targetLocal = <running>
     timers.preachTimer.secondsElapsed = <running>
     timers.preachTimer.state = "idle"
+bible wall
+    wall.changedAt = <running>
+    wall.now = <running>
+    wall.serverId = "<the server>"
+broadcast live
+    enabled = false
 buttons
     band_name = ""
     bible_reference = ""
@@ -135,6 +141,10 @@ buttons, nameplates
     plates[0].name = "Ján Hosť"
     plates[0].role = "guest"
     type = "nameplates"
+stage layout
+    code = "worship-snv"
+stage text mode
+    mode = "both"
 stream stream
     config_revision = 3
     output = "stream"
@@ -153,6 +163,12 @@ stream stream, scenes
     scenes[2].kind = "overlay"
     scenes[2].name = "Verse"
     scenes[2].position = 0
+stream timer
+    active_scene_id = 1
+    config_revision = 0
+    output = "timer"
+stream timer, nameplate
+    output = "timer"
 timers
     countdownToStart.secondsRemaining = <running>
     countdownToStart.state = "idle"

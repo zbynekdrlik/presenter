@@ -33,8 +33,10 @@ paths:
   service is added with its `>` lines; the test writes what the TVs showed. Keep a change of the song at
   least 0.15 s away from the limits in `osc/song_start.rs`, and at least 0.6 s before the next change or
   silence (AbleSet is read every 0.25 s), or the result depends on the machine.
-- Of the buttons only the state at the end of a command is written: they take the newest picture and may skip
-  one that lasted a moment.
+- A screen is a page that opens the socket of the live events, so its first lines are everything the server
+  tells a page that opens. A "message to the screens" is one that brings no picture of its own.
+- Only the state at the end of a command is written, for the screens and for the buttons: they take the newest
+  picture and may skip one that lasted a moment.
 - A TV puts the timers' message into the picture it has, and so does the recorder: a timer command has lines
   only under `timers` and `buttons`.
 - **Not recorded:** switching an NDI source on (it needs the library and an encoder; the NDI browser
