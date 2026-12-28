@@ -13,11 +13,13 @@
 //!   every reader gets the shared list, as before #915.
 //!
 //! The e-mail is a convenience scope (whose bookmarks, the sermon author label),
-//! never a permission. Logs: target `presenter::access`; the cookie value and the
+//! never a permission. The one permission here is a program's own key
+//! (`program_keys`, #1163), and only for what people said. Logs: target `presenter::access`; the cookie value and the
 //! token are never logged.
 
 mod device_cookie;
 mod jwt;
+mod program_keys;
 #[cfg(test)]
 pub(crate) mod test_support;
 #[cfg(test)]
@@ -34,6 +36,7 @@ use crate::config::Shared;
 pub(crate) use device_cookie::{CookieState, DeviceClaims, DeviceKey};
 pub(crate) use jwt::{JwtConfig, JwtVerifier, KeyTiming};
 use presenter_kit::Env;
+pub(crate) use program_keys::ProgramKeys;
 
 const LOG_TARGET: &str = "presenter::access";
 const JWT_HEADER: &str = "cf-access-jwt-assertion";

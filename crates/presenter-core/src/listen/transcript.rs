@@ -11,6 +11,9 @@
 //!   word boundary), at [`END_MARKER`] / [`FIN_MARKER`] or at [`flush`]; a
 //!   pause alone never closes one. Markers are never text.
 //! - Token times are per connection; session ms = `offset_ms` + token ms.
+//! - Every closed sentence has its words with the time each was spoken (#1163),
+//!   by the clock: session ms leave the silence out. A token that starts a word
+//!   opens one, the others belong to the word before them, punctuation too.
 //! - A batch of a connection older than the current one (a draining rollover
 //!   connection) contributes its finals only.
 //! - **Translation (#852, Soniox one-way to Slovak):** Soniox sends the
@@ -38,7 +41,9 @@
 //! [`flush`]: TranscriptAssembler::flush
 
 use crate::listen::language::SpokenLanguage;
+use crate::listen::ws::TranscriptSentence;
 use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 
 /// Soniox's endpoint marker (only with endpoint detection).
 pub const END_MARKER: &str = "<end>";
@@ -53,12 +58,38 @@ pub const HOLD_MAX_MS: u64 = 3_000;
 /// one goes out without the rest of it.
 pub const HELD_MAX: usize = 4;
 
+/// From when to when something was said, in ms since 1970.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Spoken {
+    pub start_ms: i64,
+    pub end_ms: i64,
+}
+
+/// One word as it was said, its punctuation with it (#1163).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeardWord {
+    pub text: String,
+    /// In ms since 1970, the clock the pictures of a recording have.
+    pub start_ms: i64,
+    pub end_ms: i64,
+}
+
+/// A sentence as it is stored: with its words, which the live pages do not get.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptSentence {
+    pub sentence: TranscriptSentence,
+    pub words: Vec<HeardWord>,
+}
+
 /// One token as the provider sent it; times in ms of its connection.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct AsrToken {
     pub text: String,
     pub start_ms: Option<u64>,
     pub end_ms: Option<u64>,
+    /// The same by the clock (#1163).
+    pub spoken: Option<Spoken>,
     pub confidence: f32,
     pub is_final: bool,
     pub language: Option<String>,
@@ -92,6 +123,7 @@ pub struct ClosedSentence {
     pub language: Option<String>,
     /// Its Slovak translation (#852), `None` when none came.
     pub translation: Option<String>,
+    pub words: Vec<HeardWord>,
 }
 
 /// The open sentence: its final words and the live rest.
@@ -142,6 +174,7 @@ struct OpenSentence {
     start_ms: Option<u64>,
     end_ms: u64,
     words: usize,
+    heard: Vec<HeardWord>,
     language: Option<String>,
     /// Where its first Slovak-tagged token starts in `text`.
     slovak_at: Option<usize>,
@@ -153,6 +186,37 @@ struct OpenSentence {
     translation: String,
     /// It holds originals of the segment whose translation is still due.
     in_segment: bool,
+}
+
+impl OpenSentence {
+    /// Add a token to the words. One without a time was said right after the
+    /// word before it, or just now.
+    fn hear(&mut self, token: &AsrToken, starts_word: bool, now: DateTime<Utc>) {
+        let text = token.text.trim();
+        if text.is_empty() {
+            return;
+        }
+        let after = self.heard.last().map(|word| word.end_ms);
+        match self.heard.last_mut().filter(|_| !starts_word) {
+            Some(word) => {
+                word.text.push_str(text);
+                let end = token.spoken.map_or(word.end_ms, |spoken| spoken.end_ms);
+                word.end_ms = word.end_ms.max(end);
+            }
+            None => {
+                let at = after.unwrap_or_else(|| now.timestamp_millis());
+                let spoken = token.spoken.unwrap_or(Spoken {
+                    start_ms: at,
+                    end_ms: at,
+                });
+                self.heard.push(HeardWord {
+                    text: text.to_owned(),
+                    start_ms: spoken.start_ms,
+                    end_ms: spoken.end_ms,
+                });
+            }
+        }
+    }
 }
 
 /// A closed sentence waiting for the rest of its translation.
@@ -344,6 +408,7 @@ impl TranscriptAssembler {
         if self.open.slovak_at.is_none() && SpokenLanguage::tags_slovak(token.language.as_deref()) {
             self.open.slovak_at = Some(self.open.text.len());
         }
+        self.open.hear(token, starts_word, batch.received_at);
         self.open.connection = Some(batch.connection);
         self.open.newest = self.open.newest.max(Some(batch.connection));
         if !token.untranslated {
@@ -371,6 +436,7 @@ impl TranscriptAssembler {
             closed_at: at,
             language: open.language,
             translation: None,
+            words: open.heard,
         };
         let due = self.translating && open.in_segment && !self.segment_translated;
         if may_hold && (due || !self.held.is_empty()) {

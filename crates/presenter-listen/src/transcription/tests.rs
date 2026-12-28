@@ -507,6 +507,7 @@ fn token(text: &str, start_ms: u64, is_final: bool) -> AsrToken {
         language: Some("en".to_string()),
         is_translation: false,
         untranslated: false,
+        spoken: None,
     }
 }
 
@@ -1323,4 +1324,42 @@ async fn an_on_choice_still_needs_someone_and_todays_stop_is_the_reason_shown() 
         (TranscriptionState::Off, Some(OffReason::OverrideOff)),
         "today's stop is the reason the Settings show"
     );
+}
+
+/// #1163, the owner on 27.12.2026: "aby ked sa nahrava tak aby robil vzdy prepis".
+#[tokio::test(start_paused = true)]
+async fn a_recorded_service_is_transcribed_with_nobody_else_asking() {
+    let rig = demand_rig();
+    let transcription = rig.listen.transcription();
+    wait(3).await;
+    assert_eq!(rig.asr.opens(), 0);
+    transcription.set_recorded(true);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(rig.asr.opens(), 4, "every microphone, at once");
+    let view = transcription.demand();
+    assert!(view.recording && view.needed && view.active);
+    assert_eq!(view.interpreter_screens, 0);
+
+    // Midnight resets the operators' switches, never a recording that runs.
+    *rig.now.lock().unwrap() = "2026-11-23T00:00:01".parse().unwrap();
+    wait(2).await;
+    assert!(!rig.asr.closed(0));
+
+    transcription.set_recorded(false);
+    wait(1).await;
+    assert!(rig.asr.closed(0), "the end of the recording ends it");
+    let view = transcription.demand();
+    assert!(!view.recording && !view.needed);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_recording_does_not_pass_the_switch_nor_todays_stop() {
+    let rig = demand_rig();
+    let transcription = rig.listen.transcription();
+    let generation = transcription.set_override(choice(SessionMode::Off));
+    transcription.decided_on(generation).await;
+    transcription.set_recorded(true);
+    wait(2).await;
+    assert_eq!(rig.asr.opens(), 0);
+    assert_eq!(transcription.demand().reason, Some(OffReason::OverrideOff));
 }

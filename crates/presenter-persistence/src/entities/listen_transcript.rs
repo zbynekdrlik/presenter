@@ -21,6 +21,9 @@ pub struct Model {
     /// The Slovak translation (#852, migration
     /// `m20261208_000001_listen_transcript_translation`), NULL = none.
     pub translation: Option<String>,
+    /// Its words with their times (#1163), a JSON list of `HeardWord`; NULL =
+    /// stored before.
+    pub words: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

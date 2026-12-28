@@ -28,6 +28,9 @@
 - Automatically relaunch our stage app on the Android TVs whenever they reconnect by
   tracking a configurable list of wireless ADB endpoints with per-device health reporting.
 
+## Listening
+- Every service that is recorded is also transcribed, with the clock time of every word, so that clips can be found in the recording by what was said (#1163). A whole day is read only by programs with a key of their own, because it is people's speech; the operators' and the interpreter's screens show the sentences of today.
+
 ## External Integrations
 - Manage multiple Resolume Arena connections (DNS hostnames on port 8090 by default) from a
   centralized settings surface.

@@ -25,7 +25,8 @@
 //! Session ms = the position in the audio SENT to Soniox: a frame gets its
 //! ms when it is first sent (a gated or dropped frame never gets one), a
 //! resend keeps them, so every connection's audio is contiguous from its
-//! `offset_ms` and `offset_ms + token ms` is the session ms.
+//! `offset_ms` and `offset_ms + token ms` is the session ms. When that was, by
+//! the clock, says [`SoundClock`] (#1163).
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -277,12 +278,13 @@ pub struct SonioxCore {
     next_conn: u32,
     /// Unsent frames before a voiced one, with their arrival (≤ 1 s).
     preroll: VecDeque<(Instant, MicFrame)>,
-    /// Frames waiting for a connection (≤ 5 s).
-    pending: VecDeque<MicFrame>,
+    /// Frames waiting for a connection, with their arrival (≤ 5 s).
+    pending: VecDeque<(Instant, MicFrame)>,
     pending_ms: u64,
     /// Sent frames after the last confirmed ms (≤ 5 s).
     replay: VecDeque<Sent>,
     sent_end_ms: u64,
+    clock: SoundClock,
     /// Session ms up to which Soniox gave finals (a final's end, or the
     /// audio a `<fin>` answered).
     confirmed_ms: u64,
@@ -316,6 +318,7 @@ impl SonioxCore {
             pending_ms: 0,
             replay: VecDeque::new(),
             sent_end_ms: 0,
+            clock: SoundClock::default(),
             confirmed_ms: 0,
             finalizes: VecDeque::new(),
             unfinalized: false,
@@ -454,13 +457,11 @@ impl SonioxCore {
             (Phase::Idle, _) => {
                 self.push_preroll(at, pcm);
                 if voiced {
-                    for frame in self.take_preroll(at) {
-                        self.queue(frame);
-                    }
+                    self.queue_preroll(at);
                     self.connect(at, ConnectKind::Lazy, out);
                 }
             }
-            (Phase::Live(_), Some(false)) => self.send_new(pcm, out),
+            (Phase::Live(_), Some(false)) => self.send_new((at, pcm), out),
             (Phase::Live(_), _) => {
                 self.push_preroll(at, pcm);
                 if voiced {
@@ -470,12 +471,10 @@ impl SonioxCore {
             (Phase::Connecting { .. } | Phase::Backoff { .. } | Phase::Rolling { .. }, _) => {
                 // An onset while no connection takes audio keeps its pre-roll.
                 if voiced {
-                    for frame in self.take_preroll(at) {
-                        self.queue(frame);
-                    }
+                    self.queue_preroll(at);
                 }
                 if self.speaking(at) {
-                    self.queue(pcm);
+                    self.queue((at, pcm));
                 } else {
                     self.push_preroll(at, pcm);
                 }
@@ -570,8 +569,11 @@ impl SonioxCore {
 }
 
 mod audio;
+mod clock;
 mod reports;
 mod timers;
+
+use clock::SoundClock;
 
 fn frame_ms(pcm: &[i16]) -> u64 {
     (pcm.len() / SAMPLES_PER_MS) as u64
@@ -579,6 +581,10 @@ fn frame_ms(pcm: &[i16]) -> u64 {
 
 fn ms_u64(d: Duration) -> u64 {
     u64::try_from(d.as_millis()).unwrap_or(u64::MAX)
+}
+
+fn ms_i64(d: Duration) -> i64 {
+    i64::try_from(d.as_millis()).unwrap_or(i64::MAX)
 }
 
 fn ms_u32(d: Duration) -> u32 {

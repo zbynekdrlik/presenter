@@ -87,8 +87,8 @@ pub enum OffReason {
     Refused,
     /// More than 20 connections in 10 minutes.
     TooManyConnections,
-    /// Nobody needs the transcript now (#1043): no interpreter screen is
-    /// open and no operator has AI tips on today.
+    /// Nobody needs the transcript now (#1043, #1163): no recording is seen, no
+    /// interpreter screen is open and no operator has AI tips on today.
     NoDemand,
 }
 
@@ -136,7 +136,7 @@ impl OffReason {
             Self::Refused => "Prepis vypnutý — služba odmietla požiadavku",
             Self::TooManyConnections => "Prepis zastavený — príliš veľa pripojení za 10 minút",
             Self::NoDemand => {
-                "Prepis nikto nepotrebuje (tlmočník nie je otvorený, AI tipy sú vypnuté)"
+                "Prepis nikto nepotrebuje (nevidno nahrávanie, tlmočník nie je otvorený, AI tipy sú vypnuté)"
             }
         }
     }
@@ -228,8 +228,8 @@ pub struct StartInputs<'a> {
     pub over: Option<&'a SessionOverride>,
     /// Every mic's connected time today (ONE cap for all).
     pub connected_ms_today: u64,
-    /// Someone needs the transcript now (#1043): an interpreter screen is
-    /// open or an operator has AI tips on today.
+    /// Someone needs the transcript now (#1043, #1163): the service is being
+    /// recorded, an interpreter screen is open or an operator has AI tips on.
     pub needed: bool,
 }
 

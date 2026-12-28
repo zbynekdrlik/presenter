@@ -236,7 +236,7 @@ the PREVIOUS job's alias — SNV prod (10.77.9.205). Harmless only because auth 
   **No answer → reported only when the latest finished Deploy run of main's commit did not deploy
   the site** (an offline site that was deployed is just switched off); the first tick that gets an
   answer redeploys it.
-- **NEVER PP.** PP is deployed only by a GitHub Release the owner asks for; the watch's only action
+- **NEVER PP.** PP is deployed only by a GitHub Release, made after SNV is verified; the watch's only action
   is `POST …/workflows/deploy.yml/dispatches {"ref":"main"}`. Adding a site to deploy.yml means
   adding it to `SITES` (the test fails otherwise); never add release.yml's PP.
 - **Report = ONE open issue per site, `Deploy watch: <SITE> is not on main's version`** (created by

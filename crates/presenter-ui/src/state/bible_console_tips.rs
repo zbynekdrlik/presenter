@@ -37,19 +37,20 @@ pub fn demand_line(demand: &TranscriptionDemand, me: &str) -> String {
                 None => "Prepis teraz nebeží.".to_string(),
             };
         }
-        let whom = if interpreter {
-            "pre teba a pre tlmočníka"
-        } else {
-            "pre teba"
+        let whom = match (demand.recording, interpreter) {
+            (true, _) => "pre teba a aj preto, že sa nahráva",
+            (false, true) => "pre teba a pre tlmočníka",
+            (false, false) => "pre teba",
         };
         return format!("Prepis beží {whom}. Vypnuté = kvôli tvojim tipom sa nič neprepisuje.");
     }
     let now = match (demand.active, interpreter, others) {
+        (true, _, _) if demand.recording => "Prepis teraz beží, lebo sa nahráva.",
         (true, true, true) => "Prepis teraz beží pre tlmočníka a iného operátora.",
         (true, true, false) => "Prepis teraz beží len pre tlmočníka.",
         (true, false, _) => "Prepis teraz beží pre iného operátora.",
         (false, false, false) if !demand.needed => {
-            "Prepis teraz nebeží (žiadny operátor nemá tipy zapnuté, tlmočník nie je otvorený)."
+            "Prepis teraz nebeží (nevidno nahrávanie, žiadny operátor nemá tipy zapnuté, tlmočník nie je otvorený)."
         }
         (false, _, _) => "Prepis teraz nebeží.",
     };
@@ -111,6 +112,7 @@ mod tests {
             day: None,
             tips_operators: ops.iter().map(|s| s.to_string()).collect(),
             interpreter_screens: screens,
+            recording: false,
             needed,
             active,
             reason: None,
@@ -168,7 +170,7 @@ mod tests {
         );
         let off_nobody = demand_line(&demand(&[], 0, false, false), "me-123456");
         assert!(off_nobody.ends_with(
-            "Prepis teraz nebeží (žiadny operátor nemá tipy zapnuté, tlmočník nie je otvorený)."
+            "Prepis teraz nebeží (nevidno nahrávanie, žiadny operátor nemá tipy zapnuté, tlmočník nie je otvorený)."
         ));
         assert!(off_nobody.starts_with("Vypnuté = kvôli tvojim tipom sa nič neprepisuje"));
         assert!(demand_line(&demand(&[], 1, true, true), "me-123456")
@@ -183,6 +185,21 @@ mod tests {
         );
         assert!(demand_line(&demand(&[], 1, true, false), "me-123456")
             .ends_with("Prepis teraz nebeží."));
+    }
+
+    #[test]
+    fn the_line_names_the_recording_before_the_others() {
+        let recorded = |ops: &[&str], active| TranscriptionDemand {
+            recording: true,
+            ..demand(ops, 1, true, active)
+        };
+        assert_eq!(
+            demand_line(&recorded(&["me-123456"], true), "me-123456"),
+            "Prepis beží pre teba a aj preto, že sa nahráva. Vypnuté = kvôli tvojim tipom sa nič neprepisuje."
+        );
+        assert!(demand_line(&recorded(&["other-1234"], true), "me-123456")
+            .ends_with("Prepis teraz beží, lebo sa nahráva."));
+        assert!(demand_line(&recorded(&[], false), "me-123456").ends_with("Prepis teraz nebeží."));
     }
 
     #[test]

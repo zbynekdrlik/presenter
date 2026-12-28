@@ -173,6 +173,8 @@ jobs:
       # #538: SNV's stage TVs open SNV itself; #555: SNV pulls songs from PP over tailscale.
       stage_url: ${{ vars.PROD_STAGE_URL || 'http://10.77.9.25/stage' }}
       sync_peer_url: http://100.101.72.101
+      # #1163: vswitcher on the strih; a service it records is transcribed.
+      recorder_url: http://strih-snv.lan:8780
 
   # #1011: local HTTPS as a church device gets it, from the runner (another machine on the
   # LAN): opt-in once the router entry exists. A job of its own, so a failure here never

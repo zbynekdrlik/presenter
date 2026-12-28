@@ -56,6 +56,7 @@ fn closed(text: &str, language: &str) -> ClosedSentence {
         closed_at: Utc::now(),
         language: Some(language.to_string()),
         translation: None,
+        words: Vec::new(),
     }
 }
 

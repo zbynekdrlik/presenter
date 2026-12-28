@@ -27,6 +27,7 @@ pub mod study_site;
 mod sync;
 mod tablet_pwa;
 mod timers;
+mod transcripts;
 mod ui_routes;
 mod ui_usage;
 mod wasm_ui;
@@ -168,6 +169,7 @@ pub fn build_router(state: AppState) -> Router {
         .merge(listen_guest::routes())
         .merge(interpreter_tips::routes())
         .merge(listen::routes())
+        .route(transcripts::PATH, get(transcripts::read_day))
         .merge(stream::routes());
     served(router, state)
 }
