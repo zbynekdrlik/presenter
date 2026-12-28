@@ -11,7 +11,10 @@ export default defineConfig({
   expect: {
     timeout: 20_000,
   },
+  // The second attempt only tells a chance failure from a certain one: a test
+  // that needs it still fails the run (two faults were hidden behind it, #1142).
   retries: process.env.CI ? 1 : 0,
+  failOnFlakyTests: !!process.env.CI,
   reporter: [["html", { outputFolder: "playwright-report", open: "never" }]],
   use: {
     baseURL: `http://127.0.0.1:${TEST_PORT}`,
