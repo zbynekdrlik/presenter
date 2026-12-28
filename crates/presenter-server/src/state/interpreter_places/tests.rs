@@ -1,7 +1,6 @@
 //! #1042 through the transcript hub: the guest's open sentence becomes a
 //! place before it closes (latency measured), only the guest's speech
-//! counts, a translation named later names the place, and
-//! `GET /interpreter/places` serves the list.
+//! counts, and a translation named later names the place.
 
 use std::time::{Duration, Instant};
 
