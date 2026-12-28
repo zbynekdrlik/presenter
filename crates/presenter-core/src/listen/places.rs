@@ -15,8 +15,7 @@
 //!   sentence (the detector), or a sentence of that mic naming one alone
 //!   within [`LATE_TRANSLATION_SECS`] after a place that has none.
 //!
-//! The wire shape [`PlaceDto`] rides on `LiveEvent::InterpreterPlaces` and
-//! `GET /interpreter/places`.
+//! The wire shape [`PlaceDto`] rides on `LiveEvent::InterpreterPlaces`.
 
 use std::collections::BTreeMap;
 
