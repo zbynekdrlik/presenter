@@ -160,7 +160,7 @@ impl Rig {
 
     async fn assemble(state: AppState, ableset: AbleSetHandle, songs: Vec<Presentation>) -> Self {
         let frames = Arc::new(Mutex::new(Vec::new()));
-        let mut display = state.open_line().await;
+        let mut display = state.open_line().await.opened().await;
         display.told_since();
         let sink = frames.clone();
         let recorder = tokio::spawn(async move {

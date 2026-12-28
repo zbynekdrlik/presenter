@@ -3,7 +3,6 @@ paths:
   - "tests/e2e/operator-live-resync.spec.ts"
   - "crates/presenter-ui/src/live/display.rs"
   - "crates/presenter-ui/src/pages/stage.rs"
-  - "crates/presenter-ui/src/pages/stage_events.rs"
   - "crates/presenter-ui/src/pages/camera.rs"
   - "crates/presenter-server/src/live.rs"
   - "crates/presenter-server/src/stage_connections.rs"
@@ -60,13 +59,12 @@ again, check `systemctl list-timers` for a second adb client first.
 How a line works and what the server tells a new one: `live-events.md`. `live/display.rs` is the line of a TV:
 it says who it is (`StagePresence`) and answers the heartbeats.
 
-Layout reconciliation (`pages/stage_events.rs::stage_snapshot_action`): the server publishes ONLY
-the selected layout's snapshot plus the always-on `camera-crew` one (api snapshot only while an
+Layout (`pages/stage.rs::layout_of`): the server tells ONLY the selected layout's snapshot plus the always-on `camera-crew` one (api snapshot only while an
 API layout — `api`/`api-ambient`, #799 — is selected — `presenter-program/src/screens.rs::told`). So
 on `/stage` a snapshot
 for another layout means "this is the active layout" → adopt it; `camera-crew` → ignore. If the
 server ever starts publishing snapshots for non-selected layouts, this invariant breaks — update
-`stage_snapshot_action` in the same PR. `/ui/camera` stays pinned to `camera-crew`.
+`layout_of` in the same PR. `/ui/camera` stays pinned to `camera-crew`.
 
 **Server ordering invariant (load-bearing for adoption):** the program is the only publisher of
 `StageLayout` and `Stage`, and publishes both inside its one lock, so a snapshot for the previous layout

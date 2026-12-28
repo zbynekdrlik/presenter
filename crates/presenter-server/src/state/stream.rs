@@ -60,11 +60,9 @@ impl StreamManager {
             }
         }
         let state = repo.get_stream_show_state(slug).await?;
-        self.cache
-            .write()
-            .await
-            .insert(slug.to_string(), state.clone());
-        Ok(state)
+        let mut cache = self.cache.write().await;
+        // Somebody changed it since this was read: theirs is the newer one.
+        Ok(cache.entry(slug.to_string()).or_insert(state).clone())
     }
 
     /// Re-read the authoritative snapshot from the repository after a persisted
@@ -154,8 +152,12 @@ impl AppState {
     async fn stream_now(&self) -> anyhow::Result<Vec<LiveEvent>> {
         let mut told = Vec::new();
         for output in self.repository.list_stream_outputs().await? {
-            let state = self.stream_show_state(&output.slug).await?;
-            told.push(on_the_stream(&output.slug, &state));
+            match self.stream_show_state(&output.slug).await {
+                Ok(state) => told.push(on_the_stream(&output.slug, &state)),
+                Err(err) => {
+                    warn!(%err, output = %output.slug, "a page opened and what is on this output could not be read");
+                }
+            }
             told.push(LiveEvent::StreamNameplate {
                 active: self.nameplates.active(&output.slug).await,
                 output: output.slug,

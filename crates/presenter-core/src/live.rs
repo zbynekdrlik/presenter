@@ -190,9 +190,6 @@ pub enum InboundMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ndi_video: Option<NdiVideoDiag>,
     },
-    StageDisconnect {
-        client_id: String,
-    },
     #[serde(other)]
     Unknown,
 }

@@ -18,7 +18,7 @@ fn kinds(told: &[LiveEvent]) -> BTreeSet<String> {
 #[tokio::test]
 async fn a_page_is_told_everything_when_it_opens() {
     let state = AppState::in_memory().await.unwrap();
-    let mut line = state.open_line().await;
+    let mut line = state.open_line().await.opened().await;
     let told = kinds(&line.told_since());
     let all = [
         "bible_cleared",
@@ -101,12 +101,12 @@ async fn soon<T>(work: impl Future<Output = T>) -> T {
 #[tokio::test]
 async fn a_change_reaches_the_open_page_and_the_one_opened_after_it() {
     let state = AppState::in_memory().await.unwrap();
-    let mut open = state.open_line().await;
+    let mut open = state.open_line().await.opened().await;
     open.told_since();
     state.program().set_live(true);
     let layout = state.program().choose_layout("timer").await;
     layout.unwrap();
-    let mut late = state.open_line().await;
+    let mut late = state.open_line().await.opened().await;
     for line in [&mut open, &mut late] {
         let told = line.told_since();
         let live = told
@@ -123,7 +123,7 @@ async fn a_change_reaches_the_open_page_and_the_one_opened_after_it() {
 #[tokio::test]
 async fn a_slow_page_jumps_to_the_newest_picture() {
     let state = AppState::in_memory().await.unwrap();
-    let mut line = state.open_line().await;
+    let mut line = state.open_line().await.opened().await;
     line.told_since();
     for code in ["timer", "preach", "worship-pp"] {
         state.program().choose_layout(code).await.unwrap();
@@ -142,7 +142,7 @@ async fn a_slow_page_jumps_to_the_newest_picture() {
 #[tokio::test]
 async fn a_page_that_missed_a_message_loses_its_line() {
     let state = AppState::in_memory().await.unwrap();
-    let mut line = state.open_line().await;
+    let mut line = state.open_line().await.opened().await;
     line.told_since();
     for number in 0..300 {
         let status = format!("status {number}");
