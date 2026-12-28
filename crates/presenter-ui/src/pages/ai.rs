@@ -113,24 +113,21 @@ pub fn AiPage() -> impl IntoView {
     };
 
     // Paste handler: convert <b>/<strong> from HTML clipboard to ## markers
-    let on_paste = move |ev: web_sys::Event| {
-        let Ok(clip_ev) = ev.dyn_into::<web_sys::ClipboardEvent>() else {
-            return;
-        };
-        let Some(dt) = clip_ev.clipboard_data() else {
+    let on_paste = move |ev: web_sys::ClipboardEvent| {
+        let Some(dt) = ev.clipboard_data() else {
             return;
         };
         let html = dt.get_data("text/html").unwrap_or_default();
         if html.is_empty() {
             return; // No HTML — let default plain-text paste happen
         }
-        clip_ev.prevent_default();
+        ev.prevent_default();
 
         // Parse HTML: convert <b>/<strong> contents to ##...## markers
         let converted = convert_html_bold_to_markers(&html);
 
         // Insert at cursor position (or replace selection)
-        let target = clip_ev
+        let target = ev
             .target()
             .and_then(|t| t.dyn_into::<web_sys::HtmlTextAreaElement>().ok());
         if let Some(ta) = target {

@@ -370,10 +370,6 @@ of its own component in one body is woken by the page's write and runs after the
 A field's `on:blur` runs also as the field goes with its view (Chrome, the browser's Back with the caret in it): it may
 call only the PAGE's functions, never a component's `Callback` (`expect` on a disposed one panics, #1111).
 
-## No `on:scroll` on a view's scroller (#851)
-
-Leptos 0.7 drops an `on:` closure with its view but leaves the listener on the element; the browser still delivers a scroll queued for that `<main>` (the reader landing on a verse, then Back in the same frame) → page error "closure invoked recursively or after being dropped" (intermittent CI flake in `study-compare`). The reader uses `use:save_on_scroll=(s, ticket)` (`scroll.rs`): its own `Closure`, removed in `on_cleanup` (cleanups run before the owner's stored values go). Spec: dispatch `scroll` on the detached element after Back.
-
 ## Verse number: tap selects, long press opens the sheet (#1035)
 
 A short tap on `study-verse-number` = a text tap (highlight / let go); `LongPress` (500 ms, contextmenu too) opens `s=akcie` for the highlighted range if it holds the verse. On a wide screen the opened sheet covers the number, so the release `click` lands on the verse TEXT and would close the sheet again: `LONG_PRESS_OPENED` (reader.rs) swallows that one click and the scroller's `pointerdown` clears it. Specs open the sheet with `openVerseSheet` (`study-support.ts`, hold 700 ms); a bare `verseNumber().click()` only selects.
