@@ -1044,15 +1044,18 @@ for (const action of ["close", "leave"] as const) {
     // The save fails. In the same pass as the row's unsaved mark (before the
     // page's own 2 s retry), the tab closes or the operator enters and
     // leaves the name field: the failed save goes again NOW, as it would
-    // from a row with drafts (the toast promises a save once the field is
-    // left). The old code sent nothing until the retry timer ran out.
+    // from a row with drafts. The old code sent nothing until the retry timer
+    // ran out. A tab that closes sends with no look; a field left with nothing
+    // new in it looks first, so it writes over nobody else's text (#1171).
     await onUnsavedMark(page, plateId, action);
     failFirst();
     await expect(page.locator('[data-role="toast"]')).toContainText("Text ostal v poli");
     const done = `nameplate ${plateId}: stored; nothing left to send`;
     await expect.poll(() => logs.includes(done)).toBe(true);
-    // The timer's own try would have looked first.
-    expect(logs).not.toContain(`nameplate ${plateId}: looks what the server has`);
+    // Not the timer's own try: it would have looked first, 2 s later.
+    const looks = logs.filter((line) => line === `nameplate ${plateId}: looks what the server has`);
+    const left = logs.filter((line) => line === `nameplate ${plateId}: nothing new since it failed`);
+    expect([looks.length, left.length]).toEqual(action === "close" ? [0, 0] : [1, 1]);
     expect(bodies).toEqual([newest, newest]);
     expect(await savedPlate(page, plateId)).toMatchObject(newest);
     await expect(plateRow).toHaveAttribute("data-unsaved", "false");
