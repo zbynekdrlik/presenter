@@ -3073,6 +3073,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "presenter-program"
+version = "1.5.1"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "presenter-api",
+ "presenter-core",
+ "presenter-kit",
+ "presenter-library",
+ "presenter-persistence",
+ "sea-orm",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "presenter-scripture"
 version = "1.5.1"
 dependencies = [

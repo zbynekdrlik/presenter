@@ -1,0 +1,135 @@
+//! What the program remembers. Its changes are in the files of what they are
+//! about; none of them waits for anything.
+
+use std::sync::Arc;
+
+use chrono::{DateTime, Utc};
+use presenter_core::timer::TimerError;
+use presenter_core::{
+    StageDisplayLayout, StageTextMode, TimerCommand, TimerState, TimersOverview, TimersState,
+    DEFAULT_STAGE_LAYOUT_CODE,
+};
+use uuid::Uuid;
+
+use crate::kept::Kept;
+use crate::playing::Reading;
+use crate::shown::{Shown, TextsOnStage};
+use crate::song::{draw, OnStage, SongOnStage};
+use crate::start::Start;
+
+pub(crate) struct Memory {
+    pub(crate) stage: OnStage,
+    /// Another one for every slide that was chosen, and for the broom.
+    pub(crate) chosen: Option<Uuid>,
+    pub(crate) start: Start,
+    pub(crate) reading: Arc<Reading>,
+    pub(crate) layout: StageDisplayLayout,
+    /// Those of another program.
+    pub(crate) texts: Arc<TextsOnStage>,
+    pub(crate) text_mode: StageTextMode,
+    pub(crate) timers: TimersState,
+    /// Another number when the timers are to be told.
+    pub(crate) ticks: u64,
+}
+
+/// The built-in layout `code`.
+pub(crate) fn layout(code: &str) -> Option<StageDisplayLayout> {
+    let mut layouts = StageDisplayLayout::built_in().into_iter();
+    layouts.find(|layout| layout.code == code)
+}
+
+impl Memory {
+    pub(crate) fn new(now: DateTime<Utc>) -> Self {
+        Self {
+            stage: OnStage::default(),
+            chosen: None,
+            start: Start::default(),
+            reading: Arc::default(),
+            layout: layout(DEFAULT_STAGE_LAYOUT_CODE).unwrap_or_else(StageDisplayLayout::api),
+            texts: Arc::default(),
+            text_mode: StageTextMode::default(),
+            timers: TimersState::default(now),
+            ticks: 0,
+        }
+    }
+
+    pub(crate) fn shown(&self, at: DateTime<Utc>) -> Shown {
+        let song = if self.start.undecided {
+            SongOnStage {
+                waits: true,
+                ..SongOnStage::default()
+            }
+        } else {
+            draw(&self.stage, &self.reading)
+        };
+        Shown {
+            song: Arc::new(song),
+            chosen: self.chosen,
+            layout: self.layout.clone(),
+            texts: Arc::clone(&self.texts),
+            text_mode: self.text_mode,
+            timers: self.timers.clone(),
+            ticks: self.ticks,
+            at,
+        }
+    }
+
+    pub(crate) fn to_keep(&self) -> Kept {
+        Kept {
+            place: self.stage.place(),
+            driver: self.start.driver,
+            layout: self.layout.code.clone(),
+            text_mode: self.text_mode,
+            timers: self.timers.clone(),
+        }
+    }
+
+    pub(crate) fn set_layout(&mut self, layout: StageDisplayLayout, marker: bool) {
+        if self.layout.code == layout.code {
+            return;
+        }
+        // A display on a wrong layout is looked up here by the time (#793).
+        tracing::info!(
+            target: "presenter::stage::layout",
+            from = %self.layout.code,
+            to = %layout.code,
+            marker,
+            "stage layout switched"
+        );
+        self.layout = layout;
+    }
+
+    pub(crate) fn set_text_mode(&mut self, mode: StageTextMode) {
+        if self.text_mode == mode {
+            return;
+        }
+        tracing::info!(
+            target: "presenter::stage::text_mode",
+            from = %self.text_mode,
+            to = %mode,
+            "stage text mode switched"
+        );
+        self.text_mode = mode;
+    }
+
+    /// # Errors
+    /// The command cannot be done; the timers stay as they were.
+    pub(crate) fn command_timers(
+        &mut self,
+        command: &TimerCommand,
+        now: DateTime<Utc>,
+    ) -> Result<TimersOverview, TimerError> {
+        let mut timers = self.timers.clone();
+        timers.apply_command(command, now)?;
+        self.timers = timers;
+        self.ticks += 1;
+        Ok(self.timers.overview(now))
+    }
+
+    pub(crate) fn tick(&mut self, now: DateTime<Utc>) {
+        if self.timers.countdown.state == TimerState::Running {
+            self.timers.countdown.update_state(now);
+        }
+        self.ticks += 1;
+    }
+}

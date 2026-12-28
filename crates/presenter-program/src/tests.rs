@@ -1,0 +1,545 @@
+//! The program with a songbook and its database.
+
+use std::future::Future;
+use std::task::Poll;
+use std::time::Duration;
+
+use presenter_api::library::slides::SlideTexts;
+use presenter_core::timer::TimerError;
+use presenter_core::{LibraryId, LiveEvent, Playlist, Presentation, StageState};
+use presenter_kit::{capture::Capture, Why};
+use presenter_library::Edit;
+use presenter_persistence::DatabaseSettings;
+use sea_orm::ConnectionTrait;
+
+use super::*;
+use crate::fixture::{now_plays, slides};
+use crate::start::StageDriver;
+
+struct Site {
+    repository: Repository,
+    songbook: Songbook,
+    library: LibraryId,
+    ableset: watch::Sender<NowPlaying>,
+    told: Arc<Mutex<Vec<LiveEvent>>>,
+    program: Program,
+}
+
+impl Site {
+    async fn new() -> Self {
+        Self::on(Repository::connect_in_memory().await.unwrap()).await
+    }
+
+    async fn on(repository: Repository) -> Self {
+        let songbook = Songbook::new(repository.clone(), Arc::new(|_| ()));
+        let library = songbook.libraries.add("Hymns").await.unwrap().id;
+        let ableset = watch::channel(NowPlaying::default()).0;
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let heard = Arc::clone(&told);
+        let tell: Tell = Arc::new(move |event| heard.lock().unwrap().push(event));
+        Self {
+            program: Program::new(
+                repository.clone(),
+                songbook.clone(),
+                ableset.subscribe(),
+                tell,
+            ),
+            repository,
+            songbook,
+            library,
+            ableset,
+            told,
+        }
+    }
+
+    /// The server ends and starts again on the same database.
+    async fn restarted(&mut self) {
+        let tell: Tell = Arc::new(|event| panic!("nobody is connected yet: {event:?}"));
+        self.program = Program::new(
+            self.repository.clone(),
+            self.songbook.clone(),
+            self.ableset.subscribe(),
+            tell,
+        );
+        self.program.restore().await;
+    }
+
+    async fn song(&self, name: &str, words: &[&str]) -> Presentation {
+        let songs = &self.songbook.songs;
+        let added = songs.add(self.library, name, Some(slides(words))).await;
+        added.unwrap().presentation
+    }
+
+    async fn write(&self, song: &Presentation, slide: usize, words: &str) {
+        let edit = Edit::Write {
+            slide: song.slides[slide].id,
+            texts: SlideTexts {
+                main: words.to_string(),
+                ..SlideTexts::default()
+            },
+        };
+        self.songbook.slides.edit(song.id, edit).await.unwrap();
+    }
+
+    async fn playlist(&self, songs: &[&Presentation]) -> Playlist {
+        let playlists = &self.songbook.playlists;
+        let id = playlists.add("Sunday", false).await.unwrap().id;
+        let entries = songs.iter().map(|song| presenter_core::PlaylistEntry {
+            id: presenter_core::PlaylistEntryId::new(),
+            kind: presenter_core::playlist::PlaylistEntryKind::Presentation {
+                presentation_id: song.id,
+                presentation_name: None,
+            },
+        });
+        let entries: Vec<_> = entries.collect();
+        playlists.write(id, &entries).await.unwrap();
+        playlists.read(id).await.unwrap().unwrap()
+    }
+
+    /// The pictures of the displays and the other messages since the last time.
+    fn told(&self) -> Vec<String> {
+        let told = std::mem::take(&mut *self.told.lock().unwrap());
+        let told = told.into_iter().filter_map(|event| match event {
+            LiveEvent::Stage { snapshot } if snapshot.layout.code == "camera-crew" => None,
+            LiveEvent::Stage { snapshot } => Some(words(&snapshot)),
+            LiveEvent::StageLayout { code } => Some(format!("layout {code}")),
+            LiveEvent::Timers { .. } => Some("timers".to_string()),
+            other => panic!("{other:?}"),
+        });
+        told.collect()
+    }
+
+    fn shows(&self) -> String {
+        words(&self.program.shown().on_the_displays())
+    }
+
+    /// Wait until the displays show it.
+    async fn comes(&self, expected: &str) {
+        let mut shown = self.program.follow();
+        let comes = shown.wait_for(|shown| words(&shown.on_the_displays()) == expected);
+        let came = tokio::time::timeout(Duration::from_secs(5), comes).await;
+        assert!(
+            came.is_ok(),
+            "{expected:?} never came, {:?} is on",
+            self.shows()
+        );
+    }
+
+    async fn sql(&self, command: &str) {
+        let database = self.repository.connection();
+        database.execute_unprepared(command).await.unwrap();
+    }
+}
+
+/// "Grace: one > two" is a slide of the song Grace and the next one.
+fn words(snapshot: &presenter_core::StageDisplaySnapshot) -> String {
+    let slide = |slide: &Option<presenter_core::StageDisplaySlide>| {
+        slide.as_ref().map_or("-".to_string(), |on| on.main.clone())
+    };
+    let name = snapshot.song_name.as_deref().unwrap_or("-");
+    format!(
+        "{name}: {} > {}",
+        slide(&snapshot.current),
+        slide(&snapshot.next)
+    )
+}
+
+fn slide_of(song: &Presentation, at: usize) -> SlideOnStage {
+    SlideOnStage {
+        presentation_id: song.id,
+        current_slide_id: song.slides[at].id,
+        playlist_id: None,
+        entry_index: None,
+    }
+}
+
+#[tokio::test]
+async fn a_chosen_slide_is_shown_and_survives_a_restart() {
+    let mut site = Site::new().await;
+    let grace = site.song("001 Grace", &["one", "two", "three"]).await;
+    let sunday = site.playlist(&[&grace, &grace]).await;
+    let choice = SlideOnStage {
+        playlist_id: Some(sunday.id),
+        entry_index: Some(1),
+        ..slide_of(&grace, 1)
+    };
+    site.program.choose(choice).await.unwrap();
+    assert_eq!(site.told(), ["Grace: two > three"]);
+    let layout = site.program.choose_layout("worship-pp").await.unwrap();
+    site.program.choose_text_mode(StageTextMode::Original).await;
+    let command = TimerCommand::SetPreachLimit { seconds: 600 };
+    let timers = site.program.command_timers(&command).await.unwrap();
+
+    site.restarted().await;
+    let shown = site.program.shown();
+    let picture = shown.on_the_displays();
+    assert_eq!(words(&picture), "Grace: two > three");
+    assert_eq!(
+        (&picture.layout, shown.text_mode),
+        (&layout, StageTextMode::Original)
+    );
+    assert_eq!(picture.playlist_id, Some(sunday.id));
+    assert_eq!(picture.active_entry_index, Some(1));
+    assert_eq!(shown.timers().preach_timer, timers.preach_timer);
+    // Nobody has chosen it, so the wall keeps what it has.
+    assert_eq!(shown.chosen, None);
+}
+
+#[tokio::test]
+async fn what_is_not_there_is_not_shown() {
+    let site = Site::new().await;
+    let grace = site.song("Grace", &["one"]).await;
+    let joy = site.song("Joy", &["one"]).await;
+    let foreign = SlideOnStage {
+        current_slide_id: joy.slides[0].id,
+        ..slide_of(&grace, 0)
+    };
+    let gone = slide_of(&joy, 0);
+    site.songbook.songs.delete(joy.id).await.unwrap();
+    for (choice, why, words) in [
+        (gone, Why::NotThere, "presentation not found"),
+        (
+            foreign,
+            Why::Unfit,
+            "current slide not found in presentation",
+        ),
+    ] {
+        let refused = site.program.choose(choice).await.unwrap_err();
+        let refused = refused.downcast::<Refusal>().unwrap();
+        assert_eq!(refused, Refusal::new(why, words));
+    }
+    let refused = site.program.choose_layout("camera-crew").await;
+    assert!(refused.is_err());
+    assert!(site.told().is_empty());
+    assert_eq!(site.shows(), "-: - > -");
+}
+
+#[tokio::test]
+async fn the_screens_follow_every_change_of_the_song_that_is_on() {
+    let site = Site::new().await;
+    let (songs, slides) = (&site.songbook.songs, &site.songbook.slides);
+    let grace = site.song("001 Grace", &["one", "two", "three"]).await;
+    let joy = site.song("Joy", &["one"]).await;
+    site.program.choose(slide_of(&grace, 0)).await.unwrap();
+    let chosen = site.program.shown().chosen;
+
+    site.write(&grace, 0, "edited").await;
+    site.comes("Grace: edited > two").await;
+    site.write(&grace, 1, "after it").await;
+    site.comes("Grace: edited > after it").await;
+    let order = [2, 0, 1].map(|at: usize| grace.slides[at].id).to_vec();
+    slides.edit(grace.id, Edit::Order(order)).await.unwrap();
+    songs.rename(grace.id, "001 Grace again").await.unwrap();
+    site.comes("Grace again: edited > after it").await;
+    // Nobody chose a slide meanwhile.
+    assert_eq!(site.program.shown().chosen, chosen);
+
+    // What is not on is not told.
+    site.told();
+    site.write(&joy, 0, "edited").await;
+    site.write(&grace, 0, "edited too").await;
+    site.comes("Grace again: edited too > after it").await;
+    assert_eq!(site.told(), ["Grace again: edited too > after it"]);
+
+    let delete = Edit::Delete(grace.slides[0].id);
+    slides.edit(grace.id, delete).await.unwrap();
+    site.comes("Grace again: - > -").await;
+    songs.delete(grace.id).await.unwrap();
+    site.comes("-: - > -").await;
+    let kept = site.repository.get_stage_state();
+    assert_eq!(kept.await.unwrap(), Some(StageState::cleared()));
+}
+
+#[tokio::test]
+async fn a_playlist_is_drawn_as_it_is_now() {
+    let site = Site::new().await;
+    let grace = site.song("Grace", &["one"]).await;
+    let joy = site.song("Joy", &["one"]).await;
+    let sunday = site.playlist(&[&grace, &joy]).await;
+    let choice = SlideOnStage {
+        playlist_id: Some(sunday.id),
+        entry_index: Some(0),
+        ..slide_of(&grace, 0)
+    };
+    site.program.choose(choice).await.unwrap();
+    let mut shown = site.program.follow();
+    let mut next_name = async |expected: Option<&str>| {
+        let comes = shown.wait_for(|shown| shown.song.next_name.as_deref() == expected);
+        let came = tokio::time::timeout(Duration::from_secs(5), comes).await;
+        assert!(came.is_ok(), "{expected:?}");
+    };
+    next_name(Some("Joy")).await;
+    site.songbook
+        .songs
+        .rename(joy.id, "Great joy")
+        .await
+        .unwrap();
+    next_name(Some("Great joy")).await;
+    site.songbook.playlists.delete(sunday.id).await.unwrap();
+    next_name(None).await;
+    assert_eq!(site.shows(), "Grace: one > -");
+    assert_eq!(site.program.shown().song.playlist, None);
+}
+
+#[tokio::test]
+async fn ablesets_song_takes_the_stage_over_from_its_notes_only() {
+    let site = Site::new().await;
+    let a = site.song("001 A", &["a", "b"]).await;
+    let b = site.song("002 B", &["c"]).await;
+    site.ableset.send_replace(now_plays("001 A"));
+    site.comes("001 A: - > -").await;
+
+    let origin = |song: &str| NoteOrigin {
+        stamp: site.program.note_arrived(),
+        song_id: Some(song.to_string()),
+    };
+    let of_a = origin("001 A");
+    let outcome = site.program.note(a.id, a.slides[0].id, &of_a).await;
+    assert_eq!(outcome.unwrap(), NoteOutcome::Shown);
+    assert_eq!(site.shows(), "001 A: a > b");
+    // The change is read before the note is shown, whoever comes first.
+    site.ableset.send_replace(now_plays("002 B"));
+    let outcome = site.program.note(a.id, a.slides[1].id, &of_a).await;
+    assert_eq!(outcome.unwrap(), NoteOutcome::SongMoved);
+    site.comes("002 B: - > -").await;
+    let driver = site.repository.setting(&kept::DRIVER);
+    assert_eq!(driver.await.unwrap(), Some(StageDriver::AbleSet));
+
+    site.program.choose(slide_of(&b, 0)).await.unwrap();
+    site.ableset.send_replace(now_plays("001 A"));
+    // Its own name, without the number: AbleSet plays another song.
+    site.comes("B: c > -").await;
+    let driver = site.repository.setting(&kept::DRIVER);
+    assert_eq!(driver.await.unwrap(), Some(StageDriver::Manual));
+}
+
+#[tokio::test]
+async fn a_song_start_waits_and_ends_with_the_song_that_plays() {
+    let site = Site::new().await;
+    let a = site.song("001 A", &["a"]).await;
+    site.song("002 B", &["b"]).await;
+    site.ableset.send_replace(now_plays("001 A"));
+    let origin = NoteOrigin {
+        stamp: site.program.note_arrived(),
+        song_id: Some("001 A".to_string()),
+    };
+    let note = site.program.note(a.id, a.slides[0].id, &origin);
+    assert_eq!(note.await.unwrap(), NoteOutcome::Shown);
+
+    site.program
+        .hold(site.program.note_arrived())
+        .await
+        .unwrap();
+    assert!(site.program.shown().on_the_displays().song_start_pending);
+    assert_eq!(site.shows(), "-: - > -");
+    site.ableset.send_replace(now_plays("002 B"));
+    site.program.end_wait().await;
+    assert_eq!(site.shows(), "002 B: - > -");
+    // There is no wait to end any more.
+    site.told();
+    site.program.end_wait().await;
+    assert!(site.told().is_empty());
+}
+
+#[tokio::test]
+async fn the_broom_takes_the_slide_and_leaves_the_name() {
+    let site = Site::new().await;
+    let grace = site.song("Grace", &["one", "two"]).await;
+    site.program.choose(slide_of(&grace, 0)).await.unwrap();
+    let chosen = site.program.shown().chosen;
+    site.program.sweep().await;
+    assert_eq!(site.shows(), "Grace: - > -");
+    assert_ne!(site.program.shown().chosen, chosen);
+    let kept = site.repository.get_stage_state().await.unwrap().unwrap();
+    assert_eq!(
+        (kept.presentation_id, kept.current_slide_id),
+        (Some(grace.id), None)
+    );
+}
+
+#[tokio::test]
+async fn a_slide_switches_the_layout_it_was_given() {
+    let site = Site::new().await;
+    let grace = site.song("Grace", &["one", "two", "three"]).await;
+    let slides = &site.songbook.slides;
+    let timer = slides.set_layout(grace.id, grace.slides[1].id, Some("timer"));
+    timer.await.unwrap();
+    site.program.choose(slide_of(&grace, 0)).await.unwrap();
+    site.program.choose(slide_of(&grace, 1)).await.unwrap();
+    assert_eq!(
+        site.told(),
+        ["Grace: one > two", "layout timer", "Grace: two > three"]
+    );
+    // The next one has none, so the layout stays.
+    site.program.choose(slide_of(&grace, 2)).await.unwrap();
+    assert_eq!(site.program.shown().layout.code, "timer");
+
+    // One that nobody can choose any more is only told in the journal.
+    let log = Capture::install();
+    site.sql("UPDATE slide_stage_layouts SET layout_code = 'gone'")
+        .await;
+    site.program.choose(slide_of(&grace, 1)).await.unwrap();
+    assert_eq!(site.shows(), "Grace: two > three");
+    assert_eq!(site.program.shown().layout.code, "timer");
+    assert_eq!(log.events("presenter::stage::slide_layout").len(), 1);
+}
+
+#[tokio::test]
+async fn the_texts_of_another_program_have_their_colours_and_no_restart() {
+    let mut site = Site::new().await;
+    site.program.choose_layout("api").await.unwrap();
+    let texts = Texts {
+        current_text: "Haleluja".to_string(),
+        next_text: "Amen".to_string(),
+        current_group: "Chorus".to_string(),
+        current_song: "Sláva".to_string(),
+        ..Texts::default()
+    };
+    site.program.show_texts(texts).await;
+    assert_eq!(site.shows(), "Sláva: Haleluja > Amen");
+    let picture = site.program.shown().on_the_displays();
+    assert_eq!(picture.text_mode, Some(StageTextMode::Both));
+    let color = site.songbook.colors.of("Chorus").await;
+    assert!(color.is_some());
+    assert_eq!(picture.current.unwrap().group_color, color);
+    assert_eq!(picture.next.unwrap().group_color, None);
+    site.restarted().await;
+    assert_eq!(site.shows(), "-: - > -");
+}
+
+#[tokio::test]
+async fn a_command_the_timers_cannot_do_leaves_them() {
+    let site = Site::new().await;
+    let before = site.program.shown();
+    let target = Utc::now() - chrono::Duration::minutes(1);
+    let command = TimerCommand::SetCountdownTarget { target };
+    let refused = site.program.command_timers(&command).await.unwrap_err();
+    assert!(refused.downcast_ref::<TimerError>().is_some());
+    assert_eq!(site.program.shown().timers, before.timers);
+    assert!(site.told().is_empty());
+}
+
+#[tokio::test]
+async fn a_database_that_fails_stops_nothing_and_is_tried_again() {
+    let mut site = Site::new().await;
+    let grace = site.song("Grace", &["one", "two"]).await;
+    let log = Capture::install();
+    site.sql("ALTER TABLE stage_state RENAME TO stage_state_off")
+        .await;
+    site.program.choose(slide_of(&grace, 0)).await.unwrap();
+    assert_eq!(site.told(), ["Grace: one > two"]);
+    for _ in 0..3 {
+        site.program.clone().tick().await;
+    }
+    // The first, the second and the fourth failure.
+    assert_eq!(log.events("presenter_program::kept").len(), 3);
+    site.sql("ALTER TABLE stage_state_off RENAME TO stage_state")
+        .await;
+    site.program.clone().tick().await;
+    assert_eq!(log.events("presenter_program::kept").len(), 4);
+    site.restarted().await;
+    assert_eq!(site.shows(), "Grace: one > two");
+}
+
+/// Drop `work` at its place after so many polls.
+async fn give_up_after<T>(polls: usize, work: impl Future<Output = T>) {
+    let mut work = std::pin::pin!(work);
+    let mut left = polls;
+    std::future::poll_fn(|context| {
+        if left == 0 {
+            return Poll::Ready(());
+        }
+        left -= 1;
+        work.as_mut().poll(context).map(drop)
+    })
+    .await;
+}
+
+/// The page that chose the slide left before it was stored.
+#[tokio::test]
+async fn a_request_that_ends_early_leaves_nothing_half_done() {
+    // In a file: a question that is given up closes its connection, and with
+    // that a database in memory is gone.
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("church.db");
+    let url = format!("sqlite://{}?mode=rwc", file.display());
+    let repository = Repository::connect(&DatabaseSettings::new(url)).await;
+    let mut site = Site::on(repository.unwrap()).await;
+    let grace = site.song("Grace", &["one", "two"]).await;
+    let mut shown = 0;
+    for polls in 0..40 {
+        let before = site.program.shown().chosen;
+        let choose = site.program.choose(slide_of(&grace, polls % 2));
+        give_up_after(polls, choose).await;
+        shown += usize::from(site.program.shown().chosen != before);
+        site.program.clone().tick().await;
+        let kept = site.repository.get_stage_state().await.unwrap();
+        let kept = kept.and_then(|kept| kept.current_slide_id);
+        let on = site.program.shown().song.current.as_ref().map(|on| on.id);
+        assert_eq!(kept, on, "after {polls} polls");
+    }
+    // Some were given up before the slide was shown and some after it.
+    assert!((1..40).contains(&shown), "{shown}");
+    let on = site.shows();
+    site.restarted().await;
+    assert_eq!(site.shows(), on);
+}
+
+/// Whatever comes at the same time, the screens end with the song as it is
+/// stored.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_edit_during_a_choice_is_never_lost() {
+    let site = Site::new().await;
+    let grace = site.song("Grace", &["one", "two"]).await;
+    for turn in 0..50 {
+        let text = format!("edit {turn}");
+        let (chosen, ()) = tokio::join!(
+            site.program.choose(slide_of(&grace, 0)),
+            site.write(&grace, 0, &text)
+        );
+        chosen.unwrap();
+        site.comes(&format!("Grace: {text} > two")).await;
+    }
+}
+
+#[tokio::test]
+async fn what_cannot_be_read_at_the_start_starts_anew() {
+    let mut site = Site::new().await;
+    let grace = site.song("Grace", &["one"]).await;
+    site.program.choose(slide_of(&grace, 0)).await.unwrap();
+    site.program.choose_layout("timer").await.unwrap();
+    site.program.choose_text_mode(StageTextMode::Original).await;
+    let stored = "UPDATE app_settings SET value = 'gone' WHERE key LIKE 'feature.stage.%'";
+    site.sql(stored).await;
+    site.sql("UPDATE stage_state SET presentation_id = 'gone'")
+        .await;
+    site.restarted().await;
+    let shown = site.program.shown();
+    assert_eq!(site.shows(), "-: - > -");
+    assert_eq!(shown.layout.code, presenter_core::DEFAULT_STAGE_LAYOUT_CODE);
+    assert_eq!(shown.text_mode, StageTextMode::Both);
+}
+
+/// The slide was deleted while the server was off (an older backup, a sync).
+#[tokio::test]
+async fn a_stored_slide_that_is_gone_is_not_shown() {
+    let mut site = Site::new().await;
+    let grace = site.song("Grace", &["one", "two"]).await;
+    site.program.choose(slide_of(&grace, 1)).await.unwrap();
+    let id = grace.slides[1].id;
+    site.sql(&format!("DELETE FROM slides WHERE id = '{id}'"))
+        .await;
+    site.restarted().await;
+    assert_eq!(site.shows(), "Grace: - > -");
+}
+
+#[tokio::test]
+async fn nobody_follows_the_songs_for_a_program_that_is_gone() {
+    let Site {
+        ableset, program, ..
+    } = Site::new().await;
+    drop(program);
+    ableset.send_replace(now_plays("001 A"));
+    let ended = tokio::time::timeout(Duration::from_secs(5), ableset.closed()).await;
+    assert!(ended.is_ok());
+}
