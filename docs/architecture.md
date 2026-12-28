@@ -30,6 +30,7 @@ and access from outside need it.
 | `presenter-scripture` | The Bible's text: the translations, their books, chapters and verses, the search, how each numbers its verses. The one place that knows the NLT is read over the internet | core, kit, persistence |
 | `presenter-study` | The study page: a chapter with what is marked in it, the original's words, places, people and things, bookmarks, what the AI writes, summaries of talks, the Bible read aloud. The server gives it a folder, the other hall, a key and the AI | core, api, kit, persistence, ai, scripture |
 | `presenter-sermons` | What is prepared for the wall before a service: a passage divided into slides, the preachers' sermons, the presentations with verses. The one place that writes them | core, api, kit, persistence, scripture |
+| `presenter-library` | The church's songs: libraries, songs and their slides, playlists, what the two halls take from each other. An edit comes back as `Edited`, which the server shows on the stage before the next edit of that song can begin | core, api, kit, persistence |
 | `presenter-server` | The process: HTTP, live socket, state, integrations, the AI chat with its tools | all of the above |
 | `presenter-ui` | All pages, WebAssembly. Outside the workspace, with its own lock file and build (`scripts/build-ui.sh`) | core, api |
 
@@ -84,7 +85,7 @@ database and survives a restart. Reasons and the wire format: [ADR 0009](adr/000
 ## Two churches
 
 SNV and PP run the same build, each with its own database. Songs and their libraries are exchanged over
-HTTP by `state/sync.rs`: the newer write wins, deletions travel as tombstones
+HTTP by `presenter-library` (`exchange.rs`): the newer write wins, deletions travel as tombstones
 (`.claude/rules/sync-lww.md`). Paid study content (what the AI wrote about a place, translated captions,
 speech) is not copied ahead; before a site pays for it, it asks the other one for its copy. Everything else
 stays local: settings, playlists, stream scenes, sermons, what is on the screens.

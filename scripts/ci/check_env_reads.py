@@ -21,6 +21,7 @@ CRATES = ROOT / "crates"
 PARTS = (
     "presenter-ai",
     "presenter-kit",
+    "presenter-library",
     "presenter-listen",
     "presenter-scripture",
     "presenter-sermons",

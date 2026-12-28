@@ -34,6 +34,18 @@ pub struct StageDisplayLayout {
     pub description: String,
 }
 
+/// Why a stage layout cannot be chosen.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum StageLayoutRefusal {
+    #[error("'{0}' is not an operator-selectable layout; it is served only at /ui/camera")]
+    CameraCrew(String),
+    #[error("unknown stage layout: {0}")]
+    UnknownCode(String),
+}
+
+/// Its clients show it themselves; it is never the layout of the displays.
+const CAMERA_CREW: &str = "camera-crew";
+
 impl StageDisplayLayout {
     /// Returns the canonical layouts expected by the stage display endpoints.
     pub fn built_in() -> Vec<Self> {
@@ -117,12 +129,17 @@ impl StageDisplayLayout {
             .collect()
     }
 
-    /// Look up an operator-selectable layout by code (`None` for unknown
-    /// codes AND for internal-only layouts like `camera-crew`).
-    pub fn find_operator_selectable(code: &str) -> Option<Self> {
-        Self::operator_selectable()
-            .into_iter()
-            .find(|layout| layout.code == code)
+    /// The layout somebody chose for the displays or for a slide (#515).
+    ///
+    /// # Errors
+    /// Nobody can choose it.
+    pub fn chosen(code: &str) -> Result<Self, StageLayoutRefusal> {
+        let chosen = Self::built_in().into_iter().find(|one| one.code == code);
+        let chosen = chosen.ok_or_else(|| StageLayoutRefusal::UnknownCode(code.to_string()))?;
+        if chosen.code == CAMERA_CREW {
+            return Err(StageLayoutRefusal::CameraCrew(chosen.code));
+        }
+        Ok(chosen)
     }
 
     fn new(code: &str, name: &str, description: &str) -> Self {
@@ -354,10 +371,18 @@ mod tests {
     }
 
     #[test]
-    fn find_operator_selectable_rejects_camera_crew_and_unknown() {
-        assert!(StageDisplayLayout::find_operator_selectable("fulltext").is_some());
-        assert!(StageDisplayLayout::find_operator_selectable("camera-crew").is_none());
-        assert!(StageDisplayLayout::find_operator_selectable("nope").is_none());
+    fn camera_crew_and_an_unknown_layout_cannot_be_chosen() {
+        let chosen = |code| StageDisplayLayout::chosen(code).map(|layout| layout.code);
+        assert_eq!(chosen("fulltext"), Ok("fulltext".to_string()));
+        assert_eq!(chosen("api-ambient"), Ok("api-ambient".to_string()));
+        assert_eq!(
+            chosen("camera-crew").unwrap_err().to_string(),
+            "'camera-crew' is not an operator-selectable layout; it is served only at /ui/camera"
+        );
+        assert_eq!(
+            chosen("nope").unwrap_err().to_string(),
+            "unknown stage layout: nope"
+        );
     }
 
     #[test]
@@ -400,7 +425,6 @@ mod tests {
             Some("api-ambient".to_string())
         );
         assert!(StageDisplayLayout::api_layout_for("worship-snv").is_none());
-        assert!(StageDisplayLayout::find_operator_selectable("api-ambient").is_some());
     }
 }
 

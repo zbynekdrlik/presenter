@@ -104,7 +104,7 @@ fn catalog_layouts_are_the_operator_selectable_set_incl_api_layouts() {
         code: "api-ambient".into(),
         name: "API + CG VIDEO".into(),
     }));
-    // camera-crew is refused by `validate_operator_selectable`, so a dropdown
+    // camera-crew is refused by `StageDisplayLayout::chosen`, so a dropdown
     // entry for it would be a button that always errors.
     assert!(!codes.contains(&"camera-crew"));
 }

@@ -100,14 +100,13 @@
 {"message":"playlist not found"}
 
 == PUT /playlists/<id 4>/entries
-{"entries":[{"name":" Praise ","type":"separator"},{"midiNote":12,"presentationId":"<001 Amazing Grace>","type":"presentation"},{"presentationId":"<002 Silent Night>","type":"presentation"}]}
+{"entries":[{"name":" Praise ","type":"separator"},{"presentationId":"<001 Amazing Grace>","type":"presentation"},{"presentationId":"<002 Silent Night>","type":"presentation"}]}
 < 200
 {
   "entries": [
     {"id":"<id 5>","name":"Praise","type":"separator"},
     {
       "id": "<id 6>",
-      "midi_binding": {"note":12},
       "presentation_id": "<001 Amazing Grace>",
       "presentation_name": "001 Amazing Grace",
       "type": "presentation"
@@ -151,11 +150,6 @@
 {"entries":[{"presentationId":"<id 3>","type":"presentation"}]}
 < 422
 {"message":"one or more playlist entries reference an unknown presentation"}
-
-== PUT /playlists/<id 4>/entries
-{"entries":[{"midiNote":200,"presentationId":"<001 Amazing Grace>","type":"presentation"}]}
-< 400
-{"message":"midi note 200 out of supported range 0-127"}
 
 == PUT /playlists/<id 4>/entries
 {"entries":[{"type":"presentation"}]}

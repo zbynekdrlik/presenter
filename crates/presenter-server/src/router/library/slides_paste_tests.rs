@@ -3,6 +3,7 @@
 use axum::http::{Method, StatusCode};
 use presenter_api::library::slides::{Paste, PasteSlides};
 use presenter_core::{PresentationId, SlideId};
+use presenter_library::Edit;
 use serde_json::json;
 
 use crate::router::asked::{asked, raw};
@@ -10,7 +11,7 @@ use crate::state::AppState;
 
 /// A song with the slides A and B.
 async fn seed(state: &AppState) -> (PresentationId, [SlideId; 2]) {
-    let library = state.create_library("Paste Lib").await.unwrap();
+    let library = state.songbook().libraries.add("Paste Lib").await.unwrap();
     let slide = |order: u32, main: &str| {
         presenter_core::Slide::new(
             order,
@@ -22,11 +23,14 @@ async fn seed(state: &AppState) -> (PresentationId, [SlideId; 2]) {
             ),
         )
     };
-    let slides = [slide(0, "A"), slide(1, "B")];
-    let (_, _, song, _) = state
-        .create_presentation(library.id, "P", Some(&slides))
+    let slides = vec![slide(0, "A"), slide(1, "B")];
+    let song = state
+        .songbook()
+        .songs
+        .add(library.id, "P", Some(slides))
         .await
-        .unwrap();
+        .unwrap()
+        .presentation;
     (song.id, [song.slides[0].id, song.slides[1].id])
 }
 
@@ -97,7 +101,7 @@ async fn paste_with_a_legacy_position_field_returns_422() {
 async fn paste_with_a_vanished_anchor_returns_409() {
     let state = AppState::in_memory().await.unwrap();
     let (song, [a, b]) = seed(&state).await;
-    state.delete_slide(song, b).await.unwrap();
+    state.edit_song(song, Edit::Delete(b)).await.unwrap();
 
     let refused = asked(&state, PasteSlides, song, paste(a, Some(b))).await;
     assert_eq!(refused.unwrap_err().0, StatusCode::CONFLICT);

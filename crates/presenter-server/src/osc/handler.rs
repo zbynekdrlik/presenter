@@ -658,11 +658,9 @@ async fn resolve_song(
         }
     };
 
-    let detail = app_state
-        .presentation_detail(presentation_id)
-        .await?
-        .ok_or_else(|| anyhow!("presentation not found for AbleSet trigger"))?;
-    let slides = detail.2.slides;
+    let found = app_state.songbook().songs.read(presentation_id).await?;
+    let found = found.ok_or_else(|| anyhow!("presentation not found for AbleSet trigger"))?;
+    let slides = found.presentation.slides;
     Ok((!slides.is_empty()).then_some(Target {
         observation,
         prefix: song.prefix,

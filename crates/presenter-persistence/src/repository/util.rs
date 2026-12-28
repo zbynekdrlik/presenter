@@ -1,12 +1,11 @@
 use anyhow::anyhow;
 use chrono::{DateTime, Utc};
 use presenter_core::{
-    bible::BibleReference,
-    playlist::{MidiBinding, PlaylistEntryKind},
-    AbleSetSettings, AndroidStageDisplay, AndroidStageDisplayId, BiblePassage, BibleTranslation,
-    CountdownTimer, OscSettings, Playlist, PlaylistEntry, PlaylistEntryId, PlaylistId, PreachTimer,
-    PresentationId, ResolumeHost, ResolumeHostId, Slide, SlideContent, SlideGroup, SlideId,
-    SlideText, StageState, TimerState, TimersState, VelocityMode, VideoSource, VideoSourceId,
+    bible::BibleReference, playlist::PlaylistEntryKind, AbleSetSettings, AndroidStageDisplay,
+    AndroidStageDisplayId, BiblePassage, BibleTranslation, CountdownTimer, OscSettings, Playlist,
+    PlaylistEntry, PlaylistEntryId, PlaylistId, PreachTimer, PresentationId, ResolumeHost,
+    ResolumeHostId, Slide, SlideContent, SlideGroup, SlideId, SlideText, StageState, TimerState,
+    TimersState, VelocityMode, VideoSource, VideoSourceId,
 };
 use std::collections::HashSet;
 use thiserror::Error;
@@ -32,8 +31,6 @@ pub enum RepositoryError {
     Library(#[from] presenter_core::library::LibraryError),
     #[error(transparent)]
     Reference(#[from] presenter_core::bible::BibleReferenceError),
-    #[error(transparent)]
-    Playlist(#[from] presenter_core::playlist::PlaylistError),
     #[error("unknown timer state '{0}' in persistence layer")]
     UnknownTimerState(String),
     #[error("unknown playlist entry type '{0}' in persistence layer")]
@@ -62,8 +59,7 @@ pub enum RepositoryError {
     /// refusing to restore a song whose PARENT LIBRARY is still tombstoned
     /// (#636). The URL resource exists and is valid; the request just can't
     /// be satisfied until other state changes. The router maps this to 409
-    /// via `downcast_ref` (`AppError::conflict`), mirroring the existing
-    /// `PasteSlidesError::AnchorVanished` -> 409 mapping.
+    /// via `downcast_ref` (`AppError::conflict`).
     #[error("{0}")]
     Conflict(&'static str),
     /// Like [`RepositoryError::Conflict`] but carrying an OWNED, dynamic
@@ -148,21 +144,8 @@ pub(super) fn to_domain_playlist_entry(
                 .as_ref()
                 .ok_or_else(|| RepositoryError::UnknownPlaylistEntryType(entry_type.clone()))
                 .and_then(|id| Ok(PresentationId::from_uuid(parse_uuid(id)?)))?;
-            let midi_binding = match model.midi_note {
-                Some(note) => {
-                    if !(0..=127).contains(&note) {
-                        return Err(presenter_core::playlist::PlaylistError::MidiOutOfRange(
-                            note.clamp(0, 127) as u8,
-                        )
-                        .into());
-                    }
-                    Some(MidiBinding::new(note as u8)?)
-                }
-                None => None,
-            };
             PlaylistEntryKind::Presentation {
                 presentation_id,
-                midi_binding,
                 presentation_name: None,
             }
         }
@@ -177,13 +160,12 @@ pub(super) fn to_domain_playlist(
     entries: Vec<PlaylistEntry>,
 ) -> Result<Playlist, RepositoryError> {
     let id = PlaylistId::from_uuid(parse_uuid(&model.id)?);
-    let show_in_dashboard = favorite_ids.contains(&model.id);
-    Ok(Playlist::from_parts(
+    Ok(Playlist {
         id,
-        model.name,
-        show_in_dashboard,
+        show_in_dashboard: favorite_ids.contains(&model.id),
+        name: model.name,
         entries,
-    )?)
+    })
 }
 
 pub(super) fn ableset_model_to_domain(

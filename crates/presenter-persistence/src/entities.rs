@@ -303,7 +303,6 @@ pub mod playlist_entry {
         pub entry_type: String,
         pub presentation_id: Option<String>,
         pub position: i32,
-        pub midi_note: Option<i32>,
         pub label: Option<String>,
     }
 

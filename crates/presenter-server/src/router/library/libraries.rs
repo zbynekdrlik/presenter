@@ -14,9 +14,6 @@ use super::super::AppError;
 use super::name;
 use crate::state::AppState;
 
-const DEFAULT_HITS: u32 = 25;
-const MOST_HITS: u32 = 100;
-
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .serve(ListLibraries, list)
@@ -36,7 +33,11 @@ async fn list(
     State(state): State<AppState>,
     call: Call<ListLibraries>,
 ) -> Result<Vec<LibrarySummary>, AppError> {
-    Ok(state.library_summaries(call.ask.q.as_deref()).await?)
+    Ok(state
+        .songbook()
+        .libraries
+        .list(call.ask.q.as_deref())
+        .await?)
 }
 
 #[instrument(skip_all)]
@@ -44,23 +45,24 @@ async fn read_all(
     State(state): State<AppState>,
     _: Call<ReadLibraries>,
 ) -> Result<Vec<Library>, AppError> {
-    Ok(state.libraries().await?)
+    Ok(state.songbook().libraries.read_all().await?)
 }
 
 #[instrument(skip_all)]
 async fn add(State(state): State<AppState>, call: Call<AddLibrary>) -> Result<Library, AppError> {
-    Ok(state.create_library(name(&call.ask.name)?).await?)
+    let name = name(&call.ask.name)?;
+    Ok(state.songbook().libraries.add(name).await?)
 }
 
 #[instrument(skip_all)]
 async fn rename(State(state): State<AppState>, call: Call<RenameLibrary>) -> Result<(), AppError> {
     let name = name(&call.ask.name)?;
-    Ok(state.rename_library(call.at, name).await?)
+    Ok(state.songbook().libraries.rename(call.at, name).await?)
 }
 
 #[instrument(skip_all)]
 async fn delete(State(state): State<AppState>, call: Call<DeleteLibrary>) -> Result<(), AppError> {
-    Ok(state.delete_library(call.at).await?)
+    Ok(state.songbook().libraries.delete(call.at).await?)
 }
 
 #[instrument(skip_all)]
@@ -68,13 +70,7 @@ async fn list_trashed(
     State(state): State<AppState>,
     _: Call<ListTrashedLibraries>,
 ) -> Result<Vec<TrashedLibrary>, AppError> {
-    let rows = state.list_trashed_libraries().await?;
-    let rows = rows.into_iter().map(|row| TrashedLibrary {
-        id: row.id,
-        name: row.name,
-        deleted_at: row.deleted_at,
-    });
-    Ok(rows.collect())
+    Ok(state.songbook().libraries.in_the_bin().await?)
 }
 
 #[instrument(skip_all)]
@@ -82,7 +78,7 @@ async fn restore(
     State(state): State<AppState>,
     call: Call<RestoreLibrary>,
 ) -> Result<(), AppError> {
-    Ok(state.restore_library(call.at).await?)
+    Ok(state.songbook().libraries.restore(call.at).await?)
 }
 
 #[instrument(skip_all)]
@@ -90,7 +86,7 @@ async fn favorites(
     State(state): State<AppState>,
     _: Call<ReadFavorites>,
 ) -> Result<Favorites, AppError> {
-    let ids = state.library_favorites().await?;
+    let ids = state.songbook().libraries.favorites().await?;
     Ok(Favorites {
         ids: ids.into_iter().collect(),
     })
@@ -101,8 +97,8 @@ async fn set_favorite(
     State(state): State<AppState>,
     call: Call<SetFavorite>,
 ) -> Result<(), AppError> {
-    let favorite = call.ask.favorite;
-    Ok(state.set_library_favorite(call.at, favorite).await?)
+    let libraries = &state.songbook().libraries;
+    Ok(libraries.set_favorite(call.at, call.ask.favorite).await?)
 }
 
 #[instrument(skip_all)]
@@ -114,6 +110,5 @@ async fn search(
     if query.is_empty() {
         return Ok(Vec::new());
     }
-    let limit = ask.limit.unwrap_or(DEFAULT_HITS).clamp(1, MOST_HITS);
-    Ok(state.search_presenter(query, u64::from(limit)).await?)
+    Ok(state.songbook().libraries.search(query, ask.limit).await?)
 }

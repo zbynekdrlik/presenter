@@ -3,7 +3,6 @@
 
 use std::collections::HashMap;
 
-use presenter_core::slide::SlideMetadata;
 use presenter_core::{PresentationId, Slide, SlideId};
 use serde::{Deserialize, Serialize};
 
@@ -42,9 +41,6 @@ pub struct SlideTexts {
     /// None or empty = it has no group of its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
-    /// None = as it was.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub metadata: Option<SlideMetadata>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

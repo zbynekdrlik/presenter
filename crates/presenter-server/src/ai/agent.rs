@@ -241,7 +241,8 @@ fn delete_intent_allowed(user_message: &str) -> bool {
 /// `crates/presenter-server/src/ai/style_guide.md`.
 pub async fn build_system_prompt(state: &AppState, extra: Option<&str>) -> (String, u32) {
     // Worship libraries (bible has its own separate storage after #231)
-    let libraries = state.libraries().await.unwrap_or_default();
+    let libraries = &state.songbook().libraries;
+    let libraries = libraries.list(None).await.unwrap_or_default();
     let library_list: Vec<String> = libraries
         .iter()
         // Defensive filter: any library accidentally named "Bible" is NOT a

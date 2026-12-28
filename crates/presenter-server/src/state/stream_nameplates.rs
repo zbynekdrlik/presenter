@@ -579,7 +579,7 @@ mod tests {
             .create_stream_output("np-song-title", "Out")
             .await
             .unwrap();
-        let libraries = state.libraries().await.unwrap();
+        let libraries = state.songbook().libraries.read_all().await.unwrap();
         let presentation = &libraries[0].presentations[0];
         let cases = [
             ("040 Žalm 8", "Žalm 8"),
@@ -590,7 +590,9 @@ mod tests {
         ];
         for (title, expected) in cases {
             state
-                .rename_presentation(presentation.id, title)
+                .songbook()
+                .songs
+                .rename(presentation.id, title)
                 .await
                 .unwrap();
             state

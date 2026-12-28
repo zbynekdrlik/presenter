@@ -16,7 +16,7 @@ static list in `index.js`. The old hardcoded `STAGE_LAYOUT_CHOICES` never got `a
 - The outgoing message is `{type:"catalog", layouts:[{code,name}], stream:[{slug,name,
   scenes:[{name,kind}]}]}`.
 - Layouts come from `StageDisplayLayout::operator_selectable()`, NOT `built_in()`. The
-  `stage.layout` command refuses `camera-crew` (`validate_operator_selectable`).
+  `stage.layout` command refuses `camera-crew` (`StageDisplayLayout::chosen`).
 - Stream data comes from `list_stream_outputs` + `load_output_def`, scenes in def order.
 - The snapshot lives in `CompanionVariableState`; `apply_catalog` returns whether it changed.
 - `send_snapshot` (`protocol.rs`) sends variables + nameplates + catalog on connect and on lag

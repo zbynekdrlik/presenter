@@ -185,7 +185,7 @@ async fn empty_state_does_not_auto_seed_library() {
     // Regression guard for issue #228: server startup must NOT auto-import any
     // library. The Import Data workflow is the ONLY (re)populate path.
     let state = AppState::in_memory().await.unwrap();
-    let libraries = state.libraries().await.unwrap();
+    let libraries = state.songbook().libraries.read_all().await.unwrap();
     assert!(
         libraries.is_empty(),
         "expected empty libraries on fresh state, found {}",
@@ -200,7 +200,7 @@ async fn stage_updates_emit_live_event() {
     let hub = state.live_hub();
     let mut rx = hub.subscribe();
 
-    let libraries = state.libraries().await.unwrap();
+    let libraries = state.songbook().libraries.read_all().await.unwrap();
     let presentation = &libraries[0].presentations[0];
     let current = presentation.slides[0].id;
     let next = presentation.slides.get(1).map(|slide| slide.id);
@@ -276,7 +276,7 @@ async fn clear_stage_emits_blank_snapshot() {
 async fn clear_stage_with_active_presentation_keeps_song_context_and_blanks_slide() {
     let state = AppState::in_memory().await.unwrap();
     super::seed_sample_library(&state).await.unwrap();
-    let libraries = state.libraries().await.unwrap();
+    let libraries = state.songbook().libraries.read_all().await.unwrap();
     let presentation = &libraries[0].presentations[0];
     let current = presentation.slides[0].id;
     let next = presentation.slides.get(1).map(|slide| slide.id);
@@ -334,7 +334,7 @@ async fn clear_stage_with_active_presentation_keeps_song_context_and_blanks_slid
 async fn clear_stage_fully_resets_when_the_on_stage_presentation_was_deleted() {
     let state = AppState::in_memory().await.unwrap();
     super::seed_sample_library(&state).await.unwrap();
-    let libraries = state.libraries().await.unwrap();
+    let libraries = state.songbook().libraries.read_all().await.unwrap();
     let presentation = &libraries[0].presentations[0];
     let current = presentation.slides[0].id;
     state
@@ -342,7 +342,12 @@ async fn clear_stage_fully_resets_when_the_on_stage_presentation_was_deleted() {
         .await
         .unwrap();
 
-    state.delete_presentation(presentation.id).await.unwrap();
+    state
+        .songbook()
+        .songs
+        .delete(presentation.id)
+        .await
+        .unwrap();
     state.clear_stage().await.unwrap();
 
     let stored = state
@@ -369,54 +374,6 @@ async fn clear_stage_fully_resets_when_the_on_stage_presentation_was_deleted() {
         Some(presentation.id),
         "deleted presentation must not reappear in the snapshot"
     );
-}
-
-#[tokio::test]
-async fn update_slide_content_updates_repository() {
-    let state = AppState::in_memory().await.unwrap();
-    super::seed_sample_library(&state).await.unwrap();
-    let libraries = state.libraries().await.unwrap();
-    let presentation = libraries[0].presentations[0].clone();
-    let slide = presentation.slides[0].clone();
-
-    let updated = state
-        .update_slide_content(
-            presentation.id,
-            slide.id,
-            "Tablet main".to_string(),
-            "Tablet translation".to_string(),
-            "Tablet stage".to_string(),
-            Some("Tablet Group".to_string()),
-            None, // metadata
-        )
-        .await
-        .unwrap();
-
-    assert_eq!(updated.id, slide.id);
-    assert_eq!(updated.order, slide.order);
-    assert_eq!(updated.content.main.value(), "Tablet main");
-    assert_eq!(updated.content.translation.value(), "Tablet translation");
-    assert_eq!(updated.content.stage.value(), "Tablet stage");
-    assert_eq!(
-        updated.content.group.as_ref().map(|group| group.name()),
-        Some("Tablet Group")
-    );
-
-    let detail = state
-        .presentation_detail(presentation.id)
-        .await
-        .unwrap()
-        .expect("presentation detail");
-    let stored = detail
-        .2
-        .slides
-        .iter()
-        .find(|candidate| candidate.id == slide.id)
-        .expect("slide present");
-
-    assert_eq!(stored.content.main.value(), "Tablet main");
-    assert_eq!(stored.content.translation.value(), "Tablet translation");
-    assert_eq!(stored.content.stage.value(), "Tablet stage");
 }
 
 #[tokio::test]
@@ -460,7 +417,7 @@ async fn stage_snapshot_defaults_to_first_presentation() {
 async fn stage_resolution_propagates_effective_group() {
     let state = AppState::in_memory().await.unwrap();
     super::seed_sample_library(&state).await.unwrap();
-    let libraries = state.libraries().await.unwrap();
+    let libraries = state.songbook().libraries.read_all().await.unwrap();
     let presentation = libraries[0].presentations[0].clone();
     let first_group = presentation
         .slides
@@ -712,7 +669,12 @@ async fn from_config_against_empty_db_leaves_libraries_empty() {
 
     let config = crate::config::ServerConfig::for_tests(url);
     let state = AppState::from_config(&config).await.expect("from_config");
-    let libraries = state.libraries().await.expect("libraries");
+    let libraries = state
+        .songbook()
+        .libraries
+        .read_all()
+        .await
+        .expect("libraries");
     assert!(
         libraries.is_empty(),
         "production startup must NOT auto-seed libraries (found {} on fresh DB)",
@@ -1312,36 +1274,6 @@ async fn group_color_cache_resolves_and_lists() {
 }
 
 #[tokio::test]
-async fn delete_presentation_removes_it() {
-    // Kills delete_presentation -> Ok(()): a stub that skips the actual delete
-    // would leave the presentation retrievable.
-    let state = AppState::in_memory().await.unwrap();
-    super::seed_sample_library(&state).await.unwrap();
-    let libraries = state.libraries().await.unwrap();
-    let presentation_id = libraries[0].presentations[0].id;
-
-    assert!(
-        state
-            .presentation_detail(presentation_id)
-            .await
-            .unwrap()
-            .is_some(),
-        "presentation should exist before delete"
-    );
-
-    state.delete_presentation(presentation_id).await.unwrap();
-
-    assert!(
-        state
-            .presentation_detail(presentation_id)
-            .await
-            .unwrap()
-            .is_none(),
-        "presentation must be gone after delete_presentation"
-    );
-}
-
-#[tokio::test]
 async fn trigger_and_read_bible_slide_output() {
     // Kills trigger_bible_slide_output -> () and active_bible_slide_output -> None:
     // after triggering an output it must be readable back verbatim.
@@ -1454,7 +1386,7 @@ async fn ableset_resolves_presentation_through_cache() {
 
 #[tokio::test]
 async fn ableset_cache_invalidates_after_presentation_create_delete_rename() {
-    // #575 regression: `AbleSetLibraryCache` was invalidated ONLY by
+    // #575 regression: `AbleSetLibraryCache` was read again ONLY after
     // `update_ableset_settings` — create/delete/rename left it stale
     // forever (the 2026-07-24 SNV incident: a deleted song kept resolving,
     // new songs never did, until the settings were re-saved verbatim).
@@ -1463,15 +1395,21 @@ async fn ableset_cache_invalidates_after_presentation_create_delete_rename() {
     // on the very next resolve.
     let state = AppState::in_memory().await.unwrap();
 
-    let library = state.create_library("Hymnal").await.unwrap();
-    let (_, _, original, _) = state
-        .create_presentation(library.id, "001 Original", None)
+    let library = state.songbook().libraries.add("Hymnal").await.unwrap();
+    let original = state
+        .songbook()
+        .songs
+        .add(library.id, "001 Original", None)
         .await
-        .unwrap();
-    let (_, _, keep, _) = state
-        .create_presentation(library.id, "002 Keep", None)
+        .unwrap()
+        .presentation;
+    let keep = state
+        .songbook()
+        .songs
+        .add(library.id, "002 Keep", None)
         .await
-        .unwrap();
+        .unwrap()
+        .presentation;
 
     let draft = AbleSetSettingsDraft {
         enabled: true,
@@ -1499,13 +1437,18 @@ async fn ableset_cache_invalidates_after_presentation_create_delete_rename() {
 
     // Mutate the presentation set WITHOUT touching AbleSet settings again —
     // this is the exact scenario that left the cache stale in production.
-    let (_, _, created, _) = state
-        .create_presentation(library.id, "003 Brand New", None)
+    let created = state
+        .songbook()
+        .songs
+        .add(library.id, "003 Brand New", None)
         .await
-        .unwrap();
-    state.delete_presentation(original.id).await.unwrap();
+        .unwrap()
+        .presentation;
+    state.songbook().songs.delete(original.id).await.unwrap();
     state
-        .rename_presentation(keep.id, "004 Renamed")
+        .songbook()
+        .songs
+        .rename(keep.id, "004 Renamed")
         .await
         .unwrap();
 
@@ -1536,11 +1479,14 @@ async fn ableset_cache_invalidates_after_library_rename() {
     // #575: renaming the AbleSet-tracked library must not leave the cache
     // resolving against the OLD library-name match forever.
     let state = AppState::in_memory().await.unwrap();
-    let library = state.create_library("Old Name").await.unwrap();
-    let (_, _, song, _) = state
-        .create_presentation(library.id, "001 Song", None)
+    let library = state.songbook().libraries.add("Old Name").await.unwrap();
+    let song = state
+        .songbook()
+        .songs
+        .add(library.id, "001 Song", None)
         .await
-        .unwrap();
+        .unwrap()
+        .presentation;
 
     let draft = AbleSetSettingsDraft {
         enabled: true,
@@ -1564,7 +1510,12 @@ async fn ableset_cache_invalidates_after_library_rename() {
     );
 
     // Rename the tracked library WITHOUT touching AbleSet settings.
-    state.rename_library(library.id, "New Name").await.unwrap();
+    state
+        .songbook()
+        .libraries
+        .rename(library.id, "New Name")
+        .await
+        .unwrap();
 
     // The cache's own `library_name` was "Old Name"; the actual DB library
     // is now "New Name", so a stale cache would keep resolving against a
@@ -1610,11 +1561,14 @@ async fn seed_ableset_with_song(
     song_name: &str,
 ) -> (crate::state::AppState, presenter_core::PresentationId) {
     let state = AppState::in_memory().await.unwrap();
-    let library = state.create_library(library_name).await.unwrap();
-    let (_, _, presentation, _) = state
-        .create_presentation(library.id, song_name, None)
+    let library = state.songbook().libraries.add(library_name).await.unwrap();
+    let presentation = state
+        .songbook()
+        .songs
+        .add(library.id, song_name, None)
         .await
-        .unwrap();
+        .unwrap()
+        .presentation;
 
     let draft = presenter_core::AbleSetSettingsDraft {
         enabled: true,
@@ -1647,9 +1601,8 @@ async fn ableset_miss_is_recorded_in_attempt_ring_buffer() {
     assert_eq!(result, None, "unknown prefix must resolve to None");
 
     // The ring buffer must have recorded this miss.
-    let cache = state.caches.ableset.read().await;
-    let attempts = cache.recent_attempts();
-    let last = attempts.back().expect("at least one attempt recorded");
+    let attempts = state.ableset_status_snapshot().await.recent_attempts;
+    let last = attempts.last().expect("at least one attempt recorded");
     assert_eq!(last.input, "999", "input prefix must be recorded");
     assert!(!last.found, "a miss must be recorded as found=false");
 }
@@ -1663,9 +1616,8 @@ async fn ableset_hit_is_recorded_in_attempt_ring_buffer() {
     let result = state.resolve_ableset_presentation("001").await.unwrap();
     assert_eq!(result, Some(expected_id));
 
-    let cache = state.caches.ableset.read().await;
-    let attempts = cache.recent_attempts();
-    let last = attempts.back().expect("at least one attempt recorded");
+    let attempts = state.ableset_status_snapshot().await.recent_attempts;
+    let last = attempts.last().expect("at least one attempt recorded");
     assert_eq!(last.input, "001");
     assert!(last.found, "a hit must be recorded as found=true");
 }
@@ -1682,8 +1634,7 @@ async fn ableset_ring_buffer_caps_at_twenty_entries() {
         let _ = state.resolve_ableset_presentation(&prefix).await.unwrap();
     }
 
-    let cache = state.caches.ableset.read().await;
-    let attempts = cache.recent_attempts();
+    let attempts = state.ableset_status_snapshot().await.recent_attempts;
     assert_eq!(
         attempts.len(),
         20,
@@ -1693,21 +1644,19 @@ async fn ableset_ring_buffer_caps_at_twenty_entries() {
     // The FIRST 5 entries (000-004) must have been evicted; the buffer must
     // contain entries 005-024.
     assert_eq!(
-        attempts.front().map(|a| a.input.as_str()),
+        attempts.first().map(|a| a.input.as_str()),
         Some("005"),
         "oldest entries must have been evicted (FIFO)"
     );
     assert_eq!(
-        attempts.back().map(|a| a.input.as_str()),
+        attempts.last().map(|a| a.input.as_str()),
         Some("024"),
         "newest entry must be the last one pushed"
     );
 }
 
-/// #600: `cache_size`, `cache_last_updated`, and `cache_last_error` must be
-/// readable from the AbleSet cache so the status endpoint can surface them.
-/// This test verifies the cache struct exposes these (already-existing) fields
-/// through accessor methods that the status handler will use.
+/// #600: the status says how many songs are known, since when, and what is
+/// wrong with them.
 #[tokio::test]
 async fn ableset_cache_exposes_size_last_updated_and_last_error_for_status() {
     let (state, _) = seed_ableset_with_song("Hymnal", "001 Amazing Grace").await;
@@ -1716,18 +1665,18 @@ async fn ableset_cache_exposes_size_last_updated_and_last_error_for_status() {
     // presentation with a valid prefix).
     let _ = state.resolve_ableset_presentation("001").await.unwrap();
 
-    let cache = state.caches.ableset.read().await;
+    let status = state.ableset_status_snapshot().await;
     assert_eq!(
-        cache.cache_size(),
-        1,
+        status.cache_size,
+        Some(1),
         "cache_size must report the one seeded presentation"
     );
     assert!(
-        cache.last_updated().is_some(),
+        status.cache_last_updated.is_some(),
         "last_updated must be set after a cache rebuild"
     );
     assert_eq!(
-        cache.last_error(),
+        status.cache_last_error.as_deref(),
         None,
         "last_error must be None when the library was found and has valid prefixes"
     );
@@ -1760,14 +1709,14 @@ async fn ableset_cache_records_library_not_found_error_on_rebuild() {
 
     let _ = state.resolve_ableset_presentation("001").await.unwrap();
 
-    let cache = state.caches.ableset.read().await;
+    let status = state.ableset_status_snapshot().await;
     assert_eq!(
-        cache.cache_size(),
-        0,
+        status.cache_size,
+        Some(0),
         "no entries when the library does not exist"
     );
     assert_eq!(
-        cache.last_error(),
+        status.cache_last_error.as_deref(),
         Some("library not found"),
         "last_error must explain the miss reason"
     );

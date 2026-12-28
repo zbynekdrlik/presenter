@@ -2,18 +2,21 @@
 //! presenter: its settings from the environment ([`Env`]), what repeats by the
 //! clock ([`ticker`]), how a thing that keeps failing is tried again
 //! ([`retry_pause`]) and logged ([`worth_a_line`]), how another server of ours
-//! is asked ([`Peer`]), and how it says no ([`Refusal`]).
+//! is asked ([`Peer`]), how work is finished whose page has left
+//! ([`to_the_end`]), and how a no is said ([`Refusal`]).
 
 #[cfg(any(test, feature = "test-helpers"))]
 pub mod capture;
 mod clock;
 mod env;
 mod failures;
+mod finish;
 mod peer;
 mod refusal;
 
 pub use clock::{every, local_today, ticker, ticker_after};
 pub use env::{parse_bool_flag, ApiKey, Env};
 pub use failures::{retry_pause, worth_a_line, FailureStreak};
-pub use peer::Peer;
+pub use finish::to_the_end;
+pub use peer::{NoAnswer, Peer};
 pub use refusal::{Refusal, Why};

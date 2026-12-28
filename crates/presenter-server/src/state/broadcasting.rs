@@ -9,8 +9,8 @@ use presenter_core::{
 use uuid::Uuid;
 
 use super::stage::{
-    build_stage_snapshot, sanitize_song_title, stage_resolution_from_presentation, StageContext,
-    StageResolution,
+    build_stage_playlist_entries, build_stage_snapshot, sanitize_song_title,
+    stage_resolution_from_presentation, StageContext, StageResolution,
 };
 use super::AppState;
 use crate::live::LiveEvent;
@@ -199,7 +199,7 @@ impl AppState {
         if context.resolution.next_song_name.is_none() {
             context.resolution.next_song_name = match next_name {
                 Some(next_name) => Some(next_name),
-                None => self.next_playlist_song_name(&context.resolution).await,
+                None => Self::next_playlist_song_name(&context.resolution),
             };
         }
         // Resolve group colors
@@ -221,7 +221,7 @@ impl AppState {
     }
 
     /// The presentation after the current one in the stage's playlist.
-    async fn next_playlist_song_name(&self, resolution: &StageResolution) -> Option<String> {
+    fn next_playlist_song_name(resolution: &StageResolution) -> Option<String> {
         let current_id = resolution.presentation_id?;
         let entries = resolution.playlist_entries.as_ref()?;
         let is_current = |entry: &StagePlaylistEntry| entry.presentation_id == Some(current_id);
@@ -233,22 +233,9 @@ impl AppState {
             .filter(|index| entries.get(*index).is_some_and(is_current))
             .or_else(|| entries.iter().position(is_current))?;
         let next_entry = entries.get(current_idx + 1)?;
-        if next_entry.entry_type != "presentation" {
-            return None;
-        }
-        // Look up the presentation name and strip the number prefix so the
-        // stage display / Companion variable matches the sanitized current
-        // song_name (see #312, build_stage_snapshot fallback).
-        let next_id = next_entry.presentation_id?;
-        if let Ok(Some((_, _, presentation))) =
-            self.repository.fetch_presentation_detail(next_id).await
-        {
-            Some(sanitize_song_title(&presentation.name))
-        } else if !next_entry.name.is_empty() {
-            Some(sanitize_song_title(&next_entry.name))
-        } else {
-            None
-        }
+        // Without its number, like the current song's name (#312).
+        let song = next_entry.presentation_id.is_some() && !next_entry.name.is_empty();
+        song.then(|| next_entry.name.clone())
     }
 
     /// What the stage shows now. The stored state and the wait of a song
@@ -328,13 +315,10 @@ impl AppState {
         let Some(presentation_id) = stage_state.presentation_id else {
             return Ok(Some(StageResolution::cleared()));
         };
-        let detail = self
-            .repository
-            .fetch_presentation_detail(presentation_id)
-            .await?;
-        let Some((_, library_name, presentation)) = detail else {
+        let Some(song) = self.songbook.songs.read(presentation_id).await? else {
             return Ok(None);
         };
+        let (library_name, presentation) = (song.library_name, song.presentation);
         let mut resolution = if stage_state.current_slide_id.is_none() {
             // #566: a persisted state with a presentation but NO current slide
             // is the operator's broom-blank — it must STAY blank (song context
@@ -349,34 +333,37 @@ impl AppState {
                 stage_state.next_slide_id,
             )
         };
-        if let Some(playlist_id) = stage_state.playlist_id {
-            if let Some(playlist) = self.repository.fetch_playlist_by_id(playlist_id).await? {
-                let name_lookup = self
-                    .repository
-                    .fetch_presentation_names_for_playlist(&playlist)
-                    .await?;
-                resolution.playlist_id = Some(playlist_id);
-                resolution.playlist_name = Some(playlist.name.clone());
-                resolution.active_entry_index = stage_state.active_entry_index;
-                resolution.playlist_entries = Some(super::stage::build_stage_playlist_entries(
-                    &playlist,
-                    resolution.presentation_id,
-                    stage_state.active_entry_index,
-                    &name_lookup,
-                ));
-            }
-        }
+        self.add_playlist(&mut resolution, stage_state).await?;
         Ok(Some(resolution))
     }
 
-    async fn resolve_default_stage(&self) -> anyhow::Result<Option<StageResolution>> {
-        let detail = self.repository.fetch_first_presentation_detail().await?;
-        let Some((_, library_name, presentation)) = detail else {
-            return Ok(None);
+    /// The playlist the song was shown from, and the song's place in it.
+    pub(super) async fn add_playlist(
+        &self,
+        resolution: &mut StageResolution,
+        state: &StageState,
+    ) -> anyhow::Result<()> {
+        let Some(id) = state.playlist_id else {
+            return Ok(());
         };
-        let resolution =
-            stage_resolution_from_presentation(&presentation, Some(library_name), None, None);
-        Ok(Some(resolution))
+        let Some(playlist) = self.songbook.playlists.read(id).await? else {
+            return Ok(());
+        };
+        let index = state.active_entry_index;
+        let entries = build_stage_playlist_entries(&playlist, resolution.presentation_id, index);
+        resolution.playlist_entries = Some(entries);
+        resolution.playlist_id = Some(id);
+        resolution.playlist_name = Some(playlist.name);
+        resolution.active_entry_index = index;
+        Ok(())
+    }
+
+    async fn resolve_default_stage(&self) -> anyhow::Result<Option<StageResolution>> {
+        let song = self.songbook.songs.oldest().await?;
+        Ok(song.map(|song| {
+            let library = Some(song.library_name);
+            stage_resolution_from_presentation(&song.presentation, library, None, None)
+        }))
     }
 }
 

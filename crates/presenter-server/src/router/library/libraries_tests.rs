@@ -2,7 +2,9 @@
 
 use axum::http::StatusCode;
 use presenter_api::library::libraries::{DeleteLibrary, ReadLibraries, Search, SearchAsk};
+use presenter_api::library::slides::SlideTexts;
 use presenter_core::{SearchMatchField, SearchResult, SearchResultKind};
+use presenter_library::Edit;
 
 use crate::router::asked::asked;
 use crate::state::AppState;
@@ -11,7 +13,7 @@ use crate::state::AppState;
 #[tokio::test]
 async fn a_deleted_library_is_gone_and_is_not_deleted_again() {
     let state = AppState::in_memory().await.unwrap();
-    let library = state.create_library("Disposable").await.unwrap();
+    let library = state.songbook().libraries.add("Disposable").await.unwrap();
     asked(&state, DeleteLibrary, library.id, ()).await.unwrap();
 
     let left = asked(&state, ReadLibraries, (), ()).await.unwrap();
@@ -24,15 +26,20 @@ async fn a_deleted_library_is_gone_and_is_not_deleted_again() {
 /// `texts`: main, translation, stage.
 async fn found(query: &str, library: &str, song: &str, texts: [&str; 3]) -> Vec<SearchResult> {
     let state = AppState::in_memory().await.unwrap();
-    let library = state.create_library(library).await.unwrap();
-    let song = state.create_presentation(library.id, song, None).await;
-    let (_, _, song, _) = song.unwrap();
+    let library = state.songbook().libraries.add(library).await.unwrap();
+    let song = state.songbook().songs.add(library.id, song, None).await;
+    let song = song.unwrap().presentation;
     let [main, translation, stage] = texts.map(str::to_string);
-    let slide = song.slides[0].id;
-    state
-        .update_slide_content(song.id, slide, main, translation, stage, None, None)
-        .await
-        .unwrap();
+    let edit = Edit::Write {
+        slide: song.slides[0].id,
+        texts: SlideTexts {
+            main,
+            translation,
+            stage,
+            group: None,
+        },
+    };
+    state.edit_song(song.id, edit).await.unwrap();
     let query = SearchAsk {
         query: query.to_string(),
         limit: None,

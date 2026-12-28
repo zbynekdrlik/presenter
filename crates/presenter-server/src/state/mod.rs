@@ -17,8 +17,8 @@
 //!    - `api_stage`: PUT /api/stage state. Documented multi-lock exception
 //!      (#799): `republish_api_snapshot` holds it (read) across build +
 //!      publish — order `api_stage` → group-color cache → `stage_layout`.
-//!    - `ableset_cache`: Cached AbleSet library-to-playlist mapping
-//!    - `group_color_cache`: Cached group name → hex color mapping
+//!    - `caches.ableset`: AbleSet's songs by their number
+//!    - `caches.group_color`: Cached group name → hex color mapping
 //!    - `stream`: StreamManager show-state cache (own lock; never held across a repository await)
 //!
 //! If future changes require holding multiple locks, establish and document a consistent
@@ -52,11 +52,8 @@ mod ndi_park;
 #[cfg(test)]
 pub(crate) use ndi_control::{FakeNdiControl, NdiManagerHandle, StartOutcome, WhepOutcome};
 mod osc;
-mod presentation_lock;
-mod presentations;
 mod seed;
 mod slide_stage_layout;
-pub(crate) mod slides;
 pub(crate) mod song_start;
 #[cfg(test)]
 mod song_start_lossy_tests;
@@ -68,6 +65,7 @@ mod song_start_rig;
 mod song_start_robust_tests;
 #[cfg(test)]
 mod song_start_tests;
+mod songbook;
 pub(crate) mod stage;
 mod stage_announce;
 pub(crate) mod stage_display;
@@ -83,9 +81,6 @@ pub(crate) mod stream_fonts;
 pub(crate) mod stream_nameplates;
 mod stream_playback;
 mod stream_presets;
-pub(crate) mod sync;
-#[cfg(test)]
-mod sync_integration_breaker_tests;
 #[cfg(test)]
 mod sync_integration_tests;
 #[cfg(test)]
@@ -93,6 +88,8 @@ mod sync_race_tests;
 #[cfg(test)]
 mod tests;
 mod timers;
+#[cfg(test)]
+mod two_halls;
 pub(crate) mod video_source_status;
 
 pub use startup_mode::StartupMode;
@@ -111,8 +108,9 @@ use crate::{
 };
 use chrono::Utc;
 use presenter_core::{
-    StageClientSnapshot, StageDisplayLayout, TimersOverview, DEFAULT_STAGE_LAYOUT_CODE,
+    StageClientSnapshot, StageDisplayLayout, Tell, TimersOverview, DEFAULT_STAGE_LAYOUT_CODE,
 };
+use presenter_library::Songbook;
 use presenter_persistence::{DatabaseSettings, Repository};
 use presenter_scripture::Scripture;
 use presenter_sermons::Preparation;
@@ -126,15 +124,13 @@ use cache_manager::CacheManager;
 use companion::{Switch, COMPANION_ENABLED, COMPANION_PORT};
 pub(crate) use companion_manager::CompanionConfig;
 use companion_manager::CompanionManager;
-use presentation_lock::PresentationLockRegistry;
 #[cfg(test)]
 pub(crate) use seed::seed_sample_library;
 
-/// It tells the open pages of its changes by itself.
-fn preparation(repository: &Repository, scripture: &Scripture, live_hub: &LiveHub) -> Preparation {
+/// The parts tell the open pages of their changes by themselves.
+fn tell(live_hub: &LiveHub) -> Tell {
     let live_hub = live_hub.clone();
-    let tell = Arc::new(move |event| live_hub.publish(event));
-    Preparation::new(repository.clone(), scripture.clone(), tell)
+    Arc::new(move |event| live_hub.publish(event))
 }
 
 #[derive(Clone)]
@@ -144,6 +140,8 @@ pub struct AppState {
     /// The Bible's text.
     scripture: Scripture,
     preparation: Preparation,
+    /// The songs, their slides and playlists (#1142).
+    songbook: Songbook,
     /// What the study page reads, keeps and has written (#1142).
     study: Arc<Study>,
     /// Bible broadcast / slide-output state (see [`BibleManager`]).
@@ -200,14 +198,6 @@ pub struct AppState {
     /// #915: who a request is (verified Access token / remembered device).
     access_identity: Arc<AccessIdentity>,
     transcript_readers: Arc<ProgramKeys>,
-    /// #555 song-sync coordinator (nudge channel + status). Loop spawned only when
-    /// PRESENTER_SYNC_PEER_URL is set.
-    sync: sync::SyncCoordinator,
-    /// #558 V2: per-presentation lock, held across the ENTIRE
-    /// read-snapshot + write sequence by both every
-    /// snapshot-replace slide-edit op and the sync-apply call site — so
-    /// the two can never interleave on the same presentation.
-    presentation_locks: PresentationLockRegistry,
     /// #655 F16: edge-triggered "AbleSet integration is disabled" WARN —
     /// set on the first disabled resolution attempt, cleared when settings
     /// are next saved with `enabled: true`, so the warning logs once per
@@ -292,12 +282,15 @@ impl AppState {
             ai.clone(),
         );
         let live_hub = LiveHub::new();
-        let preparation = preparation(&repository, &scripture, &live_hub);
+        let tell = tell(&live_hub);
+        let preparation = Preparation::new(repository.clone(), scripture.clone(), tell.clone());
+        let songbook = Songbook::new(repository.clone(), tell);
         let state = Self {
             repository,
             live_hub,
             scripture,
             preparation,
+            songbook,
             study: Arc::new(study),
             bible: BibleManager::new(),
             companion: CompanionManager::new(&config.companion),
@@ -324,8 +317,6 @@ impl AppState {
             turn: TurnService::new(config.turn.clone()),
             access_identity: Arc::new(AccessIdentity::unconfigured()),
             transcript_readers: Arc::new(config.transcript_readers.clone()),
-            sync: sync::SyncCoordinator::new(),
-            presentation_locks: PresentationLockRegistry::new(),
             ableset_disabled_warn_shown: Arc::new(AtomicBool::new(false)),
             stream: stream::StreamManager::new(),
             nameplates: stream_nameplates::NameplateManager::new(),
@@ -372,7 +363,7 @@ impl AppState {
 
         state.restore_operator_choices().await;
 
-        state.ensure_demo_playlist().await?;
+        state.songbook.playlists.ensure_one().await?;
 
         // #771: the single seam that gates every integration + background task.
         // In validate (schema-probe) mode migrations ran, the DB is open, and
@@ -422,29 +413,11 @@ impl AppState {
         state
             .configure_companion_service(state.companion_enabled(), state.companion_port())
             .await?;
-        state.backfill_orphaned_playlist_entries_on_boot().await;
         state.spawn_background_tasks();
-        state.maybe_spawn_sync(config.shared.sync_peer_url.clone());
-        Ok(state)
-    }
-
-    /// One-time startup backfill (#658): sweep `playlist_entry` rows a
-    /// GENUINE incoming tombstone left dangling before the #649 fix landed
-    /// (the old code only cleaned a FORCED tombstone's entries, and the
-    /// stale tombstone re-arriving today is `SkippedNotNewer` under the
-    /// strict LWW gate, so it can never re-trigger the cleanup on its own).
-    /// Never blocks boot — logs and continues on failure, matching the
-    /// periodic trash-prune tasks in `background_tasks.rs`. Extracted from
-    /// `from_config` to keep that constructor under the function-length cap.
-    async fn backfill_orphaned_playlist_entries_on_boot(&self) {
-        match self.repository.backfill_orphaned_playlist_entries().await {
-            Ok(n) if n > 0 => tracing::info!(
-                deleted = n,
-                "backfilled playlist entries orphaned by the pre-#649 tombstone bug"
-            ),
-            Ok(_) => {}
-            Err(err) => tracing::warn!(?err, "playlist-entry backfill sweep failed"),
+        if let Some(other_hall) = config.shared.peer() {
+            state.songbook.exchange.start(other_hall);
         }
+        Ok(state)
     }
 
     /// What the operator chose stays chosen after a restart: the layout of the
@@ -578,7 +551,7 @@ impl AppState {
     #[instrument(skip_all)]
     pub async fn in_memory_with(config: &ServerConfig) -> anyhow::Result<Self> {
         let state = Self::new(Repository::connect_in_memory().await?, config)?;
-        state.ensure_demo_playlist().await?;
+        state.songbook.playlists.ensure_one().await?;
         state.sync_android_stage_displays().await?;
         state.apply_osc_settings(config.osc.listen_port).await?;
         state.apply_ableset_settings().await?;
@@ -631,7 +604,8 @@ impl AppState {
     #[cfg(test)]
     pub(crate) fn set_test_nlt(&mut self, config: presenter_scripture::NltConfig) {
         self.scripture = Scripture::new(self.repository.clone(), config);
-        self.preparation = preparation(&self.repository, &self.scripture, &self.live_hub);
+        let (repository, scripture) = (self.repository.clone(), self.scripture.clone());
+        self.preparation = Preparation::new(repository, scripture, tell(&self.live_hub));
     }
 
     pub fn live_hub(&self) -> LiveHub {
@@ -832,10 +806,10 @@ impl AppState {
     }
 
     // Stage-state mutation (update_stage_state / clear_stage) and slide-edit
-    // reconciliation (reindex_slides / reconcile_stage_state_after_edit) are in
+    // reconciliation (reconcile_stage_state_after_edit) are in
     // stage_state.rs
     // Stage display methods are in stage_display.rs
-    // Slide editing methods are in slides.rs
+    // What follows an edit of a song is in songbook.rs
     // Timer methods are in timers.rs
     // Broadcasting methods are in broadcasting.rs
 }

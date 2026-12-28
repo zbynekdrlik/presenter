@@ -50,8 +50,8 @@ pub(super) fn peer_song(
     name: &str,
     main: &str,
     minutes_ago: i64,
-) -> crate::SyncPresentation {
-    crate::SyncPresentation {
+) -> presenter_core::SongCopy {
+    presenter_core::SongCopy {
         sync_id: sync_id.to_string(),
         library_name: "Songs".to_string(),
         library_sync_id: None,
@@ -74,8 +74,8 @@ pub(super) fn peer_song_with_library_sync_id(
     name: &str,
     main: &str,
     minutes_ago: i64,
-) -> crate::SyncPresentation {
-    crate::SyncPresentation {
+) -> presenter_core::SongCopy {
+    presenter_core::SongCopy {
         sync_id: sync_id.to_string(),
         library_name: library_name.to_string(),
         library_sync_id: Some(library_sync_id.to_string()),

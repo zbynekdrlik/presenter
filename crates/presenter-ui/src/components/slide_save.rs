@@ -116,7 +116,6 @@ fn texts_in_fields(slide: SlideId) -> SlideTexts {
         translation: field_value(slide, "translation"),
         stage: field_value(slide, "stage"),
         group: Some(group).filter(|name| !name.is_empty()),
-        metadata: None,
     }
 }
 

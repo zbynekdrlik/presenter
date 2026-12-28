@@ -35,12 +35,15 @@ async fn trash_route_is_not_shadowed_and_restore_round_trips() {
     assert_eq!(json, Value::Array(vec![]), "empty trash on a fresh DB");
 
     // Create + delete a song, see it in the trash, restore it, trash empties.
-    let library = state.create_library("Songs").await.unwrap();
-    let (_, _, pres, _) = state
-        .create_presentation(library.id, "Trash Me", None)
+    let library = state.songbook().libraries.add("Songs").await.unwrap();
+    let pres = state
+        .songbook()
+        .songs
+        .add(library.id, "Trash Me", None)
         .await
-        .unwrap();
-    state.delete_presentation(pres.id).await.unwrap();
+        .unwrap()
+        .presentation;
+    state.songbook().songs.delete(pres.id).await.unwrap();
 
     let (status, json) = raw(&state, Method::GET, "/presentations/trash", None).await;
     assert_eq!(status, StatusCode::OK);
@@ -60,9 +63,11 @@ async fn trash_route_is_not_shadowed_and_restore_round_trips() {
 #[tokio::test]
 async fn sync_presentation_content_serves_full_slides_by_sync_id() {
     let state = AppState::in_memory().await.unwrap();
-    let library = state.create_library("Songs").await.unwrap();
+    let library = state.songbook().libraries.add("Songs").await.unwrap();
     state
-        .create_presentation(library.id, "Wire Song", None)
+        .songbook()
+        .songs
+        .add(library.id, "Wire Song", None)
         .await
         .unwrap();
 
@@ -110,9 +115,11 @@ async fn sync_presentation_content_serves_an_oversize_legacy_stored_slide_withou
     // FOREVER, on every future sync cycle. FIX: the serve path builds the
     // wire DTO from raw column strings, never re-validated.
     let state = AppState::in_memory().await.unwrap();
-    let library = state.create_library("Songs").await.unwrap();
+    let library = state.songbook().libraries.add("Songs").await.unwrap();
     state
-        .create_presentation(library.id, "Oversize Song", None)
+        .songbook()
+        .songs
+        .add(library.id, "Oversize Song", None)
         .await
         .unwrap();
 

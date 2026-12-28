@@ -1,0 +1,23 @@
+[package]
+name = "presenter-library"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+presenter-api = { path = "../presenter-api" }
+presenter-core = { path = "../presenter-core" }
+presenter-kit = { path = "../presenter-kit" }
+presenter-persistence = { path = "../presenter-persistence" }
+serde.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+presenter-kit = { path = "../presenter-kit", features = ["test-helpers"] }
+serde_json.workspace = true
+tokio = { workspace = true, features = ["test-util"] }

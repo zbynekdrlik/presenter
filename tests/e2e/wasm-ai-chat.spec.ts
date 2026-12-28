@@ -407,6 +407,41 @@ test.describe("AI Conversation Management", () => {
     const error = page.locator('[data-role="ai-error"]');
     await expect(error).not.toBeVisible();
   });
+
+  // The answer of a conversation that was cleared meanwhile came back into the
+  // empty one: the operator saw a reply to nothing.
+  for (const [what, step] of [
+    ["an answer", { type: "response", response: "Neskorá odpoveď", actions: [] }],
+    ["an error", { type: "error", message: "neskorá chyba" }],
+  ] as const) {
+    test(`${what} that comes after Clear is not shown`, async ({ page }) => {
+      const errors: string[] = [];
+      attachConsoleErrorCollector(page, errors);
+      let answer = () => {};
+      const cleared = new Promise<void>((resolve) => (answer = resolve));
+      await page.route("**/ai/chat", async (route) => {
+        await cleared;
+        const body = `event: ${step.type}\ndata: ${JSON.stringify(step)}\n\n`;
+        await route.fulfill({ contentType: "text/event-stream", body });
+      });
+      await navigateToAi(page);
+      await page.locator('[data-role="ai-input"]').fill("otázka");
+      await page.locator('[data-role="ai-send"]').click();
+      const messages = page.locator('[data-role="ai-message"]');
+      await expect(messages).toHaveCount(1);
+      await page.locator('[data-role="ai-clear"]').click();
+      await expect(messages).toHaveCount(0);
+
+      const loading = page.locator('[data-role="ai-loading"]');
+      await expect(loading).toBeVisible();
+      answer();
+      await expect(loading).toHaveCount(0);
+      await expect(messages).toHaveCount(0);
+      await expect(page.locator('[data-role="ai-error"]')).toHaveCount(0);
+      await expect(page.getByText("Vlož sem text od pastora")).toBeVisible();
+      expect(errors).toEqual([]);
+    });
+  }
 });
 
 test.describe("AI Chat Connection Status", () => {

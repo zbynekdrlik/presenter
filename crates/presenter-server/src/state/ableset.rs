@@ -16,24 +16,14 @@ use crate::ableset::{AbleSetStatusSnapshot, StageSongNames};
 /// memory on a long-running instance.
 const MAX_RECENT_ATTEMPTS: usize = 20;
 
-/// Bounded retry count for a single `refresh_ableset_cache` call (#655 F7):
-/// a #639 CAS rejection means a concurrent invalidate won the race, not that
-/// the fetched data is wrong — retrying the SAME logical rebuild lets it win
-/// against a one-off collision instead of silently dropping the current
-/// resolution attempt (a regression the #639 fix introduced: pre-#639 a lost
-/// race at least projected stale-but-usually-correct data; post-#639 it
-/// projected nothing until the NEXT trigger).
-const MAX_REFRESH_ATTEMPTS: u8 = 3;
-
 /// Number of sample mismatches carried in the #655 F5b summary WARN — the
 /// full list is still available in full on the status endpoint (bounded
 /// separately, see `cap_mismatches_for_status`).
 const MISMATCH_LOG_SAMPLE_SIZE: usize = 5;
 
-/// Cooldown window for the `entries.is_empty()` retry escape hatch in
-/// `ensure_ableset_cache` (#655 F5a) — a library-name typo means EVERY
-/// resolve call would otherwise re-trigger a full DB rescan + WARN burst.
-const FAILED_REBUILD_RETRY_COOLDOWN: chrono::Duration = chrono::Duration::seconds(5);
+/// An empty table is read again only after so long (#655): with a typing error
+/// in the library's name every note would otherwise read all the songs.
+const EMPTY_TABLE_KEPT: chrono::Duration = chrono::Duration::seconds(5);
 
 /// A single AbleSet song-resolution attempt, retained for diagnostic purposes
 /// (#600). Surfaced read-only via `/integrations/ableset/status` so operators
@@ -64,137 +54,65 @@ pub(crate) enum AbleSetResolution {
     NoMatch,
 }
 
+/// AbleSet's songs by their number, as they were read last.
+///
+/// Nobody tells it of a change. It remembers for which settings and at which
+/// [`names_version`](presenter_library::Songbook::names_version) it was read,
+/// and whoever asks it compares both first.
 #[derive(Default)]
 pub(crate) struct AbleSetLibraryCache {
-    pub(crate) library_name: Option<String>,
-    pub(crate) song_prefix_length: u8,
-    pub(crate) entries: HashMap<String, PresentationId>,
-    pub(crate) last_updated: Option<DateTime<Utc>>,
-    pub(crate) last_error: Option<String>,
-    pub(crate) recent_attempts: VecDeque<AbleSetResolutionAttempt>,
-    /// Bumped on every invalidation (#639 TOCTOU fix). A refresh captures
-    /// this BEFORE its async DB fetch and re-checks it, under the same write
-    /// lock as the install, before writing the fetched data back. A mismatch
-    /// means a concurrent invalidate raced the fetch — see
-    /// `install_if_current`.
-    pub(crate) generation: u64,
-    /// Per-number AbleSet<->Presenter title disagreements from the most
-    /// recent successful rebuild (#601). Cleared alongside `entries` on
-    /// invalidation — see `install_if_current` and the invalidate methods.
-    pub(crate) mismatches: Vec<AbleSetTitleMismatch>,
-    /// Timestamp of the last rebuild attempt that produced ZERO entries
-    /// (#655 F5a) — consulted by `ensure_ableset_cache`'s `entries.is_empty()`
-    /// retry escape hatch so a persistently broken configuration (e.g. a
-    /// library-name typo) doesn't re-trigger a full DB rescan on every single
-    /// resolve call.
-    pub(crate) last_failed_rebuild_attempt: Option<DateTime<Utc>>,
+    songs: SongTable,
+    last_updated: Option<DateTime<Utc>>,
+    recent_attempts: VecDeque<AbleSetResolutionAttempt>,
+}
+
+#[derive(Default)]
+struct SongTable {
+    /// `None` = never read.
+    library_name: Option<String>,
+    song_prefix_length: u8,
+    /// From before the songs were read: a change during the reading makes the
+    /// table an old one at once.
+    names_version: u64,
+    entries: HashMap<String, PresentationId>,
+    error: Option<String>,
+    /// Per-number AbleSet<->Presenter title disagreements (#601).
+    mismatches: Vec<AbleSetTitleMismatch>,
+}
+
+impl SongTable {
+    fn is_for(&self, library_name: &str, prefix_length: u8) -> bool {
+        let library = self.library_name.as_deref();
+        library.is_some_and(|name| name.eq_ignore_ascii_case(library_name))
+            && self.song_prefix_length == prefix_length
+    }
 }
 
 impl AbleSetLibraryCache {
-    pub(crate) fn invalidate(&mut self) {
-        self.entries.clear();
-        self.library_name = None;
-        self.song_prefix_length = 0;
-        self.last_updated = None;
-        self.last_error = None;
-        self.mismatches.clear();
-        self.last_failed_rebuild_attempt = None;
-        self.generation = self.generation.wrapping_add(1);
+    /// It has the songs of this library as they are named now.
+    fn is_current(&self, library_name: &str, prefix_length: u8, names_version: u64) -> bool {
+        self.songs.is_for(library_name, prefix_length) && self.songs.names_version == names_version
     }
 
-    /// Clear only the resolved entries, keeping library/prefix identity
-    /// (#575) — used after a local mutation that can change which
-    /// presentations exist without touching AbleSet settings. Bumps
-    /// `generation` (#639) so a refresh already past its async DB fetch
-    /// detects this race and discards its stale result instead of
-    /// resurrecting what this call just cleared.
-    pub(crate) fn invalidate_entries(&mut self) {
-        self.entries.clear();
-        self.mismatches.clear();
-        self.last_failed_rebuild_attempt = None;
-        self.generation = self.generation.wrapping_add(1);
+    fn just_read(&self) -> bool {
+        let read = self.last_updated;
+        read.is_some_and(|at| Utc::now().signed_duration_since(at) < EMPTY_TABLE_KEPT)
     }
 
-    pub(crate) fn matches(&self, library_name: &str, prefix_len: u8) -> bool {
-        if let Some(current) = &self.library_name {
-            current.eq_ignore_ascii_case(library_name) && self.song_prefix_length == prefix_len
-        } else {
-            false
-        }
-    }
-
-    /// Number of resolved entries in the cache (#600 status surface).
-    pub(crate) fn cache_size(&self) -> usize {
-        self.entries.len()
-    }
-
-    /// When the cache was last rebuilt (#600 status surface).
-    pub(crate) fn last_updated(&self) -> Option<DateTime<Utc>> {
-        self.last_updated
-    }
-
-    /// Last error from a cache rebuild, if any (#600 status surface).
-    pub(crate) fn last_error(&self) -> Option<&str> {
-        self.last_error.as_deref()
-    }
-
-    /// Read-only view of the recent resolution-attempt ring buffer (#600).
-    pub(crate) fn recent_attempts(&self) -> &VecDeque<AbleSetResolutionAttempt> {
-        &self.recent_attempts
-    }
-
-    /// Read-only view of the current title-mismatch report (#601).
-    pub(crate) fn mismatches(&self) -> &[AbleSetTitleMismatch] {
-        &self.mismatches
-    }
-
-    /// Current generation counter (#639) — captured by a refresh BEFORE its
-    /// async DB fetch, so its eventual install can detect a concurrent
-    /// invalidate.
-    pub(crate) fn generation(&self) -> u64 {
-        self.generation
-    }
-
-    /// Whether the most recent rebuild attempt produced zero entries within
-    /// the retry cooldown window (#655 F5a).
-    pub(crate) fn recently_failed_rebuild(&self) -> bool {
-        self.last_failed_rebuild_attempt
-            .is_some_and(|at| Utc::now().signed_duration_since(at) < FAILED_REBUILD_RETRY_COOLDOWN)
-    }
-
-    /// Install a freshly-fetched refresh, but only if `expected_generation`
-    /// still matches the current generation (#639 compare-and-swap). A
-    /// mismatch means a concurrent invalidate (a settings change or a local
-    /// mutation) landed between the caller's DB read and this install — the
-    /// fetched data may already be stale relative to that invalidation, so
-    /// it is discarded rather than overwriting the cache. The next
-    /// `ensure_ableset_cache` call sees `entries` still empty (the
-    /// invalidate's own effect, left untouched) and retries cleanly.
-    /// Returns whether the install happened.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn install_if_current(
-        &mut self,
-        expected_generation: u64,
-        library_name: String,
-        prefix_len: u8,
-        entries: HashMap<String, PresentationId>,
-        error: Option<String>,
-        mismatches: Vec<AbleSetTitleMismatch>,
-    ) -> bool {
-        if self.generation != expected_generation {
+    /// Two notes may read the songs at the same time, and the first to ask may be
+    /// the last to get them (#639): an older reading never replaces a newer one.
+    fn keep(&mut self, songs: SongTable) -> bool {
+        let same = songs.library_name.as_deref();
+        let same = same.is_some_and(|name| self.songs.is_for(name, songs.song_prefix_length));
+        if same && songs.names_version < self.songs.names_version {
             return false;
         }
-        self.library_name = Some(library_name);
-        self.song_prefix_length = prefix_len;
-        self.entries = entries;
+        self.songs = songs;
         self.last_updated = Some(Utc::now());
-        self.last_error = error;
-        self.mismatches = mismatches;
         true
     }
 
-    /// Record a resolution attempt in the ring buffer, evicting the oldest
-    /// entry when the cap is reached (FIFO).
+    /// The oldest one goes when there are too many.
     fn record_attempt(&mut self, input: &str, found: bool) {
         if self.recent_attempts.len() >= MAX_RECENT_ATTEMPTS {
             self.recent_attempts.pop_front();
@@ -210,18 +128,6 @@ impl AbleSetLibraryCache {
 impl AppState {
     pub async fn ableset_settings(&self) -> anyhow::Result<AbleSetSettings> {
         self.repository.get_ableset_settings().await
-    }
-
-    /// Invalidate the resolved AbleSet song-name cache (#575). Cheap — clears
-    /// only the resolved `prefix -> id` map; `ensure_ableset_cache` lazily
-    /// rebuilds it from the DB on the next `resolve_ableset_presentation`
-    /// call. Call this after ANY mutation that changes which presentations
-    /// exist, their names, or which library they belong to. The AbleSet
-    /// settings themselves (which library / prefix length to track) are
-    /// untouched by these mutations, so a full struct reset is unnecessary —
-    /// only the resolved entries can go stale.
-    pub(crate) async fn invalidate_ableset_cache(&self) {
-        self.caches.ableset.write().await.invalidate_entries();
     }
 
     pub async fn update_ableset_settings(
@@ -244,9 +150,8 @@ impl AppState {
         }
         {
             let mut cache = self.caches.ableset.write().await;
-            cache.invalidate();
-            cache.library_name = None;
-            cache.song_prefix_length = settings.song_prefix_length;
+            cache.songs = SongTable::default();
+            cache.last_updated = None;
         }
         Ok(settings)
     }
@@ -256,15 +161,21 @@ impl AppState {
     /// AbleSet connection/tracking fields; the cache layer contributes
     /// `cache_size`, `cache_last_updated`, `cache_last_error`, the recent
     /// resolution attempts, and `mismatches`. This merged snapshot is what
-    /// `GET /integrations/ableset/status` returns.
+    /// `GET /integrations/ableset/status` returns. An old table is told as an
+    /// empty one: the next note reads the songs again.
     pub async fn ableset_status_snapshot(&self) -> AbleSetStatusSnapshot {
         let mut snapshot = self.ableset_bridge.status_snapshot().await;
+        let version = self.songbook.names_version();
         let cache = self.caches.ableset.read().await;
-        snapshot.cache_size = Some(cache.cache_size());
-        snapshot.cache_last_updated = cache.last_updated();
-        snapshot.cache_last_error = cache.last_error().map(str::to_owned);
+        let (library, length) = (&snapshot.library_name, snapshot.song_prefix_length);
+        let old = SongTable::default();
+        let current = cache.is_current(library, length, version);
+        let songs = if current { &cache.songs } else { &old };
+        snapshot.cache_size = Some(songs.entries.len());
+        snapshot.cache_last_updated = cache.last_updated;
+        snapshot.cache_last_error = songs.error.clone();
         snapshot.recent_attempts = cache
-            .recent_attempts()
+            .recent_attempts
             .iter()
             .map(|a| presenter_core::AbleSetResolutionAttempt {
                 timestamp: a.timestamp,
@@ -272,7 +183,7 @@ impl AppState {
                 found: a.found,
             })
             .collect();
-        let (mismatches, mismatch_count) = cap_mismatches_for_status(cache.mismatches());
+        let (mismatches, mismatch_count) = cap_mismatches_for_status(&songs.mismatches);
         snapshot.mismatches = mismatches;
         snapshot.mismatch_count = mismatch_count;
         snapshot
@@ -342,7 +253,7 @@ impl AppState {
 
         let result = {
             let cache = self.caches.ableset.read().await;
-            cache.entries.get(&lookup).copied()
+            cache.songs.entries.get(&lookup).copied()
         };
 
         // Record the attempt in the ring buffer and log misses at WARN (#600).
@@ -354,10 +265,10 @@ impl AppState {
             if result.is_none() {
                 warn!(
                     prefix = key,
-                    cache_size = cache.cache_size(),
-                    library_name = cache.library_name.as_deref().unwrap_or("?"),
-                    last_updated = ?cache.last_updated(),
-                    last_error = cache.last_error(),
+                    cache_size = cache.songs.entries.len(),
+                    library_name = cache.songs.library_name.as_deref().unwrap_or("?"),
+                    last_updated = ?cache.last_updated,
+                    last_error = cache.songs.error,
                     "AbleSet prefix resolution miss — prefix not in cache"
                 );
             }
@@ -380,6 +291,7 @@ impl AppState {
         self.ensure_ableset_cache(&settings).await?;
         let cache = self.caches.ableset.read().await;
         Ok(cache
+            .songs
             .entries
             .get(&prefix.trim().to_ascii_lowercase())
             .copied())
@@ -387,9 +299,9 @@ impl AppState {
 
     /// Whether `resolution` shows AbleSet's song `names` (#1010) — only then
     /// may AbleSet's names label it. No DB read: this runs for every stage
-    /// snapshot. The cache answers with the exact presentation (two songs can
-    /// share a number); while it is empty (just invalidated), the number and
-    /// the library answer.
+    /// snapshot. The table answers with the exact presentation (two songs can
+    /// share a number); while it is empty or older than a new name, the number
+    /// and the library answer.
     pub(super) async fn shows_ableset_song(
         &self,
         resolution: &StageResolution,
@@ -401,9 +313,11 @@ impl AppState {
         let prefix = names.prefix.trim().to_ascii_lowercase();
         let length = names.song_prefix_length;
         {
+            let version = self.songbook.names_version();
             let cache = self.caches.ableset.read().await;
-            if cache.matches(&names.library_name, length) && !cache.entries.is_empty() {
-                return cache.entries.get(&prefix) == Some(&presentation_id);
+            let entries = &cache.songs.entries;
+            if cache.is_current(&names.library_name, length, version) && !entries.is_empty() {
+                return entries.get(&prefix) == Some(&presentation_id);
             }
         }
         let shown_prefix = resolution
@@ -418,64 +332,22 @@ impl AppState {
     }
 
     async fn ensure_ableset_cache(&self, settings: &AbleSetStatusSnapshot) -> anyhow::Result<()> {
-        let needs_refresh = {
+        let (library, length) = (&settings.library_name, settings.song_prefix_length);
+        let fresh = {
+            let version = self.songbook.names_version();
             let cache = self.caches.ableset.read().await;
-            if !cache.matches(&settings.library_name, settings.song_prefix_length) {
-                true
-            } else if cache.entries.is_empty() {
-                // #655 F5a: don't re-attempt a rebuild that JUST failed to
-                // produce any entries within the cooldown window — without
-                // this, a library-name typo means every single resolve call
-                // re-triggers a full DB rescan + WARN burst.
-                !cache.recently_failed_rebuild()
-            } else {
-                false
-            }
+            let useful = !cache.songs.entries.is_empty() || cache.just_read();
+            useful && cache.is_current(library, length, version)
         };
-        if needs_refresh {
+        if !fresh {
             self.refresh_ableset_cache(settings).await?;
         }
         Ok(())
     }
 
-    /// Rebuild the resolved `prefix -> presentation` cache from the DB, plus
-    /// the #601 title-mismatch report, and install both atomically under a
-    /// #639 compare-and-swap guard against a concurrent invalidate. #655 F7:
-    /// retries the single-attempt build+install up to `MAX_REFRESH_ATTEMPTS`
-    /// times when a concurrent invalidate wins the CAS race — the #639 fix
-    /// correctly avoided resurrecting stale data on a lost race, but
-    /// silently dropping the CURRENT resolution attempt on every single
-    /// collision was itself a regression (pre-#639, a lost race at least
-    /// projected stale-but-usually-correct data; post-#639-only it projected
-    /// nothing until the next trigger). Retrying lets the same logical
-    /// rebuild attempt win against a one-off collision.
-    pub(super) async fn refresh_ableset_cache(
-        &self,
-        settings: &AbleSetStatusSnapshot,
-    ) -> anyhow::Result<()> {
-        for attempt in 1..=MAX_REFRESH_ATTEMPTS {
-            if self.refresh_ableset_cache_once(settings).await? {
-                return Ok(());
-            }
-            if attempt == MAX_REFRESH_ATTEMPTS {
-                warn!(
-                    library_name = %settings.library_name,
-                    attempts = MAX_REFRESH_ATTEMPTS,
-                    "AbleSet cache rebuild kept losing the race with a concurrent invalidate (#639/#655 F7) — \
-                     giving up for this trigger; the next resolution attempt will retry cleanly"
-                );
-            }
-        }
-        Ok(())
-    }
-
-    /// Fetch the tracked library and resolve it into the `prefix ->
-    /// presentation` / `prefix -> title` maps. Extracted from
-    /// `refresh_ableset_cache_once` to keep that function under the repo's
-    /// per-function line cap. The none-found branch logs the #623 "library
-    /// not found" WARN — previously silent, only recorded into `last_error`,
-    /// even though a missing library means EVERY resolution will miss
-    /// forever until someone notices.
+    /// The songs of the library by their number, their titles, and what is wrong
+    /// with them. A library that is not there means that every note will miss, so
+    /// it is said in the journal (#623).
     async fn resolve_ableset_library_entries(
         &self,
         library_name: &str,
@@ -485,7 +357,7 @@ impl AppState {
         HashMap<String, String>,
         Option<String>,
     )> {
-        let summaries = self.repository.list_library_summaries(None).await?;
+        let summaries = self.songbook.libraries.list(None).await?;
         let target = summaries
             .into_iter()
             .find(|summary| summary.name.eq_ignore_ascii_case(library_name));
@@ -506,33 +378,24 @@ impl AppState {
         })
     }
 
-    /// Single build+CAS-install attempt, extracted so `refresh_ableset_cache`
-    /// can retry it (#655 F7) without duplicating the DB-fetch + install
-    /// sequence. Returns whether the install succeeded — `false` means a
-    /// concurrent invalidate won the #639 CAS race and the caller decides
-    /// whether to retry.
-    async fn refresh_ableset_cache_once(
+    /// Read the songs of AbleSet's library again, with the report on numbers that
+    /// AbleSet and Presenter name differently (#601).
+    pub(super) async fn refresh_ableset_cache(
         &self,
         settings: &AbleSetStatusSnapshot,
-    ) -> anyhow::Result<bool> {
-        // #655 F8: the bridge-side setlist (in memory) is read BEFORE the
-        // generation is captured, so the #639 CAS window spans only the one
-        // DB fetch below (`list_library_summaries`).
+    ) -> anyhow::Result<()> {
         let ableset_songs = self.ableset_bridge.setlist_song_titles().await;
-        let expected_generation = self.caches.ableset.read().await.generation();
+        let names_version = self.songbook.names_version();
+        let (library, length) = (&settings.library_name, settings.song_prefix_length);
+        let read = self.resolve_ableset_library_entries(library, length).await;
+        let (entries, presenter_titles, error) = read?;
 
-        let (entries, presenter_titles, error) = self
-            .resolve_ableset_library_entries(&settings.library_name, settings.song_prefix_length)
-            .await?;
-
-        // #655 F3: an empty/disabled tracked setlist previously reported as
-        // a misleading WARN burst ("166 gaps") — an absent/empty setlist
-        // carries no information about which numbers "should" exist, so
-        // skip mismatch computation entirely and log ONE INFO instead.
-        let short_circuited = !settings.enabled || !settings.tracking || ableset_songs.is_empty();
-        let mismatches = if short_circuited {
+        // #655 F3: without AbleSet or its setlist nothing says which numbers
+        // should be there.
+        let idle = !settings.enabled || !settings.tracking || ableset_songs.is_empty();
+        let mismatches = if idle {
             info!(
-                library_name = %settings.library_name,
+                library_name = %library,
                 "AbleSet setlist empty or integration disabled — mismatch check idle (#655 F3)"
             );
             Vec::new()
@@ -540,40 +403,24 @@ impl AppState {
             super::ableset_mismatch::compute_ableset_mismatches(
                 &presenter_titles,
                 &ableset_songs,
-                settings.song_prefix_length,
+                length,
             )
         };
 
         let entries_found = entries.len();
-        let mut cache = self.caches.ableset.write().await;
-        let installed = cache.install_if_current(
-            expected_generation,
-            settings.library_name.clone(),
-            settings.song_prefix_length,
+        let summary = summarize_mismatches(&mismatches);
+        let kept = self.caches.ableset.write().await.keep(SongTable {
+            library_name: Some(library.clone()),
+            song_prefix_length: length,
+            names_version,
             entries,
             error,
             mismatches,
-        );
-        if entries_found == 0 {
-            // #655 F5a: anchor for the `ensure_ableset_cache` retry cooldown.
-            cache.last_failed_rebuild_attempt = Some(Utc::now());
+        });
+        if kept {
+            log_ableset_rebuild_summary(library, length, entries_found, &summary);
         }
-        // #655 F6: copy out the counts + a bounded sample, THEN drop the
-        // write lock before logging. The previous per-mismatch WARN loop ran
-        // while STILL holding this lock — up to 166 blocking stdout writes
-        // per rebuild stalling the live projection path behind it.
-        let log_data = installed.then(|| summarize_mismatches(cache.mismatches()));
-        drop(cache);
-
-        if let Some(summary) = log_data {
-            log_ableset_rebuild_summary(
-                &settings.library_name,
-                settings.song_prefix_length,
-                entries_found,
-                &summary,
-            );
-        }
-        Ok(installed)
+        Ok(())
     }
 }
 
@@ -610,9 +457,7 @@ fn summarize_mismatches(mismatches: &[AbleSetTitleMismatch]) -> MismatchSummary 
     }
 }
 
-/// Log the outcome of a successful `refresh_ableset_cache_once` install —
-/// extracted to keep that function under the repo's per-function line cap.
-/// Silent on the mismatch WARN when there is nothing to report.
+/// No line about the numbers when they all agree.
 fn log_ableset_rebuild_summary(
     library_name: &str,
     prefix_length: u8,
@@ -755,101 +600,41 @@ mod cache_tests {
         assert_eq!(total, 1);
     }
 
-    // #639 — RED (this commit): `generation`/`install_if_current` prove the
-    // compare-and-swap that closes the TOCTOU window described in the issue
-    // ("An invalidate request that lands in the window between the read and
-    // the install is silently lost — the installed (stale) cache overwrites
-    // the invalidation"). GREEN wires them into `refresh_ableset_cache`.
-
-    #[test]
-    fn install_if_current_rejects_a_stale_generation() {
-        let mut cache = AbleSetLibraryCache::default();
-        let captured_generation = cache.generation();
-
-        // Simulate a concurrent invalidate landing WHILE a refresh's async DB
-        // fetch was in flight — exactly the #639 race window.
-        cache.invalidate_entries();
-
-        let installed = cache.install_if_current(
-            captured_generation,
-            "Hymnal".to_string(),
-            3,
-            HashMap::from([("001".to_string(), PresentationId::new())]),
-            None,
-            Vec::new(),
-        );
-
-        assert!(
-            !installed,
-            "a refresh whose generation went stale during its fetch must be rejected, \
-             not silently overwrite what the concurrent invalidate just cleared"
-        );
-        assert!(
-            cache.entries.is_empty(),
-            "the rejected install must leave the cache exactly as the invalidate left it"
-        );
+    fn read_at(names_version: u64, library: &str) -> SongTable {
+        SongTable {
+            library_name: Some(library.to_string()),
+            song_prefix_length: 3,
+            names_version,
+            ..SongTable::default()
+        }
     }
 
+    /// #639: two notes read the songs, and the one that began before a new name
+    /// ends last.
     #[test]
-    fn install_if_current_succeeds_when_generation_is_unchanged() {
+    fn an_older_reading_never_replaces_a_newer_one() {
         let mut cache = AbleSetLibraryCache::default();
-        let captured_generation = cache.generation();
-        let id = PresentationId::new();
-
-        let installed = cache.install_if_current(
-            captured_generation,
-            "Hymnal".to_string(),
-            3,
-            HashMap::from([("001".to_string(), id)]),
-            None,
-            Vec::new(),
-        );
-
-        assert!(
-            installed,
-            "a refresh with no concurrent invalidate must install normally"
-        );
-        assert_eq!(cache.entries.get("001"), Some(&id));
+        assert!(cache.keep(read_at(2, "Hymnal")));
+        assert!(!cache.keep(read_at(1, "Hymnal")));
+        assert!(cache.is_current("hymnal", 3, 2));
+        assert!(cache.keep(read_at(3, "Hymnal")));
+        assert!(!cache.is_current("Hymnal", 3, 2));
+        // Another library is another table, whenever it was read.
+        assert!(cache.keep(read_at(1, "Choir")));
+        assert!(cache.is_current("Choir", 3, 1));
+        assert!(!cache.is_current("Choir", 4, 1));
     }
 
+    /// #655: with a typing error in the library's name every note would read all
+    /// the songs.
     #[test]
-    fn invalidate_entries_bumps_generation() {
+    fn a_table_counts_as_just_read_for_a_few_seconds() {
         let mut cache = AbleSetLibraryCache::default();
-        let before = cache.generation();
-        cache.invalidate_entries();
-        assert_ne!(
-            before,
-            cache.generation(),
-            "invalidate_entries must bump the generation counter so an in-flight \
-             refresh detects the race (#639)"
-        );
-    }
-
-    // #655 F5a — RED (this commit): `recently_failed_rebuild` does not exist
-    // yet. GREEN adds it and consults it from `ensure_ableset_cache`'s
-    // `entries.is_empty()` retry escape hatch.
-
-    #[test]
-    fn recently_failed_rebuild_is_false_with_no_prior_attempt() {
-        let cache = AbleSetLibraryCache::default();
-        assert!(!cache.recently_failed_rebuild());
-    }
-
-    #[test]
-    fn recently_failed_rebuild_is_true_immediately_after_a_failed_attempt() {
-        let mut cache = AbleSetLibraryCache::default();
-        cache.last_failed_rebuild_attempt = Some(Utc::now());
-        assert!(cache.recently_failed_rebuild());
-    }
-
-    #[test]
-    fn recently_failed_rebuild_expires_after_the_cooldown() {
-        let mut cache = AbleSetLibraryCache::default();
-        cache.last_failed_rebuild_attempt = Some(Utc::now() - chrono::Duration::seconds(10));
-        assert!(
-            !cache.recently_failed_rebuild(),
-            "a failed attempt older than the cooldown must no longer suppress a retry"
-        );
+        assert!(!cache.just_read());
+        cache.keep(read_at(1, "Hymnal"));
+        assert!(cache.just_read());
+        cache.last_updated = Some(Utc::now() - chrono::Duration::seconds(10));
+        assert!(!cache.just_read());
     }
 
     // #655 F5b — RED (this commit): `summarize_mismatches` does not exist

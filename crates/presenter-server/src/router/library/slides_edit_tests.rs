@@ -10,12 +10,18 @@ use presenter_api::library::slides::{
 use presenter_api::Endpoint;
 use presenter_core::{PresentationId, SlideId};
 
+use crate::live::LiveEvent;
 use crate::router::asked::asked;
 use crate::state::AppState;
 
 /// A song with two slides.
 async fn seed(state: &AppState) -> (PresentationId, [SlideId; 2]) {
-    let library = state.create_library("Edit Refusal Lib").await.unwrap();
+    let library = state
+        .songbook()
+        .libraries
+        .add("Edit Refusal Lib")
+        .await
+        .unwrap();
     let mk = |main: &str| {
         presenter_core::Slide::new(
             0,
@@ -27,10 +33,17 @@ async fn seed(state: &AppState) -> (PresentationId, [SlideId; 2]) {
             ),
         )
     };
-    let (_, _, song, _) = state
-        .create_presentation(library.id, "Edit Refusal Song", Some(&[mk("A"), mk("B")]))
+    let song = state
+        .songbook()
+        .songs
+        .add(
+            library.id,
+            "Edit Refusal Song",
+            Some(vec![mk("A"), mk("B")]),
+        )
         .await
-        .unwrap();
+        .unwrap()
+        .presentation;
     (song.id, [song.slides[0].id, song.slides[1].id])
 }
 
@@ -57,12 +70,18 @@ async fn an_edit_is_answered_with_what_is_stored() {
         translation: "API translation".to_string(),
         stage: "API stage".to_string(),
         group: Some("API Group".to_string()),
-        metadata: None,
     };
     let edited = asked(&state, EditSlide, (song, first), texts)
         .await
         .unwrap();
-    let (_, _, song) = state.presentation_detail(song).await.unwrap().unwrap();
+    let song = state
+        .songbook()
+        .songs
+        .read(song)
+        .await
+        .unwrap()
+        .unwrap()
+        .presentation;
     let stored = song.slides.into_iter().find(|slide| slide.id == first);
     for slide in [edited, stored.unwrap()] {
         assert_eq!(slide.id, first);
@@ -72,6 +91,39 @@ async fn an_edit_is_answered_with_what_is_stored() {
         let group = slide.content.group.as_ref();
         assert_eq!(group.map(|group| group.name()), Some("API Group"));
     }
+}
+
+/// #1142: the page is closed right after the edit was sent. What was stored
+/// without the rest stayed old on the stage until the next slide.
+#[tokio::test]
+async fn an_edit_is_stored_and_told_also_when_the_page_leaves_at_once() {
+    let state = AppState::in_memory().await.unwrap();
+    let (song, [first, _]) = seed(&state).await;
+    let mut events = state.live_hub().subscribe();
+    let request = asked(&state, EditSlide, (song, first), texts());
+    tokio::select! {
+        biased;
+        _ = request => panic!("answered before the page left"),
+        () = std::future::ready(()) => {}
+    }
+    let told = async {
+        loop {
+            if let Ok(LiveEvent::BibleSlidesChanged { presentation_id }) = events.recv().await {
+                return presentation_id;
+            }
+        }
+    };
+    let told = tokio::time::timeout(std::time::Duration::from_secs(5), told).await;
+    assert_eq!(told, Ok(song.to_string()));
+    let song = state
+        .songbook()
+        .songs
+        .read(song)
+        .await
+        .unwrap()
+        .unwrap()
+        .presentation;
+    assert_eq!(song.slides[0].content.main.value(), "x");
 }
 
 #[tokio::test]

@@ -35,7 +35,12 @@ async fn a_new_playlist_is_stored_with_its_star() {
 #[tokio::test]
 async fn a_new_name_and_a_star_are_stored_together() {
     let state = AppState::in_memory().await.unwrap();
-    let playlist = state.create_playlist("Original", false).await.unwrap();
+    let playlist = state
+        .songbook()
+        .playlists
+        .add("Original", false)
+        .await
+        .unwrap();
     let edit = PlaylistEdit {
         name: Some("Updated Name".to_string()),
         show_in_dashboard: Some(true),
@@ -60,10 +65,9 @@ async fn a_star_for_a_vanished_playlist_is_a_404() {
 }
 
 async fn a_song(state: &AppState) -> PresentationId {
-    let library = state.create_library("Songs").await.unwrap();
-    let song = state.create_presentation(library.id, "A Song", None).await;
-    let (_, _, song, _) = song.unwrap();
-    song.id
+    let library = state.songbook().libraries.add("Songs").await.unwrap();
+    let song = state.songbook().songs.add(library.id, "A Song", None).await;
+    song.unwrap().presentation.id
 }
 
 fn only(song: PresentationId) -> Entries {
@@ -87,9 +91,14 @@ async fn a_song_for_a_vanished_playlist_is_a_404() {
 #[tokio::test]
 async fn a_song_in_the_trash_is_not_written_into_a_playlist() {
     let state = AppState::in_memory().await.unwrap();
-    let playlist = state.create_playlist("Sunday", false).await.unwrap();
+    let playlist = state
+        .songbook()
+        .playlists
+        .add("Sunday", false)
+        .await
+        .unwrap();
     let song = a_song(&state).await;
-    state.delete_presentation(song).await.unwrap();
+    state.songbook().songs.delete(song).await.unwrap();
     let refused = asked(&state, WriteEntries, playlist.id, only(song)).await;
     assert_eq!(refused.unwrap_err().0, StatusCode::UNPROCESSABLE_ENTITY);
 }
@@ -99,7 +108,12 @@ async fn a_song_in_the_trash_is_not_written_into_a_playlist() {
 #[tokio::test]
 async fn two_entries_with_one_id_are_refused() {
     let state = AppState::in_memory().await.unwrap();
-    let playlist = state.create_playlist("Sunday", false).await.unwrap();
+    let playlist = state
+        .songbook()
+        .playlists
+        .add("Sunday", false)
+        .await
+        .unwrap();
     let entry = Entry::Separator {
         entry_id: Some(presenter_core::PlaylistEntryId::new()),
         name: "A".to_string(),
@@ -113,8 +127,18 @@ async fn two_entries_with_one_id_are_refused() {
 #[tokio::test]
 async fn a_rename_to_a_taken_name_is_a_conflict_that_says_why() {
     let state = AppState::in_memory().await.unwrap();
-    state.create_playlist("Sunday", false).await.unwrap();
-    let other = state.create_playlist("Wednesday", false).await.unwrap();
+    state
+        .songbook()
+        .playlists
+        .add("Sunday", false)
+        .await
+        .unwrap();
+    let other = state
+        .songbook()
+        .playlists
+        .add("Wednesday", false)
+        .await
+        .unwrap();
 
     // The star comes in the same request: neither change may land.
     let edit = PlaylistEdit {
@@ -128,7 +152,13 @@ async fn a_rename_to_a_taken_name_is_a_conflict_that_says_why() {
         words.contains("Playlist s týmto názvom už existuje"),
         "{words}"
     );
-    let kept = state.get_playlist(other.id).await.unwrap().unwrap();
+    let kept = state
+        .songbook()
+        .playlists
+        .read(other.id)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(kept.name, "Wednesday");
     assert!(!kept.show_in_dashboard);
 
@@ -146,7 +176,12 @@ async fn a_rename_to_a_taken_name_is_a_conflict_that_says_why() {
 #[tokio::test]
 async fn creating_a_playlist_with_a_taken_name_is_a_conflict_that_says_why() {
     let state = AppState::in_memory().await.unwrap();
-    state.create_playlist("Sunday", false).await.unwrap();
+    state
+        .songbook()
+        .playlists
+        .add("Sunday", false)
+        .await
+        .unwrap();
     let new = NewPlaylist {
         name: " Sunday ".to_string(),
         show_in_dashboard: true,
@@ -158,5 +193,5 @@ async fn creating_a_playlist_with_a_taken_name_is_a_conflict_that_says_why() {
         words.contains("Playlist s týmto názvom už existuje"),
         "{words}"
     );
-    assert_eq!(state.playlists().await.unwrap().len(), 1);
+    assert_eq!(state.songbook().playlists.list().await.unwrap().len(), 1);
 }
