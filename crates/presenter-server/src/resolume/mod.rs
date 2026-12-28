@@ -283,8 +283,8 @@ impl ResolumeRegistry {
     /// refused save (`Err`) changes nothing.
     ///
     /// The hosts lock, which every push needs, is never held while this
-    /// waits for a worker's full queue: a show or Clear waits for that lock
-    /// while it holds the wall's order. No push takes `host_changes`.
+    /// waits for a worker's full queue: every push of a slide, a verse or the
+    /// clock waits for that lock. No push takes `host_changes`.
     pub async fn change_hosts<T, F, Fut>(&self, save: F) -> anyhow::Result<T>
     where
         F: FnOnce() -> Fut + Send + 'static,

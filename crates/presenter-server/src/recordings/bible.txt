@@ -1,62 +1,22 @@
 == the screens are switched on
 TV camera-crew
-    current.group = "Verse 1"
-    current.groupColor = "#2040E0"
-    current.main = "Amazing grace"
-    current.stage = ""
-    current.translation = "Úžasná milosť"
-    currentPosition = 1
-    currentSlideId = "<001 Amazing Grace, slide 1>"
     generatedAt = <time>
-    libraryName = "Hymns"
-    next.group = "Verse 1"
-    next.groupColor = "#2040E0"
-    next.main = "How sweet\nthe sound"
-    next.stage = ""
-    next.translation = "Aký sladký zvuk"
-    nextSlideId = "<001 Amazing Grace, slide 2>"
-    presentationId = "<001 Amazing Grace>"
-    presentationName = "001 Amazing Grace"
-    songName = "Amazing Grace"
-    songNumber = "001"
     timers.countdownToStart.secondsRemaining = <running>
     timers.countdownToStart.state = "idle"
     timers.countdownToStart.target = <time>
     timers.countdownToStart.targetLocal = <running>
     timers.preachTimer.secondsElapsed = <running>
     timers.preachTimer.state = "idle"
-    totalSlides = 3
-    upcomingGroups[0].name = "Verse 2"
 TV worship-snv
-    current.group = "Verse 1"
-    current.groupColor = "#2040E0"
-    current.main = "Amazing grace"
-    current.stage = ""
-    current.translation = "Úžasná milosť"
-    currentPosition = 1
-    currentSlideId = "<001 Amazing Grace, slide 1>"
     generatedAt = <time>
-    libraryName = "Hymns"
-    next.group = "Verse 1"
-    next.groupColor = "#2040E0"
-    next.main = "How sweet\nthe sound"
-    next.stage = ""
-    next.translation = "Aký sladký zvuk"
-    nextSlideId = "<001 Amazing Grace, slide 2>"
-    presentationId = "<001 Amazing Grace>"
-    presentationName = "001 Amazing Grace"
-    songName = "Amazing Grace"
-    songNumber = "001"
     timers.countdownToStart.secondsRemaining = <running>
     timers.countdownToStart.state = "idle"
     timers.countdownToStart.target = <time>
     timers.countdownToStart.targetLocal = <running>
     timers.preachTimer.secondsElapsed = <running>
     timers.preachTimer.state = "idle"
-    totalSlides = 3
-    upcomingGroups[0].name = "Verse 2"
 buttons
-    band_name = "Hymns"
+    band_name = ""
     bible_reference = ""
     bible_text = ""
     bible_translation_code = ""
@@ -101,24 +61,24 @@ buttons
     nameplate_slot_9_id = ""
     nameplate_slot_9_name = ""
     nameplate_slot_9_role = ""
-    nameplate_song_name = "Amazing Grace"
-    nameplate_song_role = "Hymns"
-    song_name = "Amazing Grace"
-    stage_current_group = "Verse 1"
-    stage_current_main = "Amazing grace"
-    stage_current_slide_id = "<001 Amazing Grace, slide 1>"
+    nameplate_song_name = ""
+    nameplate_song_role = ""
+    song_name = ""
+    stage_current_group = ""
+    stage_current_main = ""
+    stage_current_slide_id = ""
     stage_current_stage = ""
-    stage_current_translation = "Úžasná milosť"
+    stage_current_translation = ""
     stage_layout_code = "worship-snv"
     stage_layout_description = "Lyrics current/next line with group labels"
     stage_layout_name = "WORSHIP SNV"
-    stage_next_group = "Verse 1"
-    stage_next_main = "How sweet\nthe sound"
-    stage_next_slide_id = "<001 Amazing Grace, slide 2>"
+    stage_next_group = ""
+    stage_next_main = ""
+    stage_next_slide_id = ""
     stage_next_stage = ""
-    stage_next_translation = "Aký sladký zvuk"
-    stage_presentation_id = "<001 Amazing Grace>"
-    stage_presentation_name = "001 Amazing Grace"
+    stage_next_translation = ""
+    stage_presentation_id = ""
+    stage_presentation_name = ""
     stream_overlays = "-"
     stream_scene = "-"
     timer_countdown_remaining_hhmm = <running>
@@ -215,10 +175,10 @@ bible wall
     wall.now = <running>
     wall.serverId = "<id 1>"
 buttons
-    bible_reference = "Nehemiah 4:1", then "Nehemiah 4:1 (KJV)"
+    bible_reference = "Nehemiah 4:1 (KJV)"
     bible_text = "1. The people had a mind to work 1."
-    bible_translation_code = "eng-kjv", then "KJV"
-    bible_translation_name = "ENG-KJV", then "KJV"
+    bible_translation_code = "KJV"
+    bible_translation_name = "KJV"
     bible_triggered_at = <time>
 verse
     mainReference = "Nehemiah 4:1 (KJV)"
@@ -258,10 +218,8 @@ wall bible-translate-reference
 > POST /bible/trigger {"book":"Nehemiah","bookCode":"NEH","bookNumber":16,"chapter":4,"translation":"eng-kjv","verseStart":2}
 < 200
 buttons
-    bible_reference = "Nehemiah 4:2", then "Nehemiah 4:2 (KJV)"
+    bible_reference = "Nehemiah 4:2 (KJV)"
     bible_text = "2. The people had a mind to work 2."
-    bible_translation_code = "eng-kjv", then "KJV"
-    bible_translation_name = "ENG-KJV", then "KJV"
 verse
     mainReference = "Nehemiah 4:2 (KJV)"
     mainText = "2. The people had a mind to work 2."
@@ -287,10 +245,6 @@ wall bible-translate-reference
 == the same verse again
 > POST /bible/trigger {"book":"Nehemiah","bookCode":"NEH","bookNumber":16,"chapter":4,"translation":"eng-kjv","verseStart":2}
 < 200
-buttons
-    bible_reference = "Nehemiah 4:2", then "Nehemiah 4:2 (KJV)"
-    bible_translation_code = "eng-kjv", then "KJV"
-    bible_translation_name = "ENG-KJV", then "KJV"
 wall bible
     a := "2. The people had a mind to work 2."
     start a
@@ -308,10 +262,8 @@ wall bible-translate-reference
 > POST /bible/trigger {"book":"Nehemiah","bookCode":"NEH","bookNumber":16,"chapter":4,"translation":"eng-kjv","verseEnd":3,"verseStart":2}
 < 200
 buttons
-    bible_reference = "Nehemiah 4:2-3", then "Nehemiah 4:2-3 (KJV)"
+    bible_reference = "Nehemiah 4:2-3 (KJV)"
     bible_text = "2. The people had a mind to work 2. 3. The people had a mind to work 3."
-    bible_translation_code = "eng-kjv", then "KJV"
-    bible_translation_name = "ENG-KJV", then "KJV"
 verse
     mainReference = "Nehemiah 4:2-3 (KJV)"
     mainText = "2. The people had a mind to work 2. 3. The people had a mind to work 3."
@@ -337,10 +289,8 @@ wall bible-translate-reference
 > POST /bible/trigger {"book":"Nehemiah","bookCode":"NEH","bookNumber":16,"chapter":4,"mainText":"A shorter text","translation":"eng-kjv","verseStart":4}
 < 200
 buttons
-    bible_reference = "Nehemiah 4:4", then "Nehemiah 4:4 (KJV)"
+    bible_reference = "Nehemiah 4:4 (KJV)"
     bible_text = "A shorter text"
-    bible_translation_code = "eng-kjv", then "KJV"
-    bible_translation_name = "ENG-KJV", then "KJV"
 verse
     mainReference = "Nehemiah 4:4 (KJV)"
     mainText = "A shorter text"
@@ -371,9 +321,9 @@ wall bible-translate-reference
 > POST /bible/trigger-slide {"book":"Nehemiah","bookCode":"NEH","bookNumber":16,"chapter":4,"mainReference":"Neh 4:1 KJV","mainText":"The first line\nthe second line","secondaryReference":"Neh 4:1 SEB","secondaryText":"Prvý riadok","translationCode":"eng-kjv","verseEnd":1,"verseStart":1}
 < 200
 buttons
-    bible_reference = "Nehemiah 4:1", then "Neh 4:1 KJV"
+    bible_reference = "Neh 4:1 KJV"
     bible_text = "The first line\nthe second line"
-    bible_translation_code = "eng-kjv", then ""
+    bible_translation_code = ""
     bible_translation_name = ""
 verse
     mainReference = "Neh 4:1 KJV"
@@ -404,7 +354,7 @@ wall bible-translate-reference
 > POST /bible/trigger-slide {"mainReference":"Neh 4:2","mainText":"One language"}
 < 200
 buttons
-    bible_reference = " 1:1", then "Neh 4:2"
+    bible_reference = "Neh 4:2"
     bible_text = "One language"
 verse
     mainReference = "Neh 4:2"
@@ -436,7 +386,7 @@ wall bible-translate-reference
 > POST /bible/presentations/<Sermon>/slides/<Sermon, slide 1>/trigger
 < 200
 buttons
-    bible_reference = " 1:1", then "Neh 4:1"
+    bible_reference = "Neh 4:1"
     bible_text = "Point 1 of the sermon"
 verse
     mainReference = "Neh 4:1"
@@ -478,7 +428,7 @@ message to the screens: bible_slides_changed presentation_id "<Sermon>"
 > POST /bible/presentations/<Sermon>/slides/<Sermon, slide 2>/trigger
 < 200
 buttons
-    bible_reference = " 1:1", then "Neh 4:2"
+    bible_reference = "Neh 4:2"
     bible_text = "Point 2 of the sermon"
 verse
     mainReference = "Neh 4:2"
@@ -556,10 +506,10 @@ message to the screens: bible_cleared
 > POST /bible/trigger {"book":"Nehemiah","bookCode":"NEH","bookNumber":16,"chapter":4,"translation":"eng-kjv","verseStart":1}
 < 200
 buttons
-    bible_reference = "Nehemiah 4:1", then "Nehemiah 4:1 (KJV)"
+    bible_reference = "Nehemiah 4:1 (KJV)"
     bible_text = "1. The people had a mind to work 1."
-    bible_translation_code = "eng-kjv", then "KJV"
-    bible_translation_name = "ENG-KJV", then "KJV"
+    bible_translation_code = "KJV"
+    bible_translation_name = "KJV"
     bible_triggered_at = <time>
 verse
     mainReference = "Nehemiah 4:1 (KJV)"
@@ -602,10 +552,63 @@ wall bible-translate-reference
 == a song while the verse is on
 > POST /stage/state {"currentSlideId":"<001 Amazing Grace, slide 1>","presentationId":"<001 Amazing Grace>"}
 < 204
+TV camera-crew
+    current.group = "Verse 1"
+    current.groupColor = "#2040E0"
+    current.main = "Amazing grace"
+    current.stage = ""
+    current.translation = "Úžasná milosť"
+    currentPosition = 1
+    currentSlideId = "<001 Amazing Grace, slide 1>"
+    libraryName = "Hymns"
+    next.group = "Verse 1"
+    next.groupColor = "#2040E0"
+    next.main = "How sweet\nthe sound"
+    next.stage = ""
+    next.translation = "Aký sladký zvuk"
+    nextSlideId = "<001 Amazing Grace, slide 2>"
+    presentationId = "<001 Amazing Grace>"
+    presentationName = "001 Amazing Grace"
+    songName = "Amazing Grace"
+    songNumber = "001"
+    totalSlides = 3
+    upcomingGroups[0].name = "Verse 2"
+TV worship-snv
+    current.group = "Verse 1"
+    current.groupColor = "#2040E0"
+    current.main = "Amazing grace"
+    current.stage = ""
+    current.translation = "Úžasná milosť"
+    currentPosition = 1
+    currentSlideId = "<001 Amazing Grace, slide 1>"
+    libraryName = "Hymns"
+    next.group = "Verse 1"
+    next.groupColor = "#2040E0"
+    next.main = "How sweet\nthe sound"
+    next.stage = ""
+    next.translation = "Aký sladký zvuk"
+    nextSlideId = "<001 Amazing Grace, slide 2>"
+    presentationId = "<001 Amazing Grace>"
+    presentationName = "001 Amazing Grace"
+    songName = "Amazing Grace"
+    songNumber = "001"
+    totalSlides = 3
+    upcomingGroups[0].name = "Verse 2"
 buttons
-    stage_layout_code = "camera-crew", then "worship-snv"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
-    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
+    band_name = "Hymns"
+    nameplate_song_name = "Amazing Grace"
+    nameplate_song_role = "Hymns"
+    song_name = "Amazing Grace"
+    stage_current_group = "Verse 1"
+    stage_current_main = "Amazing grace"
+    stage_current_slide_id = "<001 Amazing Grace, slide 1>"
+    stage_current_translation = "Úžasná milosť"
+    stage_next_group = "Verse 1"
+    stage_next_main = "How sweet\nthe sound"
+    stage_next_slide_id = "<001 Amazing Grace, slide 2>"
+    stage_next_translation = "Aký sladký zvuk"
+    stage_presentation_id = "<001 Amazing Grace>"
+    stage_presentation_name = "001 Amazing Grace"
 wall band-name
     clip := "Hymns"
 wall main
@@ -621,9 +624,9 @@ wall translate
 > POST /bible/trigger-slide {"book":"Nehemiah","bookCode":"NEH","bookNumber":16,"chapter":4,"mainReference":"Neh 4:1 KJV","mainText":"The first line\nthe second line","secondaryReference":"Neh 4:1 SEB","secondaryText":"Prvý riadok","translationCode":"eng-kjv","verseEnd":1,"verseStart":1}
 < 200
 buttons
-    bible_reference = "Nehemiah 4:1", then "Neh 4:1 KJV"
+    bible_reference = "Neh 4:1 KJV"
     bible_text = "The first line\nthe second line"
-    bible_translation_code = "eng-kjv", then ""
+    bible_translation_code = ""
     bible_translation_name = ""
 verse
     mainReference = "Neh 4:1 KJV"
@@ -692,9 +695,6 @@ buttons
     stage_current_main = ""
     stage_current_slide_id = ""
     stage_current_translation = ""
-    stage_layout_code = "camera-crew", then "worship-snv"
-    stage_layout_description = "Group-focused director / camera-crew monitor", then "Lyrics current/next line with group labels"
-    stage_layout_name = "CAMERA CREW", then "WORSHIP SNV"
     stage_next_group = ""
     stage_next_main = ""
     stage_next_slide_id = ""

@@ -132,7 +132,8 @@ impl NdiRoute {
 
 /// The device an interface entry belongs to: getifaddrs reports a labelled
 /// IPv4 alias as `enp2s0:1`, `/proc/net/route` names the device `enp2s0`.
-fn device_name(name: &str) -> &str {
+#[must_use]
+pub fn device_name(name: &str) -> &str {
     name.split_once(':').map_or(name, |(device, _)| device)
 }
 
@@ -323,11 +324,13 @@ pub fn parse_cidr(raw: &str) -> Option<(Ipv4Addr, u8)> {
     Some((addr.parse().ok()?, len))
 }
 
-fn read_interfaces() -> Vec<InterfaceAddr> {
+/// Every IPv4 address of this host with the interface it is on.
+#[must_use]
+pub fn read_interfaces() -> Vec<InterfaceAddr> {
     let addrs = match nix::ifaddrs::getifaddrs() {
         Ok(addrs) => addrs,
         Err(err) => {
-            tracing::warn!(error = %err, "getifaddrs failed — NDI connects by name only (#925)");
+            tracing::warn!(error = %err, "getifaddrs failed: this host knows none of its addresses (#925)");
             return Vec::new();
         }
     };

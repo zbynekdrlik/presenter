@@ -300,7 +300,6 @@ async fn next_catalog(ws: &mut ClientWs) -> Value {
     }
 }
 
-/// The `broadcast_live` value carried by a `variables` frame, if any.
 // The real `/companion/ws` session: the catalog arrives on connect, a
 // catalog-neutral config write sends NOTHING (proved with an ordering barrier),
 // and a scene add re-sends it.

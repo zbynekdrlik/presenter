@@ -11,6 +11,7 @@ use presenter_core::listen::transcript::ClosedSentence;
 use presenter_core::{
     BiblePassage, BiblePreferencesDraft, BibleReference, BibleTranslation, LiveEvent,
 };
+use sea_orm::TransactionTrait;
 use tokio::sync::broadcast;
 
 use super::*;
@@ -234,4 +235,37 @@ async fn a_sermon_slide_shown_after_the_card_marks_it() {
     show_sermon_slide(&state);
     let marked = tokio::time::timeout(Duration::from_secs(10), next_suggestions(&mut live));
     assert!(marked.await.expect("the card is told")[0].already_shown);
+}
+
+/// Reading a sentence waits for the database, or for the NLT over the internet.
+/// A verse that is shown meanwhile, maybe only for a moment, marks its card.
+#[tokio::test]
+async fn a_verse_shown_while_a_sentence_is_read_marks_its_card() {
+    let state = seb_and_kjv().await;
+    let mut live = state.live_hub.subscribe();
+    state.spawn_bible_suggestions_task();
+    let hub = state.listen_transcripts();
+    // The task subscribes on its own: offer the sentence until it is heard.
+    let heard = async {
+        loop {
+            hub.push_sentence("dante-mic-1", closed("Čítame Ján 3,16.", "sk"));
+            let card = next_suggestions(&mut live);
+            let card = tokio::time::timeout(Duration::from_millis(100), card);
+            if let Ok(items) = card.await {
+                break items;
+            }
+        }
+    };
+    let heard = tokio::time::timeout(Duration::from_secs(10), heard);
+    assert!(!heard.await.expect("the card")[0].already_shown);
+
+    let hangs = state.repository.connection().begin().await.unwrap();
+    hub.push_sentence("dante-mic-1", closed("A teraz Ján 3,18.", "sk"));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    show_sermon_slide(&state);
+    let marked = tokio::time::timeout(Duration::from_secs(10), next_suggestions(&mut live));
+    let marked = marked.await.expect("the card is told");
+    assert_eq!(marked.len(), 1, "the second sentence is still read");
+    assert!(marked[0].already_shown);
+    hangs.rollback().await.unwrap();
 }
