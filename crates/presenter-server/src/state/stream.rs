@@ -30,6 +30,7 @@ use presenter_persistence::Repository;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::RwLock;
+use tracing::warn;
 
 /// In-memory per-output show-state cache with its own lock (ADR §3).
 #[derive(Clone)]
@@ -86,6 +87,15 @@ impl StreamManager {
     }
 }
 
+fn on_the_stream(slug: &str, state: &StreamShowState) -> LiveEvent {
+    LiveEvent::StreamState {
+        output: slug.to_string(),
+        active_scene_id: state.active_scene_id,
+        active_overlay_ids: state.active_overlay_ids.clone(),
+        config_revision: state.config_revision,
+    }
+}
+
 impl AppState {
     /// Exclusive base activation (`scene_id = None` clears the base). Persists
     /// via the repository (which validates base-kind + output membership),
@@ -125,13 +135,33 @@ impl AppState {
     /// or fork, #1022).
     pub(crate) async fn publish_stream_state(&self, slug: &str) -> anyhow::Result<StreamShowState> {
         let state = self.stream.refresh(&self.repository, slug).await?;
-        self.live_hub.publish(LiveEvent::StreamState {
-            output: slug.to_string(),
-            active_scene_id: state.active_scene_id,
-            active_overlay_ids: state.active_overlay_ids.clone(),
-            config_revision: state.config_revision,
-        });
+        self.live_hub.publish(on_the_stream(slug, &state));
         Ok(state)
+    }
+
+    /// What a page that opens now is told of the stream: the scenes and the
+    /// nameplate each output has on.
+    pub(crate) async fn told_of_the_stream(&self) -> Vec<LiveEvent> {
+        match self.stream_now().await {
+            Ok(told) => told,
+            Err(err) => {
+                warn!(%err, "a page opened and the stream's outputs could not be read");
+                Vec::new()
+            }
+        }
+    }
+
+    async fn stream_now(&self) -> anyhow::Result<Vec<LiveEvent>> {
+        let mut told = Vec::new();
+        for output in self.repository.list_stream_outputs().await? {
+            let state = self.stream_show_state(&output.slug).await?;
+            told.push(on_the_stream(&output.slug, &state));
+            told.push(LiveEvent::StreamNameplate {
+                active: self.nameplates.active(&output.slug).await,
+                output: output.slug,
+            });
+        }
+        Ok(told)
     }
 
     /// Called by the #707 config-mutating handlers AFTER they persist an

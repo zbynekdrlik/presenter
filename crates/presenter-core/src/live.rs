@@ -28,6 +28,11 @@ pub enum LiveEvent {
     StageConnection {
         snapshot: StageClientSnapshot,
     },
+    /// Every display known to the server, told once to a page that opens: what
+    /// is not in it is gone.
+    StageConnections {
+        items: Vec<StageClientSnapshot>,
+    },
     Bible {
         broadcast: BibleBroadcast,
     },

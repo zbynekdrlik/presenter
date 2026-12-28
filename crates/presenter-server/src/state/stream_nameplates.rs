@@ -91,7 +91,7 @@ impl NameplateManager {
     }
 
     /// The current on-air plate for `slug` (None = nothing on air).
-    async fn active(&self, slug: &str) -> Option<ActiveNameplate> {
+    pub(super) async fn active(&self, slug: &str) -> Option<ActiveNameplate> {
         self.slots
             .read()
             .await
