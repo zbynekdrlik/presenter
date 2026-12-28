@@ -320,6 +320,38 @@ mod tests {
         assert_eq!(links(&state).await[0]["state"], "off");
     }
 
+    /// What stops the picture inside presenter is not the sending machine's
+    /// fault, and nobody is sent there. The reason stays while it is tried again.
+    #[tokio::test]
+    async fn a_source_presenter_cannot_start_says_why() {
+        let mut state = AppState::in_memory().await.unwrap();
+        let fake = FakeNdiControl::with_outcome(StartOutcome::HardError);
+        state.set_ndi_handle(NdiManagerHandle::Fake(fake.clone()));
+        let draft = VideoSourceDraft::new(PROGRAM);
+        let created = state
+            .create_video_source(draft, SettingsAuditSource::HttpSetter, "test")
+            .await
+            .unwrap();
+        fake.set_discovered(&[PROGRAM]);
+        let started = state
+            .activate_video_source(created.id, SettingsAuditSource::HttpSetter, "test")
+            .await;
+        started.expect_err("the start fails");
+        let connections = state.stage_connections_handle();
+        let page = Uuid::new_v4();
+        connections
+            .register(page, "ndi-fullscreen", Utc::now())
+            .await;
+        connections
+            .record_heartbeat_ack(page, None, Some("ndi-fullscreen"), Utc::now())
+            .await;
+
+        let why = json!(["presenter nevie obraz spustiť: simulated start failure"]);
+        assert_eq!(links(&state).await[0]["problems"], why);
+        fake.set_pipeline(&created.id.to_string(), PipelineState::Starting);
+        assert_eq!(links(&state).await[0]["problems"], why, "tried again");
+    }
+
     /// The NDI links alone: a new database has its stage TVs switched on, and
     /// each of them is a link too.
     async fn links(state: &AppState) -> Value {

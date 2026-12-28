@@ -101,7 +101,7 @@ impl AppState {
     /// adds nothing at INFO. A silent broadcaster (#448) is repaired every tick for
     /// hours; that is not a reconnect and its own "not yet producing" line is
     /// already power-of-two gated.
-    pub(super) async fn ndi_reconnect_once(&self) {
+    pub(crate) async fn ndi_reconnect_once(&self) {
         match self
             .reconnect_active_video_source(
                 presenter_persistence::SettingsAuditSource::StartupDefault,

@@ -2,9 +2,13 @@ use std::collections::BTreeSet;
 use std::future::Future;
 use std::time::Duration;
 
+use presenter_core::VideoSourceDraft;
+use presenter_ndi::pipeline::PipelineState;
+use presenter_persistence::SettingsAuditSource;
 use sea_orm::TransactionTrait;
 
 use super::*;
+use crate::state::{FakeNdiControl, NdiManagerHandle, StartOutcome};
 
 fn kind(event: &LiveEvent) -> String {
     let event = serde_json::to_value(event).unwrap();
@@ -156,6 +160,34 @@ async fn a_page_that_missed_a_message_loses_its_line() {
         }
     };
     assert!(matches!(end, WsEndReason::Behind(1..)), "{end:?}");
+}
+
+/// The server looks after the source twice a minute. As long as nothing about
+/// it changes, the open pages hear nothing.
+#[tokio::test]
+async fn a_source_that_goes_on_is_told_once() {
+    let mut state = AppState::in_memory().await.unwrap();
+    let fake = FakeNdiControl::with_outcome(StartOutcome::Ok);
+    state.set_ndi_handle(NdiManagerHandle::Fake(fake.clone()));
+    let source = VideoSourceDraft::new("RESOLUME-SNV (SP-program)");
+    let source = state
+        .create_video_source(source, SettingsAuditSource::HttpSetter, "test")
+        .await
+        .unwrap();
+    let mut line = state.open_line().await.opened().await;
+    line.told_since();
+    state
+        .activate_video_source(source.id, SettingsAuditSource::HttpSetter, "test")
+        .await
+        .unwrap();
+    fake.set_pipeline(&source.id.to_string(), PipelineState::Streaming);
+    let told: Vec<_> = line.told_since().iter().map(kind).collect();
+    assert_eq!(told, ["ndi_source_activated", "ndi_connection_status"]);
+    for _ in 0..2 {
+        state.ndi_reconnect_once().await;
+    }
+    let told: Vec<_> = line.told_since().iter().map(kind).collect();
+    assert!(told.is_empty(), "{told:?}");
 }
 
 #[tokio::test]
