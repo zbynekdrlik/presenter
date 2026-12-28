@@ -3,6 +3,10 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
 use web_sys::HtmlElement;
 
+/// A letter of each file a bundled font comes in (`styles/base.css`): a font asked for
+/// with this text is there for every text.
+pub const EVERY_FILE: &str = "a\u{13e}";
+
 /// Goes up whenever every text has to be measured again although none changed:
 /// the window has another size, or a font arrived after the text.
 #[derive(Clone, Copy)]
@@ -22,6 +26,8 @@ pub fn provide_measuring() {
     let _ = fonts.add_event_listener_with_callback("loadingdone", arrived.as_ref().unchecked_ref());
     // The set of fonts lives as long as the page.
     arrived.forget();
+    // Before the first song, so that a line is not drawn twice in front of people.
+    let _ = fonts.load_with_text("1em Inter", EVERY_FILE);
     provide_context(MeasuredAgain(times));
 }
 
