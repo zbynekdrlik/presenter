@@ -344,21 +344,16 @@ pub(super) fn stage_state_model_to_state(
         Some(value) => Some(SlideId::from_uuid(parse_uuid(&value)?)),
         None => None,
     };
-    let next_slide_id = match model.next_slide_id {
-        Some(value) => Some(SlideId::from_uuid(parse_uuid(&value)?)),
-        None => None,
-    };
     let playlist_id = match model.playlist_id {
         Some(value) => Some(PlaylistId::from_uuid(parse_uuid(&value)?)),
         None => None,
     };
-    Ok(StageState::new(
+    Ok(StageState {
         presentation_id,
         current_slide_id,
-        next_slide_id,
         playlist_id,
-    )
-    .with_active_entry_index(model.active_entry_index.map(|i| i as u32)))
+        active_entry_index: model.active_entry_index.map(|i| i as u32),
+    })
 }
 
 pub(super) fn timers_model_to_state(model: timers::Model) -> Result<TimersState, RepositoryError> {

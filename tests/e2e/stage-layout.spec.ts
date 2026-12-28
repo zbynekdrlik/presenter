@@ -51,15 +51,10 @@ async function openStageDisplay(context: BrowserContext) {
   return stagePage;
 }
 
-async function triggerSlide(
-  context: BrowserContext,
-  currentIdx: number,
-  nextIdx?: number,
-) {
-  const data: Record<string, string | null> = {
+async function triggerSlide(context: BrowserContext, currentIdx: number) {
+  const data = {
     presentationId: testPresentationId,
     currentSlideId: testSlideIds[currentIdx],
-    nextSlideId: nextIdx != null ? testSlideIds[nextIdx] : null,
   };
   await context.request.post(new URL("/stage/state", baseURL).toString(), {
     data,
@@ -115,7 +110,7 @@ test("group pill renders diacritics without clipping (Ž, Ť)", async ({
   const stagePage = await openStageDisplay(context);
 
   // Trigger slide with "Žalm Ť" group (háčeks) and "Muži // Ženy" as next
-  await triggerSlide(context, 1, 2);
+  await triggerSlide(context, 1);
   await stagePage.waitForTimeout(2_000);
 
   // Current group should show "ŽALM Ť" (uppercase via CSS)
@@ -159,7 +154,7 @@ test("autofit scales group pill text to fill box height", async ({
   const stagePage = await openStageDisplay(context);
 
   // Trigger slide with "Chorus" group (no diacritics — maximum fill)
-  await triggerSlide(context, 0, 1);
+  await triggerSlide(context, 0);
   await stagePage.waitForTimeout(2_000);
 
   // Measure: font-size relative to container height
@@ -187,7 +182,7 @@ test("autofit scales single-character group to fill box", async ({
   const stagePage = await openStageDisplay(context);
 
   // Trigger slide with "A" group (single char — should be huge)
-  await triggerSlide(context, 4, 0);
+  await triggerSlide(context, 4);
   await stagePage.waitForTimeout(2_000);
 
   const metrics = await stagePage.evaluate(() => {
@@ -212,7 +207,7 @@ test("slide text renders diacritics correctly", async ({ context }) => {
   const stagePage = await openStageDisplay(context);
 
   // Trigger slide with diacritics in main text
-  await triggerSlide(context, 1, 3);
+  await triggerSlide(context, 1);
   await stagePage.waitForTimeout(2_000);
 
   const slideText = stagePage.locator(
@@ -237,7 +232,7 @@ test("slide text autofit fills box height with no overflow", async ({
   const stagePage = await openStageDisplay(context);
 
   // Trigger 2-line slide with diacritics (Požehnaný kto prichádza / v mene Pánovom)
-  await triggerSlide(context, 1, 2);
+  await triggerSlide(context, 1);
   await stagePage.waitForTimeout(2_000);
 
   const metrics = await stagePage.evaluate(() => {
@@ -271,7 +266,7 @@ test("single-line slide text maximizes without overflow", async ({
   const stagePage = await openStageDisplay(context);
 
   // Trigger single-line slide ("Short line")
-  await triggerSlide(context, 4, 0);
+  await triggerSlide(context, 4);
   await stagePage.waitForTimeout(2_000);
 
   const metrics = await stagePage.evaluate(() => {
@@ -304,7 +299,7 @@ test("boxes maintain fixed positions regardless of content", async ({
   const stagePage = await openStageDisplay(context);
 
   // First: trigger short content
-  await triggerSlide(context, 4, 0);
+  await triggerSlide(context, 4);
   await stagePage.waitForTimeout(2_000);
 
   const getBoxPositions = async () => {
@@ -328,7 +323,7 @@ test("boxes maintain fixed positions regardless of content", async ({
   const positionsShort = await getBoxPositions();
 
   // Second: trigger long content with diacritics
-  await triggerSlide(context, 1, 2);
+  await triggerSlide(context, 1);
   await stagePage.waitForTimeout(2_000);
 
   const positionsLong = await getBoxPositions();
@@ -389,11 +384,11 @@ test("stage display has no console errors", async ({ context }) => {
   });
 
   // Trigger a few slides to exercise the layout
-  await triggerSlide(context, 0, 1);
+  await triggerSlide(context, 0);
   await stagePage.waitForTimeout(1_000);
-  await triggerSlide(context, 1, 2);
+  await triggerSlide(context, 1);
   await stagePage.waitForTimeout(1_000);
-  await triggerSlide(context, 2, 3);
+  await triggerSlide(context, 2);
   await stagePage.waitForTimeout(1_000);
 
   // Filter allowed warnings
@@ -474,7 +469,7 @@ test("stage worship-snv boxes snap to viewport edges", async ({ context }) => {
 
   // Trigger a slide so boxes render with content (some layouts short-circuit
   // when empty). The selectors we assert on exist regardless of content.
-  await triggerSlide(context, 0, 1);
+  await triggerSlide(context, 0);
   await stagePage.waitForTimeout(2_000);
 
   const geom = await stagePage.evaluate(() => {

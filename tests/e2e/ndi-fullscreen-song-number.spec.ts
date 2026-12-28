@@ -36,7 +36,6 @@ async function triggerNumbered(context: BrowserContext) {
       data: {
         presentationId: numberedPresentationId,
         currentSlideId: numberedSlideId,
-        nextSlideId: null,
       },
     },
   );

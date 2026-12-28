@@ -14,6 +14,9 @@ use crate::ableset::fake::AbleSetHandle;
 /// a recording never depends on how fast the test runs.
 const SONG_IS_STEADY: Duration = Duration::from_millis(1700);
 
+/// Longer than any request waits for its answer.
+const NEVER: Duration = Duration::from_secs(600);
+
 pub(super) struct AbleSet {
     setlist: AbleSetHandle,
     pub(super) setlist_port: u16,
@@ -36,6 +39,22 @@ impl AbleSet {
     pub(super) async fn play(&self, song: &str) {
         self.setlist.set_active(song);
         self.is_read().await;
+    }
+
+    /// The song it names from now on, `None` = no active one.
+    pub(super) fn now_plays(&self, song: Option<&str>) {
+        self.setlist
+            .with(|ableset| ableset.active = song.map(ToString::to_string));
+    }
+
+    /// Requests are taken and no answer comes.
+    pub(super) fn falls_silent(&self) {
+        self.setlist.with(|ableset| ableset.latency = NEVER);
+    }
+
+    pub(super) fn answers_again(&self) {
+        self.setlist
+            .with(|ableset| ableset.latency = Duration::ZERO);
     }
 
     pub(super) async fn is_read(&self) {

@@ -115,7 +115,6 @@ async function triggerSlide(context: BrowserContext, idx: number) {
       data: {
         presentationId,
         currentSlideId: slideIds[idx],
-        nextSlideId: slideIds[idx + 1] ?? null,
       },
     },
   );

@@ -12,10 +12,10 @@
 
 use std::time::Duration;
 
+use presenter_program::{NoteStamp, STEADY};
 use tokio::time::Instant;
 
-use crate::ableset::{ReadPace, SongObservation, SONG_PLAYS, STEADY};
-use crate::state::song_start::NoteStamp;
+use crate::ableset::{ReadPace, SongObservation, SONG_PLAYS};
 
 /// How long AbleSet must keep naming the same song before the note counts as
 /// a restart of it.

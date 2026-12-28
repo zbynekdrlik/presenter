@@ -517,12 +517,6 @@ class PresenterInstance extends InstanceBase {
             label: "Current Slide ID (UUID)",
             default: "",
           },
-          {
-            type: "textinput",
-            id: "nextSlideId",
-            label: "Next Slide ID (UUID, optional)",
-            default: "",
-          },
         ];
       case "broadcast.set_live":
         return [
@@ -785,9 +779,6 @@ class PresenterInstance extends InstanceBase {
           presentationId: options.presentationId || "",
           currentSlideId: options.currentSlideId || "",
         };
-        if (options.nextSlideId) {
-          payload.nextSlideId = options.nextSlideId;
-        }
         break;
       }
       case "broadcast.set_live": {

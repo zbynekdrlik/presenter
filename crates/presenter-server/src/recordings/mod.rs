@@ -24,6 +24,7 @@ mod library;
 mod recorder;
 mod render;
 mod service;
+mod song_starts;
 mod songs;
 mod stage;
 mod stream;

@@ -28,6 +28,13 @@ paths:
   `presenter-api` after the other: what each one says for a stored thing, for nothing and for a wrong
   question. An area is recorded BEFORE its types move into `presenter-api`; the answers then stay the same
   byte for byte. A request of the contract that is not in these files fails a test.
+- `song_starts.txt` holds its commands itself: one example of every kind of song start in SNV's journal
+  (16.–27.12.2026), as seconds and letters, never a song's name, number or text. A new kind seen in a
+  service is added with its `>` lines; the test writes what the TVs showed. Keep a change of the song at
+  least 0.15 s away from the limits in `osc/song_start.rs`, and at least 0.6 s before the next change or
+  silence (AbleSet is read every 0.25 s), or the result depends on the machine.
+- A TV puts the timers' message into the picture it has, and so does the recorder: a timer command has lines
+  only under `timers` and `buttons`.
 - **Not recorded:** switching an NDI source on (it needs the library and an encoder; the NDI browser
-  tests cover it), interpreters and guests, and the start of a song with a late or lost AbleSet answer
-  (`state/song_start_*tests.rs` cover the timing).
+  tests cover it), interpreters and guests, and the exact times of a song start
+  (`state/song_start_*tests.rs` cover them).

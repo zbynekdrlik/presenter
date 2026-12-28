@@ -76,7 +76,6 @@ async function triggerSlide(page: Page, idx: number) {
     data: {
       presentationId,
       currentSlideId: slideIds[idx],
-      nextSlideId: slideIds[(idx + 1) % slideIds.length],
     },
   });
   expect(resp.ok(), "POST /stage/state").toBeTruthy();

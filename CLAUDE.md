@@ -134,6 +134,7 @@ Listening and interpreting
 - interpreter word translation → `.claude/rules/interpreter-words.md`
 
 Stage, stream and video
+- what is on the screens now, the LED wall → `.claude/rules/program.md`
 - stage displays and Android launcher → `.claude/rules/stage-live-sync.md`
 - stage layouts for external apps → `.claude/rules/api-stage-layouts.md`
 - Android app signing → `.claude/rules/android-stage-signing.md`

@@ -546,10 +546,12 @@ test("#787 switching output shows loading, never the previous output's scenes", 
   const timerScene = String(((await timerRes.json()) as OutputDef).scenes[0].id);
 
   // Hold the page's timer-def response until the test releases it, so the
-  // in-between state is observable deterministically.
+  // in-between state is observable deterministically. The page asks with
+  // `?preset=…` as soon as it knows the presets.
   let release: () => void = () => {};
   const gate = new Promise<void>((resolve) => (release = resolve));
-  await page.route("**/stream/api/outputs/timer/def", async (route) => {
+  const timerDef = /\/stream\/api\/outputs\/timer\/def/;
+  await page.route(timerDef, async (route) => {
     await gate;
     await route.continue();
   });
@@ -569,7 +571,7 @@ test("#787 switching output shows loading, never the previous output's scenes", 
   await expect(page.locator(`${sel.scene}[data-scene-id="${oldScene}"]`)).toHaveCount(0);
   await expect(page.locator('[data-role="stream-loading"]')).toHaveCount(0);
 
-  await page.unroute("**/stream/api/outputs/timer/def");
+  await page.unroute(timerDef);
   expect(errors, "console clean").toEqual([]);
 });
 

@@ -33,40 +33,18 @@
 == GET /stage/snapshot
 < 200
 {
-  "current": {
-    "group": "Verse 1",
-    "groupColor": "#2040E0",
-    "main": "Amazing grace",
-    "stage": "",
-    "translation": "Úžasná milosť"
-  },
-  "currentPosition": 1,
-  "currentSlideId": "<001 Amazing Grace, slide 1>",
+  "current": null,
   "generatedAt": "<time>",
   "layout": {
     "code": "worship-snv",
     "description": "Lyrics current/next line with group labels",
     "name": "WORSHIP SNV"
   },
-  "libraryName": "Hymns",
-  "next": {
-    "group": "Verse 1",
-    "groupColor": "#2040E0",
-    "main": "How sweet\nthe sound",
-    "stage": "",
-    "translation": "Aký sladký zvuk"
-  },
-  "nextSlideId": "<001 Amazing Grace, slide 2>",
-  "presentationId": "<001 Amazing Grace>",
-  "presentationName": "001 Amazing Grace",
-  "songName": "Amazing Grace",
-  "songNumber": "001",
+  "next": null,
   "timers": {
     "countdownToStart": {"secondsRemaining":"<running>","state":"idle","target":"<time>","targetLocal":"<running>"},
     "preachTimer": {"limitSeconds":null,"secondsElapsed":"<running>","state":"idle"}
-  },
-  "totalSlides": 3,
-  "upcomingGroups": [{"name":"Verse 2"}]
+  }
 }
 
 == GET /stage/broadcast-live
@@ -83,22 +61,6 @@
 
 == POST /stage/state
 {"currentSlideId":"<001 Amazing Grace, slide 1>","nextSlideId":"<001 Amazing Grace, slide 3>","presentationId":"<001 Amazing Grace>"}
-< 204
-
-== POST /stage/state
-{"currentSlideId":"<001 Amazing Grace, slide 1>","nextSlideId":"<id 1>","presentationId":"<001 Amazing Grace>"}
-< 422
-{"message":"next slide not found in presentation"}
-
-== POST /stage/state
-{"currentSlideId":"<001 Amazing Grace, slide 1>","nextSlideId":"wrong","presentationId":"<001 Amazing Grace>"}
-< 422
-{
-  "message": "Failed to deserialize the JSON body into the target type: nextSlideId: UUID parsing failed: invalid character: found `w` at 1 at line 1 column 78"
-}
-
-== POST /stage/state
-{"currentSlideId":"<001 Amazing Grace, slide 1>","nextSlideId":null,"presentationId":"<001 Amazing Grace>"}
 < 204
 
 == POST /stage/state

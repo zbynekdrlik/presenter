@@ -279,7 +279,7 @@ async fn edits_made_at_once_are_all_there() {
             let texts = texts(&number.to_string());
             tokio::spawn(async move {
                 let edited = slides.edit(song, Edit::Add { at: None, texts }).await;
-                edited.map(|edited| edited.slides.len())
+                edited.map(|slides| slides.len())
             })
         })
         .collect();
@@ -296,28 +296,26 @@ async fn edits_made_at_once_are_all_there() {
     assert_eq!(site.stored(song).await.len(), 11);
 }
 
-/// Otherwise the stage could get the older of two edits as the last one.
+/// The page leaves at any moment. A song that is stored and not told would stay
+/// on the stage, and in the open pages, as it was.
 #[tokio::test]
-async fn the_next_edit_waits_until_the_last_one_is_shown() {
+async fn an_edit_is_done_and_told_also_when_the_page_left() {
     let site = Site::empty().await;
     let song = site.song("Song", &["A"]).await.id;
-    let slides = &site.songbook.slides;
-    let add = || Edit::Add {
+    site.told();
+    let mut changes = site.songbook.changes();
+    let add = Edit::Add {
         at: None,
         texts: texts("B"),
     };
-    let shown = slides.edit(song, add()).await.unwrap();
-    let mut next = Box::pin(slides.edit(song, add()));
     tokio::select! {
         biased;
-        _ = &mut next => panic!("it did not wait"),
-        () = tokio::time::sleep(std::time::Duration::from_millis(50)) => {}
+        _ = site.songbook.slides.edit(song, add) => panic!("it was done at once"),
+        () = std::future::ready(()) => {}
     }
+    changes.changed().await.unwrap();
     assert_eq!(site.stored(song).await.len(), 2);
-    assert_eq!(site.told(), [song.to_string()], "only the new song");
-    assert_eq!(shown.shown().len(), 2);
-    assert_eq!(site.told(), [song.to_string()], "told once it is shown");
-    assert_eq!(next.await.unwrap().slides.len(), 3);
+    assert_eq!(site.told(), [song.to_string()]);
 }
 
 /// #558: an edit once built on a copy kept in memory and overwrote the song

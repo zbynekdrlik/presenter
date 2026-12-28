@@ -22,7 +22,7 @@ async fn timers(
     State(state): State<AppState>,
     _: Call<ReadTimers>,
 ) -> Result<TimersOverview, AppError> {
-    Ok(state.timers_overview().await?)
+    Ok(state.program().shown().timers())
 }
 
 #[instrument(skip_all)]
@@ -30,7 +30,7 @@ async fn command(
     State(state): State<AppState>,
     call: Call<CommandTimers>,
 ) -> Result<TimersOverview, AppError> {
-    let done = state.execute_timer_command(call.ask).await;
+    let done = state.program().command_timers(&call.ask).await;
     done.map_err(|err| match err.downcast_ref::<TimerError>() {
         Some(refusal) => AppError::bad_request_message(refusal.to_string()),
         None => err.into(),

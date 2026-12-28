@@ -42,11 +42,13 @@ impl AppState {
     }
 
     pub(super) fn spawn_background_tasks(&self) {
-        every(self, Duration::from_secs(1), |state| async move {
-            if let Err(err) = state.tick_timers().await {
-                warn!(?err, "timer tick failed");
-            }
-        });
+        every(
+            &self.program,
+            Duration::from_secs(1),
+            |program| async move {
+                program.tick();
+            },
+        );
         every(self, Duration::from_secs(300), |state| async move {
             if let Err(err) = state.repository.wal_checkpoint().await {
                 warn!(?err, "periodic WAL checkpoint failed");

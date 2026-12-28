@@ -179,7 +179,7 @@ async fn a_moments_wrong_song_after_an_outage_does_not_cost_the_text() {
     rig.ableset.script_done().await;
     rig.wait_for_slide(0, 2).await;
     tokio::time::sleep(ms(600)).await;
-    let now = stage_now(&rig).await;
+    let now = stage_now(&rig);
     assert_eq!(current_text(&now), "alpha verse two", "{}", describe(&now));
 }
 

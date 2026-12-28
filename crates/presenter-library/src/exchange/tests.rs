@@ -135,7 +135,7 @@ async fn a_hall_that_left_is_not_asked_for_every_song() {
     let site = Site::empty().await;
     let gone = vec![Answer::HangsUp; 8];
     let other = Other::having([vec![song("0")], gone].concat()).await;
-    let before = site.songbook.names_version();
+    let before = site.songbook.changes.names_version();
 
     let broken_off = site.songbook.exchange.pull(&other.peer).await.unwrap_err();
     assert_eq!(
@@ -145,7 +145,7 @@ async fn a_hall_that_left_is_not_asked_for_every_song() {
     assert_eq!(other.songs_asked(), 4);
     let songs = site.songbook.exchange.songs().await.unwrap();
     assert_eq!(songs.len(), 1, "what came before stays");
-    assert!(site.songbook.names_version() > before);
+    assert!(site.songbook.changes.names_version() > before);
 }
 
 /// #1142: AbleSet's next note reads all the songs again when a name is new, and
@@ -166,10 +166,10 @@ async fn a_word_from_the_other_hall_is_no_new_name() {
             ("/sync/manifest".to_string(), Answer::Json(json!([song]))),
             (address, Answer::Json(song)),
         ]));
-        let before = site.songbook.names_version();
+        let before = site.songbook.changes.names_version();
         let round = exchange.pull(&other.await.peer).await.unwrap();
         assert_eq!(round.applied, 1);
-        site.songbook.names_version() - before
+        site.songbook.changes.names_version() - before
     };
 
     assert_eq!(from_there("Song", 0).await, 0, "other words");

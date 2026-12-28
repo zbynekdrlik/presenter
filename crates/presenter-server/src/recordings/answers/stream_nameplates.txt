@@ -1,3 +1,7 @@
+== POST /stage/state
+{"currentSlideId":"<001 Amazing Grace, slide 1>","presentationId":"<001 Amazing Grace>"}
+< 204
+
 == GET /stream/api/outputs/stream/nameplates
 < 200
 [{"id":1,"kind":"person","primaryText":"Ján Hosť","secondaryText":"guest","sortOrder":0}]

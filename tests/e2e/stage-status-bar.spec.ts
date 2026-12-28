@@ -540,7 +540,6 @@ test("song number displays #042 for numbered presentation", async ({
     data: {
       presentationId: numberedPresentationId,
       currentSlideId: numberedSlideIds[0],
-      nextSlideId: null,
     },
   });
 
@@ -585,7 +584,6 @@ test("song number is hidden for presentation without number prefix", async ({
     data: {
       presentationId: unnumberedPresentationId,
       currentSlideId: unnumberedSlideIds[0],
-      nextSlideId: null,
     },
   });
 

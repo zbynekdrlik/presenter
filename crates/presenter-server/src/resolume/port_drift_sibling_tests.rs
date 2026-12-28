@@ -39,9 +39,9 @@ const WAIT_BOUND: Duration = Duration::from_secs(10);
 /// `/product` GET per candidate, 500 ms timeout each at worst).
 const NEVER_WINDOW: Duration = Duration::from_secs(3);
 const POLL: Duration = Duration::from_millis(50);
-/// Bound for a clear that may wait for the host's next 10 s liveness tick
-/// (the #813 sibling re-check in `HostDriver::tick`), on top of
-/// [`WAIT_BOUND`].
+/// Bound for what may wait for the host's next 10 s liveness tick (the first
+/// contact on an adopted port; the #813 sibling re-check in
+/// `HostDriver::tick`), on top of [`WAIT_BOUND`].
 const TICK_BOUND: Duration = Duration::from_secs(25);
 
 /// Three CONSECUTIVE free ports, verified exactly like `free_port_pair()`
@@ -117,7 +117,17 @@ async fn wait_for(
     what: &str,
     pred: impl Fn(&ResolumeConnectionSnapshot) -> bool,
 ) -> ResolumeConnectionSnapshot {
-    let deadline = Instant::now() + WAIT_BOUND;
+    wait_for_within(registry, id, WAIT_BOUND, what, pred).await
+}
+
+async fn wait_for_within(
+    registry: &ResolumeRegistry,
+    id: ResolumeHostId,
+    bound: Duration,
+    what: &str,
+    pred: impl Fn(&ResolumeConnectionSnapshot) -> bool,
+) -> ResolumeConnectionSnapshot {
+    let deadline = Instant::now() + bound;
     loop {
         let snap = registry.snapshot_for(id).await;
         if pred(&snap) {
@@ -125,7 +135,7 @@ async fn wait_for(
         }
         assert!(
             Instant::now() < deadline,
-            "{what} within {WAIT_BOUND:?}; last snapshot: {snap:?}"
+            "{what} within {bound:?}; last snapshot: {snap:?}"
         );
         tokio::time::sleep(POLL).await;
     }
@@ -512,9 +522,14 @@ async fn a_live_drift_is_never_evicted_by_a_sibling_seeded_on_the_same_port() {
     registry
         .set_hosts(repo.list_resolume_hosts().await.expect("list hosts"))
         .await;
-    wait_for(&registry, live.id, "the songs host drifts as #564", |s| {
-        s.state == ResolumeConnectionState::Connected && s.active_port == Some(arena_port)
-    })
+    // It finds the port at its first tick and talks to it at the next one.
+    wait_for_within(
+        &registry,
+        live.id,
+        TICK_BOUND,
+        "the songs host drifts as #564",
+        |s| s.state == ResolumeConnectionState::Connected && s.active_port == Some(arena_port),
+    )
     .await;
 
     let seeded = create_host(&repo, "arena bridge", seeded_port).await;

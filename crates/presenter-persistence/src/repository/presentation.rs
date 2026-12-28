@@ -376,22 +376,6 @@ impl Repository {
     }
 
     #[instrument(skip_all)]
-    pub async fn fetch_first_presentation_detail(
-        &self,
-    ) -> anyhow::Result<Option<(LibraryId, String, Presentation)>> {
-        let presentation = presentation_entity::Entity::find()
-            .filter(presentation_entity::Column::DeletedAt.is_null())
-            .order_by_asc(presentation_entity::Column::CreatedAt)
-            .one(&self.db)
-            .await?;
-        let Some(model) = presentation else {
-            return Ok(None);
-        };
-        let presentation_id = PresentationId::from_uuid(parse_uuid(&model.id)?);
-        self.fetch_presentation_detail(presentation_id).await
-    }
-
-    #[instrument(skip_all)]
     pub async fn update_slide_content(
         &self,
         presentation_id: PresentationId,

@@ -191,6 +191,25 @@ test.describe("@companion Companion control socket", () => {
   });
 
   test("@companion handshake and initial variables", async () => {
+    // A server on which nobody chose a slide has no song on (#1142).
+    const libraries = (await (
+      await fetch(new URL("/libraries", baseURL).toString())
+    ).json()) as Array<{
+      presentations: Array<{ id: string; slides: Array<{ id: string }> }>;
+    }>;
+    const song = libraries
+      .flatMap((library) => library.presentations)
+      .find((presentation) => presentation.slides.length > 0)!;
+    const chosen = await fetch(new URL("/stage/state", baseURL).toString(), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        presentationId: song.id,
+        currentSlideId: song.slides[0].id,
+      }),
+    });
+    expect(chosen.ok).toBeTruthy();
+
     const { socket, errors, handshake, extractVarMap } =
       createCompanionSocket(wsURL);
     const { initialVarMap } = await handshake();
@@ -408,7 +427,6 @@ test.describe("@companion Companion control socket", () => {
             return {
               presentationId: presentation.id,
               currentSlideId: presentation.slides[0].id,
-              nextSlideId: presentation.slides[1]?.id,
               expectedSong: expected,
               expectedBand: library.name,
             };
@@ -421,7 +439,6 @@ test.describe("@companion Companion control socket", () => {
     const result = await sendCommand("stage.set", {
       presentationId: targetPresentation.presentationId,
       currentSlideId: targetPresentation.currentSlideId,
-      nextSlideId: targetPresentation.nextSlideId ?? undefined,
     });
 
     expect(result.vars).toBeTruthy();

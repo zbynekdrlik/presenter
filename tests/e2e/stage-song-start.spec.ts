@@ -465,7 +465,6 @@ test("a slide the operator clicks during a song start stays, under its own name"
   await api("/stage/state", "POST", {
     presentationId: gamma.id,
     currentSlideId: gamma.slides[1],
-    nextSlideId: gamma.slides[2],
   });
   await stage.expectBoxes({ song: "Gamma Song", text: "gamma first line", nextSong: "" });
   ableSet!.setActiveId(BETA);
@@ -515,7 +514,6 @@ test("a first note of a song Presenter lacks never blanks the operator's slide",
   await api("/stage/state", "POST", {
     presentationId: gamma.id,
     currentSlideId: gamma.slides[1],
-    nextSlideId: gamma.slides[2],
   });
   await stage.expectBoxes({ song: "Gamma Song", text: "gamma first line" });
   ableSet!.setActiveId(FOREIGN);

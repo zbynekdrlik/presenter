@@ -398,7 +398,7 @@ and did exactly this. Symptom: "the view jumps up/down whenever the operator edi
 
 Fix (see `pages/tablet.rs` `SlideList`/`TabletSlideCard`): render with a keyed `<For>` keyed by
 a UNIQUE, STABLE id. A Bible slide's `id` is preserved across a content edit
-(`presenter-sermons`'s `Presentations::write_slide` changes only text and references), so matching keys reconcile IN PLACE — DOM nodes, scroll offset
+(`presenter-sermons`'s `Presentations::edit_slide` changes only text and references), so matching keys reconcile IN PLACE — DOM nodes, scroll offset
 and active-row position all survive. Then, per the keyed-`<For>` gotcha above (#496), read every
 mutable value (text, reference, active state, and positional striping via a
 `Memo<Vec<...>>`) REACTIVELY BY ID inside `children` — a keyed `<For>` does NOT re-run `children`

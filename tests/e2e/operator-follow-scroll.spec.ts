@@ -91,7 +91,6 @@ test("follow mode scrolls active slide into view", async ({ page }) => {
       data: {
         presentationId: testPresId,
         currentSlideId: lastSlideId,
-        nextSlideId: null,
       },
     },
   );

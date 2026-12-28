@@ -401,8 +401,7 @@ test("api put does not switch preview when layout is worship-snv", async ({
   ).toBeGreaterThan(0);
 
   // 7. Switch to api layout — operator preview SHOULD now reflect the
-  // stored api content (per the switch-to-api refresh in
-  // set_stage_layout_code).
+  // stored api content.
   const switchRes = await request.post(
     new URL("/stage/layout", baseURL).toString(),
     { data: { code: "api" } },

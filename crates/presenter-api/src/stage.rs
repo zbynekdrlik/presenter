@@ -57,9 +57,6 @@ impl InLayout {
 pub struct SlideOnStage {
     pub presentation_id: PresentationId,
     pub current_slide_id: SlideId,
-    /// None = the one after it in the song.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub next_slide_id: Option<SlideId>,
     /// The song goes on with the playlist.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub playlist_id: Option<PlaylistId>,

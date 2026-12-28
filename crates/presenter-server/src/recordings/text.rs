@@ -23,6 +23,11 @@ pub(super) fn recorded(file: &str) -> Option<String> {
     std::fs::read_to_string(path_of(file)).ok()
 }
 
+/// What the file says, for a recording that has its commands in the file.
+pub(super) fn commands(file: &str) -> String {
+    std::fs::read_to_string(path_of(file)).unwrap()
+}
+
 /// A value as people read it: on one line what fits there, and of a long list
 /// its beginning and how many more there are.
 pub(super) fn of(value: &Value) -> String {

@@ -1,0 +1,25 @@
+[package]
+name = "presenter-program"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+presenter-api = { path = "../presenter-api" }
+presenter-core = { path = "../presenter-core" }
+presenter-kit = { path = "../presenter-kit" }
+presenter-library = { path = "../presenter-library" }
+presenter-persistence = { path = "../presenter-persistence" }
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+presenter-kit = { path = "../presenter-kit", features = ["test-helpers"] }
+sea-orm.workspace = true
+tempfile = "3.10"
+tokio = { workspace = true, features = ["test-util"] }
