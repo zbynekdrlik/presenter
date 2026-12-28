@@ -142,6 +142,11 @@ class NstackTest(unittest.TestCase):
         self.assertRegex(pin["version"], re.compile(r"^\d+\.\d+\.\d+$"))
         self.assertRegex(pin["sha256"], re.compile(r"^[0-9a-f]{64}$"))
 
+    def test_the_pin_does_not_go_back_to_a_library_that_shows_a_foreign_source(self) -> None:
+        """An older one stays with whoever took the port of a dead source (nstack#59, #1126)."""
+        pin = json.loads((HERE / "nstack_pin.json").read_text())
+        self.assertGreaterEqual([int(part) for part in pin["version"].split(".")], [0, 7, 1])
+
 
 if __name__ == "__main__":
     unittest.main()

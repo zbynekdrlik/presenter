@@ -4,7 +4,8 @@
 //!
 //! Who changes something has the [`Turn`] for the whole change: the row in the
 //! database, what the displays are told and the receiver go together (#745,
-//! #747). A start takes up to 8 s, and nobody who only reads waits for it.
+//! #747). A start takes up to 8 s, one that finds out why there is no picture 13 s, and
+//! nobody who only reads waits for it.
 //!
 //! What is on is published as a [`Video`]. Every page [follows](Cameras::follow)
 //! it and is [`told`] what differs from the one it has.
@@ -31,7 +32,7 @@ use tracing::{debug, info, warn};
 
 pub use displays::{Health, NoLibrary};
 pub use on_now::{told, OnStage, Picture, Video};
-pub use presenter_ndi::manager::{unreachable_address, NdiSessionError, SilentStreak};
+pub use presenter_ndi::manager::{NdiSessionError, SilentStreak};
 pub use presenter_ndi::manager::{WhepOp, WhepReply};
 pub use presenter_ndi::pipeline::client_stats::ClientStatsSample;
 pub use presenter_ndi::pipeline::health::PipelineDropHealth;

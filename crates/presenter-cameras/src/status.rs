@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use presenter_api::devices::cameras::{CameraStatus, VideoSourceState};
 use presenter_core::{VideoSource, VideoSourceId};
 use presenter_kit::FailureStreak;
-use presenter_ndi::manager::{unreachable_address, SilentStreak};
+use presenter_ndi::manager::SilentStreak;
 use presenter_ndi::pipeline::PipelineState;
 use tracing::{info, warn};
 
@@ -165,7 +165,7 @@ fn judge(
     receiving: &Receiving,
     streak: SilentStreak,
 ) -> SourceNow {
-    let address = unreachable_address(&streak);
+    let address = &streak.unreached_address;
     let state = state(&source, network, receiving, address.is_some());
     let detail = match receiving {
         Receiving::Failed(why) => Some(why.clone()),
@@ -180,8 +180,8 @@ fn judge(
             state,
             detail,
             unreachable_address: address
-                .filter(|_| state == VideoSourceState::Unreachable)
-                .map(str::to_string),
+                .clone()
+                .filter(|_| state == VideoSourceState::Unreachable),
         },
         streak,
     }

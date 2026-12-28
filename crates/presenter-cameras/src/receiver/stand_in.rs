@@ -6,7 +6,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use presenter_ndi::manager::{NdiSessionError, SilentStreak, WhepReply};
+use presenter_ndi::manager::{
+    Listed, NdiSessionError, SilentStreak, WhepReply, SILENT_BUT_ADVERTISED_WARN_ATTEMPT,
+};
 use presenter_ndi::pipeline::health::PipelineDropHealth;
 use presenter_ndi::pipeline::PipelineState;
 use presenter_ndi::{PipelineSnapshot, PipelineStartError};
@@ -199,16 +201,19 @@ impl StandIn {
                 Ok(())
             }
             Start::Silent => {
-                let advertised = state.advertised.clone();
-                let connected = advertised.is_some() && state.answers;
+                let connected = state.answers;
+                let at = state.advertised.clone();
                 let streak = state.silent.entry(id.into()).or_default();
                 streak.attempts += 1;
-                streak.unreached_address = advertised.clone().filter(|_| !connected);
+                let listed = at
+                    .filter(|_| streak.attempts >= SILENT_BUT_ADVERTISED_WARN_ATTEMPT)
+                    .map(|address| Listed { address, connected });
+                let unreached = listed.clone().filter(|source| !source.connected);
+                streak.unreached_address = unreached.map(|source| source.address);
                 Err(PipelineStartError::SourceSilent {
                     ndi_name: ndi_name.into(),
                     attempt: streak.attempts,
-                    advertised_address: advertised,
-                    connected,
+                    listed,
                 })
             }
             Start::Fails => {

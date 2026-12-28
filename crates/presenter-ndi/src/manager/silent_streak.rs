@@ -24,9 +24,10 @@ use std::sync::Mutex;
 pub struct SilentStreak {
     /// Consecutive silent starts (`0` = none / it ended).
     pub attempts: u32,
-    /// The finder's address for the source when our library got no connection to
-    /// it after the last silent start (`link::reaches`); `None` when it did, or
-    /// when the source was not on the network.
+    /// The address of a source that is on the network and that our library got no
+    /// connection to after the last silent start (`link::reaches`). Set from
+    /// [`SILENT_BUT_ADVERTISED_WARN_ATTEMPT`] on, so whoever has one says "cannot
+    /// connect".
     pub unreached_address: Option<String>,
 }
 
@@ -99,31 +100,12 @@ impl SilentStreaks {
     }
 }
 
-/// The silent attempt (1-based) on which a source the finder still SEES gets its
-/// one WARN (#925): attempt 2 = it stayed silent through a whole reconnect cycle
-/// (~40 s) while being on the network — a sender that is merely off disappears
-/// from the finder instead.
+/// The silent attempt (1-based) from which on our library is asked whether it
+/// reaches a source that is on the network, and on which the one WARN says it
+/// (#925): attempt 2 = silent through a whole reconnect cycle (~40 s). A source
+/// that is switched off leaves the finder's list; one that died without a goodbye
+/// can stay in it for an hour.
 pub const SILENT_BUT_ADVERTISED_WARN_ATTEMPT: u32 = 2;
-
-/// Whether a silent attempt logs the one "on the network at X but sends no
-/// frames" WARN (#925): exactly once per silent streak, and only when the finder
-/// reported an address for the source. Pure → unit-tested.
-pub fn should_warn_silent_but_advertised(attempt: u32, advertised_address: Option<&str>) -> bool {
-    attempt == SILENT_BUT_ADVERTISED_WARN_ATTEMPT && advertised_address.is_some()
-}
-
-/// The address the Settings row names as "on the network, but cannot connect"
-/// (#925), or `None` while that is not the diagnosis: the streak reached the
-/// WARN attempt ([`SILENT_BUT_ADVERTISED_WARN_ATTEMPT`], a whole reconnect cycle)
-/// and its last attempt reached no address of the sender. It ends with the
-/// streak (every promote / stop). Pure → unit-tested.
-pub fn unreachable_address(streak: &SilentStreak) -> Option<&str> {
-    if streak.attempts >= SILENT_BUT_ADVERTISED_WARN_ATTEMPT {
-        streak.unreached_address.as_deref()
-    } else {
-        None
-    }
-}
 
 /// `installed` / `not-installed` for the streaming line's `timestamp_guard` field.
 fn timestamp_guard_label(installed: bool) -> &'static str {
@@ -253,41 +235,18 @@ mod tests {
         assert_eq!(streaks.streak("id"), SilentStreak::default());
     }
 
-    /// #925: one WARN per silent streak, on attempt 2, and only for a source the
-    /// finder still sees (an advertised address) — a sender that is off has none.
+    /// #925: what is known of the last attempt counts, and it ends with the streak.
     #[test]
-    fn the_unreachable_warn_fires_once_per_streak_and_only_when_advertised() {
-        let advertised = Some("10.77.7.107:5961");
-        let warned: Vec<u32> = (0..=64)
-            .filter(|attempt| should_warn_silent_but_advertised(*attempt, advertised))
-            .collect();
-        assert_eq!(warned, vec![SILENT_BUT_ADVERTISED_WARN_ATTEMPT]);
-        assert_eq!(SILENT_BUT_ADVERTISED_WARN_ATTEMPT, 2);
-        assert!((0..=64).all(|attempt| !should_warn_silent_but_advertised(attempt, None)));
-    }
-
-    /// #925: the visible state starts with the WARN attempt, lasts for the rest of
-    /// the streak, follows the LAST attempt, and ends with the streak.
-    #[test]
-    fn the_unreachable_state_follows_the_streak_and_its_last_attempt() {
+    fn the_unreached_address_is_the_one_of_the_last_answer() {
         let streaks = SilentStreaks::default();
-        let silent = |unreached: Option<&str>| {
+        let address = Some("192.0.2.7:5961".to_string());
+        for known in [&address, &None, &address] {
             streaks.bump("id");
-            streaks.unreached("id", unreached.map(str::to_string));
-            unreachable_address(&streaks.streak("id")).map(str::to_string)
-        };
-        let address = "10.77.7.107:5961";
-        let named = Some(address.to_string());
-        assert_eq!(silent(Some(address)), None, "attempt 1");
-        assert_eq!(silent(Some(address)), named, "attempt 2 = the WARN attempt");
-        assert_eq!(silent(None), None, "it answers: it is there and silent");
-        assert_eq!(silent(Some(address)), named);
+            streaks.unreached("id", known.clone());
+            assert_eq!(&streaks.streak("id").unreached_address, known);
+        }
         log_pipeline_streaming(&streaks, "id", "N", "x264enc", false);
-        assert_eq!(
-            streaks.streak("id"),
-            SilentStreak::default(),
-            "streaming ends it"
-        );
+        assert_eq!(streaks.streak("id"), SilentStreak::default());
     }
 
     #[test]

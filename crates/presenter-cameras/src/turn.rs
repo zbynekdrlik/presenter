@@ -2,7 +2,7 @@
 
 use presenter_core::VideoSource;
 use presenter_kit::worth_a_line;
-use presenter_ndi::manager::should_warn_silent_but_advertised;
+use presenter_ndi::manager::{Listed, SILENT_BUT_ADVERTISED_WARN_ATTEMPT};
 use presenter_ndi::PipelineStartError;
 use tokio::sync::MutexGuard;
 use tracing::{debug, error, info, warn};
@@ -87,12 +87,9 @@ impl<'a> Turn<'a> {
                 Ok(Started::Streams)
             }
             Err(PipelineStartError::SourceSilent {
-                attempt,
-                advertised_address,
-                connected,
-                ..
+                attempt, listed, ..
             }) => {
-                log_silent(source, attempt, advertised_address, connected);
+                log_silent(source, attempt, listed);
                 self.picture(Picture::Silent);
                 Ok(Started::NotYet)
             }
@@ -132,18 +129,18 @@ fn log_failed(source: &VideoSource, why: &anyhow::Error, new: bool) {
 /// A silent source that is in the network has its program running. Whether it
 /// cannot be reached from here or sends no picture is said once, with the
 /// address (#925).
-fn log_silent(source: &VideoSource, attempt: u32, advertised: Option<String>, connected: bool) {
+fn log_silent(source: &VideoSource, attempt: u32, listed: Option<Listed>) {
     let (source_id, ndi_name) = (source.id, &source.ndi_name);
-    if should_warn_silent_but_advertised(attempt, advertised.as_deref()) {
-        let advertised_address = advertised.as_deref().unwrap_or("-");
+    let listed = listed.filter(|_| attempt == SILENT_BUT_ADVERTISED_WARN_ATTEMPT);
+    if let Some(Listed { address, connected }) = listed {
         if connected {
             warn!(
-                %source_id, %ndi_name, attempt, %advertised_address,
+                %source_id, %ndi_name, attempt, %address,
                 "NDI source is on the network and answers, but sends no picture"
             );
         } else {
             warn!(
-                %source_id, %ndi_name, attempt, %advertised_address,
+                %source_id, %ndi_name, attempt, %address,
                 "NDI source is on the network, but this server gets no connection to it (#925)"
             );
         }

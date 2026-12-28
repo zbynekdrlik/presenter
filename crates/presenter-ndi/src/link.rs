@@ -45,7 +45,7 @@ impl Link {
         // SAFETY: the library copies the texts before it returns.
         let receiver = unsafe { (sdk.recv_create_v3)(&settings) };
         let sdk = Arc::clone(sdk);
-        (!receiver.is_null()).then_some(Self { sdk, receiver })
+        (!receiver.is_null()).then(|| Self { sdk, receiver })
     }
 
     fn is_connected(&self) -> bool {
@@ -77,73 +77,119 @@ pub(crate) async fn reaches(sdk: &Arc<NdiLib>, ndi_name: &str) -> bool {
     reached
 }
 
+/// A library whose one source a test plays.
 #[cfg(test)]
-mod tests {
+pub(crate) mod played {
     use super::*;
     use std::ffi::CStr;
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    /// What a test's library was asked. The receiver it gives points here.
-    #[derive(Default)]
-    struct Asked {
+    /// The source is connected after so many questions; what it was asked is
+    /// counted. The receiver that the library gives points here.
+    pub(crate) struct Played {
         connected_after: u32,
-        questions: AtomicU32,
+        asked: AtomicU32,
         destroyed: AtomicU32,
     }
 
-    /// The name of the source is the address of the test's `Asked`: the library
-    /// has no other place to keep something for one test.
+    impl Played {
+        pub(crate) fn new(connected_after: u32) -> &'static Self {
+            Box::leak(Box::new(Self {
+                connected_after,
+                asked: AtomicU32::new(0),
+                destroyed: AtomicU32::new(0),
+            }))
+        }
+
+        /// Its name is its place in the memory: the library has no other one to
+        /// keep something for a single test.
+        pub(crate) fn name(&self) -> String {
+            (std::ptr::from_ref(self) as usize).to_string()
+        }
+
+        pub(crate) fn library(&self) -> Arc<NdiLib> {
+            Arc::new(NdiLib::for_test(create, connections, destroy))
+        }
+
+        pub(crate) fn asked(&self) -> u32 {
+            self.asked.load(Ordering::SeqCst)
+        }
+
+        pub(crate) fn destroyed(&self) -> u32 {
+            self.destroyed.load(Ordering::SeqCst)
+        }
+    }
+
+    /// No receiver for a name that is no place in the memory.
     unsafe extern "C" fn create(settings: *const NDIlib_recv_create_v3_t) -> *mut c_void {
         let settings = &*settings;
         assert_eq!(settings.bandwidth, BANDWIDTH_AUDIO_ONLY);
         assert!(settings.source_to_connect_to.p_url_address.is_null());
         let name = CStr::from_ptr(settings.source_to_connect_to.p_ndi_name);
-        name.to_str().unwrap().parse::<usize>().unwrap() as *mut c_void
+        name.to_str().unwrap().parse::<usize>().unwrap_or(0) as *mut c_void
     }
 
     unsafe extern "C" fn connections(receiver: *mut c_void) -> i32 {
-        let asked = &*receiver.cast::<Asked>();
-        i32::from(asked.questions.fetch_add(1, Ordering::SeqCst) >= asked.connected_after)
+        let source = &*receiver.cast::<Played>();
+        i32::from(source.asked.fetch_add(1, Ordering::SeqCst) >= source.connected_after)
     }
 
     unsafe extern "C" fn destroy(receiver: *mut c_void) {
-        let asked = &*receiver.cast::<Asked>();
-        asked.destroyed.fetch_add(1, Ordering::SeqCst);
+        let source = &*receiver.cast::<Played>();
+        source.destroyed.fetch_add(1, Ordering::SeqCst);
     }
+}
 
-    /// Whether a source is reached that is connected after so many questions,
-    /// and how often its receiver was destroyed.
-    async fn asked(connected_after: u32) -> (bool, u32) {
-        let asked: &'static Asked = Box::leak(Box::new(Asked {
-            connected_after,
-            ..Asked::default()
-        }));
-        let sdk = Arc::new(NdiLib::for_test(create, connections, destroy));
-        let name = (std::ptr::from_ref(asked) as usize).to_string();
-        let reached = reaches(&sdk, &name).await;
-        while Arc::strong_count(&sdk) > 1 {
+#[cfg(test)]
+mod tests {
+    use super::played::Played;
+    use super::*;
+
+    /// The receiver ends beside the answer, on another thread.
+    async fn ended(source: &Played) -> bool {
+        for _ in 0..500 {
+            if source.destroyed() == 1 {
+                return true;
+            }
+            std::thread::yield_now();
             tokio::task::yield_now().await;
+            tokio::task::spawn_blocking(|| ()).await.unwrap();
         }
-        (reached, asked.destroyed.load(Ordering::SeqCst))
+        false
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_source_is_reached_as_soon_as_there_is_a_connection() {
         let begun = tokio::time::Instant::now();
-        assert_eq!(asked(3).await, (true, 1));
+        let source = Played::new(3);
+        assert!(reaches(&source.library(), &source.name()).await);
         assert!(begun.elapsed() < Duration::from_secs(1));
+        assert!(ended(source).await);
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_source_nobody_answers_for_is_given_up() {
         let begun = tokio::time::Instant::now();
-        assert_eq!(asked(u32::MAX).await, (false, 1));
+        let source = Played::new(u32::MAX);
+        assert!(!reaches(&source.library(), &source.name()).await);
         assert!(begun.elapsed() >= PATIENCE && begun.elapsed() < PATIENCE * 2);
+        assert!(ended(source).await);
+    }
+
+    /// The page that asked has left.
+    #[tokio::test(start_paused = true)]
+    async fn a_question_nobody_waits_for_any_more_ends_its_receiver() {
+        let source = Played::new(u32::MAX);
+        let (sdk, name) = (source.library(), source.name());
+        let asked = tokio::time::timeout(Duration::from_secs(1), reaches(&sdk, &name));
+        assert!(asked.await.is_err());
+        assert_eq!(source.destroyed(), 1);
     }
 
     #[tokio::test]
-    async fn a_name_with_a_zero_in_it_is_nobody() {
-        let sdk = Arc::new(NdiLib::for_test(create, connections, destroy));
-        assert!(!reaches(&sdk, "PC (a\0b)").await);
+    async fn a_name_the_library_takes_no_receiver_for_is_nobody() {
+        let sdk = Played::new(0).library();
+        assert!(!reaches(&sdk, "PC (a\0b)").await, "a zero in it");
+        assert!(!reaches(&sdk, "PC (refused)").await);
     }
 }

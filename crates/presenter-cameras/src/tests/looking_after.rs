@@ -233,7 +233,7 @@ async fn why_a_listed_sender_has_no_picture_is_said_once() {
         assert_eq!(lines(&log, said), [once]);
         assert_eq!(lines(&log, unsaid), []);
         let line = &log.events_with_message(said)[0];
-        assert_eq!(line.field("advertised_address"), Some("192.0.2.7:5961"));
+        assert_eq!(line.field("address"), Some("192.0.2.7:5961"));
     }
 }
 

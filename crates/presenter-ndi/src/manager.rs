@@ -35,12 +35,9 @@ mod silent_streak;
 mod supervisor;
 mod whep;
 
-pub use lifecycle::PipelineStartError;
+pub use lifecycle::{Listed, PipelineStartError};
 pub use park::PARK_AFTER_IDLE;
-pub use silent_streak::{
-    should_warn_silent_but_advertised, unreachable_address, SilentStreak,
-    SILENT_BUT_ADVERTISED_WARN_ATTEMPT,
-};
+pub use silent_streak::{SilentStreak, SILENT_BUT_ADVERTISED_WARN_ATTEMPT};
 
 /// Status callback retained for backwards compatibility with the old MJPEG
 /// status-reporting path. The WebRTC manager currently invokes it on
