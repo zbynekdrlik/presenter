@@ -552,7 +552,7 @@ async fn stage_layout_load_on_startup_writes_no_audit_rows() {
 
 // --- #346 manager-decomposition coverage ------------------------------------
 //
-// The CompanionManager / BibleManager extraction was a pure
+// The CompanionManager extraction was a pure
 // field relocation, but it touched one body line in each of the accessor /
 // cache methods below, pulling them into the diff-scoped mutation gate. These
 // tests pin the behaviors those methods promise so the gate's mutants die —

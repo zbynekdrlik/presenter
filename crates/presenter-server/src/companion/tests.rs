@@ -94,7 +94,7 @@ async fn a_song_on(state: &AppState, library: &str, name: &str) {
 }
 
 #[tokio::test]
-async fn the_song_is_on_the_buttons_whatever_its_displays_show() {
+async fn the_song_is_on_the_buttons_also_while_the_displays_show_the_clock() {
     let state = AppState::in_memory().await.unwrap();
     state.program().choose_layout("timer").await.unwrap();
     for (song, library) in [

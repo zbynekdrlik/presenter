@@ -325,8 +325,8 @@ struct PreachLimitPayload {
 }
 
 /// Carry out a command and answer whether it worked. What it changed reaches
-/// the buttons by the live messages alone, in the order in which it happened
-/// (#1142); values set here would be overtaken by a message from before them.
+/// the buttons as everybody else's change does: with the program's newest
+/// picture and the live messages (#1142).
 pub(super) async fn handle_command(
     state: &AppState,
     command: &str,

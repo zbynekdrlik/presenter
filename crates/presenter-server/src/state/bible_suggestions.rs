@@ -210,14 +210,15 @@ impl AppState {
         for detection in &detections {
             texts.push(self.suggestion_text(&main_code, detection).await);
         }
-        // After the reads: a verse shown later than this marks the card itself.
-        let mut shown = self.program.verses_today();
-        // The wall itself: a sermon's slide is never in "Táto bohoslužba".
-        let on_wall = self.program.shown().verse;
-        shown.extend(on_wall.and_then(|verse| verse.passage()));
         let speaker = self.speaker_of_mic(&sentence.mic_id);
         {
             let mut list = self.suggestions.list();
+            // With the list in hand: a verse shown later than this marks the
+            // card itself.
+            let mut shown = self.program.verses_today();
+            // The wall itself: a sermon's slide is never in "Táto bohoslužba".
+            let on_wall = self.program.shown().verse;
+            shown.extend(on_wall.and_then(|verse| verse.passage()));
             for (detection, text) in detections.iter().zip(texts) {
                 let on_wall = shown.iter().any(|verse| was_shown(verse, detection));
                 let added = list.add(detection, &main_code, text, on_wall);
@@ -274,12 +275,13 @@ impl AppState {
         }
     }
 
-    /// The detection task: every closed sentence of every mic, the verses that
-    /// go on the wall, and the expiry tick. A reader that falls behind the hub
-    /// subscribes again (the sentences it missed are not detected). Supervised:
-    /// a panic in one pass is logged and the pass starts again after a pause, so
-    /// one bad sentence never ends detection for the rest of the service.
+    /// The detection task: every closed sentence of every mic, and the expiry
+    /// tick. A reader that falls behind the hub subscribes again (the sentences
+    /// it missed are not detected). Supervised: a panic in one pass is logged and
+    /// the pass starts again after a pause, so one bad sentence never ends
+    /// detection for the rest of the service.
     pub(crate) fn spawn_bible_suggestions_task(&self) {
+        tokio::spawn(self.clone().mark_what_is_shown());
         let state = self.clone();
         tokio::spawn(async move {
             let mut restarts: u32 = 0;
@@ -307,16 +309,28 @@ impl AppState {
         });
     }
 
+    /// Mark the cards of every verse that goes on the wall. A task of its own:
+    /// the detection waits for the database and the internet, the wall does not.
+    async fn mark_what_is_shown(self) {
+        let mut program = self.program.follow();
+        // Also a verse that is on already.
+        program.mark_changed();
+        let mut marked = 0;
+        while program.changed().await.is_ok() {
+            let shown = program.borrow_and_update().clone();
+            if shown.wall.changed_at != marked {
+                marked = shown.wall.changed_at;
+                self.mark_suggestions_shown(&shown);
+            }
+        }
+    }
+
     /// One pass of the detection loop; returns when the hub closes.
     async fn run_bible_suggestions(self) {
         let hub = self.listen_transcripts();
         let mut detector = Detector::new();
         let mut cache = StructureCache::default();
         let mut ticker = ticker(EXPIRY_TICK);
-        let mut program = self.program.follow();
-        // Also a verse that went on before this pass began.
-        program.mark_changed();
-        let mut marked = 0;
         loop {
             let (_snapshot, mut rx) = hub.subscribe();
             loop {
@@ -332,13 +346,6 @@ impl AppState {
                         }
                         Err(RecvError::Closed) => return,
                     },
-                    Ok(()) = program.changed() => {
-                        let shown = program.borrow_and_update().clone();
-                        if shown.wall.changed_at != marked {
-                            marked = shown.wall.changed_at;
-                            self.mark_suggestions_shown(&shown);
-                        }
-                    }
                     _ = ticker.tick() => self.expire_suggestions(),
                 }
             }
