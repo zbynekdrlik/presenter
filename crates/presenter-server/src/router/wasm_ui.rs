@@ -229,6 +229,8 @@ mod tests {
         assert_eq!(asset_cache_control("tablet-1a2b3c4d5e6f7a8b.js"), LONG);
         assert_eq!(asset_cache_control("tablet-1a2b3c4d5e6f7a8b_bg.wasm"), LONG);
         assert_eq!(asset_cache_control("app-3e7742a97ced667a.css"), LONG);
+        // Trunk writes the number without leading zeros: one build in sixteen has a shorter name.
+        assert_eq!(asset_cache_control("operator-ffba220814030a4.js"), LONG);
         assert_eq!(asset_cache_control("fonts/Inter-Regular.woff2"), LONG);
         assert_eq!(asset_cache_control("guest-player.js"), "no-cache");
     }
