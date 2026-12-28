@@ -9,11 +9,12 @@ use anyhow::anyhow;
 use tokio::sync::Mutex;
 
 use crate::discovery;
+use crate::link;
 use crate::ndi_sdk::NdiLib;
 use crate::pipeline::NdiPipeline;
 
 use super::activation::{finalize_reservation, wait_for_streaming, Finalize, WaitOutcome};
-use super::silent_streak::{log_pipeline_streaming, silent_error, SilentStreaks};
+use super::silent_streak::{log_pipeline_streaming, SilentStreaks};
 use super::{check_active_entry, ActiveSource, NdiManager, StateCheckOutcome};
 
 /// Outcome classification for [`NdiManager::start_pipeline`] failures.
@@ -38,13 +39,13 @@ pub enum PipelineStartError {
     /// source when the attempt ended: `Some` means the sender IS on the network
     /// and still sent nothing — after a few attempts that is an unreachable
     /// address, not a source that is off (the caller WARNs once, naming it).
-    /// `connect_address` is the address the receiver dialled instead (a
-    /// multi-homed host's choice, `connect_route`), `None` = by name.
+    /// `connected` says whether our library got a connection to it all the same:
+    /// then it is there and sends nothing.
     SourceSilent {
         ndi_name: String,
         attempt: u32,
         advertised_address: Option<String>,
-        connect_address: Option<String>,
+        connected: bool,
     },
     /// A genuine failure to build/start/run the pipeline (encoder build failure,
     /// GStreamer element error, etc.).
@@ -85,7 +86,7 @@ impl NdiManager {
         let sdk = Arc::new(NdiLib::load()?);
         let (source_list, finder_shutdown) = discovery::spawn_persistent_finder(Arc::clone(&sdk));
         Ok(Self {
-            _sdk: sdk,
+            sdk,
             source_list,
             _finder_shutdown: finder_shutdown,
             active: Mutex::new(HashMap::new()),
@@ -153,13 +154,6 @@ impl NdiManager {
         source_id: &str,
         ndi_name: &str,
     ) -> std::result::Result<(), PipelineStartError> {
-        // #925: which address ndisrc connects to — decided BEFORE the lock (it may
-        // run a bounded mDNS lookup + TCP probe on a multi-homed host; the `active`
-        // map is never held across it, ndi-manager-locking.md). Accepted cost: an
-        // operator re-activate of an already-streaming source on such a host waits
-        // for that choice (<= 6 s) before the idempotent no-op; the 30 s look
-        // never gets here for a streaming source.
-        let route = self.route_for(ndi_name).await;
         // Phase 1 — RESERVE under the lock (fast: check + build + start + insert a
         // `Starting` entry). The lock is RELEASED before the ~8 s streaming-ready
         // wait (#741), so status polls / stop / reap / WHEP no longer stall behind
@@ -205,7 +199,7 @@ impl NdiManager {
             }
 
             let whep_url = format!("/ndi/whep/{}", source_id);
-            let pipeline = NdiPipeline::build_routed(route, whep_url)?;
+            let pipeline = NdiPipeline::build(ndi_name, whep_url)?;
             pipeline.start().await?;
             let arc = std::sync::Arc::new(pipeline);
             // Insert the reservation in `Starting`. It (a) blocks a concurrent
@@ -289,13 +283,7 @@ impl NdiManager {
             }
             // Stopped/TimedOut → broadcaster silent / not producing (#448): a
             // neutral "waiting for source" placeholder, not a red error.
-            Finalize::Removed(_) => Err(silent_error(
-                &self.silent_streaks,
-                &source_id,
-                ndi_name,
-                reserved.route().advertised_address.clone(),
-                reserved.route().connect_address.clone(),
-            )),
+            Finalize::Removed(_) => Err(self.silent(&source_id, &ndi_name).await),
             Finalize::Superseded => Err(PipelineStartError::Superseded),
         }
     }
@@ -317,18 +305,26 @@ impl NdiManager {
             ndi_name,
             &timing.encoder_factory,
             timing.installed,
-            pipeline.route().connect_address.as_deref(),
         );
     }
 
-    /// #925: the route `ndisrc` uses for `ndi_name` — the finder's advertised
-    /// address, and a reachable alternative when that one is on a side network
-    /// of this host (`connect_route::resolve`). Never holds `active`.
-    pub(in crate::manager) async fn route_for(
-        &self,
-        ndi_name: &str,
-    ) -> crate::connect_route::NdiRoute {
-        crate::connect_route::resolve(ndi_name, self.source_list.advertised_address(ndi_name)).await
+    /// A start got no picture: counts it, and for a source that is on the network
+    /// asks our library whether it reaches it at all (#925). Never holds `active`.
+    ///
+    /// The count comes first: a source that is stopped while it is asked stays
+    /// without one.
+    async fn silent(&self, source_id: &str, ndi_name: &str) -> PipelineStartError {
+        let attempt = self.silent_streaks.bump(source_id);
+        let advertised_address = self.source_list.advertised_address(ndi_name);
+        let connected = advertised_address.is_some() && link::reaches(&self.sdk, ndi_name).await;
+        let unreached = advertised_address.clone().filter(|_| !connected);
+        self.silent_streaks.unreached(source_id, unreached);
+        PipelineStartError::SourceSilent {
+            ndi_name: ndi_name.to_string(),
+            attempt,
+            advertised_address,
+            connected,
+        }
     }
 
     /// Observer-join an in-flight `Starting` reservation created by a CONCURRENT
@@ -359,13 +355,7 @@ impl NdiManager {
             }
             // The owner tore the reservation down (deactivate/reset) — publish nothing.
             WaitOutcome::Stopped => Err(PipelineStartError::Superseded),
-            WaitOutcome::TimedOut => Err(silent_error(
-                &self.silent_streaks,
-                source_id,
-                ndi_name.to_string(),
-                in_flight.route().advertised_address.clone(),
-                in_flight.route().connect_address.clone(),
-            )),
+            WaitOutcome::TimedOut => Err(self.silent(source_id, ndi_name).await),
         }
     }
 
@@ -433,7 +423,7 @@ mod tests {
             ndi_name: ndi_name.into(),
             attempt: 1,
             advertised_address: None,
-            connect_address: None,
+            connected: false,
         }
         .to_string();
         assert!(

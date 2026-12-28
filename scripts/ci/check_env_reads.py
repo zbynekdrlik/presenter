@@ -53,7 +53,7 @@ NOT_SETTINGS = {
     "PRESENTER_RECORD": "the person who runs the tests asks for new recordings",
 }
 
-NAME = re.compile(r'"(PRESENTER_[A-Z0-9_]+|DANTE_SUBNET)"')
+NAME = re.compile(r'"(PRESENTER_[A-Z0-9_]+)"')
 COMMENT = re.compile(r"^[ \t]*//.*$", re.MULTILINE)
 FUNCTIONS = r"(?:vars?|vars?_os|set_var|remove_var)\b"
 READ = re.compile(

@@ -5,7 +5,7 @@
 //!
 //! [`supervise`] (started by `ListenService::start`) runs one device for as long
 //! as the server lives, on a box that names a Dante interface
-//! (`PRESENTER_LISTEN_DANTE_IFACE`, a per-site setting like `DANTE_SUBNET`). A
+//! (`PRESENTER_LISTEN_DANTE_IFACE`, a per-site setting like `NSTACK_KEEP_OFF`). A
 //! failed start or a device that ended by itself is tried again after
 //! 1, 2, 4 … 60 s, WARN on power-of-two attempts (#484). Every [`DRAIN`] the
 //! samples of each LIVE channel (its `written` count advanced within

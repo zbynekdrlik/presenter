@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use presenter_ndi::manager::{unreached_address, NdiSessionError, SilentStreak, WhepReply};
+use presenter_ndi::manager::{NdiSessionError, SilentStreak, WhepReply};
 use presenter_ndi::pipeline::health::PipelineDropHealth;
 use presenter_ndi::pipeline::PipelineState;
 use presenter_ndi::{PipelineSnapshot, PipelineStartError};
@@ -62,7 +62,7 @@ struct State {
     /// `None` = the network was not looked at yet.
     network: Option<Vec<String>>,
     advertised: Option<String>,
-    dialled: Option<String>,
+    answers: bool,
     silent: HashMap<String, SilentStreak>,
     unwatched: BTreeSet<String>,
     parked: BTreeSet<String>,
@@ -113,11 +113,11 @@ impl StandIn {
         (held.reached, held.go)
     }
 
-    /// The address the network gives for a sender, and the one that was dialled.
-    pub fn addresses(&self, advertised: Option<&str>, dialled: Option<&str>) {
+    /// The address the network gives for a sender, and whether it answers.
+    pub fn listed_at(&self, address: &str, answers: bool) {
         let mut state = self.state();
-        state.advertised = advertised.map(str::to_string);
-        state.dialled = dialled.map(str::to_string);
+        state.advertised = Some(address.to_string());
+        state.answers = answers;
     }
 
     /// `None` = it was not looked at yet.
@@ -199,16 +199,16 @@ impl StandIn {
                 Ok(())
             }
             Start::Silent => {
-                let (advertised, dialled) = (state.advertised.clone(), state.dialled.clone());
+                let advertised = state.advertised.clone();
+                let connected = advertised.is_some() && state.answers;
                 let streak = state.silent.entry(id.into()).or_default();
                 streak.attempts += 1;
-                streak.unreached_address =
-                    unreached_address(advertised.as_deref(), dialled.as_deref());
+                streak.unreached_address = advertised.clone().filter(|_| !connected);
                 Err(PipelineStartError::SourceSilent {
                     ndi_name: ndi_name.into(),
                     attempt: streak.attempts,
                     advertised_address: advertised,
-                    connect_address: dialled,
+                    connected,
                 })
             }
             Start::Fails => {
@@ -273,7 +273,6 @@ impl StandIn {
 
     /// It has no picture, so nothing is ever lost of it.
     pub(super) fn health(&self) -> Option<Vec<PipelineDropHealth>> {
-        let advertised = self.state().advertised.clone();
         let healthy = |(source_id, state)| PipelineDropHealth {
             source_id,
             state,
@@ -285,8 +284,6 @@ impl StandIn {
             encoder_timestamp_correction_ms: 0,
             encoder_timestamp_guard: false,
             drift_rebuilds: 0,
-            advertised_address: advertised.clone(),
-            connect_address: None,
         };
         Some(self.pipelines()?.into_iter().map(healthy).collect())
     }

@@ -38,7 +38,7 @@ mod whep;
 pub use lifecycle::PipelineStartError;
 pub use park::PARK_AFTER_IDLE;
 pub use silent_streak::{
-    should_warn_silent_but_advertised, unreachable_address, unreached_address, SilentStreak,
+    should_warn_silent_but_advertised, unreachable_address, SilentStreak,
     SILENT_BUT_ADVERTISED_WARN_ATTEMPT,
 };
 
@@ -260,7 +260,7 @@ async fn retain_only_active(active: &mut HashMap<String, ActiveSource>, keep_id:
 }
 
 pub struct NdiManager {
-    pub(in crate::manager) _sdk: Arc<NdiLib>,
+    pub(in crate::manager) sdk: Arc<NdiLib>,
     pub(in crate::manager) source_list: SourceList,
     pub(in crate::manager) _finder_shutdown: FinderShutdown,
     /// Map source_id (UUID string) → ActiveSource pipeline.

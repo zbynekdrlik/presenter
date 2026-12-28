@@ -204,7 +204,7 @@ async fn an_address_that_does_not_answer_is_named() {
     let hall = Hall::new().await;
     let church = hall.source(CHURCH).await;
     hall.receiver.sees(Some(&[CHURCH]));
-    hall.receiver.addresses(Some(ADDRESS), None);
+    hall.receiver.listed_at(ADDRESS, false);
     hall.receiver.starts(Start::Silent);
     let row = || async {
         let row = hall.row().await;
@@ -234,7 +234,7 @@ async fn a_sender_that_answers_is_never_unreachable() {
     let hall = Hall::new().await;
     let church = hall.source(CHURCH).await;
     hall.receiver.sees(Some(&[CHURCH]));
-    hall.receiver.addresses(Some(ADDRESS), Some(ADDRESS));
+    hall.receiver.listed_at(ADDRESS, true);
     hall.receiver.starts(Start::Silent);
 
     for _ in 0..3 {
