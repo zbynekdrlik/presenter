@@ -126,21 +126,23 @@ pub fn AiPage() -> impl IntoView {
         // Parse HTML: convert <b>/<strong> contents to ##...## markers
         let converted = convert_html_bold_to_markers(&html);
 
-        // Insert at cursor position (or replace selection)
-        let target = ev
+        // The browser puts it in place of the selection: it counts the cursor's
+        // place in UTF-16 units, not in the bytes of our text.
+        let field = ev
             .target()
             .and_then(|t| t.dyn_into::<web_sys::HtmlTextAreaElement>().ok());
-        if let Some(ta) = target {
-            let start = ta.selection_start().ok().flatten().unwrap_or(0) as usize;
-            let end = ta.selection_end().ok().flatten().unwrap_or(0) as usize;
-            let current = input_text.get_untracked();
-            let mut new_val = String::with_capacity(current.len() + converted.len());
-            new_val.push_str(&current[..start.min(current.len())]);
-            new_val.push_str(&converted);
-            new_val.push_str(&current[end.min(current.len())..]);
-            input_text.set(new_val);
-        } else {
-            input_text.set(converted);
+        let Some(field) = field else {
+            return;
+        };
+        let (from, to) = (field.selection_start(), field.selection_end());
+        let (Ok(Some(from)), Ok(Some(to))) = (from, to) else {
+            return;
+        };
+        if field
+            .set_range_text_with_start_and_end_and_mode(&converted, from, to, "end")
+            .is_ok()
+        {
+            input_text.set(field.value());
         }
     };
 
