@@ -346,6 +346,7 @@ timers
 
 == the server is restarted
 
+
 == the text of the slide is corrected after the restart
 > PATCH /presentations/<001 Amazing Grace>/slides/<001 Amazing Grace, slide 2> {"group":"Verse 1","main":"How sweet\nthe sound!","stage":"","translation":"Aký sladký zvuk"}
 < 200
