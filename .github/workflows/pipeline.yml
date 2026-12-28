@@ -522,6 +522,7 @@ jobs:
           python3 -m unittest discover -s scripts/deploy -p 'test_require_site_db.py' -v
           python3 -m unittest discover -s scripts/deploy -p 'test_ensure_service_user.py' -v
           python3 -m unittest discover -s scripts/deploy -p 'test_ensure_cloudflared.py' -v
+          python3 -m unittest discover -s scripts/deploy -p 'test_nstack.py' -v
           python3 -m unittest discover -s scripts/deploy -p 'test_check_listen_providers.py' -v
           python3 -m unittest discover -s scripts/deploy -p 'test_nic_standard.py' -v
           python3 -m unittest discover -s scripts/ops -p 'test_prba_seed_clean.py' -v
@@ -1029,11 +1030,8 @@ jobs:
       - npm-audit
     timeout-minutes: 20
     env:
-      # #1123: presenter receives with our own library (nstack), a private file
-      # installed by hand on dev2; discovery and gst-plugin-ndi both take
-      # libndi.so.6 from this folder. The sender below stays on the closed SDK,
-      # as the rig's senders are.
-      NDI_RUNTIME_DIR_V6: /usr/lib/nstack
+      # As in the halls (deploy-site.yml, "Deploy systemd service").
+      NSTACK_KEEP_OFF: 10.77.7.0/24
     steps:
       - uses: actions/checkout@v4
 
@@ -1081,10 +1079,13 @@ jobs:
       - name: Install Playwright (branded Chrome for H.264)
         run: npx playwright install --with-deps chromium chrome
 
-      - name: Our NDI library is there (#1123)
-        # Without the file the server would fall back to the closed SDK and the
-        # lane would test the wrong library.
-        run: test -f /usr/lib/nstack/libndi.so.6
+      - name: Fetch our NDI library (nstack)
+        # The version the pin names, which is what the deploys install: a hall gets
+        # none these tests have not passed. The sender below stays on the closed SDK,
+        # as the rig's senders are.
+        run: |
+          bash scripts/deploy/nstack.sh fetch "$RUNNER_TEMP/nstack"
+          echo "NDI_RUNTIME_DIR_V6=$RUNNER_TEMP/nstack" >> "$GITHUB_ENV"
 
       - name: Start synthetic NDI sender
         # Publishes "<host> (PRESENTER-TEST)" on the LAN so the test (and the
@@ -1437,7 +1438,8 @@ jobs:
           echo "ADB version: $(adb --version | head -1)"
           REMOTE_SCRIPT
 
-      - name: Ensure NDI SDK and avahi-daemon are installed
+      # The closed SDK is only for the test sender of the NDI tests, which run on this machine too.
+      - name: Ensure the closed NDI SDK and avahi-daemon are installed
         run: |
           ssh deploy-target << 'REMOTE_SCRIPT'
           set -e
@@ -1467,6 +1469,9 @@ jobs:
           fi
           ls -la /usr/lib/ndi/libndi.so.6
           REMOTE_SCRIPT
+
+      - name: Install our NDI library (nstack)
+        run: bash scripts/deploy/nstack.sh install deploy-target
 
       - name: Ensure GStreamer + VA-API are installed
         run: |

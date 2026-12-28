@@ -81,10 +81,10 @@ impl From<anyhow::Error> for PipelineStartError {
 }
 
 impl NdiManager {
-    pub fn try_new() -> Option<Self> {
-        let sdk = Arc::new(NdiLib::load().ok()?);
+    pub fn try_new() -> anyhow::Result<Self> {
+        let sdk = Arc::new(NdiLib::load()?);
         let (source_list, finder_shutdown) = discovery::spawn_persistent_finder(Arc::clone(&sdk));
-        Some(Self {
+        Ok(Self {
             _sdk: sdk,
             source_list,
             _finder_shutdown: finder_shutdown,

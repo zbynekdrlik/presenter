@@ -37,10 +37,8 @@ jobs:
     runs-on: self-hosted
     timeout-minutes: 45
     env:
-      # gst-plugin-ndi (server) and ndi_test_sender locate libndi via this var;
-      # /usr/lib/ndi is the SDK install on the dev2 runner (not on the default
-      # linker path).
-      NDI_RUNTIME_DIR_V6: /usr/lib/ndi
+      # As in the halls (deploy-site.yml, "Deploy systemd service").
+      NSTACK_KEEP_OFF: 10.77.7.0/24
     steps:
       - uses: actions/checkout@v4
 
@@ -81,12 +79,19 @@ jobs:
       - name: Install Playwright (branded Chrome for H.264)
         run: npx playwright install --with-deps chromium chrome
 
+      - name: Fetch our NDI library (nstack)
+        # The server receives with the version the deploys install; the sender below
+        # stays on the closed SDK, as the rig's senders are.
+        run: |
+          bash scripts/deploy/nstack.sh fetch "$RUNNER_TEMP/nstack"
+          echo "NDI_RUNTIME_DIR_V6=$RUNNER_TEMP/nstack" >> "$GITHUB_ENV"
+
       - name: Start synthetic NDI sender
         # Publishes "<host> (PRESENTER-TEST)" on the LAN so the test (and the
         # presenter test-server it spawns) can discover + consume it. Runs in
         # the background; stopped in the cleanup step below.
         run: |
-          PRESENTER_NDI_TEST_NAME="PRESENTER-TEST" nohup ./target/debug/ndi_test_sender > /tmp/ndi_test_sender_latency.log 2>&1 &
+          NDI_RUNTIME_DIR_V6=/usr/lib/ndi PRESENTER_NDI_TEST_NAME="PRESENTER-TEST" nohup ./target/debug/ndi_test_sender > /tmp/ndi_test_sender_latency.log 2>&1 &
           echo $! > /tmp/ndi_test_sender_latency.pid
           # Give NDI discovery a moment to advertise the source.
           sleep 5
