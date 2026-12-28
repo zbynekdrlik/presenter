@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::anyhow;
 use tokio::sync::Mutex;
 
 use crate::discovery;
@@ -96,23 +96,12 @@ impl NdiManager {
         })
     }
 
-    pub fn is_available(&self) -> bool {
-        true
-    }
-
-    /// Best-effort list of NDI sources — empty both when nothing is broadcasting AND when
-    /// the finder has not looked. `GET /ndi/sources` uses this.
-    pub fn discover_sources(&self, _timeout_ms: u32) -> Result<Vec<discovery::NdiSourceInfo>> {
-        Ok(self.source_list.read())
-    }
-
     /// What the finder has actually SEEN — `None` when it has never completed a scan
     /// (it failed to start, or has not finished its first ~5 s pass since startup).
     ///
-    /// Anything that shows the answer to a human must use this, not
-    /// [`Self::discover_sources`]: an empty list from a finder that never looked is
-    /// blindness, and reporting it as an empty network makes the server accuse every
-    /// sending machine at the site of being switched off (#546).
+    /// An empty list from a finder that never looked is blindness, and reporting it as
+    /// an empty network makes the server accuse every sending machine at the site of
+    /// being switched off (#546).
     pub fn discovery_snapshot(&self) -> Option<Vec<discovery::NdiSourceInfo>> {
         self.source_list.snapshot()
     }
@@ -168,8 +157,8 @@ impl NdiManager {
         // run a bounded mDNS lookup + TCP probe on a multi-homed host; the `active`
         // map is never held across it, ndi-manager-locking.md). Accepted cost: an
         // operator re-activate of an already-streaming source on such a host waits
-        // for that choice (<= 6 s) before the idempotent no-op; the 30 s ticker
-        // never gets here for a streaming source (`ReconnectAction::Heartbeat`).
+        // for that choice (<= 6 s) before the idempotent no-op; the 30 s look
+        // never gets here for a streaming source.
         let route = self.route_for(ndi_name).await;
         // Phase 1 — RESERVE under the lock (fast: check + build + start + insert a
         // `Starting` entry). The lock is RELEASED before the ~8 s streaming-ready
@@ -424,11 +413,6 @@ impl NdiManager {
             }
             src.pipeline.stop().await;
         }
-    }
-
-    /// Is the given source's pipeline currently active?
-    pub async fn is_active(&self, source_id: &str) -> bool {
-        self.active.lock().await.contains_key(source_id)
     }
 }
 

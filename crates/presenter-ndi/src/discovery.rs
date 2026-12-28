@@ -44,7 +44,7 @@ impl SourceList {
     }
 
     /// Best-effort read of all currently known NDI sources — empty both when the finder
-    /// found nothing AND when it has not looked. `GET /ndi/sources` uses this.
+    /// found nothing AND when it has not looked.
     ///
     /// Anything that SHOWS the answer to a human wants [`Self::snapshot`] instead.
     pub fn read(&self) -> Vec<NdiSourceInfo> {

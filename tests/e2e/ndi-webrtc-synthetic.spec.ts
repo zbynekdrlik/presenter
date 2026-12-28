@@ -1235,7 +1235,7 @@ test("boot-restore NDI pipeline delivers a healthy (low-drop) fan-out (synthetic
     await waitForPipelineStreaming(request, src.id);
 
     // RESTART the server on the SAME db + port. On boot it runs
-    // restore_active_ndi_source (the DB source is active) → the pipeline is
+    // `Cameras::restore` (the DB source is active) → the pipeline is
     // rebuilt by the BOOT-RESTORE path, which is what the incident implicated.
     const cfg = deriveTestConfig(testInfo);
     await stopServer(server);

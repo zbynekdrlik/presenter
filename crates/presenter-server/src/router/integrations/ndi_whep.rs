@@ -75,10 +75,7 @@ fn map_signaller_error(err: anyhow::Error) -> AppError {
 /// browser-console-zero-errors. Any OTHER error maps via `map_signaller_error`
 /// (404 for unknown on the session-scoped paths, 503 otherwise).
 ///
-/// Pure + directly unit-tested (no live NdiManager needed) so the
-/// `SourceNotActive` → 204 vs the fall-through → error distinction is
-/// exercised even on a host without libndi — which is required to KILL the
-/// mutation-testing mutants on this match guard.
+/// Pure and tested directly, which kills the mutants of this match guard.
 fn map_post_whep_error(err: anyhow::Error) -> Result<WhepReply, AppError> {
     match err.downcast_ref::<NdiSessionError>() {
         Some(NdiSessionError::SourceNotActive) => Ok(WhepReply {
@@ -97,12 +94,7 @@ fn map_post_whep_error(err: anyhow::Error) -> Result<WhepReply, AppError> {
 /// logged a browser console error ("Failed to load resource") on every
 /// deactivate/navigation cycle.
 ///
-/// Pure + directly unit-tested (no live NdiManager needed) so the idempotency
-/// guard is exercised on every host — killing the cargo-mutants mutants that
-/// replace the match arms with `true`/`false` (which the handler-level test
-/// can't catch on a libndi-less CI runner, where the manager-missing 503
-/// short-circuits before the guard is reached). Same extraction shape as
-/// `map_post_whep_error` above (#431) and #616 Gap B.
+/// Pure and tested directly, like `map_post_whep_error` above (#431, #616).
 fn map_delete_whep_error(err: anyhow::Error) -> Result<WhepReply, AppError> {
     match err.downcast_ref::<NdiSessionError>() {
         Some(NdiSessionError::SourceNotActive) | Some(NdiSessionError::SessionNotFound { .. }) => {
@@ -192,10 +184,6 @@ pub(crate) async fn delete_whep_session(
         Ok(reply) => reply,
         // Idempotent DELETE: a session (or its whole source) that is already
         // gone means the client's desired state holds — answer 204, not 404.
-        // Extracted into `map_delete_whep_error` (#616 Gap B) so the guard is
-        // directly unit-testable on CI runners without libndi (the handler
-        // short-circuits to 503 before reaching the guard when the manager is
-        // missing, mirroring #431's extraction of `map_post_whep_error`).
         Err(err) => map_delete_whep_error(err)?,
     };
     into_response(reply)
@@ -342,11 +330,8 @@ mod tests {
 
     /// #431 + mutation-kill: `map_post_whep_error` must return a 204 reply for a
     /// `NdiSessionError::SourceNotActive` (configured-but-not-producing) and an
-    /// Err for anything else. Tested directly (no NdiManager) so the
-    /// downcast-match guard is exercised on every host — killing the
-    /// cargo-mutants mutants that replace it with `true`/`false` (which the
-    /// handler-level tests couldn't catch on a libndi-less CI runner, where
-    /// the manager-missing 503 short-circuits before the guard).
+    /// Err for anything else, which kills the mutants that replace the guard with
+    /// `true`/`false`.
     #[test]
     fn map_post_whep_error_returns_204_for_source_not_active() {
         // Guard MUST be true for a not-active error → 204 reply, NOT an Err.
@@ -420,10 +405,8 @@ mod tests {
 
     /// #616 Gap B: `map_delete_whep_error` must return 204 for a
     /// `SourceNotActive` — the DELETE is idempotent, a source that's already
-    /// gone means the client's desired state holds. The handler-level test
-    /// can't exercise this guard on a CI runner without libndi (the manager
-    /// is `None` → 503 short-circuit), so the extracted pure function is
-    /// tested directly. Kills the "guard with false" mutant.
+    /// gone means the client's desired state holds. Kills the "guard with false"
+    /// mutant.
     #[test]
     fn map_delete_whep_error_returns_204_for_source_not_active() {
         match map_delete_whep_error(NdiSessionError::SourceNotActive.into()) {
