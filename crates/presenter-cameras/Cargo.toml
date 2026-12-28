@@ -25,4 +25,5 @@ tracing.workspace = true
 [dev-dependencies]
 chrono.workspace = true
 presenter-kit = { path = "../presenter-kit", features = ["test-helpers"] }
+sea-orm.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

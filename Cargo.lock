@@ -2940,6 +2940,7 @@ dependencies = [
  "presenter-kit",
  "presenter-ndi",
  "presenter-persistence",
+ "sea-orm",
  "thiserror 1.0.69",
  "tokio",
  "tracing",

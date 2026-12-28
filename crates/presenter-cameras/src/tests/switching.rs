@@ -136,6 +136,33 @@ async fn switching_off_waits_for_a_start_that_goes_on() {
     assert_eq!(hall.stored().await, None);
 }
 
+/// Otherwise the start would bring back a source that is no longer there.
+#[tokio::test]
+async fn deleting_waits_for_a_start_that_goes_on() {
+    let mut hall = Hall::new().await;
+    let church = hall.source(CHURCH).await;
+    let id = church.id;
+    let (reached, go) = hall.receiver.hold_the_start_of(&id.to_string());
+    let cameras = hall.cameras.clone();
+    let on = tokio::spawn(async move { cameras.switch_on(id, "test").await });
+    reached.notified().await;
+
+    let cameras = hall.cameras.clone();
+    let mut gone = tokio::spawn(async move { cameras.remove(id, "test").await });
+
+    let waits = timeout(A_MOMENT, &mut gone).await;
+    assert!(waits.is_err(), "it did not wait: {waits:?}");
+    go.notify_one();
+    on.await.unwrap().unwrap();
+    gone.await.unwrap().unwrap();
+    assert_eq!(
+        hall.receiver.asked().last(),
+        Some(&Asked::Stop(id.to_string()))
+    );
+    assert_eq!(hall.page_hears(), ["off"]);
+    assert!(hall.cameras.list().await.unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn a_source_that_is_deleted_goes_off_when_it_was_on() {
     let (mut hall, church) = Hall::with_a_picture().await;

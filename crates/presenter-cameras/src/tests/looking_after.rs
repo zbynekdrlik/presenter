@@ -100,6 +100,25 @@ async fn a_source_that_was_switched_off_stays_off() {
     assert_eq!(hall.page_hears(), ["off"]);
 }
 
+/// The start of the server could not read which source was on. Settings show it
+/// as the one that is on, so its picture has to come without anybody's help.
+#[tokio::test]
+async fn a_source_that_the_start_could_not_read_comes_at_the_next_look() {
+    let (mut hall, church) = Hall::with_a_picture().await;
+    hall.restarted_without_the_sources().await;
+    assert_eq!(hall.receiver.asked(), []);
+
+    hall.cameras.look_after().await;
+
+    let id = church.id.to_string();
+    let asked = [
+        Asked::Start(id.clone(), CHURCH.to_string()),
+        Asked::StopOthers(id),
+    ];
+    assert_eq!(hall.receiver.asked(), asked);
+    assert_eq!(hall.page_hears(), [&format!("on: {CHURCH}"), "connected"]);
+}
+
 /// The look came at the same moment as the operator, who was first (#747).
 #[tokio::test]
 async fn a_look_that_waits_for_the_operator_does_not_undo_what_they_did() {

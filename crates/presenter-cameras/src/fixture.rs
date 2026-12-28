@@ -7,6 +7,7 @@ use presenter_core::{LiveEvent, VideoSource, VideoSourceDraft, VideoSourceId};
 use presenter_ndi::manager::WhepOp;
 use presenter_ndi::StreamProfile;
 use presenter_persistence::Repository;
+use sea_orm::ConnectionTrait;
 use tokio::sync::watch;
 
 use crate::receiver::stand_in::StandIn;
@@ -59,12 +60,28 @@ impl Hall {
 
     /// The server starts again with the same database.
     pub(crate) async fn restarted(&mut self) {
+        self.starts_again().await.expect("restored");
+    }
+
+    /// The server starts while the database cannot say which source is on.
+    pub(crate) async fn restarted_without_the_sources(&mut self) {
+        self.sql("ALTER TABLE video_sources RENAME TO away").await;
+        self.starts_again().await.expect_err("nothing to read");
+        self.sql("ALTER TABLE away RENAME TO video_sources").await;
+    }
+
+    async fn starts_again(&mut self) -> anyhow::Result<()> {
         self.receiver.is_new();
         let receiver = Some(Arc::clone(&self.receiver));
         self.cameras = Cameras::on_a_test(self.repository.clone(), receiver);
         self.video = self.cameras.follow();
         self.page = None;
-        self.cameras.restore().await.expect("restored");
+        self.cameras.restore().await
+    }
+
+    async fn sql(&self, command: &str) {
+        let database = self.repository.connection();
+        database.execute_unprepared(command).await.expect(command);
     }
 
     /// What the page is told since the last call of this.
