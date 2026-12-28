@@ -5,11 +5,9 @@
  * replaced within seconds. The lost frames are reproduced deterministically
  * with `routeWebSocket` (`.claude/rules/stage-live-sync.md` technique).
  */
-import { test, expect, type Page, type WebSocketRoute } from "@playwright/test";
-import {
-  attachConsoleErrorCollector,
-  useTestServer,
-} from "./support";
+import { test, expect, type Page } from "@playwright/test";
+import { goDeaf, reconnect, routeLive } from "./live-line";
+import { attachConsoleErrorCollector, useTestServer } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
@@ -21,24 +19,6 @@ test.beforeEach(async ({ request }) => {
   });
   await request.post(new URL("/bible/clear", app.baseURL).toString(), { data: {} });
 });
-
-type Routed = { routes: WebSocketRoute[]; deaf: Set<WebSocketRoute>; frames: number };
-
-/** Relay /live/ws, except for the routes marked deaf (they hear nothing more). */
-async function routeLive(page: Page): Promise<Routed> {
-  const routed: Routed = { routes: [], deaf: new Set(), frames: 0 };
-  await page.routeWebSocket(/\/live\/ws/, (ws: WebSocketRoute) => {
-    routed.routes.push(ws);
-    const server = ws.connectToServer();
-    server.onMessage((message) => {
-      if (!routed.deaf.has(ws)) {
-        routed.frames += 1;
-        ws.send(message);
-      }
-    });
-  });
-  return routed;
-}
 
 async function openOperatorBible(page: Page): Promise<void> {
   await page.goto("/ui/operator/bible");
@@ -109,21 +89,6 @@ test("a socket that goes silent is replaced within seconds, and live events flow
     await context.close();
   }
 });
-
-/** The socket has delivered a frame (a socket without one does not count as a
- *  connect), then stops hearing: what is published next is missed. */
-async function goDeaf(routed: Routed): Promise<WebSocketRoute> {
-  await expect.poll(() => routed.frames, { timeout: 10_000 }).toBeGreaterThan(0);
-  const dying = routed.routes[routed.routes.length - 1];
-  routed.deaf.add(dying);
-  return dying;
-}
-
-async function reconnect(routed: Routed, dying: WebSocketRoute): Promise<void> {
-  const before = routed.routes.length;
-  await dying.close({ code: 4000, reason: "reset" });
-  await expect.poll(() => routed.routes.length, { timeout: 20_000 }).toBeGreaterThan(before);
-}
 
 test("a failed first load of the lists recovers with the first frame", async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, baseURL: app.baseURL });

@@ -5,8 +5,9 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use axum::http::{header, Method, StatusCode};
-use futures_util::SinkExt;
+use futures_util::{SinkExt, StreamExt};
 use presenter_api::pages::ReadHealth;
+use presenter_core::LiveEvent;
 use serde_json::json;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
@@ -166,5 +167,27 @@ async fn live_ws_preview_client_is_excluded_from_stage_count() {
 
     display.close(None).await.unwrap();
     preview.close(None).await.unwrap();
+    server.abort();
+}
+
+/// A page that was so slow that it missed messages cannot know what it missed.
+/// Its socket ends, so that it connects again and learns what is on (#1142).
+#[tokio::test]
+async fn a_page_that_missed_messages_has_to_connect_again() {
+    let state = AppState::in_memory().await.unwrap();
+    let (hub, connections) = (state.live_hub(), state.stage_connections_handle());
+    let (address, server) = on_a_port(state).await;
+    let id = Uuid::new_v4();
+    let mut page = stage_page(address, "surface=stage", id).await;
+    counted_with(&connections, id).await;
+
+    // There is one thread, so none of them is sent before the last one is told.
+    for number in 0..300 {
+        let status = format!("status {number}");
+        hub.publish(LiveEvent::NdiConnectionStatus { status });
+    }
+    let over = async { while let Some(Ok(_)) = page.next().await {} };
+    let over = tokio::time::timeout(Duration::from_secs(5), over).await;
+    assert!(over.is_ok(), "the page goes on without what it missed");
     server.abort();
 }
