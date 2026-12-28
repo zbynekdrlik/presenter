@@ -103,20 +103,6 @@ impl Repository {
             .context("failed to prune orphan slide stage layouts")?;
         Ok(result.rows_affected())
     }
-
-    /// Remove all markers of a presentation (called when it is deleted).
-    #[instrument(skip_all)]
-    pub async fn clear_slide_stage_layouts_for_presentation(
-        &self,
-        presentation_id: PresentationId,
-    ) -> anyhow::Result<()> {
-        slide_stage_layout::Entity::delete_many()
-            .filter(slide_stage_layout::Column::PresentationId.eq(presentation_id.to_string()))
-            .exec(&self.db)
-            .await
-            .context("failed to clear presentation slide stage layouts")?;
-        Ok(())
-    }
 }
 
 #[cfg(test)]
@@ -263,32 +249,5 @@ mod tests {
         let pruned = repo.prune_orphan_slide_stage_layouts().await.unwrap();
         assert_eq!(pruned, 1);
         assert_eq!(repo.get_slide_stage_layout(slide).await.unwrap(), None);
-    }
-
-    #[tokio::test]
-    async fn clear_for_presentation_removes_all_its_markers() {
-        let repo = Repository::connect_in_memory().await.expect("db");
-        let (pres_a, slide_a) = ids();
-        let (pres_b, slide_b) = ids();
-        repo.set_slide_stage_layout(pres_a, slide_a, "fulltext")
-            .await
-            .unwrap();
-        repo.set_slide_stage_layout(pres_b, slide_b, "timer")
-            .await
-            .unwrap();
-
-        repo.clear_slide_stage_layouts_for_presentation(pres_a)
-            .await
-            .unwrap();
-        assert!(repo
-            .list_slide_stage_layouts(pres_a)
-            .await
-            .unwrap()
-            .is_empty());
-        // Other presentations' markers are untouched.
-        assert_eq!(
-            repo.get_slide_stage_layout(slide_b).await.unwrap(),
-            Some("timer".to_string())
-        );
     }
 }

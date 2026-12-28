@@ -526,11 +526,9 @@ async fn sync_apply_invalidates_the_ableset_cache_on_the_pulling_side() {
     // Before the fix the AbleSet prefix->id cache never noticed a sync-applied
     // change at all.
     //
-    // The cache MUST be built NON-EMPTY before the sync cycle: an empty
-    // cache is already force-rebuilt on every resolve regardless of this
-    // fix (`ensure_ableset_cache`'s `cache.entries.is_empty()` escape
-    // hatch), which would make an empty-cache test pass even without the
-    // fix — a false negative.
+    // The table MUST have a song before the sync cycle: an empty one is read
+    // again after a while whatever changed (`EMPTY_TABLE_KEPT`), which would
+    // let this test pass by accident.
     let a = AppState::in_memory().await.unwrap();
     let b = AppState::in_memory().await.unwrap();
     let a_url = serve(a.clone()).await;

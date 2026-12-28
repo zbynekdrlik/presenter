@@ -95,17 +95,6 @@ impl Repository {
     }
 
     #[instrument(skip_all)]
-    pub async fn list_playlist_favorites(&self) -> anyhow::Result<Vec<PlaylistId>> {
-        let favorites = playlist_favorite::Entity::find().all(&self.db).await?;
-        let mut ids = Vec::with_capacity(favorites.len());
-        for fav in favorites {
-            let uuid = parse_uuid(&fav.playlist_id)?;
-            ids.push(PlaylistId::from_uuid(uuid));
-        }
-        Ok(ids)
-    }
-
-    #[instrument(skip_all)]
     pub async fn set_playlist_favorite(
         &self,
         playlist_id: PlaylistId,

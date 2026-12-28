@@ -43,7 +43,7 @@ Two-site LWW sync (PP↔SNV), strict-`>` gate on `updated_at` (sync_id tie-break
    invariant 1), so such a fix also needs a one-time sweep of what is already stored.
 
 5. **Presentations join libraries by IDENTITY, name only as a compat fallback (#647, fixed).**
-   `SyncPresentation`/`SyncManifestRow`/the wire DTOs now carry `library_sync_id: Option<String>`
+   `SongCopy` and `SongMark` (what the halls send each other) carry `library_sync_id: Option<String>`
    alongside `library_name`. Every library-resolution call site
    (`sync_apply_library.rs`'s `find_library_id`/`ensure_library`/`ensure_library_for_tombstone`,
    used by `apply_sync_presentation`, `resolve_sync_apply_target`, and `apply_unknown_sync_id`)

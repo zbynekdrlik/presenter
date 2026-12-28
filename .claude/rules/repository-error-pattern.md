@@ -121,16 +121,15 @@ guidance to follow.
 ## Not every refusal is a `RepositoryError` — a DOMAIN error gets its OWN small enum (#588, #589)
 
 `RepositoryError::NotFound`/`TargetNotFound` is for refusals that actually originate in the
-PERSISTENCE layer. A refusal decided entirely in the STATE layer (no DB touched at all — e.g.
-`stage_display.rs::validate_operator_selectable` rejecting an unknown layout `code`) or across a
+PERSISTENCE layer. A refusal decided without the database (e.g. `StageDisplayLayout::chosen` in
+`presenter-core` rejecting an unknown layout `code`) or across a
 DIFFERENT crate boundary (e.g. `presenter-ndi`'s WHEP session refusals) must NOT be forced through
 `RepositoryError` — that's a wrong-layer dependency and `NotFound(&'static str)` can't cheaply carry
 a dynamic message anyway. Define a small locally-scoped `thiserror::Error` enum next to where the
 refusal is decided instead, and downcast on THAT type in the router — exactly the same shape,
 just a different concrete type. Precedent for this ALREADY existed before #588/#589:
 `router/timers.rs` downcasts `presenter_core::timer::TimerError`, a domain error from a THIRD crate
-boundary. Two more examples now: `StageLayoutRefusal` (`state/stage_display.rs`, same-crate,
-`pub(crate)`) and `NdiSessionError` (`presenter_ndi::manager`, `pub`, crosses the ndi↔server crate
+boundary. Two more examples now: `StageLayoutRefusal` (`presenter-core`, next to the layouts) and `NdiSessionError` (`presenter_ndi::manager`, `pub`, crosses the ndi↔server crate
 boundary). When a single router-facing decision point needs to translate a DIFFERENT existing typed
 error (e.g. the pipeline's own `AddConsumerError::CapReached`) into the shared vocabulary, do it at
 the ONE call site where it crosses into the shared `anyhow::Result` (see `NdiManager::whep_post`) —

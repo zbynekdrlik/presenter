@@ -1891,8 +1891,8 @@ async fn a_favourite_that_is_chosen_again_stays_one() {
         repo.set_library_favorite(library.id, true).await.unwrap();
     }
 
-    let playlists = repo.list_playlist_favorites().await.unwrap();
-    assert_eq!(playlists, [playlist.id]);
+    let playlists = repo.list_playlists().await.unwrap();
+    assert!(playlists.len() == 1 && playlists[0].show_in_dashboard);
     let libraries = repo.list_library_favorites().await.unwrap();
     assert_eq!(libraries, [library.id]);
 }

@@ -126,7 +126,7 @@ async fn forced_tombstone_is_lww_neutral_and_never_beats_a_peers_live_copy() {
     // by name, since `repo` is already shadowed by the local variable above.)
     let peer_repo = super::sync_test_support::repo().await;
     peer_repo.create_library("New").await.unwrap();
-    peer_repo
+    let (_, peer_pres_id) = peer_repo
         .apply_sync_presentation(
             &presenter_core::SongCopy {
                 sync_id: "peer-lww-neutral".to_string(),
@@ -165,12 +165,7 @@ async fn forced_tombstone_is_lww_neutral_and_never_beats_a_peers_live_copy() {
          clock -- the strict `>` LWW gate must skip it, never letting the \
          forced row beat a live copy directly"
     );
-    let peer_pres_id = peer_repo
-        .find_presentation_id_by_sync_id("peer-lww-neutral")
-        .await
-        .unwrap()
-        .expect("peer holds the song");
-    let peer_row = row(&peer_repo, peer_pres_id).await;
+    let peer_row = row(&peer_repo, peer_pres_id.expect("peer holds the song")).await;
     assert!(
         peer_row.deleted_at.is_none(),
         "the peer's live copy must remain untouched -- data loss is \

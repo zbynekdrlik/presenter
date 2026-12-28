@@ -46,28 +46,6 @@ impl Repository {
         Ok(out)
     }
 
-    /// Resolve the LOCAL presentation id currently holding `sync_id`, if any
-    /// (#558 V2). The sync-apply caller uses this to acquire the SAME
-    /// per-presentation lock a concurrent snapshot-replace edit op takes,
-    /// BEFORE this song's apply transaction begins. A pure lookup — never
-    /// creates anything.
-    #[instrument(skip_all)]
-    pub async fn find_presentation_id_by_sync_id(
-        &self,
-        sync_id: &str,
-    ) -> anyhow::Result<Option<presenter_core::PresentationId>> {
-        let row = presentation_entity::Entity::find()
-            .filter(presentation_entity::Column::SyncId.eq(sync_id))
-            .one(&self.db)
-            .await?;
-        row.map(|row| {
-            Ok(presenter_core::PresentationId::from_uuid(
-                uuid::Uuid::parse_str(&row.id)?,
-            ))
-        })
-        .transpose()
-    }
-
     #[instrument(skip_all)]
     pub async fn fetch_sync_presentation(&self, sync_id: &str) -> anyhow::Result<Option<SongCopy>> {
         let Some(p) = presentation_entity::Entity::find()

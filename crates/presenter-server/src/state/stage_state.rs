@@ -127,7 +127,7 @@ impl AppState {
         // #652 F4: `currentSlideId`/`nextSlideId` are BODY-referenced (not
         // the URL) — a stale client sending an id that doesn't belong to
         // this presentation is a body-referenced missing target, matching
-        // the established convention used by `paste_slides`/`reorder_slides`
+        // the established convention of the slide edits in `presenter-library`
         // (422), not a bare `anyhow!` that fell through to 500 (or, before
         // this fix, was blanket-mapped to 400 at the router).
         let missing = |id: Option<SlideId>| {

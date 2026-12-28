@@ -567,15 +567,11 @@ async fn apply_sync_presentation_truncates_an_oversize_incoming_slide_instead_of
         )],
     };
 
-    repo.apply_sync_presentation(&incoming, &std::collections::HashSet::new())
+    let (_, local_id) = repo
+        .apply_sync_presentation(&incoming, &std::collections::HashSet::new())
         .await
         .expect("an oversize incoming slide must be truncated, never rejected");
-
-    let local_id = repo
-        .find_presentation_id_by_sync_id("sid-oversize")
-        .await
-        .unwrap()
-        .expect("the song applied (created) locally");
+    let local_id = local_id.expect("the song applied (created) locally");
 
     // The LOCAL, VALIDATING read path must succeed — an untruncated apply is
     // exactly what makes this song unopenable via the normal path.
