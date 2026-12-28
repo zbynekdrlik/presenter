@@ -3,7 +3,8 @@
 //! the first ask of a chapter; the other hall's copy comes first.
 //!
 //! - One synthesis at a time: a second phone asking the same chapter waits and
-//!   reads the cache, so a chapter is paid once.
+//!   reads the cache, so a chapter is paid once. The short places have a turn of
+//!   their own: a chapter that is there never waits for another one.
 //! - The monthly cap is checked before a synthesis; every verse Soniox billed
 //!   is counted, also when the chapter fails half way.
 //! - Every synthesis logs one INFO `presenter::study::audio` line (characters,
@@ -22,7 +23,7 @@ use presenter_api::study::audio::{Audio, Voice};
 use presenter_kit::{Refusal, Why};
 use sha2::{Digest, Sha256};
 
-use super::cache::{is_key, AudioCache, ChapterTiming, Usage};
+use super::cache::{is_key, AudioCache, ChapterTiming};
 use super::client::TtsClient;
 use super::config::AloudConfig;
 use super::{peer, LOG_TARGET, NO_VOICE};
@@ -50,6 +51,15 @@ pub(super) struct ChapterSource {
     pub(super) book_code: String,
     pub(super) chapter: u16,
     pub(super) verses: Vec<VerseText>,
+    /// The silence after the last verse.
+    pub(super) silence_after: Duration,
+}
+
+impl ChapterSource {
+    /// One sentence before the verses (#1171), not a chapter.
+    fn is_place(&self) -> bool {
+        !self.silence_after.is_zero()
+    }
 }
 
 /// A recording ready to play.
@@ -87,8 +97,12 @@ pub(super) struct Recordings {
     pub(super) config: AloudConfig,
     client: Option<TtsClient>,
     pub(super) cache: AudioCache,
-    /// The syntheses (#1067), one at a time, by recording key.
-    jobs: JobBoard,
+    /// The syntheses (#1067), one at a time, by recording key: of chapters, and
+    /// of places.
+    chapters: JobBoard,
+    places: JobBoard,
+    /// One adds to the month's count at a time.
+    counting: tokio::sync::Mutex<()>,
     failed: Mutex<HashMap<String, (Refusal, Instant)>>,
 }
 
@@ -130,8 +144,18 @@ impl Recordings {
             config,
             client,
             cache,
-            jobs: JobBoard::new(1),
+            chapters: JobBoard::new(1),
+            places: JobBoard::new(1),
+            counting: tokio::sync::Mutex::default(),
             failed: Mutex::default(),
+        }
+    }
+
+    fn jobs(&self, source: &ChapterSource) -> &JobBoard {
+        if source.is_place() {
+            &self.places
+        } else {
+            &self.chapters
         }
     }
 
@@ -194,7 +218,7 @@ impl Recordings {
             Found::Ready(found) => return Ok(found),
             Found::Pending(pending) => pending,
         };
-        let job = self.jobs.decide().await.hold(&pending.key);
+        let job = self.jobs(&pending.source).decide().await.hold(&pending.key);
         let me = Arc::clone(self);
         job.run(async move { me.fill(pending).await })
             .await
@@ -216,8 +240,9 @@ impl Recordings {
             Found::Pending(pending) => pending,
         };
         let key = pending.key.clone();
-        let deciding = self.jobs.decide().await;
-        if self.jobs.is_live(&key) {
+        let jobs = self.jobs(&pending.source);
+        let deciding = jobs.decide().await;
+        if jobs.is_live(&key) {
             return Ok(Outcome::Preparing);
         }
         if let Some(err) = self.failed_lately(&key) {
@@ -284,7 +309,7 @@ impl Recordings {
         }
         // A synthesis already running here: the peer was asked when it began.
         // Before deciding: a slow peer never holds up other chapters.
-        if !self.jobs.is_live(&key) {
+        if !self.jobs(&source).is_live(&key) {
             if let Some(found) = self.copy_from_peer(&source, &key).await {
                 return Ok(Found::Ready(found));
             }
@@ -406,16 +431,19 @@ impl Recordings {
 
     /// Adds what Soniox billed to this month's count (a failed write is
     /// logged; the next synthesis counts from the stored value).
-    async fn count(&self, usage: Usage, billed: u64) {
+    async fn count(&self, billed: u64) {
         if billed == 0 {
             return;
         }
+        let _alone = self.counting.lock().await;
         let cache = self.cache.clone();
-        let total = Usage {
-            characters: usage.characters.saturating_add(billed),
-            ..usage
+        let month = Self::month();
+        let add = move || {
+            let mut usage = cache.usage(&month)?;
+            usage.characters = usage.characters.saturating_add(billed);
+            cache.save_usage(&usage)
         };
-        if let Err(err) = blocking(move || cache.save_usage(&total)).await {
+        if let Err(err) = blocking(add).await {
             tracing::warn!(target: LOG_TARGET, error = %err, "monthly character count not saved");
         }
     }
@@ -485,6 +513,9 @@ pub(super) fn chapter_key(
     for verse in verses {
         let spoken = spoken_text(&verse.text);
         hash.update(format!("{}\t{}\n", verse.verse, spoken).as_bytes());
+    }
+    if !source.silence_after.is_zero() {
+        hash.update(format!("silence\t{}\n", source.silence_after.as_millis()).as_bytes());
     }
     hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }

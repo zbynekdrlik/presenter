@@ -1,5 +1,6 @@
 use crate::api::call::call;
 use crate::api::ApiError;
+use crate::state::operator::OperatorState;
 use crate::state::{save_baseline_to_storage, AppContext};
 use leptos::prelude::*;
 use presenter_api::bible::wall::{ClearWall, TapAsk};
@@ -93,6 +94,7 @@ fn say_ableton_refused(ctx: AppContext, err: &ApiError) {
 #[component]
 pub fn StagePreview(place: PreviewPlace) -> impl IntoView {
     let ctx = use_ctx!(AppContext);
+    let op = use_ctx!(OperatorState);
 
     // Compute alert state: connected < baseline connected
     let has_alert = move || {
@@ -168,7 +170,7 @@ pub fn StagePreview(place: PreviewPlace) -> impl IntoView {
                 // songs in Edit mode, #853).
                 if now_following {
                     if let Some(snapshot) = ctx.on_now.song.get_untracked() {
-                        crate::components::stage_follow::sync_to_stage(ctx, &snapshot, true);
+                        crate::components::stage_follow::sync_to_stage(ctx, op, &snapshot, true);
                         if snapshot.presentation_id.is_some() {
                             super::phone_column::show_slides(ctx.phone_shell);
                         }

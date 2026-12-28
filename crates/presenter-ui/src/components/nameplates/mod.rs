@@ -17,7 +17,7 @@ pub mod operator_view;
 pub mod order;
 pub mod plate_list;
 mod row_save;
-mod save_control;
+mod save_rules;
 mod saving;
 
 use std::collections::HashMap;
@@ -30,11 +30,12 @@ use presenter_api::stream::Order;
 use presenter_core::{
     ActiveNameplate, Nameplate, StageDisplaySnapshot, StreamElementProps, StreamOutputDef,
 };
-use save_control::SaveControl;
+use save_rules::Texts;
 pub use saving::PlateSave;
 
 use crate::api::call::call;
 use crate::state::on_now::OnNow;
+use crate::state::saves::Saves;
 
 // ---- Pure helpers (host-tested) ---------------------------------------------
 
@@ -107,9 +108,11 @@ pub struct NameplateStore {
     list_gen: StoredValue<u64>,
     /// The serialized reorder PUTs ([`OrderSync`]).
     order_sync: StoredValue<OrderSync>,
-    /// The plate saves: one controller for the whole list
-    /// ([`save_control`]; run by [`saving`]).
-    saves: StoredValue<SaveControl>,
+    /// The plate saves ([`saving`]).
+    saves: StoredValue<Saves<i64, Texts>>,
+    /// The plate that goes on air once its texts are saved (Zobraziť on a busy
+    /// one). Whatever this page shows or hides after it takes its place.
+    waiting_show: StoredValue<Option<i64>>,
     /// What each row reads about its plate's saves ([`PlateSave`]).
     save_views: RwSignal<HashMap<i64, PlateSave>>,
 }
@@ -139,7 +142,8 @@ impl NameplateStore {
             toast,
             list_gen: StoredValue::new(0),
             order_sync: StoredValue::new(OrderSync::default()),
-            saves: StoredValue::new(SaveControl::default()),
+            saves: StoredValue::new(Saves::default()),
+            waiting_show: StoredValue::new(None),
             save_views: RwSignal::new(HashMap::new()),
         }
     }
@@ -176,14 +180,12 @@ impl NameplateStore {
     /// go on air on the NEW output (#871 review).
     pub fn clear(self) {
         self.next_gen();
-        self.drop_waiting_shows();
+        self.drop_waiting_show();
         self.plates.set(Vec::new());
     }
 
-    /// Every Zobraziť still waiting for its plate's save is stale now (this
-    /// page showed or hid a plate, or the editor switched output).
-    fn drop_waiting_shows(self) {
-        let _ = self.saves.try_update_value(SaveControl::note_show);
+    fn drop_waiting_show(self) {
+        self.waiting_show.try_set_value(None);
     }
 
     /// Read the plate list (mount, after an own write, when the server says it
@@ -356,7 +358,7 @@ impl NameplateStore {
     }
 
     fn set_active(self, shown: Shown) {
-        self.drop_waiting_shows();
+        self.drop_waiting_show();
         let slug = self.output_slug.get_untracked();
         leptos::task::spawn_local(async move {
             if let Err(e) = call(Show, slug, shown).await {

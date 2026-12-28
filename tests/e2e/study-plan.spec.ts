@@ -5,7 +5,9 @@
  * list (today's day when the plan covers today); a day shows its passages in
  * order under their headings; "▶ Počúvať deň" reads the day's verse ranges one
  * after another over the #1051 chapter recordings — the verses between two
- * ranges are skipped, a range of the chapter already loaded is a seek.
+ * ranges are skipped, a range of the chapter already loaded is a seek. Before a
+ * chapter's first range the voice says the passage's place (#1171), and the
+ * list marks the day being read, or read last, and its week.
  *
  * The server talks to a FAKE Soniox (`PRESENTER_STUDY_TTS_URL`) answering
  * silent MP3 frames: 30 frames of 24 ms = 0.72 s per verse. Nothing here
@@ -25,6 +27,7 @@ import {
   stopServer,
   type ServerHandle,
 } from "./support";
+import { dropDeliberate } from "./sermon-support";
 import { expectChapter, finish, openStudy } from "./study-support";
 
 test.describe.configure({ timeout: 180_000 });
@@ -95,6 +98,8 @@ const role = (page: Page, name: string): Locator => page.locator(`[data-role="${
 const day = (page: Page, number: number): Locator =>
   page.locator(`[data-role="plan-day"][data-day="${number}"]`);
 const passages = (page: Page): Locator => role(page, "plan-passage");
+/** Where the browser keeps the day read last. */
+const READ_LAST = "presenter:study.planRead";
 
 type Watched = { seen: string[]; playedWhilePreparing: boolean };
 
@@ -197,6 +202,12 @@ test("phone: in the plan's dates ☰ Čítací plán opens today's day, the list
   await expect(today).toHaveCount(1);
   await expect(today).toHaveAttribute("data-day", "5");
   await expect(role(page, "plan-today")).toHaveText("Dnešné čítanie · deň 5");
+  // Nothing was read here yet: the list opens at today's day, far down in it.
+  await page.clock.setFixedTime(new Date("2027-02-20T07:30:00"));
+  await page.goto("/ui/study?view=plan&t=slk-seb");
+  await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached", timeout: 30_000 });
+  await expect(today).toHaveAttribute("data-day", "51");
+  await expect(today).toBeInViewport();
   await finish(opened);
 });
 
@@ -299,6 +310,61 @@ async function sources(page: Page): Promise<string[]> {
   return page.evaluate(() => (window as unknown as { __sources: string[] }).__sources);
 }
 
+type Mark = { verse: string; time: number };
+
+/** Every verse of the plan as it is marked, on the clock of the file playing. A
+ * verse lasts under a second: a look from outside would miss it. */
+async function watchMarks(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const marks: Mark[] = [];
+    (window as unknown as { __marks: Mark[] }).__marks = marks;
+    new MutationObserver(() => {
+      const verse = document.querySelector('[data-role="plan-verse"][data-reading="now"]')?.getAttribute("data-verse");
+      const media = document.querySelector('[data-role="study-audio"]') as HTMLAudioElement;
+      if (verse && marks[marks.length - 1]?.verse !== verse) marks.push({ verse, time: media.currentTime });
+    }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-reading"] });
+  });
+}
+
+const marks = (page: Page): Promise<Mark[]> =>
+  page.evaluate(() => (window as unknown as { __marks: Mark[] }).__marks);
+const isRead = (page: Page, verse: number) =>
+  expect
+    .poll(async () => (await marks(page)).map((mark) => mark.verse), { timeout: 60_000 })
+    .toContain(String(verse));
+
+/** The reading stops by itself as soon as `verse` is read, so that it can be looked at. */
+async function stopAt(page: Page, verse: number): Promise<void> {
+  await page.evaluate((verse) => {
+    const media = document.querySelector('[data-role="study-audio"]') as HTMLAudioElement;
+    const look = () => {
+      const isNow = document.querySelector(`[data-role="plan-verse"][data-verse="${verse}"][data-reading="now"]`);
+      if (!isNow || media.paused || media.currentTime === 0 || media.src.startsWith("data:")) return;
+      media.removeEventListener("timeupdate", look);
+      media.pause();
+    };
+    media.addEventListener("timeupdate", look);
+  }, verse);
+}
+const isStopped = (page: Page) =>
+  expect(role(page, "study-player-toggle")).toHaveAttribute("data-playing", "false", { timeout: 60_000 });
+const readOn = (page: Page) => role(page, "study-player-toggle").tap();
+const fileTime = (page: Page) =>
+  role(page, "study-audio").evaluate((el) => (el as HTMLAudioElement).currentTime);
+
+/** The states of the player, one after another. */
+async function watchStates(page: Page): Promise<() => Promise<string[]>> {
+  await page.evaluate(() => {
+    const states: string[] = [];
+    (window as unknown as { __states: string[] }).__states = states;
+    new MutationObserver(() => {
+      const state = document.querySelector('[data-role="study-player"]')?.getAttribute("data-state");
+      if (state && state !== "off" && states[states.length - 1] !== state) states.push(state);
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-state"] });
+  });
+  return () => page.evaluate(() => (window as unknown as { __states: string[] }).__states);
+}
+
 /** The plan verse marked as being read: exactly one, or none. */
 const readVerse = (page: Page): Locator => page.locator('[data-role="plan-verse"][data-reading="now"]');
 
@@ -312,8 +378,11 @@ test("phone 390: each range is its own recording from its first verse; the VERSE
   const { page } = opened;
   await expect(day(page, 22)).toHaveAttribute("data-state", "ready");
   await watchSources(page);
+  const states = await watchStates(page);
+  await stopAt(page, 18);
   await role(page, "plan-listen").tap();
   await expect(role(page, "study-player")).toHaveAttribute("data-state", "ready");
+  await isStopped(page);
   // The verse, not the whole passage: one verse marked, the range's first.
   await expect(readVerse(page)).toHaveCount(1);
   await expect(readVerse(page)).toHaveAttribute("data-verse", "18");
@@ -325,14 +394,20 @@ test("phone 390: each range is its own recording from its first verse; the VERSE
   await expect(passages(page).nth(0).locator('[data-role="plan-verse"][data-reading="now"]')).toHaveCount(1);
   // Further down the long passage the verse read is scrolled into view.
   const late = passages(page).nth(0).locator('[data-role="plan-verse"][data-verse="33"]');
+  await stopAt(page, 33);
+  await readOn(page);
   await expect(late).toHaveAttribute("data-reading", "now", { timeout: 30_000 });
+  await isStopped(page);
   await expect(readVerse(page)).toHaveCount(1);
   await expect(late).toBeInViewport();
+  await readOn(page);
   await expect(passages(page).nth(1)).toHaveAttribute("data-reading", "now", { timeout: 30_000 });
+  // The next passage of the chapter starts at once, its place is there already.
+  expect(await states()).toEqual(["preparing", "ready"]);
   const urls = await sources(page);
   // No seek and no end detection: the server cuts each range as its own file.
-  expect(urls[0]).toMatch(/\/bible\/study\/audio\/file\/[0-9a-f]{64}\.mp3\?from=18&to=35$/);
-  expect(urls[1]).toMatch(/\.mp3\?from=36&to=50$/);
+  expect(urls[0]).toMatch(/\/bible\/study\/audio\/file\/[0-9a-f]{64}\.mp3\?from=18&to=35&place=[0-9a-f]{64}$/);
+  expect(urls[1]).toMatch(/\.mp3\?from=36&to=50&place=[0-9a-f]{64}$/);
   // The bar names what is read: the passage's range and the verse.
   await expect(role(page, "study-player-place")).toHaveText("Lukáš 7:36-50");
   // The soft fade runs through Web Audio: routed, running, at full gain mid-range.
@@ -389,16 +464,143 @@ test("phone 390: a tap on a plan verse reads the day from that verse on", async 
   await watchSources(page);
   // John 1:10, inside the passage's second range (9-14): nothing plays yet.
   const ten = passages(page).nth(1).locator('[data-role="plan-verse"][data-verse="10"]');
+  await watchMarks(page);
   await ten.tap();
   await expect(role(page, "study-player")).toHaveAttribute("data-state", "ready");
-  await expect(ten).toHaveAttribute("data-reading", "now");
   // The day goes on from there: John 1:16-18 next.
-  const sixteen = passages(page).nth(1).locator('[data-role="plan-verse"][data-verse="16"]');
-  await expect(sixteen).toHaveAttribute("data-reading", "now", { timeout: 30_000 });
+  await isRead(page, 16);
+  const read = (await marks(page)).map((mark) => mark.verse);
+  expect(read.slice(0, 6)).toEqual(["10", "11", "12", "13", "14", "16"]);
   const urls = await sources(page);
   expect(urls[0]).toMatch(/\.mp3\?from=10&to=14$/);
   expect(urls[1]).toMatch(/\.mp3\?from=16&to=18$/);
   await role(page, "study-player-close").tap();
+  await finish(opened);
+});
+
+// ---- #1171 owner request (28.12.2026): "citaci audio hlas mi necita aj miesto
+// v biblii … nesvieti tyzden ktory som mal spustene citanie" -----------------
+
+test("phone 390: the voice says the place before the verses, once for a chapter, over its first verse", async ({
+  browser,
+}) => {
+  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?view=plan&t=slk-seb&day=1", null);
+  const { page } = opened;
+  await expect(day(page, 1)).toHaveAttribute("data-state", "ready");
+  await watchSources(page);
+  await watchMarks(page);
+  await role(page, "plan-listen").tap();
+  await expect(role(page, "study-player")).toHaveAttribute("data-state", "ready");
+  // Luke 1:1-4 with its place: 4 verses, the sentence and half a second of silence.
+  const length = () =>
+    role(page, "study-audio").evaluate((el) => (el as HTMLAudioElement).duration);
+  const place = 0.72 + 21 * 0.024;
+  await expect.poll(length, { timeout: 5_000 }).toBeCloseTo(place + 4 * 0.72, 1);
+  // John 1:1-5, 9-14, 16-18: one place for the three ranges.
+  await isRead(page, 16);
+  // Its first verse is marked while the place is said, the second after both.
+  const read = await marks(page);
+  expect(read.slice(0, 4).map((mark) => mark.verse)).toEqual(["1", "2", "3", "4"]);
+  expect(read[0].time).toBeLessThan(0.5);
+  expect(read[1].time).toBeGreaterThan(place + 0.72 - 0.15);
+  const urls = await sources(page);
+  expect(urls[0]).toMatch(/\.mp3\?from=1&to=4&place=[0-9a-f]{64}$/);
+  expect(urls[1]).toMatch(/\.mp3\?from=1&to=5&place=[0-9a-f]{64}$/);
+  expect(urls[2]).toMatch(/\.mp3\?from=9&to=14$/);
+  expect(urls[3]).toMatch(/\.mp3\?from=16&to=18$/);
+  const texts = asked.map((body) => body.text);
+  expect(texts).toContain("Lukáš, kapitola 1, verše 1 až 4.");
+  expect(texts).toContain("Ján, kapitola 1, verše 1 až 5, 9 až 14 a 16 až 18.");
+  await role(page, "study-player-close").tap();
+  await finish(opened);
+});
+
+test("phone 390: ← in the place says it again, → goes to its first verse; the day is read on", async ({ browser }) => {
+  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?view=plan&t=slk-seb&day=1", null);
+  const { page } = opened;
+  await expect(day(page, 1)).toHaveAttribute("data-state", "ready");
+  await watchSources(page);
+  await watchMarks(page);
+  await stopAt(page, 1);
+  await role(page, "plan-listen").tap();
+  await expect(role(page, "study-player")).toHaveAttribute("data-state", "ready");
+  await isStopped(page);
+  const place = 0.72 + 21 * 0.024;
+  // In the place, and in the moment after it.
+  for (const time of [0.5, place + 0.4]) {
+    await role(page, "study-audio").evaluate((el, time) => ((el as HTMLAudioElement).currentTime = time), time);
+    await page.keyboard.press("ArrowLeft");
+    expect(await fileTime(page)).toBe(0);
+  }
+  await page.keyboard.press("ArrowRight");
+  expect(await fileTime(page)).toBeCloseTo(place, 1);
+  await expect(readVerse(page)).toHaveAttribute("data-verse", "1");
+  await expect(role(page, "study-player-place")).toHaveText("Lukáš 1:1-4");
+  expect(await sources(page)).toHaveLength(1);
+  await readOn(page);
+  await expect(passages(page).nth(1)).toHaveAttribute("data-reading", "now", { timeout: 45_000 });
+  await role(page, "study-player-close").tap();
+  await finish(opened);
+});
+
+test("phone 390: a day whose recording fails, or that is only opened, is not the day read last", async ({ browser }) => {
+  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?view=plan&t=slk-seb&day=36", null, (page) =>
+    page.addInitScript((key) => localStorage.setItem(key, JSON.stringify("evanjelia-chronologicky:12")), READ_LAST),
+  );
+  const { page } = opened;
+  await page.route("**/bible/study/audio/chapter", (route) =>
+    route.fulfill({ status: 429, json: { message: "Mesačný limit čítania nahlas je vyčerpaný" } }),
+  );
+  await expect(day(page, 36)).toHaveAttribute("data-state", "ready");
+  await role(page, "plan-listen").tap();
+  await expect(role(page, "study-player")).toHaveAttribute("data-state", "failed");
+  await role(page, "plan-all-days").tap();
+  const here = page.locator('[data-role="plan-day-open"][data-here]');
+  await expect(here).toHaveCount(1);
+  await expect(here).toHaveAttribute("data-day", "12");
+  await expect(here).toHaveAttribute("data-here", "last");
+  dropDeliberate(opened, "429");
+  await finish(opened);
+});
+
+test("phone 390: the list marks the day being read and its week, then the day read last, and opens at it", async ({
+  browser,
+}) => {
+  const opened = await openStudy(browser, baseURL, PHONE_390, "/ui/study?view=plan&t=slk-seb&day=36", null);
+  const { page } = opened;
+  await page.clock.setFixedTime(new Date("2027-01-05T07:30:00"));
+  await expect(day(page, 36)).toHaveAttribute("data-state", "ready");
+  await role(page, "plan-listen").tap();
+  await expect(role(page, "study-player")).toHaveAttribute("data-state", "ready");
+  await role(page, "plan-all-days").tap();
+  const here = page.locator('[data-role="plan-day-open"][data-here]');
+  const week = page.locator('[data-role="plan-week"][data-here="true"]');
+  await expect(here).toHaveCount(1);
+  await expect(here).toHaveAttribute("data-day", "36");
+  await expect(here).toHaveAttribute("data-here", "now");
+  await expect(here).toContainText("Číta sa");
+  await expect(here).toBeInViewport();
+  // Its week is lit, that week only (days 36-42).
+  await expect(week).toHaveCount(1);
+  await expect(week).toContainText("Týždeň 6");
+  await expect(week).toContainText("Tu si");
+  const wash = await week.locator("h2").evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(wash).not.toBe("rgba(0, 0, 0, 0)");
+  // The reading ended: the day read last keeps the mark.
+  await role(page, "study-player-close").tap();
+  await expect(here).toHaveAttribute("data-here", "last");
+  await expect(here).toContainText("Naposledy");
+  // Also in a new visit, although today is day 5.
+  await page.goto("/ui/study?view=plan&t=slk-seb");
+  await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached", timeout: 30_000 });
+  await expect(here).toHaveAttribute("data-day", "36");
+  await expect(here).toBeInViewport();
+  await expect(week).toHaveCount(1);
+  await expect(page.locator('[data-role="plan-day-open"][data-today="true"]')).toHaveAttribute("data-day", "5");
+  // A day opened from it starts at its top.
+  await here.tap();
+  await expect(day(page, 36)).toHaveAttribute("data-state", "ready");
+  await expect(role(page, "plan-day-title")).toBeInViewport();
   await finish(opened);
 });
 
@@ -459,7 +661,7 @@ test("phone 390: with Pokračovať ďalším dňom on, the day's end opens the n
   await expect.poll(async () => (await sources(page)).length, { timeout: 60_000 }).toBeGreaterThanOrEqual(2);
   const urls = await sources(page);
   expect(urls[0]).toMatch(/\.mp3\?from=58&to=58$/);
-  expect(urls[1]).toMatch(/\.mp3\?from=35&to=38$/);
+  expect(urls[1]).toMatch(/\.mp3\?from=35&to=38&place=[0-9a-f]{64}$/);
   // It plays: through the same Web Audio fade, the context running.
   await expect(role(page, "study-player-toggle")).toHaveAttribute("data-playing", "true");
   await expect(role(page, "study-audio")).toHaveAttribute("data-fade", "on");
@@ -469,11 +671,15 @@ test("phone 390: with Pokračovať ďalším dňom on, the day's end opens the n
       null,
   );
   expect(context).toBe("running");
+  // The day that went on by itself is the one read last, also when day 22 is opened.
+  const readLast = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "null"), READ_LAST);
+  expect(await readLast()).toBe("evanjelia-chronologicky:23");
   // The move to day 23 is a history step: Back returns to day 22.
   await role(page, "study-player-close").tap();
   await expect(role(page, "study-player")).toHaveCount(0);
   await page.goBack();
   await expect(day(page, 22)).toHaveAttribute("data-state", "ready");
+  expect(await readLast()).toBe("evanjelia-chronologicky:23");
   await finish(opened);
 });
 

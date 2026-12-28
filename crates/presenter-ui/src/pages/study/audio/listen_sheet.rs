@@ -6,7 +6,7 @@ use presenter_core::bible::sermon::translation_short_code;
 
 use super::super::sheet::Sheet;
 use super::super::Study;
-use super::{element, start, Track};
+use super::{element, read_on, Track};
 use crate::state::session;
 use crate::state::study_audio::{
     chosen_voice, speed_label, voices_for, voices_text, KEY_CONTINUE, KEY_SPEED, KEY_VOICES, SPEEDS,
@@ -36,12 +36,7 @@ fn set_voice(s: Study, translation: String, voice: String) {
     session::set_persistent(KEY_VOICES, &s.audio.voices.with_untracked(voices_text));
     let place = s.audio.track.with_untracked(|t| t.place().cloned());
     if let Some(place) = place.filter(|place| place.translation == translation) {
-        let verse = s
-            .audio
-            .verse
-            .get_untracked()
-            .unwrap_or_else(|| s.audio.asked.get_value());
-        start(s, place, verse);
+        read_on(s, place);
     }
 }
 

@@ -22,6 +22,7 @@ use super::numbering::any_beyond_grid;
 use super::plate_list::{NameplateAddForm, NameplateRows, NameplateSongRow, RowOptions};
 use super::{def_has_lower_third, NameplateStore};
 use crate::api::call::call;
+use crate::state::saves::run::again;
 use crate::state::AppContext;
 
 /// The operator view id: `/ui/operator/menovky`, `body[data-view]`, the tab.
@@ -84,9 +85,12 @@ fn NameplateList() -> impl IntoView {
     });
     let output = RwSignal::new(OPERATOR_OUTPUT.to_string());
     let store = NameplateStore::new(output, ctx.on_now, toast);
+    // With each new line, and when the server says that the list changed:
+    // either way it answers.
     Effect::new(move |_| {
         ctx.nameplates_version.track();
         store.reload_list();
+        again(store, "the server is back");
     });
     // `None` until the def has loaded: no hint before we know.
     let has_layer = RwSignal::new(None::<bool>);

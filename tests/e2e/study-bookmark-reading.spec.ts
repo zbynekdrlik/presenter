@@ -5,7 +5,7 @@
  * opens the folder shown as `view=folder&folder=<id>`: its bookmarked verses
  * in the folder's order, each under its place, and "▶ Počúvať priečinok",
  * which reads them one after another over the #1067 playlist — each verse its
- * own server-cut file (`?from=V&to=V`).
+ * own server-cut file (`?from=V&to=V`), led by its place (#1171).
  *
  * The server talks to a FAKE Soniox (`PRESENTER_STUDY_TTS_URL`) answering
  * silent MP3 frames, as in `study-plan.spec.ts`. Nothing here reaches a wall (T11).
@@ -236,9 +236,9 @@ test("phone 390: Záložky → Čítať a počúvať shows the folder's verses u
   expect(read.passages).toEqual([0, 1, 2]);
   expect(read.verses).toEqual(["0:3", "1:16", "2:6"]);
   expect(read.sources).toHaveLength(3);
-  expect(read.sources[0]).toMatch(/\/bible\/study\/audio\/file\/[0-9a-f]{64}\.mp3\?from=3&to=3$/);
-  expect(read.sources[1]).toMatch(/\.mp3\?from=16&to=16$/);
-  expect(read.sources[2]).toMatch(/\.mp3\?from=6&to=6$/);
+  expect(read.sources[0]).toMatch(/\/bible\/study\/audio\/file\/[0-9a-f]{64}\.mp3\?from=3&to=3&place=[0-9a-f]{64}$/);
+  expect(read.sources[1]).toMatch(/\.mp3\?from=16&to=16&place=[0-9a-f]{64}$/);
+  expect(read.sources[2]).toMatch(/\.mp3\?from=6&to=6&place=[0-9a-f]{64}$/);
   await expect(page).toHaveURL(new RegExp(`view=folder&.*folder=${id}`));
   await role(page, "study-player-close").tap();
 
@@ -269,8 +269,8 @@ test("phone 390: a tap on a folder verse reads the folder from it; ‹ Záložky
   expect(read.passages).toEqual([1, 2]);
   expect(read.verses).toEqual(["1:6", "2:1"]);
   expect(read.sources).toHaveLength(2);
-  expect(read.sources[0]).toMatch(/\.mp3\?from=6&to=6$/);
-  expect(read.sources[1]).toMatch(/\.mp3\?from=1&to=1$/);
+  expect(read.sources[0]).toMatch(/\.mp3\?from=6&to=6&place=[0-9a-f]{64}$/);
+  expect(read.sources[1]).toMatch(/\.mp3\?from=1&to=1&place=[0-9a-f]{64}$/);
   await role(page, "study-player-close").tap();
 
   // ‹ Záložky: the sheet on this folder over the view, no "Čítať" offered there.
@@ -326,7 +326,7 @@ test("phone 390: an empty folder offers no reading; a folder with an NLT place r
   expect(read.passages).toEqual([1]);
   expect(read.verses).toEqual(["1:1"]);
   expect(read.sources).toHaveLength(1);
-  expect(read.sources[0]).toMatch(/\.mp3\?from=1&to=1$/);
+  expect(read.sources[0]).toMatch(/\.mp3\?from=1&to=1&place=[0-9a-f]{64}$/);
   // The NLT's text is asked from its API (a dead loopback here): a 503.
   dropDeliberateNlt503(opened);
   await finish(opened);

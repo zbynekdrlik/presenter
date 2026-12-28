@@ -12,6 +12,8 @@ use thiserror::Error;
 use super::LOG_TARGET;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// Fixed, not left to Soniox: a place and its verses are joined into one file.
+const SAMPLE_RATE: u32 = 24_000;
 const RETRIES: u32 = 3;
 const RETRY_PAUSE: Duration = Duration::from_secs(2);
 const MAX_RETRY_PAUSE: Duration = Duration::from_secs(20);
@@ -82,6 +84,7 @@ impl TtsClient {
             "language": language,
             "voice": voice,
             "audio_format": "mp3",
+            "sample_rate": SAMPLE_RATE,
             "text": text,
         });
         let mut attempt = 0;

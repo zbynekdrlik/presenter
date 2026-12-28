@@ -3,7 +3,8 @@
 //! marked) and one day: its passages in order, each under its Gospel's name
 //! and reference, the text in MIL (a passage MIL lacks in the SEB, tagged), and
 //! "▶ Počúvať deň", which reads the day's ranges one after another over the
-//! #1051 chapter recordings.
+//! #1051 chapter recordings. The list marks the day being read, or read last,
+//! and its week, and opens at it (#1171).
 //!
 //! The plan comes bound from `GET /bible/study/plans/{id}` (read once per
 //! page); the text through the ONE chapter read (`load_chapter`) and the
@@ -19,8 +20,8 @@ use super::scroll::ScrollPlan;
 use super::{nav, study_error, Study};
 use crate::api::call::call;
 use crate::state::reading_plan::{
-    date_label, day_summary, find_day, next_listen_day, parse_plan_continue, play_items, today_day,
-    KEY_PLAN_CONTINUE, PLAN_ID,
+    date_label, day_summary, find_day, next_listen_day, parse_plan_continue, parse_plan_read,
+    play_items, reading_key, today_day, KEY_PLAN_CONTINUE, KEY_PLAN_READ, PLAN_ID,
 };
 use crate::state::session;
 use crate::state::study::{StudyRoute, StudyView};
@@ -45,6 +46,8 @@ pub(super) struct PlanState {
     /// "Pokračovať ďalším dňom": a day read aloud goes on with the next
     /// (owner 10.12.2026), per browser (`KEY_PLAN_CONTINUE`), off by default.
     continue_days: RwSignal<bool>,
+    /// The day whose reading aloud was started last (#1171), per browser.
+    read_last: RwSignal<Option<u16>>,
 }
 
 impl PlanState {
@@ -55,8 +58,37 @@ impl PlanState {
             continue_days: RwSignal::new(parse_plan_continue(
                 session::get_persistent(KEY_PLAN_CONTINUE).as_deref(),
             )),
+            read_last: RwSignal::new(parse_plan_read(
+                session::get_persistent(KEY_PLAN_READ).as_deref(),
+                PLAN_ID,
+            )),
         }
     }
+}
+
+/// Once per page: the day read aloud is kept as the one read last once it is
+/// heard, whatever view is on screen while it is read.
+pub(super) fn install(s: Study) {
+    Effect::new(move |_| {
+        let Some(day) = super::audio::plan_day(s).filter(|_| super::audio::is_heard(s)) else {
+            return;
+        };
+        if s.plan.read_last.get_untracked() != Some(day) {
+            session::set_persistent(KEY_PLAN_READ, &reading_key(PLAN_ID, day));
+            s.plan.read_last.set(Some(day));
+        }
+    });
+}
+
+/// The day being read aloud, also while its next chapter is prepared; not one
+/// whose recording failed.
+fn read_now(s: Study) -> Option<u16> {
+    super::audio::plan_day(s).filter(|_| !super::audio::has_failed(s))
+}
+
+/// Where the reader is in the plan: the day being read aloud, else read last.
+fn here(s: Study) -> Option<u16> {
+    read_now(s).or_else(|| s.plan.read_last.get())
 }
 
 /// The switch turned on or off: kept for this browser.
@@ -83,7 +115,7 @@ pub(super) fn continue_after(s: Study, day: u16) -> bool {
         let next = next_listen_day(plan, day, enabled)?;
         let found = find_day(plan, next)?;
         Some((
-            day::reading_key(plan, next),
+            reading_key(&plan.id, next),
             next,
             play_items(&found.passages),
         ))
@@ -177,14 +209,7 @@ pub(super) fn PlanView(s: Study) -> impl IntoView {
         load(s);
     }
     let day = Memo::new(move |_| route_day(s));
-    // Another day (or the list) starts at its top.
     let scroller = NodeRef::<leptos::html::Main>::new();
-    Effect::new(move |_| {
-        day.track();
-        if let Some(main) = scroller.get_untracked() {
-            main.set_scroll_top(0);
-        }
-    });
     let state = move || {
         s.plan.load.with(|load| match load {
             PlanLoad::Idle | PlanLoad::Loading => "loading",
@@ -197,6 +222,17 @@ pub(super) fn PlanView(s: Study) -> impl IntoView {
             PlanLoad::Ready(plan) => Some(plan.clone()),
             _ => None,
         })
+    });
+    // Another day starts at its top; the list where the reader is in the plan.
+    let is_list = Memo::new(move |_| ready.with(Option::is_some) && day.get().is_none());
+    Effect::new(move |_| {
+        day.get();
+        if let Some(main) = scroller.get_untracked() {
+            main.set_scroll_top(0);
+        }
+        if is_list.get() {
+            request_animation_frame(move || show_here(scroller));
+        }
     });
     let failure = move || {
         s.plan.load.with(|load| match load {
@@ -245,6 +281,23 @@ pub(super) fn PlanView(s: Study) -> impl IntoView {
     }
 }
 
+/// The list scrolled to the day the reader is at, else to today's; at its top
+/// when it marks neither.
+fn show_here(scroller: NodeRef<leptos::html::Main>) {
+    let Some(main) = scroller.try_get_untracked().flatten() else {
+        return;
+    };
+    let marked = ["data-here", "data-today"].iter().find_map(|mark| {
+        let selector = format!("[data-role=\"plan-day-open\"][{mark}]");
+        main.query_selector(&selector).ok().flatten()
+    });
+    if let Some(row) = marked {
+        let options = web_sys::ScrollIntoViewOptions::new();
+        options.set_block(web_sys::ScrollLogicalPosition::Center);
+        row.scroll_into_view_with_scroll_into_view_options(&options);
+    }
+}
+
 /// The weeks of the plan with their days; a plan without weeks is one group.
 fn groups(plan: &BoundPlan) -> Vec<(Option<PlanWeek>, u16, u16)> {
     if plan.weeks.is_empty() {
@@ -263,6 +316,7 @@ fn day_rows(s: Study, plan: &BoundPlan, today: Option<u16>, first: u16, last: u1
         .map(|day| {
             let number = day.day;
             let is_today = today == Some(number);
+            let mark = move || (here(s) == Some(number)).then(|| read_now(s).is_some());
             view! {
                 <button
                     type="button"
@@ -270,6 +324,7 @@ fn day_rows(s: Study, plan: &BoundPlan, today: Option<u16>, first: u16, last: u1
                     data-role="plan-day-open"
                     data-day=number
                     data-today=is_today.then_some("true")
+                    data-here=move || mark().map(|read| if read { "now" } else { "last" })
                     aria-current=is_today.then_some("date")
                     on:click=move |_| open(s, Some(number))
                 >
@@ -277,6 +332,13 @@ fn day_rows(s: Study, plan: &BoundPlan, today: Option<u16>, first: u16, last: u1
                         {format!("Deň {number}")}
                         <small>{date_label(day.date)}</small>
                         {is_today.then(|| view! { <em>"Dnes"</em> })}
+                        {move || {
+                            mark()
+                                .map(|read| {
+                                    let words = if read { "Číta sa" } else { "Naposledy" };
+                                    view! { <em class="study-plan__here">{words}</em> }
+                                })
+                        }}
                     </span>
                     <span class="study-plan__day-refs">{day_summary(day)}</span>
                 </button>
@@ -292,17 +354,23 @@ fn DayList(s: Study, plan: BoundPlan) -> impl IntoView {
     let sections = groups(&plan)
         .into_iter()
         .map(|(week, first, last)| {
+            let is_here = Memo::new(move |_| here(s).is_some_and(|day| (first..=last).contains(&day)));
             let heading = week.map(|week| {
                 view! {
                     <h2 class="study-plan__week-title">
                         {format!("Týždeň {}", week.week)}
                         <small>{week.speaker}</small>
+                        {move || is_here.get().then(|| view! { <em class="study-plan__here">"Tu si"</em> })}
                     </h2>
                     <p class="study-plan__week-topic">{week.topic}</p>
                 }
             });
             view! {
-                <section class="study-plan__week" data-role="plan-week">
+                <section
+                    class="study-plan__week"
+                    data-role="plan-week"
+                    data-here=move || is_here.get().then_some("true")
+                >
                     {heading}
                     {day_rows(s, &plan, today, first, last)}
                 </section>

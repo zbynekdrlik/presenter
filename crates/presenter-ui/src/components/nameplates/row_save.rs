@@ -3,16 +3,16 @@
 //! The row owns only its input DRAFTS. It COMMITS them to the store (on
 //! leaving a field, the window or the page, on Zobraziť, when an editor
 //! output switch takes the row away) and drops a draft once the store
-//! settles that text. Everything else about a save (the PATCH, the order,
-//! a failure, the retries, a Zobraziť waiting for it) belongs to the
-//! store's controller (`save_control.rs`).
+//! settles that text. Everything else about a save is the store's
+//! (`saving.rs`) and every text's (`state/saves.rs`).
 
 use leptos::prelude::*;
 use web_sys::Element;
 
 use super::focus::{field_blur, rows_moving, Blur};
-use super::save_control::{Settle, Texts, DELETED_UNSAVED};
+use super::save_rules::{Settle, Texts, DELETED_UNSAVED};
 use super::{NameplateStore, PlateSave};
+use crate::state::saves::run;
 
 /// One editable text of a row (name or role) with its draft.
 ///
@@ -93,23 +93,16 @@ pub(super) enum Why {
     /// Enter, Zobraziť): an empty name is refused with a toast.
     FieldLeft,
     /// The focus went away without the operator leaving the field (the
-    /// window lost it: alt-tab, OBS, Companion, another tab), or an editor
-    /// output switch took the row away: an empty name is kept as typed.
+    /// window lost it: alt-tab, OBS, Companion, another tab): an empty name is
+    /// kept as typed.
     FocusAway,
-    /// The page went hidden or is being closed (`pagehide`): as
-    /// `FocusAway`, and the commit is urgent (the page may never run again).
+    /// An editor output switch takes the row away: as `FocusAway`, and the
+    /// texts go at once. The list of the other output does not have the plate,
+    /// so the page can not look at it any more.
+    RowTaken,
+    /// The page is being hidden or closed: as `FocusAway`, and the store sends
+    /// the texts at once (`state/saves/page.rs`).
     PageHidden,
-}
-
-impl Why {
-    /// For the log lines.
-    fn reason(self) -> &'static str {
-        match self {
-            Self::FieldLeft => "the field was left",
-            Self::FocusAway => "the focus went away",
-            Self::PageHidden => "the page went hidden",
-        }
-    }
 }
 
 /// One row's drafts and their way into the store.
@@ -171,6 +164,11 @@ impl RowSave {
         });
     }
 
+    /// A key was pressed in a field of the row.
+    pub(super) fn touched(self) {
+        run::touched(self.store, self.id);
+    }
+
     fn has_drafts(self) -> bool {
         self.name.draft.with_untracked(Option::is_some)
             || self.role.draft.with_untracked(Option::is_some)
@@ -185,80 +183,49 @@ impl RowSave {
         )
     }
 
-    /// Commit the row's drafts: one save carries both texts, so committing
-    /// the role never sends a stale name. An empty name is handled here,
-    /// before anything is sent: leaving the field refuses it (a toast, the
-    /// old name stays); otherwise the operator is retyping it, so it stays
-    /// as typed and a role typed in the row goes with the newest name. A
-    /// row with nothing to commit still lets its plate's saves go on
-    /// ([`Self::nothing_to_commit`]).
+    /// Commit the row's drafts. A row with none still lets the texts go again
+    /// that its plate could not save: one rebuilt by an editor output switch
+    /// there and back stands on the texts an EARLIER row left in the store.
     pub(super) fn commit(self, why: Why) {
-        if !self.has_drafts() {
-            self.nothing_to_commit(why);
-            return;
-        }
-        let id = self.id;
-        let saved = self.saved();
-        let mut name = self.name.value();
-        let role = self.role.value();
-        let mut name_kept = false;
-        if name.is_empty() {
-            // The old name: the newest one committed, else the saved one.
-            let newest = self
-                .store
-                .desired(id)
-                .map_or_else(|| saved.0.clone(), |(name, _)| name);
-            match why {
-                Why::FieldLeft => {
-                    self.store
-                        .notify("Meno nesmie byť prázdne.".to_string(), "error");
-                    let busy = self.store.is_saving(id);
-                    self.name.draft.set(busy.then(|| newest.clone()));
-                    leptos::logging::log!(
-                        "nameplates: plate {id} name is empty; the old name stays ({})",
-                        why.reason()
-                    );
-                }
-                _ if self.role.draft.with_untracked(Option::is_some) => name_kept = true,
-                _ => {
-                    leptos::logging::log!(
-                        "nameplates: plate {id} name is empty; kept as typed, not saved ({})",
-                        why.reason()
-                    );
-                    self.nothing_to_commit(why);
-                    return;
-                }
-            }
-            name = newest;
-        }
-        let urgent = why == Why::PageHidden;
-        self.store
-            .save(id, (name, role), saved, urgent, why.reason());
-        if name_kept {
-            leptos::logging::log!(
-                "nameplates: plate {id} name is empty; kept as typed, the role sent with the newest name ({})",
-                why.reason()
-            );
+        let (store, id, saved) = (self.store, self.id, Some(self.saved()));
+        match (self.typed(why), why) {
+            (texts, Why::RowTaken) => run::field_gone(store, id, texts, saved),
+            (Some(texts), Why::PageHidden) => run::hand_over(store, id, texts, saved),
+            (Some(texts), _) => run::commit(store, id, texts, saved),
+            (None, Why::PageHidden) => {}
+            (None, _) => run::left(store, id),
         }
     }
 
-    /// The row has nothing to commit (no drafts, or only a name being
-    /// retyped, kept as typed), yet its plate may still hold texts that no
-    /// commit of this row will carry: a row rebuilt by an editor output
-    /// switch there and back stands on the texts an EARLIER row left in the
-    /// store (#871 review). On a hidden page, texts waiting behind the save
-    /// on its way go now, beside it ([`NameplateStore::send_waiting_of`]);
-    /// the list's own hidden handler skips a listed plate. And a save that
-    /// failed with nothing on its way goes again now
-    /// ([`NameplateStore::retry_of`]), as a commit would send it: its toast
-    /// promises a save once the field is left. Each call does nothing in
-    /// the other's case (a save on its way, or not), and once one sends,
-    /// the texts are on their way, so hidden then `pagehide` send once.
-    fn nothing_to_commit(self, why: Why) {
-        if why == Why::PageHidden {
-            self.store.send_waiting_of(self.id);
+    /// What a commit sends: one save carries both texts, so committing the role
+    /// never sends a stale name. `None` = there is nothing to commit.
+    ///
+    /// An empty name is never sent. Leaving the field refuses it (a toast, the
+    /// old name stays); otherwise the operator is retyping it, so it stays as
+    /// typed and a role typed in the row goes with the newest name.
+    fn typed(self, why: Why) -> Option<Texts> {
+        if !self.has_drafts() {
+            return None;
         }
-        self.store.retry_of(self.id, why.reason());
+        let (name, role) = (self.name.value(), self.role.value());
+        if !name.is_empty() {
+            return Some((name, role));
+        }
+        let id = self.id;
+        let pending = self.store.desired(id).map(|(name, _)| name);
+        let newest = pending.clone().unwrap_or_else(|| self.saved().0);
+        if why == Why::FieldLeft {
+            leptos::logging::log!("nameplate {id}: the name is empty; the old one stays");
+            self.store
+                .notify("Meno nesmie byť prázdne.".to_string(), "error");
+            self.name.draft.set(pending);
+        } else {
+            leptos::logging::log!("nameplate {id}: the name is empty; kept as typed");
+            if self.role.draft.with_untracked(Option::is_none) {
+                return None;
+            }
+        }
+        Some((newest, role))
     }
 
     /// Zobraziť. A phone may not blur the field on a button tap (iOS
@@ -289,13 +256,13 @@ impl RowSave {
         let moving = rows_moving();
         leptos::task::spawn_local(async move {
             if !field.is_connected() || self.name.draft.is_disposed() {
-                leptos::logging::log!("nameplates: plate {id} row is gone; nothing to save");
+                leptos::logging::log!("nameplate {id}: its row is gone; nothing to save");
                 return;
             }
             match field_blur(moving, &field) {
-                Blur::Moved => leptos::logging::log!(
-                    "nameplates: plate {id} field was moved, not left; not saved"
-                ),
+                Blur::Moved => {
+                    leptos::logging::log!("nameplate {id}: the field was moved, not left")
+                }
                 Blur::Away => self.commit(Why::FocusAway),
                 Blur::Left => self.commit(Why::FieldLeft),
             }
@@ -306,20 +273,17 @@ impl RowSave {
     /// signals are disposed). An editor output switch (the store's slug is
     /// not the row's any more): the plate still exists and the PATCH is
     /// id-scoped, so the drafts are committed and the store carries on
-    /// without the row (a commit waiting behind the save on its way goes at
-    /// once if the page hides: `NameplateStore::send_waiting`, from the
-    /// list's own listeners, or `send_waiting_of`, from the plate's next row
-    /// when the editor switched back). Otherwise the plate was deleted
+    /// without the row. Otherwise the plate was deleted
     /// elsewhere: typed text the server does not have is reported, and the
     /// plate's saves are forgotten (they could only be answered 404).
     pub(super) fn leave(self) {
         let id = self.id;
         if self.store.output_slug.get_untracked() != self.slug.get_value() {
-            self.commit(Why::FocusAway);
+            self.commit(Why::RowTaken);
             return;
         }
         if self.has_drafts() && (self.name.value(), self.role.value()) != self.saved() {
-            leptos::logging::log!("nameplates: plate {id} deleted with unsaved text");
+            leptos::logging::log!("nameplate {id}: deleted with an unsaved text");
             self.store.notify(DELETED_UNSAVED.to_string(), "error");
         }
         self.store.drop_saves(id);
