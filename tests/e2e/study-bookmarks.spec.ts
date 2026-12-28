@@ -467,7 +467,7 @@ test("texts typed just before the page goes are stored, also behind a write with
   const opened = await open(browser, PHONE_390);
   const { page } = opened;
   const [one, two, three] = await seed(page, [1, 2, 3]);
-  // The first text hangs on its way; the others wait for it in the queue.
+  // The first text hangs on its way; the others wait for the pause of the typing.
   let hung = 0;
   await page.route("**/bible/study/bookmarks/text", (route) => {
     if (route.request().postDataJSON().id !== one) return route.continue();
