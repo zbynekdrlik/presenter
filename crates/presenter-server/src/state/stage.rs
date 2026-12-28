@@ -1,8 +1,8 @@
 use chrono::{DateTime, Utc};
 use presenter_core::{
     playlist::PlaylistEntryKind, Playlist, PlaylistId, Presentation, PresentationId, Slide,
-    SlideContent, SlideId, SlideText, StageDisplayLayout, StageDisplaySlide, StageDisplaySnapshot,
-    StagePlaylistEntry, TimersOverview,
+    SlideId, StageDisplayLayout, StageDisplaySlide, StageDisplaySnapshot, StagePlaylistEntry,
+    TimersOverview,
 };
 use serde::{Deserialize, Serialize};
 
@@ -405,26 +405,10 @@ pub(crate) fn sanitize_song_title(name: &str) -> String {
     }
 }
 
-pub(crate) fn blank_slide_content() -> SlideContent {
-    // Empty strings are always within limits, so these unwrap_or_else calls are safe fallbacks
-    let main = SlideText::new("").unwrap_or_else(|_| {
-        // This should never happen as empty strings are valid
-        SlideText::new("").unwrap_or_else(|_| unreachable!("empty string should always be valid"))
-    });
-    let translation = SlideText::new("").unwrap_or_else(|_| {
-        SlideText::new("").unwrap_or_else(|_| unreachable!("empty string should always be valid"))
-    });
-    let stage = SlideText::new("").unwrap_or_else(|_| {
-        SlideText::new("").unwrap_or_else(|_| unreachable!("empty string should always be valid"))
-    });
-    SlideContent::new(main, translation, stage, None)
-}
-
 pub(crate) fn build_stage_playlist_entries(
     playlist: &Playlist,
     active_presentation_id: Option<PresentationId>,
     active_entry_index: Option<u32>,
-    name_lookup: &std::collections::HashMap<PresentationId, String>,
 ) -> Vec<StagePlaylistEntry> {
     playlist
         .entries
@@ -432,7 +416,8 @@ pub(crate) fn build_stage_playlist_entries(
         .enumerate()
         .map(|(idx, entry)| match &entry.kind {
             PlaylistEntryKind::Presentation {
-                presentation_id, ..
+                presentation_id,
+                presentation_name,
             } => {
                 // #496: a worship set may repeat the same song, so several
                 // entries share one `presentation_id`. When the triggered entry
@@ -446,12 +431,9 @@ pub(crate) fn build_stage_playlist_entries(
                     }
                     None => active_presentation_id == Some(*presentation_id),
                 };
-                let raw_name = name_lookup
-                    .get(presentation_id)
-                    .cloned()
-                    .unwrap_or_default();
+                let name = presentation_name.as_deref().unwrap_or_default();
                 StagePlaylistEntry {
-                    name: sanitize_song_title(&raw_name),
+                    name: sanitize_song_title(name),
                     presentation_id: Some(*presentation_id),
                     is_active,
                     entry_type: "presentation".to_string(),
@@ -545,12 +527,9 @@ mod tests {
             presentation_entry(song_b), // index 1
             presentation_entry(song_a), // index 2 — reprise (the one triggered)
         ]);
-        let mut name_lookup = std::collections::HashMap::new();
-        name_lookup.insert(song_a, "010 Reprise Song".to_string());
-        name_lookup.insert(song_b, "020 Other Song".to_string());
 
         // Operator triggered the SECOND occurrence (entry index 2).
-        let entries = build_stage_playlist_entries(&playlist, Some(song_a), Some(2), &name_lookup);
+        let entries = build_stage_playlist_entries(&playlist, Some(song_a), Some(2));
 
         assert_eq!(entries.len(), 3);
         assert!(
@@ -576,9 +555,8 @@ mod tests {
             presentation_entry(song_b),
             presentation_entry(song_a),
         ]);
-        let name_lookup = std::collections::HashMap::new();
 
-        let entries = build_stage_playlist_entries(&playlist, Some(song_a), None, &name_lookup);
+        let entries = build_stage_playlist_entries(&playlist, Some(song_a), None);
 
         assert!(entries[0].is_active, "fallback marks every song_a row");
         assert!(!entries[1].is_active);
@@ -592,10 +570,9 @@ mod tests {
         let song_a = PresentationId::new();
         let song_b = PresentationId::new();
         let playlist = playlist(vec![presentation_entry(song_a), presentation_entry(song_b)]);
-        let name_lookup = std::collections::HashMap::new();
 
         // index 1 is song_b, but active presentation is song_a → no row active.
-        let entries = build_stage_playlist_entries(&playlist, Some(song_a), Some(1), &name_lookup);
+        let entries = build_stage_playlist_entries(&playlist, Some(song_a), Some(1));
 
         assert!(!entries[0].is_active);
         assert!(!entries[1].is_active);

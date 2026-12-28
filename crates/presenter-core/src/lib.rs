@@ -63,7 +63,7 @@ pub use id::{
     PlaylistId, PresentationId, ResolumeHostId, SlideId, VideoSourceId,
 };
 pub use library::{Library, LibrarySummary, PresentationSummary};
-pub use live::{InboundMessage, LiveEvent};
+pub use live::{InboundMessage, LiveEvent, Tell};
 pub use osc::{OscSettings, OscSettingsDraft, OscSettingsValidationError, VelocityMode};
 pub use playlist::{Playlist, PlaylistEntry};
 pub use presentation::Presentation;
@@ -73,8 +73,8 @@ pub use slide::{resolve_sequence, ResolvedSlide, Slide, SlideContent, SlideGroup
 pub use stage_client::{NdiVideoDiag, StageClientSnapshot, StageClientStatus};
 pub use stage_display::{
     is_api_stage_layout, StageDisplayLayout, StageDisplaySlide, StageDisplaySnapshot,
-    StagePlaylistEntry, StageState, UpcomingGroup, API_AMBIENT_STAGE_LAYOUT_CODE,
-    API_STAGE_LAYOUT_CODE, DEFAULT_STAGE_LAYOUT_CODE,
+    StageLayoutRefusal, StagePlaylistEntry, StageState, UpcomingGroup,
+    API_AMBIENT_STAGE_LAYOUT_CODE, API_STAGE_LAYOUT_CODE, DEFAULT_STAGE_LAYOUT_CODE,
 };
 pub use stage_readiness::{
     judge_display, layout_shows_video, wants_video, DisplayReading, DisplayVerdict,

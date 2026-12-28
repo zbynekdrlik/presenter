@@ -999,48 +999,6 @@ async fn delete_presentation_not_found_returns_error() {
     assert!(result.is_err());
 }
 
-// ── update_slide_content_with_metadata tests ────────────────────────
-
-#[tokio::test]
-async fn update_slide_content_with_metadata_persists_worship_fields() {
-    let repo = Repository::connect_in_memory().await.unwrap();
-    let library = sample_library();
-    let presentation = library.presentations[0].clone();
-    let slide = presentation.slides[0].clone();
-    repo.upsert_library(&library).await.unwrap();
-
-    let new_content = SlideContent::new(
-        SlideText::new("Updated main").unwrap(),
-        SlideText::new("Updated translation").unwrap(),
-        SlideText::new("Updated stage").unwrap(),
-        Some(SlideGroup::new("Verse 1")),
-    );
-
-    repo.update_slide_content_with_metadata(presentation.id, slide.id, &new_content, None)
-        .await
-        .unwrap();
-
-    let detail = repo
-        .fetch_presentation_detail(presentation.id)
-        .await
-        .unwrap()
-        .expect("detail");
-    let updated = detail
-        .2
-        .slides
-        .iter()
-        .find(|s| s.id == slide.id)
-        .expect("slide");
-
-    assert_eq!(updated.content.main.value(), "Updated main");
-    assert_eq!(updated.content.translation.value(), "Updated translation");
-    assert_eq!(updated.content.stage.value(), "Updated stage");
-    assert_eq!(
-        updated.content.group.as_ref().map(|g| g.name()),
-        Some("Verse 1")
-    );
-}
-
 #[tokio::test]
 async fn seed_migration_populates_four_android_stage_displays_on_empty_table() {
     let repo = Repository::connect_in_memory().await.unwrap();

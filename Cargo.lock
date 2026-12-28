@@ -3129,6 +3129,7 @@ dependencies = [
  "presenter-core",
  "presenter-importer",
  "presenter-kit",
+ "presenter-library",
  "presenter-listen",
  "presenter-ndi",
  "presenter-persistence",

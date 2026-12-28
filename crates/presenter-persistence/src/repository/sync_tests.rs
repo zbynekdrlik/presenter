@@ -41,7 +41,7 @@ async fn slide_content_edit_bumps_updated_at() {
         SlideText::new("").unwrap(),
         None,
     );
-    repo.update_slide_content_with_metadata(pres.id, slide_id, &new_content, None)
+    repo.update_slide_content(pres.id, slide_id, &new_content)
         .await
         .unwrap();
     let after = updated_at_of(&repo, pres.id).await;

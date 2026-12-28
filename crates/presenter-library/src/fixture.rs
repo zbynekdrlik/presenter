@@ -1,26 +1,43 @@
 //! A site with songs in a database in memory.
 
+use std::sync::{Arc, Mutex};
+
 use presenter_api::library::slides::SlideTexts;
 use presenter_core::{
-    Presentation, PresentationId, Slide, SlideContent, SlideGroup, SlideId, SlideText,
+    LiveEvent, Presentation, PresentationId, Slide, SlideContent, SlideGroup, SlideId, SlideText,
 };
 use presenter_kit::Refusal;
 use presenter_persistence::Repository;
 
-use crate::{Edit, Songbook};
+use crate::{Edit, Edited, Songbook};
 
 pub(crate) struct Site {
     pub(crate) repository: Repository,
     pub(crate) songbook: Songbook,
+    told: Arc<Mutex<Vec<LiveEvent>>>,
 }
 
 impl Site {
     pub(crate) async fn empty() -> Self {
         let repository = Repository::connect_in_memory().await.expect("database");
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let heard = Arc::clone(&told);
+        let tell = Arc::new(move |event| heard.lock().expect("told").push(event));
         Self {
-            songbook: Songbook::new(repository.clone()),
+            songbook: Songbook::new(repository.clone(), tell),
             repository,
+            told,
         }
+    }
+
+    /// The songs the open pages were told to read again, since the last time.
+    pub(crate) fn told(&self) -> Vec<String> {
+        let told = std::mem::take(&mut *self.told.lock().expect("told"));
+        let songs = told.into_iter().map(|event| match event {
+            LiveEvent::BibleSlidesChanged { presentation_id } => presentation_id,
+            other => panic!("not about songs: {other:?}"),
+        });
+        songs.collect()
     }
 
     /// `name` in the library "Songs", one slide for each of `words`.
@@ -48,14 +65,14 @@ impl Site {
         song.expect("the song").presentation.slides
     }
 
-    /// The song after the edit, let go at once.
+    /// The song after the edit, shown at once.
     pub(crate) async fn edited(
         &self,
         song: PresentationId,
         edit: Edit,
     ) -> Result<Vec<Slide>, Refusal> {
         let edited = self.songbook.slides.edit(song, edit).await;
-        let edited = edited.map(|edited| edited.slides);
+        let edited = edited.map(Edited::shown);
         edited.map_err(|err| err.downcast().expect("a refusal"))
     }
 }

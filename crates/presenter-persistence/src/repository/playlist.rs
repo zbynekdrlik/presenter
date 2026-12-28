@@ -317,19 +317,7 @@ impl Repository {
         Ok(Some(playlist))
     }
 
-    #[instrument(skip_all)]
-    pub async fn fetch_presentation_names_for_playlist(
-        &self,
-        playlist: &Playlist,
-    ) -> anyhow::Result<HashMap<PresentationId, String>> {
-        self.fetch_presentation_names_for_playlists(std::slice::from_ref(playlist))
-            .await
-    }
-
-    /// Batched variant: collect all presentation_ids across the given
-    /// playlists and fetch their names in a single query. Used by the
-    /// list-playlists response path so we don't issue N queries for N
-    /// playlists.
+    /// The names of all the songs in `playlists`, in one query.
     #[instrument(skip_all)]
     pub async fn fetch_presentation_names_for_playlists(
         &self,

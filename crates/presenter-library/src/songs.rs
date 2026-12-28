@@ -1,15 +1,19 @@
 //! One song: made, read, renamed, copied, thrown away and brought back.
 
+use std::sync::Arc;
+
 use presenter_api::library::songs::{AddedSong, Song, TrashedSong};
-use presenter_core::{LibraryId, Presentation, PresentationId, Slide};
+use presenter_core::{LibraryId, Presentation, PresentationId, Slide, Tell};
 use presenter_persistence::Repository;
 
 use crate::names::Names;
+use crate::slides_changed;
 
 #[derive(Clone)]
 pub struct Songs {
     repository: Repository,
     names: Names,
+    tell: Tell,
 }
 
 fn song((library_id, library_name, presentation): (LibraryId, String, Presentation)) -> Song {
@@ -21,8 +25,12 @@ fn song((library_id, library_name, presentation): (LibraryId, String, Presentati
 }
 
 impl Songs {
-    pub(crate) fn new(repository: Repository, names: Names) -> Self {
-        Self { repository, names }
+    pub(crate) fn new(repository: Repository, names: Names, tell: Tell) -> Self {
+        Self {
+            repository,
+            names,
+            tell,
+        }
     }
 
     /// `None`: it is not there, or in the bin.
@@ -54,9 +62,13 @@ impl Songs {
         slides: Option<Vec<Slide>>,
     ) -> anyhow::Result<AddedSong> {
         let (repository, name) = (self.repository.clone(), name.to_string());
+        let tell = Arc::clone(&self.tell);
         let store = async move {
             let slides = slides.as_deref();
-            repository.create_presentation(library, &name, slides).await
+            let made = repository.create_presentation(library, &name, slides);
+            let made = made.await?;
+            tell(slides_changed(made.2.id));
+            Ok(made)
         };
         let (library_id, _, presentation) = self.names.change(store).await?;
         let libraries = self.repository.list_library_summaries(None).await?;
@@ -74,7 +86,12 @@ impl Songs {
     /// The song or the library is not there.
     pub async fn copy(&self, id: PresentationId, to: LibraryId) -> anyhow::Result<Song> {
         let repository = self.repository.clone();
-        let store = async move { repository.copy_presentation_to_library(id, to).await };
+        let tell = Arc::clone(&self.tell);
+        let store = async move {
+            let made = repository.copy_presentation_to_library(id, to).await?;
+            tell(slides_changed(made.2.id));
+            Ok(made)
+        };
         Ok(song(self.names.change(store).await?))
     }
 
@@ -129,7 +146,9 @@ mod tests {
         let songs = &site.songbook.songs;
         let song = site.song("Song", &["A", "B"]).await;
         let to = site.songbook.libraries.add("Others").await.unwrap().id;
+        assert_eq!(site.told(), [song.id.to_string()]);
         let copy = songs.copy(song.id, to).await.unwrap();
+        assert_eq!(site.told(), [copy.presentation.id.to_string()]);
         assert_eq!(
             (copy.library_id, copy.library_name.as_str()),
             (to, "Others")

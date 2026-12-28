@@ -18,11 +18,14 @@ use crate::router::asked::asked;
 #[tokio::test]
 async fn a_title_disagreement_is_in_the_status() {
     let state = AppState::in_memory().await.unwrap();
-    let library = state.create_library("Hymnal").await.unwrap();
-    let (_, _, presentation, _) = state
-        .create_presentation(library.id, "017 Real Title", None)
+    let library = state.songbook().libraries.add("Hymnal").await.unwrap();
+    let presentation = state
+        .songbook()
+        .songs
+        .add(library.id, "017 Real Title", None)
         .await
-        .unwrap();
+        .unwrap()
+        .presentation;
 
     let mock_server = wiremock::MockServer::start().await;
     wiremock::Mock::given(wiremock::matchers::method("GET"))
@@ -97,11 +100,14 @@ async fn disabled_resolution_still_records_attempt_in_ring_buffer() {
 #[tokio::test]
 async fn the_songs_are_read_again_for_a_new_name_and_not_for_a_new_word() {
     let state = AppState::in_memory().await.unwrap();
-    let library = state.create_library("Hymnal").await.unwrap();
-    let (_, _, song, _) = state
-        .create_presentation(library.id, "001 Amazing Grace", None)
+    let library = state.songbook().libraries.add("Hymnal").await.unwrap();
+    let song = state
+        .songbook()
+        .songs
+        .add(library.id, "001 Amazing Grace", None)
         .await
-        .unwrap();
+        .unwrap()
+        .presentation;
     let draft = AbleSetSettingsDraft {
         enabled: true,
         host: "ableset.invalid".to_string(),
@@ -137,20 +143,19 @@ async fn the_songs_are_read_again_for_a_new_name_and_not_for_a_new_word() {
     assert_ne!(read_at().await, first_read);
 }
 
-/// #655 F7/F10: races many concurrent resolves (each capable of triggering
-/// a rebuild) against concurrent explicit invalidations. Before F7, a
-/// rebuild that lost the #639 CAS race simply dropped its result with no
-/// retry; this proves the cache still converges to a correct, populated
-/// state after the contention settles instead of getting stuck permanently
-/// empty.
+/// #655 F7/F10: many notes at once, each of which may read the songs, while the
+/// names of the songs change. What is known at the end is the last name.
 #[tokio::test]
-async fn refresh_survives_concurrent_invalidate_races() {
+async fn notes_during_changes_of_the_names_end_with_the_last_name() {
     let state = AppState::in_memory().await.unwrap();
-    let library = state.create_library("Hymnal").await.unwrap();
-    let (_, _, presentation, _) = state
-        .create_presentation(library.id, "001 Amazing Grace", None)
+    let library = state.songbook().libraries.add("Hymnal").await.unwrap();
+    let presentation = state
+        .songbook()
+        .songs
+        .add(library.id, "001 Amazing Grace", None)
         .await
-        .unwrap();
+        .unwrap()
+        .presentation;
 
     let draft = AbleSetSettingsDraft {
         enabled: true,
@@ -166,24 +171,25 @@ async fn refresh_survives_concurrent_invalidate_races() {
         .unwrap();
 
     let mut handles = Vec::new();
-    for _ in 0..20 {
+    for turn in 0..20 {
         let resolve_state = state.clone();
         handles.push(tokio::spawn(async move {
             let _ = resolve_state.resolve_ableset_presentation("001").await;
         }));
-        let invalidate_state = state.clone();
+        let songs = state.songbook().songs.clone();
         handles.push(tokio::spawn(async move {
-            invalidate_state.invalidate_ableset_cache().await;
+            let name = format!("{:03} Amazing Grace", turn + 2);
+            songs.rename(presentation.id, &name).await.unwrap();
         }));
     }
     for handle in handles {
         handle.await.unwrap();
     }
 
-    let resolved = state.resolve_ableset_presentation("001").await.unwrap();
-    assert_eq!(
-        resolved,
-        Some(presentation.id),
-        "cache must converge to a correct, populated state after concurrent invalidate races (#655 F7)"
-    );
+    let song = state.songbook().songs.read(presentation.id).await.unwrap();
+    let name = song.unwrap().presentation.name;
+    let resolved = state.resolve_ableset_presentation(&name[..3]).await;
+    assert_eq!(resolved.unwrap(), Some(presentation.id), "{name}");
+    let resolved = state.resolve_ableset_presentation("001").await;
+    assert_eq!(resolved.unwrap(), None);
 }

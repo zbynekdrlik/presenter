@@ -1,7 +1,5 @@
 //! The playlists: songs of a service in their order, with separators.
 
-use std::collections::HashSet;
-
 use axum::extract::State;
 use axum::Router;
 use presenter_api::library::playlists::{
@@ -24,11 +22,6 @@ pub(super) fn routes() -> Router<AppState> {
         .serve(EditPlaylist, edit)
         .serve(DeletePlaylist, delete)
         .serve(WriteEntries, write_entries)
-}
-
-/// A playlist goes out with the names of its songs.
-async fn named(state: &AppState, playlist: Playlist) -> Result<Playlist, AppError> {
-    Ok(state.enrich_playlist_with_names(playlist).await?)
 }
 
 fn entry(sent: Entry) -> Result<PlaylistEntry, AppError> {
@@ -62,15 +55,14 @@ async fn list(
     State(state): State<AppState>,
     _: Call<ListPlaylists>,
 ) -> Result<Vec<Playlist>, AppError> {
-    let playlists = state.playlists().await?;
-    Ok(state.enrich_playlists_with_names(playlists).await?)
+    Ok(state.songbook().playlists.list().await?)
 }
 
 #[instrument(skip_all)]
 async fn add(State(state): State<AppState>, call: Call<AddPlaylist>) -> Result<Playlist, AppError> {
     let name = name(&call.ask.name)?;
     let shown = call.ask.show_in_dashboard;
-    Ok(state.create_playlist(name, shown).await?)
+    Ok(state.songbook().playlists.add(name, shown).await?)
 }
 
 #[instrument(skip_all)]
@@ -78,31 +70,23 @@ async fn read(
     State(state): State<AppState>,
     call: Call<ReadPlaylist>,
 ) -> Result<Playlist, AppError> {
-    let found = state.get_playlist(call.at).await?;
-    let found = found.ok_or_else(|| AppError::not_found("playlist not found"))?;
-    named(&state, found).await
+    let found = state.songbook().playlists.read(call.at).await?;
+    found.ok_or_else(|| AppError::not_found("playlist not found"))
 }
 
-/// The name first: when it is taken, nothing is changed.
 #[instrument(skip_all)]
 async fn edit(
     State(state): State<AppState>,
     Call { at, ask }: Call<EditPlaylist>,
 ) -> Result<Playlist, AppError> {
-    if let Some(sent) = &ask.name {
-        state.rename_playlist(at, name(sent)?).await?;
-    }
-    if let Some(shown) = ask.show_in_dashboard {
-        state.set_playlist_favorite(at, shown).await?;
-    }
-    let edited = state.get_playlist(at).await?;
-    let edited = edited.ok_or_else(|| AppError::not_found("playlist not found"))?;
-    named(&state, edited).await
+    let name = ask.name.as_deref().map(name).transpose()?;
+    let playlists = &state.songbook().playlists;
+    Ok(playlists.edit(at, name, ask.show_in_dashboard).await?)
 }
 
 #[instrument(skip_all)]
 async fn delete(State(state): State<AppState>, call: Call<DeletePlaylist>) -> Result<(), AppError> {
-    Ok(state.delete_playlist(call.at).await?)
+    Ok(state.songbook().playlists.delete(call.at).await?)
 }
 
 #[instrument(skip_all)]
@@ -112,11 +96,5 @@ async fn write_entries(
 ) -> Result<Playlist, AppError> {
     let entries = ask.entries.into_iter().map(entry);
     let entries = entries.collect::<Result<Vec<_>, _>>()?;
-    // #652: twice the same id would end as a failure of the database.
-    let mut ids = HashSet::new();
-    if !entries.iter().all(|entry| ids.insert(entry.id)) {
-        return Err(AppError::unprocessable("duplicate playlist entry id"));
-    }
-    let written = state.replace_playlist_entries(at, entries).await?;
-    named(&state, written).await
+    Ok(state.songbook().playlists.write(at, &entries).await?)
 }

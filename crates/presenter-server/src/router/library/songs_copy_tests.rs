@@ -11,9 +11,9 @@ use crate::state::AppState;
 
 /// A song of one slide in its library, and another library.
 async fn seed(state: &AppState) -> (PresentationId, LibraryId) {
-    let source_lib = state.create_library("Source Lib").await.unwrap();
-    let target_lib = state.create_library("Target Lib").await.unwrap();
-    let slides = [presenter_core::Slide::new(
+    let source_lib = state.songbook().libraries.add("Source Lib").await.unwrap();
+    let target_lib = state.songbook().libraries.add("Target Lib").await.unwrap();
+    let slides = vec![presenter_core::Slide::new(
         0,
         presenter_core::SlideContent::new(
             presenter_core::SlideText::new("verse").unwrap(),
@@ -22,10 +22,13 @@ async fn seed(state: &AppState) -> (PresentationId, LibraryId) {
             None,
         ),
     )];
-    let (_, _, song, _) = state
-        .create_presentation(source_lib.id, "Song", Some(&slides))
+    let song = state
+        .songbook()
+        .songs
+        .add(source_lib.id, "Song", Some(slides))
         .await
-        .unwrap();
+        .unwrap()
+        .presentation;
     (song.id, target_lib.id)
 }
 

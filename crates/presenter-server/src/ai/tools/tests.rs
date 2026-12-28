@@ -77,8 +77,8 @@ async fn create_presentation_in_non_bible_library_has_no_metadata() {
     let pres_id_str = pres["id"].as_str().unwrap();
 
     let pres_id = PresentationId::from_uuid(Uuid::parse_str(pres_id_str).unwrap());
-    let detail = state.presentation_detail(pres_id).await.unwrap().unwrap();
-    let (_, _, presentation) = detail;
+    let song = state.songbook().songs.read(pres_id).await.unwrap();
+    let presentation = song.unwrap().presentation;
 
     for slide in &presentation.slides {
         assert!(

@@ -314,7 +314,9 @@ async fn the_next_edit_waits_until_the_last_one_is_shown() {
         () = tokio::time::sleep(std::time::Duration::from_millis(50)) => {}
     }
     assert_eq!(site.stored(song).await.len(), 2);
-    drop(shown);
+    assert_eq!(site.told(), [song.to_string()], "only the new song");
+    assert_eq!(shown.shown().len(), 2);
+    assert_eq!(site.told(), [song.to_string()], "told once it is shown");
     assert_eq!(next.await.unwrap().slides.len(), 3);
 }
 

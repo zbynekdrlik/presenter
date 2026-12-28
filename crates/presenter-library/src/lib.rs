@@ -4,7 +4,8 @@
 //! [`Songbook`] is the only way in. It takes the contract's questions and gives
 //! its answers; what it does not do it says as a [`presenter_kit::Refusal`] or
 //! as the database's own refusal. A change of slides comes back as
-//! [`Edited`], because the stage may be showing that song.
+//! [`Edited`], because the stage may be showing that song. It tells the open
+//! pages of its changes by itself.
 
 mod exchange;
 #[cfg(test)]
@@ -16,6 +17,9 @@ mod slides;
 mod songs;
 mod turns;
 
+use std::sync::Arc;
+
+use presenter_core::{LiveEvent, PresentationId, Tell};
 use presenter_persistence::{Repository, PRUNE_HORIZON};
 
 pub use exchange::{Exchange, Pulled, SyncStatus};
@@ -26,6 +30,13 @@ pub use songs::Songs;
 
 use names::Names;
 use turns::Turns;
+
+/// The page with this song reads it again.
+fn slides_changed(song: PresentationId) -> LiveEvent {
+    LiveEvent::BibleSlidesChanged {
+        presentation_id: song.to_string(),
+    }
+}
 
 #[derive(Clone)]
 pub struct Songbook {
@@ -40,12 +51,12 @@ pub struct Songbook {
 
 impl Songbook {
     #[must_use]
-    pub fn new(repository: Repository) -> Self {
+    pub fn new(repository: Repository, tell: Tell) -> Self {
         let (names, turns) = (Names::default(), Turns::default());
         Self {
             libraries: Libraries::new(repository.clone(), names.clone()),
-            songs: Songs::new(repository.clone(), names.clone()),
-            slides: Slides::new(repository.clone(), turns.clone()),
+            songs: Songs::new(repository.clone(), names.clone(), Arc::clone(&tell)),
+            slides: Slides::new(repository.clone(), turns.clone(), tell),
             playlists: Playlists::new(repository.clone()),
             exchange: Exchange::new(repository.clone(), turns, names.clone()),
             names,

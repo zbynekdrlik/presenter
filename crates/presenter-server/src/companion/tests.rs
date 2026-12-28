@@ -171,7 +171,7 @@ fn shown(variables: &CompanionVariableState, name: &str) -> String {
 async fn stage_set_command_updates_state_and_emits_event() {
     let state = AppState::in_memory().await.unwrap();
     crate::state::seed_sample_library(&state).await.unwrap();
-    let libraries = state.libraries().await.unwrap();
+    let libraries = state.songbook().libraries.read_all().await.unwrap();
     let presentation = &libraries[0].presentations[0];
     let current = &presentation.slides[0];
     let presentation_id = presentation.id.to_string();

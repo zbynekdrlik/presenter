@@ -7,26 +7,6 @@ use presenter_core::{
     is_api_stage_layout, StageDisplayLayout, StageDisplaySnapshot, DEFAULT_STAGE_LAYOUT_CODE,
 };
 use presenter_persistence::StoredSetting;
-use thiserror::Error;
-
-/// A `POST /stage/layout` request refused a `code` that is not a valid,
-/// operator-selectable layout. The router (`router/stage.rs`) downcasts on
-/// this TYPED error to answer 404 — never a blanket `.to_string()`-based
-/// mapping, which used to hide a genuine internal failure (e.g. a corrupted
-/// `timers` row surfaced while rebuilding the stage context) as a benign
-/// "layout not found" (#588). Any OTHER error from `set_stage_layout_code`
-/// falls through to the router's default 500 mapping.
-///
-/// `Display` text is kept byte-identical to the pre-#588 messages —
-/// `set_stage_layout_code_rejects_camera_crew` (`state/tests.rs`) asserts on
-/// the exact `CameraCrew` wording.
-#[derive(Debug, Error)]
-pub(crate) enum StageLayoutRefusal {
-    #[error("'{0}' is not an operator-selectable layout; it is served only at /ui/camera")]
-    CameraCrew(String),
-    #[error("unknown stage layout: {0}")]
-    UnknownCode(String),
-}
 
 /// Who changes the stage layout (#1010).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -124,17 +104,6 @@ impl AppState {
         self.stage_layout.read().await.clone()
     }
 
-    /// Validate a layout code against the operator-selectable set (#515:
-    /// shared by `POST /stage/layout` AND per-slide marker assignment, so the
-    /// two paths can never drift apart).
-    pub(super) fn validate_operator_selectable(code: &str) -> anyhow::Result<StageDisplayLayout> {
-        if code == "camera-crew" {
-            return Err(StageLayoutRefusal::CameraCrew(code.to_string()).into());
-        }
-        StageDisplayLayout::find_operator_selectable(code)
-            .ok_or_else(|| StageLayoutRefusal::UnknownCode(code.to_string()).into())
-    }
-
     /// Every way to choose a layout by hand comes through here (operator and
     /// API over HTTP, Companion). Also choosing the current one is a choice:
     /// an older first-slide note must not undo it (#1010).
@@ -153,7 +122,7 @@ impl AppState {
         code: &str,
         change: LayoutChange,
     ) -> anyhow::Result<StageDisplayLayout> {
-        let layout = Self::validate_operator_selectable(code)?;
+        let layout = StageDisplayLayout::chosen(code)?;
         let publish_snapshots = change == LayoutChange::Manual;
 
         // Fast path: skip the DB read below entirely when the layout is

@@ -450,6 +450,9 @@ impl From<anyhow::Error> for AppError {
         if let Some(refusal) = err.downcast_ref::<Refusal>() {
             return Self::refused(refusal);
         }
+        if let Some(refusal) = err.downcast_ref::<presenter_core::StageLayoutRefusal>() {
+            return Self::bad_request_message(refusal.to_string());
+        }
         match err.downcast_ref::<presenter_persistence::RepositoryError>() {
             Some(presenter_persistence::RepositoryError::NotFound(msg)) => Self::not_found(*msg),
             Some(presenter_persistence::RepositoryError::TargetNotFound(msg)) => {

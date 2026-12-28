@@ -1,15 +1,17 @@
 //! The slides of a song, and the stage layout a slide switches to (#515).
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use presenter_api::library::slides::SlideTexts;
 use presenter_core::slide::SlideValidationError;
 use presenter_core::{
-    PresentationId, Slide, SlideContent, SlideGroup, SlideId, SlideText, StageDisplayLayout,
+    PresentationId, Slide, SlideContent, SlideGroup, SlideId, SlideText, StageDisplayLayout, Tell,
 };
 use presenter_kit::{Refusal, Why};
 use presenter_persistence::Repository;
 
+use crate::slides_changed;
 use crate::turns::{Turn, Turns};
 
 #[cfg(test)]
@@ -42,14 +44,23 @@ pub enum Edit {
     },
 }
 
-/// The song after a stored edit. The next edit of the song waits until this is
-/// let go, so whoever shows it shows two quick edits in their order.
-#[must_use = "the stage may still show the song as it was"]
-#[derive(Debug)]
+/// The song after a stored edit. The stage may be showing it: whoever has this
+/// brings the stage in line with it and says so with [`Edited::shown`]. The next
+/// edit of the song waits for that, so two quick edits are shown in their order.
+#[must_use = "the stage and the open pages still have the song as it was"]
 pub struct Edited {
     pub song: PresentationId,
     pub slides: Vec<Slide>,
+    tell: Tell,
     _turn: Turn,
+}
+
+impl Edited {
+    /// The stage has it: now the open pages read the song again.
+    pub fn shown(self) -> Vec<Slide> {
+        (self.tell)(slides_changed(self.song));
+        self.slides
+    }
 }
 
 /// A slide and its new copy.
@@ -59,6 +70,7 @@ type Copied = (SlideId, SlideId);
 pub struct Slides {
     repository: Repository,
     turns: Turns,
+    tell: Tell,
 }
 
 fn no_song() -> Refusal {
@@ -169,8 +181,12 @@ fn ordered(slides: &[Slide], order: Vec<SlideId>) -> Result<Vec<Slide>, Refusal>
 }
 
 impl Slides {
-    pub(crate) fn new(repository: Repository, turns: Turns) -> Self {
-        Self { repository, turns }
+    pub(crate) fn new(repository: Repository, turns: Turns, tell: Tell) -> Self {
+        Self {
+            repository,
+            turns,
+            tell,
+        }
     }
 
     async fn of(&self, song: PresentationId) -> anyhow::Result<Vec<Slide>> {
@@ -220,6 +236,7 @@ impl Slides {
         Ok(Edited {
             song,
             slides,
+            tell: Arc::clone(&self.tell),
             _turn: turn,
         })
     }
