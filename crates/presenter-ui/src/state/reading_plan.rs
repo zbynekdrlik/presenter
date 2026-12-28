@@ -3,13 +3,30 @@
 //! `GET /bible/study/plans/{id}` (`presenter_core::bible::reading_plan`).
 
 use chrono::{Datelike, NaiveDate, Weekday};
-use presenter_core::bible::reading_plan::{BoundDay, BoundPassage, BoundPlan, PlanWeek};
+use presenter_api::study::audio::{PlaceAsk, VerseSpan};
+use presenter_core::bible::reading_plan::{
+    BoundDay, BoundPassage, BoundPlan, PassageChapter, PlanWeek,
+};
 
 /// The plan the study page offers (the owner's chronological Gospels).
 pub const PLAN_ID: &str = "evanjelia-chronologicky";
 
 /// localStorage: a day read aloud goes on with the next day (owner 10.12.2026).
 pub const KEY_PLAN_CONTINUE: &str = "study.planContinue";
+
+/// localStorage: the day whose reading aloud was started last (#1171).
+pub const KEY_PLAN_READ: &str = "study.planRead";
+
+/// `<plan>:<day>`: names a day being read aloud, and the day kept as read last.
+pub fn reading_key(plan: &str, day: u16) -> String {
+    format!("{plan}:{day}")
+}
+
+/// The day read last, of this plan only.
+pub fn parse_plan_read(stored: Option<&str>, plan: &str) -> Option<u16> {
+    let (of, day) = stored?.rsplit_once(':')?;
+    (of == plan).then(|| day.parse().ok()).flatten()
+}
 
 /// The stored switch: on only when it was turned on (`"1"`), off by default —
 /// a day read aloud stops at its end unless the reader asked for more.
@@ -37,6 +54,19 @@ pub struct PlayItem {
     pub chapter: u16,
     pub from: u16,
     pub to: u16,
+    /// What the voice says before it (#1171): a chapter's first piece says the
+    /// verses of them all, the pieces after it follow without a word.
+    pub place: Option<PlaceAsk>,
+}
+
+impl PlayItem {
+    /// The piece read from `verse` on. Whoever starts inside it knows where.
+    pub fn read_from(&mut self, verse: u16) {
+        if self.from != verse {
+            self.from = verse;
+            self.place = None;
+        }
+    }
 }
 
 /// The plan's day for `today`, when the plan covers it.
@@ -103,9 +133,10 @@ pub fn play_items(passages: &[BoundPassage]) -> Vec<PlayItem> {
         .iter()
         .enumerate()
         .flat_map(|(index, passage)| {
-            let place = passage.translation.clone().zip(passage.book_code.clone());
-            passage.chapters.iter().filter_map(move |range| {
-                let (translation, book) = place.clone()?;
+            let source = passage.translation.clone().zip(passage.book_code.clone());
+            let ranges = passage.chapters.iter().enumerate();
+            ranges.filter_map(move |(at, range)| {
+                let (translation, book) = source.clone()?;
                 Some(PlayItem {
                     passage: index,
                     translation,
@@ -113,10 +144,32 @@ pub fn play_items(passages: &[BoundPassage]) -> Vec<PlayItem> {
                     chapter: range.chapter,
                     from: range.verse_start,
                     to: range.verse_end,
+                    place: place_said(&passage.chapters, at),
                 })
             })
         })
         .collect()
+}
+
+/// The place said before the range `at` of a passage: only where a chapter
+/// begins, for all the ranges in it.
+fn place_said(ranges: &[PassageChapter], at: usize) -> Option<PlaceAsk> {
+    let chapter = ranges.get(at)?.chapter;
+    if at > 0 && ranges[at - 1].chapter == chapter {
+        return None;
+    }
+    let verses = ranges[at..]
+        .iter()
+        .take_while(|range| range.chapter == chapter)
+        .map(|range| VerseSpan {
+            from: range.verse_start,
+            to: range.verse_end,
+        })
+        .collect();
+    Some(PlaceAsk {
+        verses,
+        goes_on: at > 0,
+    })
 }
 
 /// The items whose translation can be read aloud (`readable(code)`), in
@@ -272,5 +325,44 @@ mod tests {
         );
         assert_eq!(cross[0].translation, "slk-mil");
         assert_eq!(cross[0].book, "JHN");
+    }
+
+    #[test]
+    fn a_place_is_said_where_a_chapter_begins_for_all_its_verses() {
+        let span = |from, to| VerseSpan { from, to };
+        let plan = plan();
+        let mut items = play_items(&plan.days[0].passages);
+        let first = items[0].place.clone().expect("the passage begins");
+        assert_eq!(first.verses, [span(1, 5), span(9, 14)]);
+        assert!(!first.goes_on);
+        assert_eq!(items[1].place, None, "the same chapter goes on");
+        let cross = play_items(&plan.days[1].passages);
+        let next = cross[1].place.as_ref().expect("the next chapter");
+        assert_eq!(
+            (next.verses.as_slice(), next.goes_on),
+            (&[span(1, 3)][..], true)
+        );
+
+        // Read from its own first verse it says the place, from another it does not.
+        items[0].read_from(1);
+        assert_eq!(items[0].place, Some(first));
+        items[0].read_from(3);
+        assert_eq!((items[0].from, &items[0].place), (3, &None));
+    }
+
+    #[test]
+    fn the_day_read_last_is_kept_for_its_plan() {
+        let stored = reading_key(PLAN_ID, 12);
+        assert_eq!(parse_plan_read(Some(&stored), PLAN_ID), Some(12));
+        assert_eq!(parse_plan_read(Some(&stored), "another-plan"), None);
+        for broken in [
+            "",
+            "12",
+            "evanjelia-chronologicky:",
+            "evanjelia-chronologicky:x",
+        ] {
+            assert_eq!(parse_plan_read(Some(broken), PLAN_ID), None, "{broken}");
+        }
+        assert_eq!(parse_plan_read(None, PLAN_ID), None);
     }
 }

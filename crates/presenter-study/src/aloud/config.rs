@@ -35,6 +35,8 @@ const DEFAULT_CACHE_MB: u64 = 0;
 const DEFAULT_VOICES: &str = "sk:Adrian;en:Adrian;cs:Adrian";
 /// How long an ask waits for a synthesis before it answers "preparing".
 pub(super) const ANSWER_WITHIN: Duration = Duration::from_secs(20);
+/// A sentence is recorded in one to two seconds.
+pub(super) const PLACE_WITHIN: Duration = Duration::from_secs(4);
 
 /// A language the translations use (`sk`), if Soniox is asked in it.
 fn is_language(language: &str) -> bool {
@@ -83,6 +85,9 @@ pub struct AloudConfig {
     /// The other site (`PRESENTER_SYNC_PEER_URL`), asked before a synthesis.
     pub peer: Option<Peer>,
     pub answer_within: Duration,
+    /// A chapter that is ready waits this long for its place (#1171), then it is
+    /// read without it.
+    pub place_within: Duration,
 }
 
 impl AloudConfig {
@@ -118,6 +123,7 @@ impl AloudConfig {
             answer_within: env
                 .millis("PRESENTER_STUDY_TTS_ANSWER_WITHIN_MS")
                 .unwrap_or(ANSWER_WITHIN),
+            place_within: PLACE_WITHIN,
         }
     }
 }

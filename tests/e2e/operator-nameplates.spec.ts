@@ -801,20 +801,10 @@ test("#871 leaving the page (another window, tab or app, a hidden phone page) sa
     el.dispatchEvent(new FocusEvent("blur"));
   });
   await expect.poll(() => patches.get(c)?.length).toBe(1);
-  const hiddenDecided = page.waitForEvent("console", {
-    predicate: (msg) =>
-      msg.text().startsWith(`nameplates: plate ${c} save of these texts is on its way`),
-    timeout: 10_000,
-  });
   await page.evaluate(() => {
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
     document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
   });
-  // The hidden page logs its decision once it is made (that save was on its
-  // way already), never a "saved" line ahead of it.
-  expect((await hiddenDecided).text()).toBe(
-    `nameplates: plate ${c} save of these texts is on its way (the page went hidden)`,
-  );
   releaseC();
   await expect.poll(() => savedName(c)).toBe("Preč C oboje");
   await page.unrouteAll({ behavior: "wait" });
@@ -829,7 +819,8 @@ test("#871 leaving the page (another window, tab or app, a hidden phone page) sa
   expect(patches.get(c)).toEqual(["Preč C oboje"]);
   expect(patches.get(a)).toEqual(["Preč A okno"]);
   expect(patches.get(b)).toEqual(["Preč B skryté"]);
-  expect(logs.filter((line) => line.includes("saved as the page went hidden"))).toEqual([]);
+  // The hidden page had nothing of C to send: its text was on its way.
+  expect(logs).not.toContain(`nameplate ${c}: the page is hidden or closed`);
 
   expect(consoleErrors).toEqual([]);
 });
@@ -938,7 +929,7 @@ async function holdPatches(page: Page, id: number): Promise<{ bodies: PatchBody[
 function savedWhileAnotherIsOut(page: Page, id: number) {
   return page.waitForEvent("console", {
     predicate: (msg) =>
-      msg.text() === `nameplates: plate ${id} saved; a save of the plate is still on its way`,
+      msg.text() === `nameplate ${id}: stored; a save is still on its way`,
     timeout: 10_000,
   });
 }
@@ -1077,7 +1068,7 @@ test("#871 a save waiting for the one on its way goes out at once when the page 
   // Two saves within one round trip: the name, Tab to the role (save 1, held),
   // the role, leave it (save 2 waits for save 1).
   const waits = page.waitForEvent("console", {
-    predicate: (msg) => msg.text() === `nameplates: plate ${anna} save waits for the one on its way`,
+    predicate: (msg) => msg.text() === `nameplate ${anna}: waits for the save on its way`,
     timeout: 10_000,
   });
   await annaName.fill("Fronta Anna Nová");
@@ -1305,7 +1296,7 @@ test("#871 a name cleared to retype it is kept when the window loses the focus o
   await expect(aName).toHaveValue("Prázdne A");
   const keptEmpty = () =>
     page.waitForEvent("console", {
-      predicate: (msg) => msg.text().startsWith(`nameplates: plate ${a} name is empty; kept as typed`),
+      predicate: (msg) => msg.text() === `nameplate ${a}: the name is empty; kept as typed`,
       timeout: 10_000,
     });
 
@@ -1396,7 +1387,7 @@ test("#871 two saves of one plate go one at a time, so the text saved last is th
   let queuedSeen = () => {};
   const queued = new Promise<"queued">((resolve) => (queuedSeen = () => resolve("queued")));
   page.on("console", (msg) => {
-    if (msg.text() === `nameplates: plate ${anna} save waits for the one on its way`) {
+    if (msg.text() === `nameplate ${anna}: waits for the save on its way`) {
       queuedSeen();
     }
   });
@@ -1502,16 +1493,12 @@ test("#871 a failed save goes again as soon as the network is back", async ({ pa
   // the page sends the text at once.
   await onUnsavedMark(page, a, "online");
   const resent = page.waitForEvent("console", {
-    predicate: (msg) =>
-      msg.text().startsWith(`nameplates: plate ${a} failed save`) &&
-      msg.text().endsWith("(the network is back)"),
+    predicate: (msg) => msg.text() === `nameplate ${a}: goes again (the network is back)`,
     timeout: 10_000,
   });
   await aName.fill("Sieť späť A nová");
   await aName.blur();
-  expect((await resent).text()).toBe(
-    `nameplates: plate ${a} failed save sent again (the network is back)`,
-  );
+  await resent;
   await expect(toast).toContainText("Text ostal v poli");
   expect(await unsavedMarkSeen(page, a)).toBe(true);
   await expect.poll(() => savedText(request, a)).toBe("Sieť späť A nová");
@@ -1573,7 +1560,7 @@ test("#871 a save sent at once as the page hid keeps the next save of the plate 
   const annaRole = row(page, anna).locator(ROLE);
   await expect(annaName).toHaveValue("Rad Anna");
   const { bodies, held } = await holdPatches(page, anna);
-  const waitsLine = `nameplates: plate ${anna} save waits for the one on its way`;
+  const waitsLine = `nameplate ${anna}: waits for the save on its way`;
 
   // Save 1 (the name, Tab) is held; save 2 (the role) waits for it; the phone
   // locks, so save 2 goes at once beside save 1. The name ends in a space,
@@ -1602,7 +1589,7 @@ test("#871 a save sent at once as the page hid keeps the next save of the plate 
   // the two out of order would keep the older role.
   const decided = page.waitForEvent("console", {
     predicate: (msg) =>
-      msg.text() === waitsLine || msg.text() === `nameplates: plate ${anna} save sent`,
+      msg.text() === waitsLine || msg.text() === `nameplate ${anna}: sent`,
     timeout: 10_000,
   });
   await annaRole.fill("pastorka 2");
@@ -1647,7 +1634,7 @@ test("#871 when an older save of a plate is answered after the newer one, the ne
   // Save 1 (the name, Tab) is held, save 2 (the role) waits, and the phone
   // locks: save 2 goes at once beside save 1.
   const waits = page.waitForEvent("console", {
-    predicate: (msg) => msg.text() === `nameplates: plate ${anna} save waits for the one on its way`,
+    predicate: (msg) => msg.text() === `nameplate ${anna}: waits for the save on its way`,
     timeout: 10_000,
   });
   await annaName.fill("Skôr Anna Nová");
@@ -1707,7 +1694,7 @@ test("#871 an older save whose answer is lost after the newer one was saved: the
   // Save 1 (the name, Tab) is held, save 2 (the role) waits, and the phone
   // locks: save 2 goes at once beside save 1.
   const waits = page.waitForEvent("console", {
-    predicate: (msg) => msg.text() === `nameplates: plate ${anna} save waits for the one on its way`,
+    predicate: (msg) => msg.text() === `nameplate ${anna}: waits for the save on its way`,
     timeout: 10_000,
   });
   await annaName.fill("Strata Anna Nová");
@@ -1782,7 +1769,7 @@ test("#871 a save of a deleted plate (404) drops the save waiting behind it: one
 
   // Save 1 (the name, Tab) is on its way; save 2 (the role) waits for it.
   const waits = page.waitForEvent("console", {
-    predicate: (msg) => msg.text() === `nameplates: plate ${b} save waits for the one on its way`,
+    predicate: (msg) => msg.text() === `nameplate ${b}: waits for the save on its way`,
     timeout: 10_000,
   });
   await bName.fill("Zhoda B nová");
@@ -1873,7 +1860,7 @@ test("#871 a late saved answer of a deleted plate's save does not cancel the lis
   // Save 1 (the name, Tab) is held; save 2 (the role) waits, and the phone
   // locks: save 2 goes beside it and the server applies it.
   const waits = page.waitForEvent("console", {
-    predicate: (msg) => msg.text() === `nameplates: plate ${b} save waits for the one on its way`,
+    predicate: (msg) => msg.text() === `nameplate ${b}: waits for the save on its way`,
     timeout: 10_000,
   });
   await bName.fill("Neskoro B nová");
@@ -1894,7 +1881,7 @@ test("#871 a late saved answer of a deleted plate's save does not cancel the lis
   // Save 2's answer (saved, before the delete) comes last: an answer of a
   // forgotten save.
   const forgotten = page.waitForEvent("console", {
-    predicate: (msg) => msg.text().startsWith(`nameplates: plate ${b} answer of a forgotten save`),
+    predicate: (msg) => msg.text().startsWith(`nameplate ${b}: an answer of a forgotten save`),
     timeout: 10_000,
   });
   answerSecond();
@@ -1940,13 +1927,11 @@ test("#871 a name cleared to retype it does not hold back a role typed in the sa
   await aName.fill("");
   await onUnsavedMark(page, a, "hide");
   const decided = page.waitForEvent("console", {
-    predicate: (msg) => msg.text().startsWith(`nameplates: plate ${a} name is empty; kept as typed`),
+    predicate: (msg) => msg.text() === `nameplate ${a}: the name is empty; kept as typed`,
     timeout: 10_000,
   });
   failFirst();
-  expect((await decided).text()).toBe(
-    `nameplates: plate ${a} name is empty; kept as typed, the role sent with the newest name (the page went hidden)`,
-  );
+  await decided;
   await expect(page.locator('[data-role="toast"]')).toContainText("Text ostal v poli");
   await expect
     .poll(async () => (await listPlates(request)).find((p) => p.id === a))
@@ -2048,7 +2033,7 @@ test("#871 a commit while a save is on its way is sent after it, once, with the 
   const { bodies, held } = await holdPatches(page, a);
   const logs: string[] = [];
   page.on("console", (msg) => logs.push(msg.text()));
-  const waitsLine = `nameplates: plate ${a} save waits for the one on its way`;
+  const waitsLine = `nameplate ${a}: waits for the save on its way`;
 
   // Save 1 is held; two more commits wait behind it (the newest replaces).
   await aName.fill("Poradie A1");
@@ -2062,7 +2047,7 @@ test("#871 a commit while a save is on its way is sent after it, once, with the 
 
   // Zobraziť while save 1 is on its way: the server would put "A1" on air.
   const waitsForSave = page.waitForEvent("console", {
-    predicate: (msg) => msg.text() === `nameplates: plate ${a} goes on air once its save is through`,
+    predicate: (msg) => msg.text() === `nameplate ${a}: goes on air once its save is through`,
     timeout: 10_000,
   });
   await aRow.locator('[data-role="stream-nameplate-show"]').click();
@@ -2107,7 +2092,7 @@ test("#871 Zobraziť while the page repairs an older save answered last waits fo
   // Save 1 (the name, Tab) is held, save 2 (the role) waits, and the phone
   // locks: save 2 goes at once beside save 1.
   const waits = page.waitForEvent("console", {
-    predicate: (msg) => msg.text() === `nameplates: plate ${anna} save waits for the one on its way`,
+    predicate: (msg) => msg.text() === `nameplate ${anna}: waits for the save on its way`,
     timeout: 10_000,
   });
   await annaName.fill("Oprava Anna Nová");
@@ -2168,12 +2153,12 @@ test("#871 a text typed, changed and typed back while its save is on its way is 
   page.on("console", (msg) => {
     const text = msg.text();
     if (
-      text === `nameplates: plate ${a} save waits for the one on its way` ||
-      text.startsWith(`nameplates: plate ${a} save of these texts is on its way`)
+      text === `nameplate ${a}: waits for the save on its way` ||
+      text === `nameplate ${a}: this text is on its way`
     ) {
       decisions.push(text);
     }
-    if (text === `nameplates: plate ${a} saved; nothing left to send`) decide("idle");
+    if (text === `nameplate ${a}: stored; nothing left to send`) decide("idle");
   });
   let patchCount = 0;
   page.on("request", (req) => {
@@ -2280,7 +2265,7 @@ test("#871 a name cleared while its new text is still saving: the role goes with
   // The new name is saved (held), the role is typed and left (waits), and
   // the name is cleared to retype it.
   const waits = page.waitForEvent("console", {
-    predicate: (msg) => msg.text() === `nameplates: plate ${a} save waits for the one on its way`,
+    predicate: (msg) => msg.text() === `nameplate ${a}: waits for the save on its way`,
     timeout: 10_000,
   });
   await aName.fill("Najnovšie A nová");
@@ -2294,7 +2279,7 @@ test("#871 a name cleared while its new text is still saving: the role goes with
   // The phone locks: the role goes now, with the newest name, not the one
   // the server had before.
   const decided = page.waitForEvent("console", {
-    predicate: (msg) => msg.text().startsWith(`nameplates: plate ${a} name is empty; kept as typed`),
+    predicate: (msg) => msg.text() === `nameplate ${a}: the name is empty; kept as typed`,
     timeout: 10_000,
   });
   await setPageHidden(page, true);

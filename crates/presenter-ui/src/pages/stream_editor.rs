@@ -29,6 +29,7 @@ use crate::components::toast::hide_after_last_message;
 use crate::components::version_label::VersionLabel;
 use crate::live;
 use crate::state::on_now::OnNow;
+use crate::state::saves::run::again;
 
 /// The `/ui/stream` operator editor page.
 #[component]
@@ -173,6 +174,7 @@ pub fn StreamEditorPage() -> impl IntoView {
             ctx.reload_outputs();
             ctx.reload_presets();
             ctx.plates.reload_list();
+            again(ctx.plates, "the server is back");
         }
     });
 

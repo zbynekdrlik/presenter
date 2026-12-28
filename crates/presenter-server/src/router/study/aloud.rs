@@ -49,11 +49,13 @@ async fn chapter(
     })
 }
 
-/// `?from=A&to=B` (#1067): verses A..=B as their own file.
+/// `?from=A&to=B` (#1067): verses A..=B as their own file; with `&place=KEY`
+/// (#1171) after the recording of their place.
 #[derive(Debug, Deserialize)]
 struct VerseRange {
     from: Option<u16>,
     to: Option<u16>,
+    place: Option<String>,
 }
 
 #[instrument(skip_all, fields(from = ?verses.from, to = ?verses.to))]
@@ -71,7 +73,7 @@ async fn file(
     match (verses.from, verses.to) {
         (None, None) => file_response(&aloud.file(key).await?, MP3, range).await,
         cut => {
-            let bytes = aloud.verses(key, cut).await?;
+            let bytes = aloud.verses(key, cut, verses.place.as_deref()).await?;
             Ok(bytes_response(bytes, MP3, range))
         }
     }

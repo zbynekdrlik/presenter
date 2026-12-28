@@ -3,14 +3,14 @@
 //! way keeps them, so asking again pays only the missing verses), the parts
 //! joined into one seekable file, the billed characters counted.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use futures_util::stream::{self, StreamExt};
 use presenter_api::study::audio::VerseStart;
 use presenter_kit::{Refusal, Why};
 use sha2::{Digest, Sha256};
 
-use super::super::cache::{ChapterTiming, Usage};
+use super::super::cache::ChapterTiming;
 use super::super::client::TtsClient;
 use super::super::{mp3, LOG_TARGET};
 use super::{blocking, log_evicted, request_parts, spoken_text};
@@ -47,7 +47,7 @@ impl Recordings {
     ) -> Result<Made, Refusal> {
         let started = Instant::now();
         let characters: u64 = verses.iter().map(|v| v.text.chars().count() as u64).sum();
-        let usage = self.check_cap(source, characters).await?;
+        self.check_cap(source, characters).await?;
         let results: Vec<VerseOutcome> = stream::iter(verses.clone())
             .map(|verse| async move {
                 self.read_verse(client, &verse, &source.language, voice)
@@ -57,13 +57,14 @@ impl Recordings {
             .collect()
             .await;
         let billed: u64 = results.iter().map(|(billed, ..)| billed).sum();
-        self.count(usage, billed).await;
+        self.count(billed).await;
         let parts: Vec<String> = results
             .iter()
             .flat_map(|(_, keys, _)| keys.clone())
             .collect();
         let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        let (file, timing) = match finish(&verses, voice, characters, results) {
+        let silence = source.silence_after;
+        let (file, timing) = match finish(&verses, voice, characters, results, silence) {
             Ok(done) => done,
             Err(message) => {
                 tracing::warn!(
@@ -114,14 +115,14 @@ impl Recordings {
         })
     }
 
-    /// This month's count, or the refusal when the chapter would pass the cap.
-    async fn check_cap(&self, source: &ChapterSource, characters: u64) -> Result<Usage, Refusal> {
+    /// The refusal when the chapter would pass this month's cap.
+    async fn check_cap(&self, source: &ChapterSource, characters: u64) -> Result<(), Refusal> {
         let month = Self::month();
         let cache = self.cache.clone();
         let usage = blocking(move || cache.usage(&month)).await?;
         let cap = self.config.monthly_chars;
         if usage.characters.saturating_add(characters) <= cap {
-            return Ok(usage);
+            return Ok(());
         }
         tracing::warn!(
             target: LOG_TARGET,
@@ -194,12 +195,14 @@ fn finish(
     voice: &str,
     characters: u64,
     results: Vec<VerseOutcome>,
+    silence_after: Duration,
 ) -> Result<(Vec<u8>, ChapterTiming), String> {
     let audio = results
         .into_iter()
         .map(|(_, _, audio)| audio)
         .collect::<Result<Vec<_>, _>>()?;
     let (starts, joined) = mp3::join(audio).map_err(|err| err.to_string())?;
+    let joined = mp3::then_silence(joined, silence_after);
     let timing = ChapterTiming {
         voice: voice.to_string(),
         duration: joined.seconds(),

@@ -26,16 +26,11 @@ paths:
 - `components/nameplates/focus.rs` — `keep_focus` (the list keeps its focus across a row
   move), `rows_moving` (a move is under way) and the pure `blur_kind` (moved / focus away /
   left).
-- The plate saves, three files (one owner each, see "Saves" below):
-  `save_control.rs` — the pure, host-tested `SaveControl` (tests in `save_control/tests.rs`):
-  per plate the desired texts, the PATCHes on their way (each with a token), the confirmed
-  texts, the failure streak and a waiting Zobraziť; plus `SaveOutcome` (how a save ended),
-  `TextLeft` (where its typed text is now), the toast texts and `retry_delay_ms`.
-  `saving.rs` — the store's side (`impl NameplateStore`): runs every controller `Step` (a
-  PATCH, a retry timer, a toast, a show, a list reload) and keeps `save_views`, the
-  `PlateSave` each row reads (`unsaved`, `settled`). `row_save.rs` — the row's side:
-  `PlateText` (one field's draft, its base from the pure `base_text`), `Why`, `RowSave`
-  (commit, `nothing_to_commit`, Zobraziť, blur, leave).
+- The plate saves go as every other text (`saving-texts.md`). What only a plate has:
+  `save_rules.rs` (pure, host-tested): two fields that settle by themselves (`Settle`) and what the page says
+  of a save that did not go through (`toast`). `saving.rs`: `impl Kept for NameplateStore`, the `PlateSave`
+  each row reads (`unsaved`, `settled`, `desired`) and the Zobraziť that waits for a save. `row_save.rs`: the
+  row's side: `PlateText` (one field's draft, its base from the pure `base_text`), `Why`, `RowSave`.
 - `api/call.rs::send` — the plate PATCH as a `keepalive` fetch started before the call
   returns (the `ndi_video::dispatch_delete` pattern), aborted after 15 s (an
   `AbortController` + a timer: `AbortSignal.timeout()` is missing on Safari < 16, an iPad
@@ -76,65 +71,22 @@ paths:
   (`Memo::new(|previous| … .or_else(|| previous.cloned()))`). The editor's output switch
   `clear()`s the list BEFORE the rows' `on_cleanup` runs; reading `""` there wiped the role
   of the commit made as the row leaves.
-- **Saves: ONE controller per list, the row only owns its drafts** (#871 consolidation, after
-  five review rounds of races between row-level and store-level save state matched by TEXTS).
-  - The row COMMITS its trimmed texts (`RowSave::commit(Why)` → `NameplateStore::save`) on
-    leaving a field, the window or the page, on Zobraziť, and when an editor output switch
-    takes the row away. It never sends, retries or tracks a save.
-  - `SaveControl` per plate: `desired` (newest commit), `in_flight` (`Patch { token, texts }`),
-    `confirmed: Option<Texts>` (the newest answer saved, else the row's saved texts when the
-    plate got busy; `None` after a failed save of OTHER texts, see failures below),
-    `failure` (count + the number of the newest failure), `show` (a Zobraziť ticket). A
-    plate with nothing of that left has NO entry (idle). `send` / `advance` on a plate with
-    no entry do nothing (`send` returns `Option<Patch>`: never a PATCH with empty texts).
-  - **Strictly one PATCH per plate on its way.** A commit meanwhile only replaces `desired`
-    (log `save waits for the one on its way`; the same texts as the PATCH on its way:
-    `save of these texts is on its way (…)`). When it is back and nothing else is on its way,
-    `desired` goes unless `confirmed == Some(desired)`. Answers are matched by TOKEN.
-  - **The one exception: an urgent commit** (`visibilitychange` → hidden, or `pagehide`:
-    the page may never run again) sends `desired` NOW beside the PATCH on its way when no
-    PATCH on its way carries it (log `save sent now beside the one on its way`). Those two may
-    be applied out of order: accepted for this case. The rule above repairs what the page
-    sees: an older answer coming last leaves `desired ≠ confirmed`, so it goes once more.
-    A save waiting whose ROW HAS LEFT (an editor output switch took it while a PATCH was on
-    its way) has no row to commit it: `NameplateRows` listens to the same two events once
-    per list and calls `store.send_waiting()` → `SaveControl::send_waiting(has_row)`, which
-    sends, beside the PATCH on its way, every plate whose `desired` waits and that is not in
-    the shown list (log `… (the page went hidden; its row has left the list)`). Listed
-    plates are left to their rows' own urgent commit, so nothing goes twice. That includes a
-    plate whose row was REBUILT (the editor switched there and back while the save was on
-    its way: the new row has no drafts, the old row's texts wait in the controller).
-    **A row with nothing to commit** (no drafts, OR only a name being retyped: name draft
-    "", no role draft, `kept as typed, not saved`) calls `RowSave::nothing_to_commit(why)`,
-    never a bare `return`: on `PageHidden` `store.send_waiting_of(id)` →
-    `send_waiting(|other| other != id)`, only that plate (log `… (the page went hidden; its
-    row was rebuilt)`); for EVERY `why` `store.retry_of(id, why.reason())` →
-    `SaveControl::retry(id)`, a no-op unless the plate failed with nothing on its way (log
-    `failed save sent again (the page went hidden | the field was left | the focus went
-    away)`). The two are exclusive (a save on its way or not). Once one sends, its texts
-    are on their way, so hidden then `pagehide` send once (both `send_waiting*` go through
-    `send_waiting_where`; a second `retry` finds the PATCH on its way). The list-level
-    hidden / `pagehide` handler never retries (only `online` / visible do, via
-    `retry_failed` → `retry_of`), so nothing goes twice. Zobraziť on a draft-less failed
-    row therefore retries through its `commit(FieldLeft)` (logged „the field was left"),
-    and `show_saved` then only takes a ticket. Before #871's last round both early returns
-    skipped the store: a name retyped in a rebuilt row lost the waiting texts on a tab
-    close, and a rebuilt row's failed save waited for the timer (the toast's „keď pole
-    opustíte" was false for it). The shown ids
-    are read BEFORE `saves.try_update_value` and handed in as plain data, so the closure
-    stays pure (style). The real hazard is re-entering `saves` itself inside one of its
-    own closures (ui skill: reactive_graph 0.1.8 runs the closure under the value's own
-    lock, so a nested `try_*` on the same `StoredValue` silently returns `None` and the
-    update is dropped, and `with_value` / `get_value` panic with a misleading "disposed";
-    other signals and StoredValues are safe to read there).
+- **The row only owns its drafts** (#871, after five review rounds of races between row-level and
+  store-level save state). It COMMITS its trimmed texts (`RowSave::commit(Why)`) on leaving a field, the window
+  or the page, on Zobraziť, and when an editor output switch takes the row away. It never sends, retries or
+  tracks a save.
+  - **A page being hidden or closed**: `NameplateRows` knows its rows; each hands its drafts over (`hand_over`),
+    then every text of the list goes, also of a plate whose row left (an output switch).
+  - **A field left with nothing typed** still lets a failed save of its plate go again: a row REBUILT by an output
+    switch there and back has no drafts, but the texts of the row before it may still wait.
   - **A row drops a draft only when the store SETTLES that text** (`PlateSave.settled`, a
     numbered `Settle`, applied once per number by an `Effect` in `RowSave`): a field is
     settled when the confirmed text is the desired one and no PATCH on its way carries
     another; `Settle::Gone` (404) drops both. A draft typed on since (≠ the settled text,
     compared trimmed) stays. Commits of the saved texts on an idle plate send nothing and
-    settle the drafts (`Commit::Unchanged`, no list reload).
+    settle the drafts (`Commit::Unchanged`).
   - **A field with no draft stands on the controller's `desired` while the plate is busy,
-    never the list** (`PlateText::base`). `PlateSave.desired` = `SaveControl::desired(id)`
+    never the list** (`PlateText::base`). `PlateSave.desired` = the newest text written for a busy plate
     (set by `update_view` after every step, `None` when idle); the row reads it through
     `store.pending_texts(id)` (tracked). `base` = that field's pending text (even ""), else
     `saved` (the list's, kept once the plate leaves the list): the pure
@@ -145,8 +97,8 @@ paths:
     back while a save was on its way stood on the list, so a role typed there committed
     the list's older name with it and the newer name was silently put back (#871 review).
     `saved` stays the list's text: an idle plate's commit compares with it, and `leave`'s
-    deleted-plate check compares the row's texts with it. Going idle, `finish_save` puts
-    the saved answer into the list BEFORE `run` clears `desired`, so the field does not
+    deleted-plate check compares the row's texts with it. Going idle, `taken` puts
+    the saved answer into the list BEFORE `changed` clears `desired`, so the field does not
     flicker. Drafts, the settle rule, „neuložené" and focus are unaffected (a draft wins
     over any base change; no new commit path, so no extra PATCH).
 - **An empty name is handled in the row, before anything is sent.** Leaving the field
@@ -154,56 +106,24 @@ paths:
   the old name stays (the newest committed one while the plate is busy, kept as the draft;
   else the saved one); a typed role still goes with it. `FocusAway` / `PageHidden` (the
   operator is retyping it) keep the empty name as typed: a typed role goes with the NEWEST
-  name (`store.desired`, else saved; log `… the role sent with the newest name (…)`), else
-  the row commits nothing (`… kept as typed, not saved (…)`), but its plate's waiting or
-  failed save still goes (`nothing_to_commit`, above).
-- **A failed save keeps the desired texts and is retried** (`SaveOutcome::of_error`): a
-  network error (Wi-Fi asleep, the 15 s abort), a server fault (5xx, 408, 429, an unreadable
-  2xx body) or an expired login (401 / 403) is `Failed`; 404 is `Gone` (`DELETED_UNSAVED`,
-  every desired / waiting state of the plate dropped); other 4xx `Refused` (the fields show
-  the saved texts again). While `failure` is set the row shows `data-unsaved="true"` +
-  „neuložené" (`stream-nameplate-unsaved`). A save answered as saved ends the streak.
-  Retries send `desired`, never half-typed text: a timer (2 s / 5 s / 15 s for failure 1 / 2
-  / 3 of a streak, then none; each timer is armed for ONE failure number and does nothing
-  once a save, a commit or another failure came since), the window `online` event and
-  `visibilitychange` → visible (both listened to ONCE per list, in `NameplateRows`),
-  Zobraziť, any commit, and a row with nothing to commit when its field, the window or the
-  page is left (`retry_of`, above). A commit that came while the failed PATCH was on its
-  way goes at once. Toasts: „Uloženie zlyhalo: … Text ostal v poli ako neuložený — uloží sa znova sám o
-  chvíľu, po obnovení siete alebo návrate na stránku, po stlačení Zobraziť alebo keď pole
-  opustíte." (+ the login hint for 401 / 403); „sám o chvíľu, " only while a retry timer is
-  armed (`message(…, timer)` = `step.retry_in.is_some()`; none from the 4th failure on, so
-  the toast promises none); prefix „Menovka sa nezobrazila. " when a waiting Zobraziť was
-  dropped. A failure whose plate is no longer in the shown list (an editor output switch
-  took the row) gives up with `LOST_UNSAVED` „Zmena menovky sa neuložila — skúste ju zadať
-  znova.", but only once no other PATCH of the plate is on its way (`Failed if !held &&
-  slot.in_flight.is_empty()`): with a save sent beside it as the page hid still out, the
-  failure falls through to the on-its-way step, is not reported, and that save decides
-  (saved = idle, no toast; failed = the give-up toast). Before #871's last round it gave up
-  at once, dropped that save and told the operator to retype text the server had.
-- **A failed PATCH may have been applied** (a lost answer, the 15 s abort after the server
-  wrote it, an unreadable 2xx body; #871 review). A Failed answer whose texts are not the
-  `confirmed` ones sets `confirmed = None`, so once nothing else is on its way `desired` is
-  sent again even when it equals the texts the page last knew (the PATCH is idempotent):
-  the hidden-page side save (B saved, then the older A failing) sends B once more, and a
-  waiting Zobraziť fires only after that; typed back to the saved texts after a failure is
-  re-sent. A failure answered while a PATCH of the plate is on its way after it (still out,
-  or started now: `Step::on_its_way`) is logged (`failure not reported; a save of the plate
-  is on its way`), not toasted (`SaveOutcome::is_reported(on_its_way)`, whether or not a
-  row still holds the text): that PATCH's answer decides and reports. A saved answer while
-  an earlier PATCH of the plate is still out logs `saved; a save of the plate is still on
-  its way` (the E2E settle signal below). The row stays marked „neuložené" meanwhile. Accepted residual risk: an older
-  failure answered BEFORE the newer save's saved answer is not repaired (the saved answer
-  sets `confirmed` again), the same out-of-order risk as the urgent side save.
+  name (`store.desired`, else saved), else the row commits nothing, but its plate's waiting or
+  failed save still goes.
+- **A failed save keeps the text and goes again** (`saving-texts.md`). While it waits the row shows
+  `data-unsaved="true"` + „neuložené" (`stream-nameplate-unsaved`). It goes also at Zobraziť and, after a
+  look at the server's text, when a field of its row is left with nothing typed. Toasts: „Uloženie zlyhalo: … Text ostal v poli ako neuložený — uloží sa
+  znova sám o chvíľu, …" (+ the login hint for 401 / 403); „sám o chvíľu, " only while a retry timer is
+  armed (none from the 4th failure on); prefix „Menovka sa nezobrazila. " when a waiting Zobraziť was
+  dropped. A failure whose plate is no longer in the shown list gives up with `LOST_UNSAVED`, but only
+  once no other PATCH of the plate is on its way. A failure answered while another PATCH of the plate
+  is on its way is logged and not toasted: that one's answer decides. A plate somebody else wrote meanwhile
+  keeps the text in the field, marked, and says so (`OVERTAKEN`); typing on or Zobraziť stores it.
 - **Zobraziť** (`RowSave::show`) first commits the row's drafts (iOS Safari may not blur the
-  field on a button tap), then `store.show_saved`: an idle plate goes on air at once; a busy
-  one gets a ticket (and a failed save goes again) and goes on air once the plate is idle
-  with its desired texts confirmed. Every show / hide of THIS page and every editor output
-  switch (`set_active` / `clear()` → `drop_waiting_shows` → `note_show`) makes an older
-  ticket stale; a Companion / REST show does not. A waiting show also fires only while its
-  plate is in the shown list (`is_listed`, the current output's list): `show_person` PUTs to
-  the output shown NOW and the server does not check which output owns a plate. A Failed
-  (no retry pending) or Gone end drops the ticket with the prefixed toast.
+  field on a button tap), then `store.show_saved`: an idle plate goes on air at once; on a busy one the page
+  remembers it (`waiting_show`, and a failed save goes again) and shows it once the plate is idle. Every show /
+  hide of THIS page and every editor output switch (`set_active` / `clear()`) forgets the waiting one; a
+  Companion / REST show does not. `show_person` PUTs to the output shown NOW and the server does not check which
+  output owns a plate, so a waiting show must never outlive an output switch. A save that failed or found the
+  plate gone forgets it too, with the prefixed toast.
 - **A blur commits only when the field was LEFT** (`RowSave::commit_on_leave`). The blur
   handler reads `focus::rows_moving()` AT ONCE; the decision waits in a `spawn_local` task,
   queued after the focus restore below (`focus::blur_kind`). Only a blur DURING a move whose
@@ -218,9 +138,8 @@ paths:
   committed (`FocusAway`; the PATCH is id-scoped, the store carries on without the row);
   else the plate was deleted elsewhere → typed text the server does not have toasts
   `DELETED_UNSAVED` and `store.drop_saves` forgets the plate (a later 404 stays silent).
-  Per row two window listeners: `visibilitychange` → hidden and `pagehide` commit urgently.
 - **Every plate PATCH is a `keepalive` fetch STARTED before the call returns, with a 15 s
-  abort** (`saving.rs::send_patch` → `api::call::send`). Chrome
+  abort** (`api::call::send`). Chrome
   cancels a plain fetch when the page unloads (probe: a plain fetch queued from `pagehide`
   never reached the server, every keepalive one did). The abort guarantees a save that never
   answers turns into a failure (the plate is never held forever); an aborted fetch logs
@@ -243,8 +162,7 @@ paths:
 - **List responses are sequenced.** `list_gen` is bumped by every list request AND every local
   change (reorder, saved PATCH, `clear`); a response applies only while its number is the
   newest and no reorder PUT is pending. A saved PATCH bumps it only when the controller knows
-  the save (`finish_save` asks the controller first): the late 2xx of a forgotten save (after
-  a 404 `forget`) would drop the reload that forget started, leaving the deleted plate listed. Reorders show at once (`apply_order`) and their PUTs
+  the save (`taken` asks it first): the late 2xx of a forgotten save (after a 404) would drop the reload that forget started, leaving the deleted plate listed. Reorders show at once (`apply_order`) and their PUTs
   are serialized in `send_order` (only the newest waiting order is sent next), so two quick
   ↑ taps move two places and the server ends on the last chosen order.
 - **Drag = pointer events on a handle** (`touch-action: none`), the repo's touch-capable
@@ -280,10 +198,6 @@ paths:
   the PANEL (`[data-view-panel="menovky"]`), not `assertNoHorizontalOverflow` on the page.
 - Picking a view in the phone menu closes the menu (`set_view` resets `mobile_nav_open`);
   before #871 the overlay stayed open over the picked view.
-- Sizes after the save consolidation (production lines, 800 = warning): `mod.rs` ~460,
-  `plate_list.rs` ~400, `save_control.rs` ~620, `row_save.rs` ~330, `saving.rs` ~350;
-  `save_control/tests.rs` ~780 (exempt as `tests.rs`, but next to 800: new controller
-  tests go in a submodule under `save_control/tests/`, like `rebuilt_row.rs`).
 
 ## E2E
 - `tests/e2e/operator-nameplates.spec.ts`: tab order + URL, add / rename (`fill` + `blur`) /
@@ -302,12 +216,11 @@ paths:
   the focus on the field; `visibilityState` overridden to "hidden" + a `visibilitychange`
   dispatched with `bubbles: true`, as the browser does, or a window listener never hears
   it — helpers `windowBlur` / `setPageHidden`; the window blur and THEN the page hidden =
-  one PATCH, run in TWO evaluates with the blur's PATCH held by `page.route` until the
-  page logs its hidden decision: inside one evaluate no task runs between the dispatches,
+  one PATCH, run in TWO evaluates with the blur's PATCH held by `page.route`: inside one evaluate no task runs between the dispatches,
   so the hidden save would go first); a window blur where `hasFocus()` still says true
   saves (Safari / Firefox timing); a plate deleted by REST while half-typed shows the toast
   and sends no PATCH; two saves of one plate with the first PATCH held by `page.route`
-  until the page logs `save waits for the one on its way` (raced against a second PATCH,
+  until the page logs `waits for the save on its way` (raced against a second PATCH,
   which is let through first via `route.fetch` and fails the test), never a timer; the
   server ends on the later text; a plate deleted by REST mid-drag takes its drop line with
   it.
@@ -320,7 +233,7 @@ paths:
   toast, then the next blur (or the page visible again, for a save that failed while
   hidden) saves; a 404 (plate deleted by REST while the page's list GETs are held, so the
   row stays) toasts the deleted-plate text; an emptied name on `windowBlur` /
-  `setPageHidden` logs `name is empty; kept as typed` (the settle signal) with no toast and
+  `setPageHidden` logs `the name is empty; kept as typed` (the settle signal) with no toast and
   no PATCH, while leaving the field still toasts „Meno nesmie byť prázdne.". Specs that
   fail a fetch on purpose split the expected Chrome console line from the rest
   (`splitConsole`) and assert both. A negative check after a settle signal reads the
@@ -353,7 +266,7 @@ paths:
   newest save is back); Zobraziť while the page repairs an older answer that came last waits
   for the repair (the newest role on air); typed, changed and typed back while the save is on
   its way, the save failing: sent once more and nothing after (settle = the page's line
-  `saved; nothing left to send` OR a third PATCH, whichever comes); an empty name left while
+  `stored; nothing left to send` OR a third PATCH, whichever comes); an empty name left while
   the role saves: refused before anything is sent, the role marked and retried; a name
   cleared while its new text saves: the role goes with that newest name on hide; a PATCH
   that never answers: given up after 15 s, marked, sent again (~17 s, poll timeout 25 s);
@@ -366,7 +279,7 @@ paths:
   no failure toast (`data-visible` read once). A late saved answer of a deleted plate's
   save: the second PATCH's route does `route.fetch()` at once and holds only the
   `fulfill`, so it is applied before the REST delete and answered after the first PATCH's
-  404 (settle = the page's `answer of a forgotten save` line); once the held list GETs go,
+  404 (settle = the page's `an answer of a forgotten save` line); once the held list GETs go,
   the row must be gone. `stream-editor-output-select.spec.ts`: a Zobraziť waiting for its
   held save, then an output switch: the race "a PUT to the NEW output's
   `…/nameplates/active`" vs "the idle reload of the new output's list" must end on the
@@ -376,32 +289,25 @@ paths:
   one applied last) a third repairs the server. The same with the output switched there
   AND BACK before the tab closes (`closePage` = hidden + `pagehide` dispatched in ONE
   evaluate, as a real close: no answer is handled between them): the plate's rebuilt row
-  sends the waiting texts, logged `sent now beside …` exactly once (that log tells it from
-  the held save's 15 s timeout retry, which sends the same texts; no `save not done` line
+  sends the waiting texts, logged `the page is hidden or closed` exactly once (that log tells it from
+  the held save's 15 s timeout retry, which sends the same texts; no `not stored` line
   may appear), then the repair. Page logs there are read from a `logs` array with
   `expect.poll`, so the old code fails on the count, not on a `waitForEvent` timeout. The
   rebuilt row shows the WAITING texts (asserted), not the list's. And the base case: name
   saved (held), output switched there and back, only the role typed in the rebuilt row
-  and left (settle `save waits …`), the held save released (settle `saved; nothing left
+  and left (settle `waits for …`), the held save released (settle `stored; nothing left
   to send`): REST must hold BOTH the newer name and the new role, and the second PATCH
   carries both (the old code sent the older name back with the role). A row with nothing
   to commit: name saved (held), role typed, output switched there and back, the name
-  CLEARED in the rebuilt row (no role typed there), `closePage`: exactly one `sent now
-  beside … (the page went hidden; its row was rebuilt)` carrying the waiting texts, the
-  empty name kept; and (looped `close` | `leave`) name saved (held), switched there and
+  CLEARED in the rebuilt row (no role typed there), `closePage`: exactly one `the page is hidden or
+  closed` line, the save carrying the waiting texts, the empty name kept; and (looped `close` | `leave`) name saved (held), switched there and
   back, the held save aborted with the spec's own `onUnsavedMark(page, id, "close" |
   "leave")` installed (closes the tab, or `focus()` + `blur()` on the name field, in the
-  observer pass): the only `failed save sent again` line carries THAT trigger, never `the
-  retry pause ran out` (the old code waited for the 2 s timer, so it fails on the line,
-  not a timeout). Controller side: `save_control/tests/rebuilt_row.rs` (a submodule of
-  `tests.rs`, which is at ~780 lines) = the CONTROLLER CONTRACT the rebuilt row relies on
-  (busy → `desired` = the newest committed texts, idle → `None`; a failed save with
-  nothing on its way is skipped by `send_waiting` and sent once by `retry`). Those pass on
-  any code that keeps the contract, so they are never a [red]; the row's base CHOICE is
-  `row_save::base_text`, unit-tested in `row_save.rs`.
+  observer pass): it goes at once. The timer's own try looks first, so no `looks what the server has`
+  line may appear. The row's base CHOICE is `row_save::base_text`, unit-tested in `row_save.rs`.
 - **Releasing the next held save waits until the page HANDLED the previous answer**
   (`savedWhileAnotherIsOut(page, id)` in both specs = `waitForEvent` on the page's
-  `saved; a save of the plate is still on its way`, set up before the release). `held[n]
+  `stored; a save is still on its way`, set up before the release). `held[n]
   .answered` / `waitForResponse` only mean the network delivered it; the page handles it two
   awaits later (`call::send`), so on a CPU-starved runner the next released answer
   could be handled first, down the documented not-repaired path (a timeout). Used by every

@@ -582,7 +582,7 @@ async function holdFirstPatch(
 function savedWhileAnotherIsOut(page: Page, id: number) {
   return page.waitForEvent("console", {
     predicate: (msg) =>
-      msg.text() === `nameplates: plate ${id} saved; a save of the plate is still on its way`,
+      msg.text() === `nameplate ${id}: stored; a save is still on its way`,
     timeout: 10_000,
   });
 }
@@ -619,7 +619,7 @@ test("#871 a Zobraziť waiting for its save is dropped when the editor switches 
   await plateName.blur();
   await expect.poll(() => bodies.length).toBe(1);
   const waitsForSave = page.waitForEvent("console", {
-    predicate: (msg) => msg.text() === `nameplates: plate ${plateId} goes on air once its save is through`,
+    predicate: (msg) => msg.text() === `nameplate ${plateId}: goes on air once its save is through`,
     timeout: 10_000,
   });
   await plateRow.locator('[data-role="stream-nameplate-show"]').click();
@@ -688,7 +688,7 @@ test("#871 a save left waiting when the editor switches output goes at once when
   // The editor switches output: the row leaves and hands both texts to the
   // store, where they wait for the save on its way.
   const waits = page.waitForEvent("console", {
-    predicate: (msg) => msg.text() === `nameplates: plate ${plateId} save waits for the one on its way`,
+    predicate: (msg) => msg.text() === `nameplate ${plateId}: waits for the save on its way`,
     timeout: 10_000,
   });
   await outputSelect(page).selectOption(other);
@@ -751,7 +751,7 @@ test("#871 a save left waiting by an output switch goes when the tab closes, als
   // The editor switches output: the row leaves and hands both texts to the
   // store, where they wait for the save on its way.
   const waits = page.waitForEvent("console", {
-    predicate: (msg) => msg.text() === `nameplates: plate ${plateId} save waits for the one on its way`,
+    predicate: (msg) => msg.text() === `nameplate ${plateId}: waits for the save on its way`,
     timeout: 10_000,
   });
   await outputSelect(page).selectOption(other);
@@ -773,18 +773,18 @@ test("#871 a save left waiting by an output switch goes when the tab closes, als
   // the held save giving up after 15 s, which sends the same texts. (Page
   // logs are read from `logs`: on code that sends nothing, the test fails on
   // that count, not on a `waitForEvent` timing out.)
-  const sentBeside = `nameplates: plate ${plateId} save sent now beside the one on its way`;
+  const sentBeside = `nameplate ${plateId}: the page is hidden or closed`;
   await closePage(page);
   await expect.poll(() => bodies.length).toBe(2);
   expect(bodies[1]).toEqual(newest);
-  await expect.poll(() => logs.filter((line) => line.startsWith(sentBeside)).length).toBe(1);
-  const stillOut = `nameplates: plate ${plateId} saved; a save of the plate is still on its way`;
+  await expect.poll(() => logs.filter((line) => line === sentBeside).length).toBe(1);
+  const stillOut = `nameplate ${plateId}: stored; a save is still on its way`;
   await expect.poll(() => logs.includes(stillOut)).toBe(true);
 
   // The held save reaches the server last, so the page sends the newest
   // texts once more, and the server ends on them.
   const idle = page.waitForEvent("console", {
-    predicate: (msg) => msg.text() === `nameplates: plate ${plateId} saved; nothing left to send`,
+    predicate: (msg) => msg.text() === `nameplate ${plateId}: stored; nothing left to send`,
     timeout: 20_000,
   });
   releaseFirst();
@@ -798,8 +798,8 @@ test("#871 a save left waiting by an output switch goes when the tab closes, als
   await expect(plateRole).toHaveValue(newest.secondaryText);
   // Sent once, and no save of the plate failed (the held one never ran into
   // its 15 s timeout).
-  expect(logs.filter((line) => line.startsWith(sentBeside))).toHaveLength(1);
-  expect(logs.filter((line) => line.startsWith(`nameplates: plate ${plateId} save not done`))).toEqual([]);
+  expect(logs.filter((line) => line === sentBeside)).toHaveLength(1);
+  expect(logs.filter((line) => line.startsWith(`nameplate ${plateId}: not stored`))).toEqual([]);
   await setPageHidden(page, false);
   await page.unrouteAll({ behavior: "wait" });
 
@@ -843,7 +843,7 @@ test("#871 a row rebuilt while its save is on its way stands on the newest texts
   // Only the role is typed in the rebuilt row, then left: its save waits
   // for the held one.
   const waits = page.waitForEvent("console", {
-    predicate: (msg) => msg.text() === `nameplates: plate ${plateId} save waits for the one on its way`,
+    predicate: (msg) => msg.text() === `nameplate ${plateId}: waits for the save on its way`,
     timeout: 10_000,
   });
   await plateRole.fill("kazateľ");
@@ -855,7 +855,7 @@ test("#871 a row rebuilt while its save is on its way stands on the newest texts
   // BOTH the newer name and the new role (a row standing on the list sent
   // the OLDER name back with the role).
   const idle = page.waitForEvent("console", {
-    predicate: (msg) => msg.text() === `nameplates: plate ${plateId} saved; nothing left to send`,
+    predicate: (msg) => msg.text() === `nameplate ${plateId}: stored; nothing left to send`,
     timeout: 20_000,
   });
   releaseFirst();
@@ -906,7 +906,7 @@ test("#871 a name being retyped in a rebuilt row does not hold back the texts wa
   await expect.poll(() => bodies.length).toBe(1);
   await plateRole.fill(newest.secondaryText);
   const waits = page.waitForEvent("console", {
-    predicate: (msg) => msg.text() === `nameplates: plate ${plateId} save waits for the one on its way`,
+    predicate: (msg) => msg.text() === `nameplate ${plateId}: waits for the save on its way`,
     timeout: 10_000,
   });
   await outputSelect(page).selectOption(other);
@@ -926,21 +926,21 @@ test("#871 a name being retyped in a rebuilt row does not hold back the texts wa
   // (hidden, then `pagehide`). The list skips a listed plate, so only the
   // row can send them. The old code returned at the empty name and sent
   // nothing: the waiting texts were lost with the tab.
-  const sentBeside = `nameplates: plate ${plateId} save sent now beside the one on its way (the page went hidden; its row was rebuilt)`;
+  const sentBeside = `nameplate ${plateId}: the page is hidden or closed`;
   await closePage(page);
   await expect.poll(() => bodies.length, { timeout: 10_000 }).toBe(2);
   expect(bodies[1]).toEqual(newest);
   await expect.poll(() => logs.filter((line) => line === sentBeside).length).toBe(1);
   expect(logs).toContain(
-    `nameplates: plate ${plateId} name is empty; kept as typed, not saved (the page went hidden)`,
+    `nameplate ${plateId}: the name is empty; kept as typed`,
   );
-  const stillOut = `nameplates: plate ${plateId} saved; a save of the plate is still on its way`;
+  const stillOut = `nameplate ${plateId}: stored; a save is still on its way`;
   await expect.poll(() => logs.includes(stillOut)).toBe(true);
 
   // The held save reaches the server last, so the page sends the newest
   // texts once more, and the server ends on them.
   const idle = page.waitForEvent("console", {
-    predicate: (msg) => msg.text() === `nameplates: plate ${plateId} saved; nothing left to send`,
+    predicate: (msg) => msg.text() === `nameplate ${plateId}: stored; nothing left to send`,
     timeout: 20_000,
   });
   releaseFirst();
@@ -954,7 +954,7 @@ test("#871 a name being retyped in a rebuilt row does not hold back the texts wa
   await expect(plateRole).toHaveValue(newest.secondaryText);
   await expect(plateName).toHaveValue("");
   expect(logs.filter((line) => line === sentBeside)).toHaveLength(1);
-  expect(logs.filter((line) => line.startsWith(`nameplates: plate ${plateId} save not done`))).toEqual([]);
+  expect(logs.filter((line) => line.startsWith(`nameplate ${plateId}: not stored`))).toEqual([]);
   await setPageHidden(page, false);
   await page.unrouteAll({ behavior: "wait" });
 
@@ -992,10 +992,7 @@ async function onUnsavedMark(page: Page, id: number, action: "close" | "leave"):
   );
 }
 
-for (const [action, trigger] of [
-  ["close", "the page went hidden"],
-  ["leave", "the field was left"],
-] as const) {
+for (const action of ["close", "leave"] as const) {
   test(`#871 a rebuilt row whose save failed with nothing on its way sends it again at once: ${action}`, async ({
     page,
   }) => {
@@ -1047,15 +1044,18 @@ for (const [action, trigger] of [
     // The save fails. In the same pass as the row's unsaved mark (before the
     // page's own 2 s retry), the tab closes or the operator enters and
     // leaves the name field: the failed save goes again NOW, as it would
-    // from a row with drafts (the toast promises a save once the field is
-    // left). The old code sent nothing until the retry timer ran out.
+    // from a row with drafts. The old code sent nothing until the retry timer
+    // ran out. A tab that closes sends with no look; a field left with nothing
+    // new in it looks first, so it writes over nobody else's text (#1171).
     await onUnsavedMark(page, plateId, action);
     failFirst();
     await expect(page.locator('[data-role="toast"]')).toContainText("Text ostal v poli");
-    const done = `nameplates: plate ${plateId} saved; nothing left to send`;
+    const done = `nameplate ${plateId}: stored; nothing left to send`;
     await expect.poll(() => logs.includes(done)).toBe(true);
-    const sentAgain = `nameplates: plate ${plateId} failed save sent again`;
-    expect(logs.filter((line) => line.startsWith(sentAgain))).toEqual([`${sentAgain} (${trigger})`]);
+    // Not the timer's own try: it would have looked first, 2 s later.
+    const looks = logs.filter((line) => line === `nameplate ${plateId}: looks what the server has`);
+    const left = logs.filter((line) => line === `nameplate ${plateId}: nothing new since it failed`);
+    expect([looks.length, left.length]).toEqual(action === "close" ? [0, 0] : [1, 1]);
     expect(bodies).toEqual([newest, newest]);
     expect(await savedPlate(page, plateId)).toMatchObject(newest);
     await expect(plateRow).toHaveAttribute("data-unsaved", "false");

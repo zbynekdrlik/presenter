@@ -30,6 +30,11 @@ const FONT_WAIT_MS: u32 = 2000;
 pub async fn refresh_font_css() -> bool {
     let css = match crate::api::get_text("/stream/fonts.css").await {
         Ok(css) => css,
+        // The page is being left, or the network is gone: no fault of the sheet.
+        Err(e) if e.is_cut_off() => {
+            leptos::logging::log!("stream fonts: stylesheet not read: {e}");
+            return false;
+        }
         Err(e) => {
             leptos::logging::warn!("stream fonts: stylesheet not read: {e}");
             return false;

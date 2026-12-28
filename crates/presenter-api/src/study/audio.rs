@@ -43,6 +43,26 @@ pub struct ReadAloudAsk {
     /// None = the language's first voice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice: Option<String>,
+    /// What the voice says before the verses (#1171); None = nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<PlaceAsk>,
+}
+
+/// The verses of the chapter that are read: the voice says the book, the
+/// chapter and these before them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaceAsk {
+    pub verses: Vec<VerseSpan>,
+    /// The passage goes on from the chapter before: its book was said there.
+    pub goes_on: bool,
+}
+
+/// Verses in a row, both ends included.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerseSpan {
+    pub from: u16,
+    pub to: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -60,6 +80,18 @@ pub struct ChapterAudio {
     pub duration: f64,
     pub cached: bool,
     pub verses: Vec<VerseStart>,
+    /// The asked place; None when none was asked or it could not be recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<PlaceAudio>,
+}
+
+/// A recorded place: the file of the verses starts with it when it is asked
+/// with `place=<key>`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlaceAudio {
+    pub key: String,
+    /// Seconds before the first verse.
+    pub duration: f64,
 }
 
 /// Where a verse starts in the recording.

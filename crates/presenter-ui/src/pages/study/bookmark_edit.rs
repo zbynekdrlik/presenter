@@ -5,7 +5,7 @@ use leptos::prelude::*;
 use presenter_api::study::bookmarks::Bookmark;
 
 use super::add_to_sermon;
-use super::bookmark_writes::{delete, extend, flush, write_text};
+use super::bookmark_writes::{delete, extend, field_left, write_text};
 use super::bookmarks::ListUi;
 use super::place_text::{EditPlace, EditRoles, EditedPlace, PlaceEdit};
 use super::Undo;
@@ -69,7 +69,7 @@ pub(super) fn EditRow(ui: ListUi, id: i64, row: Memo<Option<Bookmark>>) -> impl 
             roles=ROLES
             place=place
             act=Callback::new(act)
-            left=move || flush(s)
+            left=move || field_left(s, folder, id)
             more=move || {
                 view! {
                     <button

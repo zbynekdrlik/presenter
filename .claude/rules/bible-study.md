@@ -208,9 +208,8 @@ preparation (the sermon views are in `sermon-prep.md`).
   its lighter background is the one sign of editing. A sermon is one text of all its places (`sermon-prep.md`). No drag order and no "Vybrať": both were removed with the owner's mockup.
 - **`text` is always the Bible's, `edited` the reader's** (NULL = not rewritten; blank or equal to the Bible = NULL).
   `verse_end` NULL = one verse. Listening reads the Bible's text, not the edited one.
-- **Every write goes through `bookmark_writes.rs`**, one at a time, texts before the rest, so Späť of a delete holds the
-  last words. They are keepalive fetches with a 15 s limit, and a page
-  going away sends every unsent text at once (`leave`). "+ verš" sends NO text: the server extends the text it holds, or a
+- **Every write goes through `bookmark_writes.rs`**: the texts by the controller all texts have (`saving-texts.md`), the rest
+  one at a time, a delete after the text of its own place, so Späť holds the last words. "+ verš" sends NO text: the server extends the text it holds, or a
   page left open would erase what the phone wrote. An unsent text lies over every list read (`with_unsent`); a list read while a write landed is asked again.
 - **Newest first WITHOUT a migration:** the stored `position` is ascending = older; the repository flips at its edge
   (every API index is TOP-FIRST, a create with no index goes to the top).

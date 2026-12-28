@@ -16,7 +16,9 @@ use super::super::passages::{
 };
 use super::super::Study;
 use super::{open, set_continue_days};
-use crate::state::reading_plan::{day_title, find_day, play_items, step_day, week_of, PlayItem};
+use crate::state::reading_plan::{
+    day_title, find_day, play_items, reading_key, step_day, week_of, PlayItem,
+};
 
 /// The plan day's roles (`plan-…`) and words.
 const COPY: ListCopy = ListCopy {
@@ -24,11 +26,6 @@ const COPY: ListCopy = ListCopy {
     listen: "\u{25B6} Počúvať deň",
     nothing: "Tento deň sa nedá čítať nahlas",
 };
-
-/// `<plan>:<day>`: names the day being read aloud.
-pub(super) fn reading_key(plan: &BoundPlan, number: u16) -> String {
-    format!("{}:{number}", plan.id)
-}
 
 /// ‹ Všetky dni · ◀ ▶ (the day before / after, if the plan has it).
 #[component]
@@ -102,7 +99,7 @@ pub(super) fn PlanDayView(s: Study, plan: BoundPlan, number: u16) -> impl IntoVi
     let state = texts.state;
     let week =
         week_of(&plan, number).map(|week| format!("Týždeň {} · {}", week.week, week.speaker));
-    let key = reading_key(&plan, number);
+    let key = reading_key(&plan.id, number);
     let view_ref = NodeRef::<leptos::html::Div>::new();
     follow_reading(s, COPY, key.clone(), view_ref);
     let title = day_title(&day);
