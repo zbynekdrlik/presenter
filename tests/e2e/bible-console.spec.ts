@@ -12,8 +12,8 @@ import {
   type BrowserContextOptions,
   type Page,
   type Request,
-  type WebSocketRoute,
 } from "@playwright/test";
+import { goDeaf, reconnect, routeLive } from "./live-line";
 import {
   assertMinFontSize,
   assertMinTapTarget,
@@ -616,20 +616,12 @@ test("a locked phone that missed the live event catches up when it is visible ag
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
   try {
-    let deaf = false;
-    await page.routeWebSocket(/\/live\/ws/, (ws) => {
-      const server = ws.connectToServer();
-      server.onMessage((message) => {
-        if (deaf) return; // the suspended socket hears nothing
-        ws.send(message);
-      });
-    });
+    const line = await routeLive(page, "operator");
     await page.goto("/ui/operator/bible");
     await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
     await expect(page.locator('[data-role="console-on-air"]')).toHaveText("Na stene: nič");
-    await expect.poll(() => page.evaluate(() => (window as unknown as { __presenterLiveConnected: () => boolean }).__presenterLiveConnected())).toBe(true);
 
-    deaf = true;
+    await goDeaf(line); // the suspended socket hears nothing
     await request.post(new URL("/bible/trigger-slide", app.baseURL).toString(), {
       data: { mainText: "Viera je podstatou", mainReference: "Hebrejom 11:1 (SEB)" },
     });
@@ -642,7 +634,9 @@ test("a locked phone that missed the live event catches up when it is visible ag
       Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
       document.dispatchEvent(new Event("visibilitychange"));
     });
-    await expect(page.locator('[data-role="console-on-air-reference"]')).toHaveText("Hebrejom 11:1");
+    await expect(page.locator('[data-role="console-on-air-reference"]')).toHaveText("Hebrejom 11:1", {
+      timeout: 15_000,
+    });
     expect(errors).toEqual([]);
   } finally {
     await context.close();
@@ -822,33 +816,22 @@ test("a split verse: Zhasnúť appears away from where Zobraziť was", async ({
   }
 });
 
-test("a visible phone whose socket dropped reads the wall again on reconnect", async ({ browser, request }) => {
+test("a visible phone whose socket dropped knows the wall again on reconnect", async ({ browser, request }) => {
   const context = await browser.newContext({ ...PHONE_390, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
   try {
-    const sockets: WebSocketRoute[] = [];
-    let dying: WebSocketRoute | null = null;
-    await page.routeWebSocket(/\/live\/ws/, (ws: WebSocketRoute) => {
-      sockets.push(ws);
-      const server = ws.connectToServer();
-      server.onMessage((message) => {
-        if (ws === dying) return; // what the hub publishes now is lost
-        ws.send(message);
-      });
-    });
+    const line = await routeLive(page, "operator");
     await page.goto("/ui/operator/bible");
     await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
     await expect(page.locator('[data-role="console-on-air"]')).toHaveText("Na stene: nič");
-    await expect.poll(() => sockets.length).toBeGreaterThan(0);
-    await expect.poll(() => page.evaluate(() => (window as unknown as { __presenterLiveConnected: () => boolean }).__presenterLiveConnected())).toBe(true);
 
-    dying = sockets[sockets.length - 1];
+    const dying = await goDeaf(line);
     await request.post(new URL("/bible/trigger-slide", app.baseURL).toString(), {
       data: { mainText: "Viera je podstatou", mainReference: "Hebrejom 11:1 (SEB)" },
     });
-    await dying.close({ code: 4000, reason: "reset" });
+    await reconnect(line, dying);
     await expect(page.locator('[data-role="console-on-air-reference"]')).toHaveText("Hebrejom 11:1", {
       timeout: 20_000,
     });
@@ -886,37 +869,6 @@ test("a failed show's message leaves with the verse it was about", async ({ brow
     await expect(page.locator('[data-role="console-show-error"]')).toBeVisible();
     await page.locator('[data-role="console-clear-field"]').tap();
     await expect(page.locator('[data-role="console-show-error"]')).toHaveCount(0);
-    expect(errors).toEqual([]);
-  } finally {
-    await context.close();
-  }
-});
-
-test("a slow re-read of the wall never replaces a newer live event", async ({ browser, request }) => {
-  const { context, page, errors } = await openConsole(browser, PHONE_390);
-  try {
-    await expect(page.locator('[data-role="console-on-air"]')).toHaveText("Na stene: nič");
-    let release: () => void = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let asked = false;
-    await page.route("**/bible/active-slide", async (route) => {
-      asked = true;
-      await held;
-      await route.fulfill({ status: 200, contentType: "application/json", body: "null" });
-    });
-    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-    await expect.poll(() => asked).toBe(true);
-    await request.post(new URL("/bible/trigger-slide", app.baseURL).toString(), {
-      data: { mainText: "Viera je podstatou", mainReference: "Hebrejom 11:1 (SEB)" },
-    });
-    await expect(page.locator('[data-role="console-on-air-reference"]')).toHaveText("Hebrejom 11:1");
-    const answered = page.waitForResponse("**/bible/active-slide");
-    release();
-    await answered;
-    await page.waitForTimeout(100);
-    await expect(page.locator('[data-role="console-on-air-reference"]')).toHaveText("Hebrejom 11:1");
     expect(errors).toEqual([]);
   } finally {
     await context.close();
@@ -1129,9 +1081,9 @@ test("a clear that overtakes the show's answer leaves the strip empty", async ({
     expect((await request.post(new URL("/bible/clear", app.baseURL).toString(), { data: {} })).ok()).toBeTruthy();
     const onAir = page.locator('[data-role="console-on-air"]');
     await expect(onAir).toHaveText("Na stene: nič");
-    const reread = page.waitForResponse("**/bible/active-slide");
+    const answered = page.waitForResponse("**/bible/trigger-slide");
     release();
-    await reread;
+    await answered;
     await expect(showButton(page)).not.toHaveText("Zobrazujem…");
     await expect(onAir).toHaveAttribute("data-live", "false");
     expect(errors).toEqual([]);
@@ -1140,31 +1092,24 @@ test("a clear that overtakes the show's answer leaves the strip empty", async ({
   }
 });
 
-test("a show with a deaf socket and a failing re-read still reaches the strip", async ({ browser }) => {
+test("a show while the socket is dead reaches the strip with the next one", async ({ browser }) => {
   const context = await browser.newContext({ ...PHONE_390, baseURL: app.baseURL });
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
   try {
-    let deaf = false;
-    await page.routeWebSocket(/\/live\/ws/, (ws) => {
-      const server = ws.connectToServer();
-      server.onMessage((message) => {
-        if (deaf) return;
-        ws.send(message);
-      });
-    });
+    const line = await routeLive(page, "operator");
     await page.goto("/ui/operator/bible");
     await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
     await expect(page.locator('[data-role="console-on-air"]')).toHaveText("Na stene: nič");
     await lookUp(page, "zid 11 1", "Hebrejom 11:1 (SEB)");
 
-    deaf = true;
-    await page.route("**/bible/active-slide", (route) =>
-      route.fulfill({ status: 200, contentType: "application/json", body: "not-json" }),
-    );
+    await goDeaf(line);
     await showButton(page).tap();
-    await expect(page.locator('[data-role="console-on-air-reference"]')).toHaveText("Hebrejom 11:1");
+    // The page finds out by itself that its socket is dead.
+    await expect(page.locator('[data-role="console-on-air-reference"]')).toHaveText("Hebrejom 11:1", {
+      timeout: 15_000,
+    });
     await expect(page.locator('[data-role="console-clear-live"]')).toBeVisible();
     expect(errors).toEqual([]);
   } finally {

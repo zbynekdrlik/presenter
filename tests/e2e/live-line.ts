@@ -31,6 +31,16 @@ export async function routeLive(page: Page, surface?: string): Promise<LiveLine>
   return line;
 }
 
+/** The page hears `message` in place of every message of its type. */
+export async function tellInstead(page: Page, message: { type: string; [field: string]: unknown }): Promise<void> {
+  await page.routeWebSocket(/\/live\/ws/, (ws: WebSocketRoute) => {
+    ws.connectToServer().onMessage((told) => {
+      const { type } = JSON.parse(told.toString()) as { type: string };
+      ws.send(type === message.type ? JSON.stringify(message) : told);
+    });
+  });
+}
+
 /** The socket has delivered a frame (one without any does not count as a
  *  connect), then stops hearing: what is published next is missed. */
 export async function goDeaf(line: LiveLine): Promise<WebSocketRoute> {

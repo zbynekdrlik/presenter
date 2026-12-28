@@ -1,8 +1,8 @@
 /**
  * #1024 (owner 2.12.2026): "Návrhy AI" must stay visible while the operator
  * types a verse — that is exactly when he needs the hint. The suggestion list
- * is served by routing `GET /bible/suggestions` (the console reads it on every
- * connect), so no mic and no fake Soniox are needed here; the hearing itself
+ * is put into what the server tells the page when it connects, so no mic and
+ * no fake Soniox are needed here; the hearing itself
  * is pinned by `bible-suggestions.spec.ts`. A tap with text in the field still
  * only PREVIEWS; only ZOBRAZIŤ sends. Phone and desktop.
  *
@@ -17,6 +17,7 @@ import {
   type BrowserContextOptions,
   type Request,
 } from "@playwright/test";
+import { tellInstead } from "./live-line";
 import {
   attachConsoleErrorCollector,
   PHONE_390,
@@ -87,10 +88,7 @@ async function openConsole(browser: Browser, profile: BrowserContextOptions) {
   const page = await context.newPage();
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
-  await page.route(
-    (url) => url.pathname === "/bible/suggestions",
-    (route) => route.fulfill({ json: [suggestion(), olderSuggestion()] }),
-  );
+  await tellInstead(page, { type: "bible_suggestions", items: [suggestion(), olderSuggestion()] });
   await page.goto("/ui/operator/bible");
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await expect(page.locator('[data-role="bible-console"]')).toHaveAttribute(
@@ -208,10 +206,7 @@ async function openSecond(browser: Browser, errors: string[]) {
   const context = await browser.newContext({ ...DESKTOP, baseURL: app.baseURL });
   const page = await context.newPage();
   attachConsoleErrorCollector(page, errors);
-  await page.route(
-    (url) => url.pathname === "/bible/suggestions",
-    (route) => route.fulfill({ json: [suggestion()] }),
-  );
+  await tellInstead(page, { type: "bible_suggestions", items: [suggestion()] });
   await page.goto("/ui/operator/bible");
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   return page;
