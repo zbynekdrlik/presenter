@@ -3,7 +3,9 @@ paths:
   - "crates/presenter-persistence/src/repository/sync*.rs"
   - "crates/presenter-persistence/src/repository/library_sync*.rs"
   - "crates/presenter-persistence/src/repository/library.rs"
-  - "crates/presenter-server/src/state/sync.rs"
+  - "crates/presenter-library/src/exchange.rs"
+  - "crates/presenter-library/src/exchange/**"
+  - "crates/presenter-server/src/state/sync_*.rs"
 ---
 
 # Sync/LWW invariants (#634/#636/#646 — learned the hard way)
@@ -27,8 +29,8 @@ Two-site LWW sync (PP↔SNV), strict-`>` gate on `updated_at` (sync_id tie-break
    Rule of thumb: defensive/derived write → incoming clock (never propagates); intentional
    correction → bumped clock (always propagates).
 
-3. **Library reconciliation is BEST-EFFORT** (`state/sync.rs` — silently skipped on 404/old
-   peer/decode error). Never design an apply-side fix that assumes the local library state is
+3. **Library reconciliation is BEST-EFFORT** (`presenter-library/src/exchange.rs` — silently skipped on
+   404/old peer/decode error). Never design an apply-side fix that assumes the local library state is
    current; the peer may have revived/renamed a library you still hold tombstoned.
 
 4. **Tombstone cascades must clean dependents everywhere**: `playlist_entry` rows +
@@ -38,8 +40,7 @@ Two-site LWW sync (PP↔SNV), strict-`>` gate on `updated_at` (sync_id tie-break
    `effective_deleted_at.is_some()` in `write_synced_row` — a new tombstone-writing path must
    call it too. A tombstone that arrived BEFORE a cleanup gap was fixed never gets a second
    chance to clean up on its own (its re-arrival is `SkippedNotNewer` under the strict `>` gate,
-   invariant 1) — `Repository::backfill_orphaned_playlist_entries` (same file) is the one-time
-   startup sweep that backfills that pre-fix residue on deployed DBs (#658).
+   invariant 1), so such a fix also needs a one-time sweep of what is already stored.
 
 5. **Presentations join libraries by IDENTITY, name only as a compat fallback (#647, fixed).**
    `SyncPresentation`/`SyncManifestRow`/the wire DTOs now carry `library_sync_id: Option<String>`

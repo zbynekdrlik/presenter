@@ -31,8 +31,7 @@ pair always needs BOTH entries, never just the directory glob.
    the request BODY is missing → 422), or `RepositoryError::Conflict(&'static str)` (the resource
    exists but its current state forbids the operation — e.g. #636's restore_presentation under a
    still-tombstoned library → 409; ALSO for stale-SET conflicts where the client's view of a
-   collection is outdated — #652 F5's reorder length mismatch, "refresh and retry", matching the
-   `PasteSlidesError::AnchorVanished` precedent; a stale set is NOT `TargetNotFound`) — all defined in
+   collection is outdated — "refresh and retry"; a stale set is NOT `TargetNotFound`) — all defined in
    `crates/presenter-persistence/src/repository/util.rs`. Use `.ok_or(RepositoryError::NotFound("..."))?`
    or `return Err(RepositoryError::NotFound("...").into());` — see "clippy gotcha" below for why
    `ok_or`, not `ok_or_else`.

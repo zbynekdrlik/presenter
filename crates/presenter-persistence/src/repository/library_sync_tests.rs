@@ -81,7 +81,7 @@ async fn rename_by_sync_id_disambiguates_instead_of_colliding_with_a_different_l
     // `update_many` wrote `incoming.name` unconditionally. If a DIFFERENT
     // live local library already owns that name, the UPDATE throws a
     // unique-constraint violation on `idx_libraries_name_live_unique`; before
-    // the fix, `reconcile_libraries` (state/sync.rs) caught this and only
+    // the fix, the exchange caught this and only
     // `warn!`ed -- every future cycle repeated the identical failure forever,
     // so the two peers never converged on this library's rename at all.
     let repo = repo().await;

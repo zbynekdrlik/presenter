@@ -59,8 +59,7 @@ pub enum RepositoryError {
     /// refusing to restore a song whose PARENT LIBRARY is still tombstoned
     /// (#636). The URL resource exists and is valid; the request just can't
     /// be satisfied until other state changes. The router maps this to 409
-    /// via `downcast_ref` (`AppError::conflict`), mirroring the existing
-    /// `PasteSlidesError::AnchorVanished` -> 409 mapping.
+    /// via `downcast_ref` (`AppError::conflict`).
     #[error("{0}")]
     Conflict(&'static str),
     /// Like [`RepositoryError::Conflict`] but carrying an OWNED, dynamic

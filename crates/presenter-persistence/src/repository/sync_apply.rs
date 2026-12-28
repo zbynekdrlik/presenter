@@ -81,7 +81,7 @@ impl Repository {
     /// #558 X5: returns the LOCAL presentation id this apply actually
     /// WROTE — `Some(id)` whenever `outcome.wrote()` is true (updated,
     /// adopted-by-name, or newly created), `None` for a skipped
-    /// (never-write) apply. The caller (`state/sync.rs`) logs it when it
+    /// (never-write) apply. The caller (`presenter-library`) logs it when it
     /// is not the row it locked: `resolve_sync_apply_target` picks a lock
     /// target BEFORE this transaction starts, and a narrow probe→
     /// transaction gap can in theory let this apply resolve a DIFFERENT
@@ -251,7 +251,7 @@ impl Repository {
     /// helpers, so it can never drift from what the real apply decides.
     ///
     /// Used ONLY to pick a lock target BEFORE the real apply transaction
-    /// runs: the caller (`state/sync.rs`) fetches the peer's content FIRST,
+    /// runs: the caller (`presenter-library`) fetches the peer's content FIRST,
     /// holding NO lock — the ~15s network round-trip must never happen
     /// while blocking a concurrent edit op on this presentation (#558 W5) —
     /// then calls this on a plain (non-transactional) connection to learn

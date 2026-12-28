@@ -290,7 +290,7 @@ async fn a_brand_new_tombstone_attaches_to_the_correct_library_by_identity() {
 }
 
 /// #647: `resolve_sync_apply_target` (the pre-transaction lock-target probe
-/// `state/sync.rs` uses) must scope its adopt-by-name candidate search to
+/// the exchange uses) must scope its adopt-by-name candidate search to
 /// the IDENTITY-resolved library too, not a same-named unrelated one — it
 /// shares `find_library_id` with the real apply, so a divergence here would
 /// mean it locks (or fails to lock) the WRONG row ahead of the real apply.
