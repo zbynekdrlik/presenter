@@ -19,8 +19,8 @@ use crate::verse::Verse;
 #[derive(Debug, Clone)]
 pub struct Shown {
     pub song: Arc<SongOnStage>,
-    /// The last choice, which is what the wall shows. `None` = nobody chose
-    /// since the start.
+    /// The last choice, which is what the wall shows. `None` = nobody chose a
+    /// slide, and none was on when the server started.
     pub chosen: Option<Arc<Chosen>>,
     /// The layout of the displays.
     pub layout: StageDisplayLayout,
@@ -44,8 +44,8 @@ pub struct Shown {
 pub struct Chosen {
     /// Another one for every choice.
     pub id: Uuid,
-    /// The song as it was on then. A song start that waits, or a word corrected
-    /// later, is not in it.
+    /// The song as it was on then, with the words of the slide as they are now.
+    /// A song start that waits is not in it.
     pub song: SongOnStage,
 }
 

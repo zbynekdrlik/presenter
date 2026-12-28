@@ -19,6 +19,7 @@ mod bible_clear_deck_tests;
 #[cfg(test)]
 mod bible_clear_tests;
 mod clip_map;
+mod correction;
 mod driver;
 mod error_kind;
 mod handlers;
@@ -113,6 +114,13 @@ pub struct StageUpdate {
     /// with the per-host "resolume stage timing" log line.
     /// Populated by Task 3 click-path instrumentation; read by Task 4 worker.
     pub correlation_id: Option<Uuid>,
+}
+
+/// The words of the slide that is on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StageWords {
+    pub main: String,
+    pub translation: String,
 }
 
 /// One Bible push to the Resolume hosts: the verse every path shows
@@ -472,37 +480,31 @@ impl ResolumeRegistry {
         if update.enqueued_at.is_none() {
             update.enqueued_at = Some(Instant::now());
         }
-        for (id, entry) in self.hosts.read().await.iter() {
-            if entry
-                .command_tx
-                .try_send(HostCommand::Stage(update.clone()))
-                .is_err()
-            {
-                tracing::warn!(host_id = %id, "resolume command channel full, dropping stage update");
-            }
-        }
+        self.tell_all("a slide", || HostCommand::Stage(update.clone()))
+            .await;
+    }
+
+    /// Other words of the slide that is on.
+    pub async fn correct_stage(&self, words: StageWords) {
+        self.tell_all("a corrected slide", || HostCommand::Correct(words.clone()))
+            .await;
     }
 
     pub async fn bible_update(&self, update: BibleUpdate) {
-        for (id, entry) in self.hosts.read().await.iter() {
-            if entry
-                .command_tx
-                .try_send(HostCommand::Bible(update.clone()))
-                .is_err()
-            {
-                tracing::warn!(host_id = %id, "resolume command channel full, dropping bible update");
-            }
-        }
+        self.tell_all("a verse", || HostCommand::Bible(update.clone()))
+            .await;
     }
 
     pub async fn timer_update(&self, frame: TimerFrame) {
+        self.tell_all("the timer", || HostCommand::Timer(frame.clone()))
+            .await;
+    }
+
+    /// Every host has a line of its own, so one that is slow holds up nobody.
+    async fn tell_all(&self, what: &'static str, command: impl Fn() -> HostCommand) {
         for (id, entry) in self.hosts.read().await.iter() {
-            if entry
-                .command_tx
-                .try_send(HostCommand::Timer(frame.clone()))
-                .is_err()
-            {
-                tracing::warn!(host_id = %id, "resolume command channel full, dropping timer update");
+            if entry.command_tx.try_send(command()).is_err() {
+                tracing::warn!(host_id = %id, what, "resolume command channel full, dropping it");
             }
         }
     }

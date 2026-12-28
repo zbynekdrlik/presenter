@@ -62,6 +62,12 @@ impl OnStage {
         self.song.as_ref().map(|song| song.id)
     }
 
+    /// The slide that is on, as it is now.
+    pub(crate) fn current(&self) -> Option<DrawnSlide> {
+        let song = self.song.as_ref()?;
+        song.slide_at(song.position(self.slide?)?)
+    }
+
     /// As it is stored for the next start.
     pub(crate) fn place(&self) -> StageState {
         StageState {

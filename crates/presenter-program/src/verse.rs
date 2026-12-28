@@ -9,6 +9,7 @@ use presenter_api::bible::wall::ShownVerse;
 use presenter_core::bible::wall_order::{TapVerdict, WallOrder};
 use presenter_core::bible::wall_tap::{TapAnswer, TapSource, WallState, WallTap};
 use presenter_core::{BibleBroadcast, BibleSlideOutput};
+use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 use uuid::Uuid;
 
@@ -19,7 +20,7 @@ use crate::today::Today;
 mod tests;
 
 /// A verse on the wall.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Verse {
     /// Its texts, the same on every output.
     pub slide: BibleSlideOutput,
@@ -51,6 +52,14 @@ impl Verse {
     }
 }
 
+/// The verse for the next start of the server on the same day. On another day
+/// the wall shows something else.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct KeptVerse {
+    pub(crate) day: NaiveDate,
+    pub(crate) verse: Verse,
+}
+
 /// What became of a tap.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Tapped {
@@ -63,6 +72,8 @@ pub enum Tapped {
 
 pub(crate) struct Wall {
     pub(crate) verse: Option<Arc<Verse>>,
+    /// When the wall was changed last: the day of the verse that is on.
+    day: Option<NaiveDate>,
     order: WallOrder,
     /// The start of the clock the order is kept in. Nobody can set it.
     started: Instant,
@@ -75,6 +86,7 @@ impl Wall {
     pub(crate) fn new() -> Self {
         Self {
             verse: None,
+            day: None,
             order: WallOrder::new(Uuid::new_v4().to_string()),
             started: Instant::now(),
             today: Today::default(),
@@ -94,12 +106,28 @@ impl Wall {
     }
 
     fn put(&mut self, verse: Option<Verse>, tap: Option<TapSource>, today: NaiveDate) {
+        self.hold(verse, today);
+        self.order.record(tap, self.now_ms());
+    }
+
+    fn hold(&mut self, verse: Option<Verse>, day: NaiveDate) {
         let passage = verse.as_ref().filter(|verse| !verse.cut);
         if let Some(passage) = passage.and_then(Verse::passage) {
-            self.today.record(today, passage);
+            self.today.record(day, passage);
         }
         self.verse = verse.map(Arc::new);
-        self.order.record(tap, self.now_ms());
+        self.day = Some(day);
+    }
+
+    pub(crate) fn to_keep(&self) -> Option<KeptVerse> {
+        let verse = self.verse.as_deref()?.clone();
+        self.day.map(|day| KeptVerse { day, verse })
+    }
+
+    /// The verse that was on when the server stopped. The wall has it already,
+    /// so this is no change of it: the first tap has nothing to be older than.
+    pub(crate) fn bring_back(&mut self, kept: KeptVerse) {
+        self.hold(Some(kept.verse), kept.day);
     }
 }
 

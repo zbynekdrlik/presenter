@@ -9,7 +9,7 @@ use super::provisional_mapping::{follow_up_deadline, selected_deck_id, Provision
 use super::types::{ClipTarget, ResolvedEndpoint, SlotState};
 use super::{
     BibleUpdate, MappingRefreshResult, PortDriftEvent, ResolumeConnectionSnapshot,
-    ResolumeConnectionState, ResolumeErrorKind, StageUpdate, TimerFrame,
+    ResolumeConnectionState, ResolumeErrorKind, StageUpdate, StageWords, TimerFrame,
 };
 use anyhow::{anyhow, Context};
 use chrono::Utc;
@@ -131,6 +131,7 @@ pub(super) struct MappingFetchOutcome {
 #[derive(Debug)]
 pub(super) enum HostCommand {
     Stage(StageUpdate),
+    Correct(StageWords),
     Bible(BibleUpdate),
     Timer(TimerFrame),
     RefreshConfig(ResolumeHost),
@@ -166,6 +167,9 @@ pub(super) async fn run_host_worker(
                 match maybe_cmd {
                     Some(HostCommand::Stage(payload)) => {
                         driver.dispatch_push(Push::Stage(payload), &status).await;
+                    }
+                    Some(HostCommand::Correct(words)) => {
+                        driver.dispatch_push(Push::Correct(words), &status).await;
                     }
                     Some(HostCommand::Bible(payload)) => {
                         driver.dispatch_push(Push::Bible(payload), &status).await;
@@ -229,6 +233,9 @@ pub(super) struct HostDriver {
     /// (exponential backoff keyed on `consecutive_failures`). `None` when the
     /// host is healthy.
     pub(super) next_retry_at: Option<Instant>,
+    /// #1142: corrected words of the slide that is on, which this host does not
+    /// have yet (`correction.rs`).
+    pub(super) owed_words: Option<StageWords>,
     pub(super) last_timer_payload: Option<String>,
     pub(super) last_song_name_payload: Option<String>,
     pub(super) last_band_name_payload: Option<String>,
@@ -278,6 +285,7 @@ impl HostDriver {
             stale_refetch_paused_until: None,
             product_verified: false,
             next_retry_at: None,
+            owed_words: None,
             last_timer_payload: None,
             last_song_name_payload: None,
             last_band_name_payload: None,
@@ -304,6 +312,7 @@ impl HostDriver {
         self.stale_refetch_paused_until = None;
         self.product_verified = false;
         self.next_retry_at = None;
+        self.owed_words = None;
         self.last_timer_payload = None;
         self.last_song_name_payload = None;
         self.last_band_name_payload = None;

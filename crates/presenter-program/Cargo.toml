@@ -14,6 +14,7 @@ presenter-core = { path = "../presenter-core" }
 presenter-kit = { path = "../presenter-kit" }
 presenter-library = { path = "../presenter-library" }
 presenter-persistence = { path = "../presenter-persistence" }
+serde.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
