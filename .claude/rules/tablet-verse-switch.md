@@ -118,7 +118,8 @@ with another device's.
   pages): always applied, same answer. A malformed `tap` is a 400; a malformed `previousTap` is only
   dropped. **A refusal is HTTP 200** (`applied: false`): a 4xx puts an error in the console.
 - `LiveEvent::BibleWall { wall }` follows every `Bible` + `BibleSlide` / `BibleCleared`;
-  `GET /bible/wall` is the same state for the page's start and its reconnect.
+  a new line is told it too. `GET /bible/wall` is the same state, read only while the page is in doubt which
+  server runs.
 
 ## The tablet
 

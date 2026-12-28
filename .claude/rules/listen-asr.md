@@ -34,7 +34,7 @@ paths:
   - "tests/e2e/fixtures/listen/**"
   - "crates/presenter-ui/src/pages/settings/listen_transcription.rs"
   - "crates/presenter-ui/src/components/interpreter/transcript.rs"
-  - "crates/presenter-ui/src/ws/listen.rs"
+  - "crates/presenter-ui/src/live/line.rs"
 ---
 
 # Guest transcription — Soniox real-time (#852 C3, spec §22)
@@ -241,8 +241,7 @@ Provider facts, measured figures and the
   sentence closed just before midnight can land on the next date). Values cross the column ↔ wire boundary through the typed
   `ListenTranscriptError` (u64 > i64 refused on write, a negative stored value refused on read). No read API:
   the seeded `/listen/ws` snapshot is the reader. The `TranscriptRows` trait is the seam (tests: `FakeRows`).
-- **UI + E2E (#852 C3-9, presenter-ui `pages/settings/listen_transcription.rs`, `components/interpreter/transcript.rs`,
-  `ws/listen.rs`):** the "Prepis mikrofónov" section (was "Prepis hosťa") reads the Počúvanie card's ONE `/listen/status` poll (never a
+- **UI + E2E (#852 C3-9, presenter-ui `pages/settings/listen_transcription.rs`, `components/interpreter/transcript.rs`):** the "Prepis mikrofónov" section (was "Prepis hosťa") reads the Počúvanie card's ONE `/listen/status` poll (never a
   second poll) and calls the card's `refresh` after every PUT (a poll answered after the write must not show
   the old setting); a refused PUT toasts and restores the controls from the stored setting. On a box without
   microphones the status has no `MicTranscription`: the section derives the
@@ -267,9 +266,8 @@ Provider facts, measured figures and the
   disposed `NodeRef` read panicked "Tried to access a reactive value that has already been disposed"). E2E: the test device plays
   into its four microphones (`listen-mics.md`); `fake-soniox.ts`'s
   `tag(text)` sets each token's `language` (reset to `en` in `beforeEach`). The column opens only with
-  text or a banner — a session that merely runs (every service since T1) opens nothing. The `/listen/ws` client is NOT `ws::passive` (that one drops a socket silent for 5 s;
-  `/listen/ws` is quiet outside a sermon, only server pings the page never sees) but shares its back-off,
-  `Generation` and `watch_long_hide`; its read loop checks the generation every 500 ms. The column changes its
+  text or a banner — a session that merely runs (every service since T1) opens nothing. The page's line to `/listen/ws` has `may_be_silent`
+  (quiet outside a sermon: only server pings, which the page never sees), so nothing drops it after 5 s. The column changes its
   three signals IN PLACE through pure helpers (a tail every ~0.2 s must not copy 300 sentences); it shows only
   with text, a session not `off`, or a banner reason; `gated` / `parked` are normal pauses, never a banner
   ("no sound" needs the mic's packet age). The E2E fake replays its fixture in a LOOP over the audio since its

@@ -15,7 +15,7 @@ The editor is a standalone Leptos page (NOT an operator.rs tab). Built layers so
 far: #713 v1 skeleton (scene columns + overlay row + activation + add/remove/
 rename/reorder). Element CRUD + property panel = #714; preview iframe + assets =
 #715. The companion OUTPUT page `/stream/{slug}` is a SEPARATE lane
-(`components/stream/**`, `pages/stream_output.rs`, `ws/stream.rs`) — do NOT edit
+(`components/stream/**`, `pages/stream_output.rs`) — do NOT edit
 those from an editor ticket.
 
 The full text of this rule is in `.claude/rules-reference/stream-editor-ui.md`, which is not loaded automatically: before you change this area, grep that file for the topic, or take the line number from the index, and read that section there.

@@ -258,7 +258,7 @@ console-zero assertions fail.
 ### Stage-monitor count must EXCLUDE preview clients (#460)
 
 Stage WS clients register in `StageConnections` by SENDING an inbound
-`StagePresence` over `/live/ws` (driven client-side in `ws/stage.rs`), NOT by the
+`StagePresence` over `/live/ws` (driven client-side in `live/display.rs`), NOT by the
 WS upgrade. The preview iframe is one more `/stage` WS client, so it would inflate
 the operator's "N stage displays connected" count. Fix: it tags its socket
 `/live/ws?surface=stage&preview=1` (the page appends it when

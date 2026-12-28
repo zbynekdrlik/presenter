@@ -34,7 +34,7 @@ API text. Adding a third API layout = extend the predicate.
 `StageTextMode` (`original` | `translation` | `both`, default `both`) is part of the program and stored in
 `app_settings` under `feature.stage.text_mode` (no audit rows, as `feature.stage.layout`). A change tells
 the operators' pickers (`LiveEvent::StageTextMode`) and sends the api snapshot again, whose `textMode` is
-what DISPLAYS read, so the reconnect resync (`GET /stage/snapshot`) covers it. Other snapshots have
+what DISPLAYS read, so a display's new line covers it. Other snapshots have
 `textMode: None` (omitted on the wire).
 `GET`/`PUT /stage/text-mode` `{"mode": …}`; an unknown mode is a typed-`Json` 422.
 

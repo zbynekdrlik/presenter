@@ -59,11 +59,11 @@ paths:
   verseEnd?, label, translationCode, confidence (low|medium|high), heard, micIds[], micLabel, language?,
   numberingMayDiffer, alreadyShown, detectedAt, expiresAt, text` (`text` = the verses in the main
   translation, ≤ 12 verses, empty for a chapter; read by the server before the list lock).
-- **UI "Návrhy AI" (`pages/bible_console/suggested.rs`, #1043 mockup v1):** `AppContext::bible_suggestions`
-  (event + the operator resync's `GET /bible/suggestions`, generation-guarded). The section is always
+- **UI "Návrhy AI" (`pages/bible_console/suggested.rs`, #1043 mockup v1):** `OnNow::suggestions`
+  (told by the page's line, also when it opens). The section is always
   on screen: it carries this operator's "AI tipy" switch (a `ui-toggle`, `console-ai-tips`). The cards
   show only while the switch is ON — NEVER hidden because the field has text (#1024, owner 2.12.2026:
-  he types a verse exactly when the hint helps; `bible-suggestions-typing.spec.ts`, list routed in,
+  he types a verse exactly when the hint helps; `bible-suggestions-typing.spec.ts`, list told in,
   switch clicked on first). A card = label, speaker chip (`console-suggestion-source`, else the mic),
   "pred N s/min/h" (a 15 s clock), the passage text (2 lines, `console-suggestion-text`), "už bolo na
   stene", the heard line; cards heard > 30 min ago fold under `<details>` "Staršie návrhy (N)"
@@ -81,7 +81,7 @@ paths:
   `GET|PUT /bible/suggestions/tips` (`router/ai_tips.rs`, `state/ai_tips.rs`: save lock, audit row,
   INFO `AI tips switched`, the answer after the supervisor decided). The view
   `TranscriptionDemand {day, tipsOperators, interpreterScreens, recording, needed, active, reason}` rides
-  `LiveEvent::TranscriptionDemand` (one forwarding task from `start_listen`) and the operator resync;
+  `LiveEvent::TranscriptionDemand` (one forwarding task from `start_listen`) and is told to every new line;
   the line under the switch is `demand_line`. The dev deploy deletes `listen.aiTips`.
 - **False positives are the main risk (review of the lane):** a spoken chapter ALONE before a word is
   speech ("Ján dva roky", "Mark one thing", "John two weeks ago") — it counts only at a pause (stop, comma,

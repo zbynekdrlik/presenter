@@ -492,7 +492,7 @@ drives non-live composition paths (companion / prepared).
 iframe (`data-role="stage-preview-frame"`) is wrapped in `<Show when=is_worship>` — **worship-only**,
 and UNMOUNTED (not `display:none`) off-worship because it is an expensive live stage WS client that
 can carry NDI video. The Bible tab instead shows the text verse preview (`data-role="bible-preview"`,
-reading `ctx.active_bible_broadcast` — updated live by the operator WS `LiveEvent::Bible`), toggled by
+reading `OnNow::passage`, told by the page's line), toggled by
 `style=display:none` (cheap text). #460 had made the iframe render on EVERY view and deleted the
 verse preview; the pre-#460 verse-preview markup + `operator__bible-preview*` CSS were recovered from
 `git show c2e76c44^`. Consequence for tests: `operator-view-isolation.spec.ts` and the
