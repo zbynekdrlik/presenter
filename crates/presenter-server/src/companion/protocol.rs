@@ -477,13 +477,13 @@ pub(super) async fn handle_live_event(
                 send_catalog(sender, variables).await?;
             }
         }
-        LiveEvent::StreamNameplatesChanged { output } => {
-            if output == super::nameplates::DEFAULT_OUTPUT {
-                let plates = super::nameplates::resolve_nameplates(state, output).await;
-                variables.apply_nameplates(plates);
-                send_nameplates(sender, variables).await?;
-                send_variables(sender, variables).await?;
-            }
+        LiveEvent::StreamNameplatesChanged { output }
+            if output == super::nameplates::DEFAULT_OUTPUT =>
+        {
+            let plates = super::nameplates::resolve_nameplates(state, output).await;
+            variables.apply_nameplates(plates);
+            send_nameplates(sender, variables).await?;
+            send_variables(sender, variables).await?;
         }
         _ => {}
     }
