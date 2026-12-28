@@ -653,6 +653,21 @@ test.describe("AI Chat Paste Handler", () => {
     await expect(textarea).toHaveValue("ď##nový## 23žalm");
   });
 
+  test("a pasted picture takes none of the written text away", async ({ page }) => {
+    await navigateToAi(page);
+    const textarea = page.locator('[data-role="ai-input"]');
+    await textarea.fill("ďalší žalm");
+    await textarea.evaluate((field: HTMLTextAreaElement) => {
+      field.setSelectionRange(0, 5);
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/html", '<img src="data:,">');
+      field.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+      );
+    });
+    await expect(textarea).toHaveValue("ďalší žalm");
+  });
+
   test("pasting plain text without HTML does not add markers", async ({
     page,
   }) => {
