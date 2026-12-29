@@ -130,7 +130,7 @@ pub fn parse_bible_items(
                             "got": format!("item[{idx}]"),
                         })
                         .to_string(),
-                        format!("Chyba v zvýraznení na mieste {}", idx + 1),
+                        format!("Chyba vo zvýraznení na mieste {}", idx + 1),
                     )));
                 }
                 items.push(BibleItem::Emphasis { text });

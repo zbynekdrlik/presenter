@@ -444,6 +444,38 @@ test.describe("AI Conversation Management", () => {
   }
 });
 
+test("a step that failed does not look like one that is done", async ({ page }) => {
+  const errors: string[] = [];
+  attachConsoleErrorCollector(page, errors);
+  await page.route("**/ai/conversation?*", (route) =>
+    route.fulfill({
+      json: {
+        messages: [
+          { role: "user", content: "Priprav verše", actions: [] },
+          {
+            role: "assistant",
+            content: "Hotovo.",
+            actions: [
+              { tool: "create_presentation", resultPreview: "Nepodarilo sa: meno je prázdne", failed: true },
+              { tool: "create_presentation", resultPreview: "„Verše“, 3 slajdy", failed: false },
+            ],
+          },
+        ],
+      },
+    }),
+  );
+  await navigateToAi(page);
+  const steps = page.locator('[data-role="ai-message"] li');
+  await expect(steps).toHaveCount(2);
+  const dots = await steps.evaluateAll((items) =>
+    items.map((item) => getComputedStyle(item, "::before").backgroundColor),
+  );
+  expect(dots[0]).not.toBe(dots[1]);
+  await expect(steps.first()).toHaveAttribute("data-state", "failed");
+  await expect(steps.last()).toHaveAttribute("data-state", "done");
+  expect(errors).toEqual([]);
+});
+
 test.describe("AI Chat Connection Status", () => {
   test("connection status indicator is visible", async ({ page }) => {
     await navigateToAi(page);
