@@ -37,15 +37,12 @@ test.describe("WASM Operator Stage Monitor Tests", () => {
     expect(text).toMatch(/^\d+$/);
   });
 
-  test("stage monitor shows issue count", async ({ page }) => {
+  test("stage monitor says how many displays have a problem, and nothing while none has", async ({ page }) => {
     await initPage(page);
 
     const issuesCount = page.locator('[data-role="stage-monitor-issues"]');
-    await expect(issuesCount).toBeVisible();
-
-    const text = await issuesCount.textContent();
-    // Should be a number
-    expect(text).toMatch(/^\d+$/);
+    await expect(issuesCount).toHaveText("0");
+    await expect(issuesCount).toBeHidden();
   });
 
   test("stage monitor has data attributes for counts", async ({ page }) => {
