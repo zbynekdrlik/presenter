@@ -721,11 +721,16 @@ body.operator[data-shell="phone"] {
   height: 44px;
 }
 
-.strip .key-clear {
+.strip .ws-button {
   flex: none;
   height: 56px;
-  padding: 0 16px;
+  padding: 0 14px;
   color: var(--text);
+}
+
+/* Beside it the verse alone, while a song is on under it. */
+.strip .key-verse {
+  margin-right: 8px;
 }
 
 /* The song lies over the lists: its own keys take the place of the search. */
@@ -793,7 +798,7 @@ body.operator[data-shell="phone"] {
   font-size: 16px;
 }
 
-[data-shell="phone"] .strip .key-clear.ws-button {
+[data-shell="phone"] .strip .ws-button.ws-button {
   height: 56px;
 }
 
@@ -890,7 +895,7 @@ body.operator[data-shell="phone"] {
     display: none;
   }
   [data-shell="phone"] .strip-now,
-  [data-shell="phone"] .strip .key-clear.ws-button {
+  [data-shell="phone"] .strip .ws-button.ws-button {
     height: 44px;
   }
   [data-shell="phone"] .found {
