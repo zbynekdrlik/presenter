@@ -1,0 +1,1125 @@
+/* The stream editor (`/ui/stream`): lists of scenes, the picture of the open one
+   and how its elements look. `docs/mockups/look-stream-v1.html` is the picture
+   this follows. Nameplates are in `nameplates.css`. */
+
+.editor {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  font: 400 14px/1.4 var(--ui);
+
+  /* What a transparent place of the picture looks like. */
+  --clear: #1a2130;
+  --clear-square: #222b3b;
+}
+
+[data-role="stream-tab-panel"] {
+  display: none;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.area-scenes[data-active="true"] {
+  display: grid;
+  grid-template: minmax(0, 1fr) / 284px minmax(0, 1fr) 336px;
+}
+
+.area-plates[data-active="true"],
+.area-fonts[data-active="true"] {
+  display: block;
+  overflow: auto;
+}
+
+.editor h2,
+.editor h3 {
+  margin: 0;
+  color: var(--muted);
+  font: 600 12.5px/1.4 var(--ui);
+}
+
+.nothing {
+  margin: 0;
+  padding: 12px 10px;
+  color: var(--muted);
+}
+
+.refused {
+  margin: 0;
+  color: var(--red);
+  font-size: 13px;
+}
+
+.ws-row.is-bad {
+  color: var(--red);
+}
+
+/* ── The bar ── */
+
+.other-live {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin-left: 6px;
+  color: var(--warn);
+  font-weight: 500;
+}
+
+.other-live > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.other-live .ws-button {
+  flex: none;
+  margin-left: 10px;
+}
+
+.editor .bar-menus {
+  margin: 0 0 0 auto;
+}
+
+.live-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--live);
+}
+
+.bar-menus .what {
+  margin-right: 6px;
+}
+
+.bar-menus b {
+  max-width: 220px;
+  overflow: hidden;
+  color: var(--text);
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.live-word.live-word {
+  color: var(--red);
+}
+
+.obs-address {
+  display: flex;
+}
+
+.obs-address .ws-button {
+  flex: none;
+  margin-left: 8px;
+}
+
+[data-menu="output"] .ws-named {
+  margin: 4px 10px 10px;
+}
+
+/* ── The lists of scenes ── */
+
+.side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bar);
+}
+
+.side > .lists {
+  flex: 1;
+  min-height: 0;
+  padding: 0 10px 16px;
+  overflow: auto;
+}
+
+.scenes-head {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  margin-top: 10px;
+  padding-left: 10px;
+}
+
+.scenes-head h2 {
+  flex: 1;
+  min-width: 0;
+}
+
+.scene {
+  display: flex;
+  align-items: center;
+  height: 36px;
+  border-radius: 8px;
+  color: var(--soft);
+}
+
+.scene:hover {
+  background: var(--hi);
+  color: var(--text);
+}
+
+.scene[data-selected="true"] {
+  background: var(--chosen);
+  color: var(--text);
+}
+
+.scene > button {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+/* On the stream: one of the base scenes (round), any of those over it (a square). */
+.scene > .mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+}
+
+.mark::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.6px var(--muted);
+}
+
+[data-role="stream-overlay-row"] .mark::before {
+  border-radius: 4px;
+}
+
+.mark:hover:not(:disabled)::before {
+  box-shadow: inset 0 0 0 1.6px var(--red);
+}
+
+.mark:disabled {
+  cursor: default;
+}
+
+.mark[aria-checked="true"]::before,
+.mark[aria-checked="true"]:hover::before {
+  background: var(--live);
+  box-shadow: 0 0 0 3px var(--live-soft);
+}
+
+button.scene {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+button.scene:disabled {
+  cursor: default;
+}
+
+.scene.is-none[aria-checked="true"] .mark::before {
+  background: var(--muted);
+  box-shadow: none;
+}
+
+.scene > .scene-name {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0 10px 0 2px;
+  font: 500 14px/1.4 var(--ui);
+  text-align: left;
+}
+
+.scene-name span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scene-name i {
+  flex: none;
+  max-width: 45%;
+  margin-left: 8px;
+  overflow: hidden;
+  color: var(--muted);
+  font-style: normal;
+  font-weight: 400;
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transition {
+  width: 250px;
+  padding: 6px 10px 10px;
+}
+
+.transition .ws-named {
+  margin-top: 8px;
+}
+
+/* ── What is on the stream now: always in sight ── */
+
+.side > .now {
+  flex: none;
+  padding: 12px;
+  background: var(--panel);
+}
+
+.now-names {
+  display: flex;
+  align-items: center;
+  height: 22px;
+  margin: 0 0 8px;
+  font-weight: 600;
+  font-size: 12.5px;
+}
+
+.now-names > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── The picture ── */
+
+.film {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+  background: repeating-conic-gradient(var(--clear-square) 0 25%, var(--clear) 0 50%) 0 0 / 22px 22px;
+}
+
+.film iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.film.is-small {
+  border-radius: 6px;
+  background-size: 12px 12px;
+}
+
+.film.is-small button {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  cursor: pointer;
+}
+
+.film.is-small button:hover {
+  box-shadow: 0 0 0 2px var(--line);
+}
+
+.film.is-small button[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.work {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 18px 24px 20px;
+}
+
+.scene-title {
+  flex: none;
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  margin-bottom: 14px;
+}
+
+.scene-title h1 {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0 auto 0 0;
+  overflow: hidden;
+  font: 650 25px/1.2 var(--display);
+  letter-spacing: -0.018em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scene-title .hint {
+  margin: 0 12px;
+}
+
+.scene-title .ws-button {
+  flex: none;
+  margin-left: 8px;
+}
+
+.scene-title .to-lists {
+  display: none;
+}
+
+/* As large as both the width and the height of the place allow. */
+.canvas {
+  flex: 1;
+  display: grid;
+  place-items: start center;
+  min-height: 0;
+  container-type: size;
+}
+
+.canvas > .film {
+  width: min(100cqw, 177.77cqh);
+}
+
+.scene-frames {
+  position: absolute;
+  inset: 0;
+  outline: 0;
+  touch-action: none;
+}
+
+.scene-frame {
+  position: absolute;
+  box-shadow: 0 0 0 1.5px transparent;
+  cursor: move;
+  touch-action: none;
+}
+
+.scene-frame:hover {
+  box-shadow: 0 0 0 1.5px var(--field);
+}
+
+.scene-frame[data-selected="true"] {
+  z-index: 1;
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.scene-frames:focus-visible .scene-frame[data-selected="true"] {
+  box-shadow: 0 0 0 3px var(--accent);
+}
+
+.scene-grip {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  margin: -6px;
+  border-radius: 3px;
+  background: var(--wall-text);
+  box-shadow: 0 0 0 2px var(--accent);
+  touch-action: none;
+}
+
+.scene-grip[data-handle^="n"] {
+  top: 0;
+}
+
+.scene-grip[data-handle^="s"] {
+  top: 100%;
+}
+
+.scene-grip[data-handle="e"],
+.scene-grip[data-handle="w"] {
+  top: 50%;
+}
+
+.scene-grip[data-handle="n"],
+.scene-grip[data-handle="s"] {
+  left: 50%;
+  cursor: ns-resize;
+}
+
+.scene-grip[data-handle$="w"] {
+  left: 0;
+}
+
+.scene-grip[data-handle$="e"] {
+  left: 100%;
+}
+
+.scene-grip[data-handle="e"],
+.scene-grip[data-handle="w"] {
+  cursor: ew-resize;
+}
+
+.scene-grip[data-handle="nw"],
+.scene-grip[data-handle="se"] {
+  cursor: nwse-resize;
+}
+
+.scene-grip[data-handle="ne"],
+.scene-grip[data-handle="sw"] {
+  cursor: nesw-resize;
+}
+
+/* ── The elements, and how the chosen one looks ── */
+
+.props {
+  min-height: 0;
+  background: var(--bar);
+}
+
+.props-of-scene {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.inside {
+  flex: 1;
+  min-height: 0;
+  padding: 0 12px 20px;
+  overflow: auto;
+}
+
+.of-another {
+  padding: 18px 20px;
+}
+
+.of-another p {
+  margin: 0 0 14px;
+  color: var(--soft);
+}
+
+.elements,
+.pictures,
+.families,
+.families ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.element {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  border-radius: 8px;
+  color: var(--soft);
+}
+
+.element:hover {
+  background: var(--hi);
+  color: var(--text);
+}
+
+.element[data-selected="true"] {
+  background: var(--chosen);
+  color: var(--text);
+}
+
+.element-name {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0 8px 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: 500 14px/1 var(--ui);
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.element-name .icon {
+  margin-right: 10px;
+}
+
+.element > .ws-icon.ws-icon {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  color: var(--muted);
+}
+
+.element > .ws-icon:disabled {
+  opacity: 0.35;
+}
+
+/* With a mouse the keys of a row are seen on it, and on the chosen one. */
+@media (hover: hover) {
+  .element:not(:hover, :focus-within, [data-selected="true"]) > .ws-icon {
+    opacity: 0;
+  }
+}
+
+.part {
+  margin-top: 18px;
+  padding: 0 8px;
+}
+
+.part h3 {
+  margin-bottom: 8px;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.fields + .fields,
+.fields + .ticks,
+.ticks + .fields,
+.part > * + .ws-named,
+.part > .hint {
+  margin-top: 8px;
+}
+
+.fields > .wide {
+  grid-column: span 2;
+}
+
+.fields > .whole {
+  grid-column: 1 / -1;
+}
+
+.props .ws-named > span {
+  margin-bottom: 3px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.props .ws-field {
+  height: 34px;
+  padding: 0 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.props .ws-select > .ws-field {
+  padding-right: 28px;
+}
+
+.props .ws-select::after {
+  right: 11px;
+}
+
+.field-hint {
+  display: block;
+  margin-top: 3px;
+  color: var(--red);
+  font-size: 12px;
+}
+
+.colour {
+  display: flex;
+}
+
+.colour input[type="color"] {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  margin-right: 6px;
+  padding: 5px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--hi);
+  cursor: pointer;
+}
+
+.colour input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.colour input::-webkit-color-swatch {
+  border: 0;
+  border-radius: 5px;
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.one-of.ws-modes {
+  display: flex;
+  align-self: end;
+}
+
+.one-of.ws-modes > button {
+  flex: 1;
+  justify-content: center;
+  height: 28px;
+  padding: 0 6px;
+  font-size: 13px;
+}
+
+.ticks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* A tick that is a key: it is on when it has the colour of what is chosen. */
+.tick {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 8px;
+  background: var(--hi);
+  color: var(--muted);
+  font: 600 13px/1 var(--ui);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.tick input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.tick:has(input:checked) {
+  background: var(--chosen);
+  color: var(--link);
+}
+
+.tick:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.tick:has(input:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.image-now {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 8px 12px;
+  align-items: center;
+}
+
+.image-now img {
+  grid-row: span 2;
+  width: 96px;
+  height: 72px;
+  border-radius: 6px;
+  background: repeating-conic-gradient(var(--clear-square) 0 25%, var(--clear) 0 50%) 0 0 / 12px 12px;
+  object-fit: contain;
+}
+
+.folder-state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+  color: var(--soft);
+}
+
+.folder-state .ws-button {
+  flex: none;
+  margin-left: 10px;
+}
+
+.props-foot {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 12px 20px;
+  background: var(--panel);
+}
+
+.props-foot > .refused {
+  flex: 1 1 100%;
+  margin-bottom: 10px;
+}
+
+.props-foot > span {
+  flex: 1 1 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.props-foot[data-dirty="true"] > span {
+  color: var(--warn);
+}
+
+.props-foot .ws-button {
+  margin-left: 8px;
+}
+
+.props-foot .ws-button:disabled {
+  opacity: 0.4;
+}
+
+/* ── The pictures to choose from ── */
+
+.file-key {
+  position: relative;
+  overflow: hidden;
+}
+
+.file-key input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.file-key:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.file-key + .refused {
+  margin-top: 10px;
+}
+
+.pictures {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.pictures > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.picture {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  font: 500 13px/1.4 var(--ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.picture img {
+  display: block;
+  width: 100%;
+  height: 96px;
+  border-radius: 8px;
+  background: repeating-conic-gradient(var(--clear-square) 0 25%, var(--clear) 0 50%) 0 0 / 12px 12px;
+  object-fit: contain;
+}
+
+.picture:hover img {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.picture span {
+  display: block;
+  margin-top: 6px;
+  padding: 0 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pictures .ws-button {
+  height: 32px;
+  padding: 0 6px;
+  font-size: 13px;
+}
+
+/* ── Menovky: the list, and beside it where a plate is played ── */
+
+.plates-of-output {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 480px;
+  gap: 24px;
+  max-width: 1500px;
+  padding: 8px 24px 32px;
+}
+
+.plates-list > .scenes-head {
+  padding-left: 0;
+}
+
+.no-layer {
+  margin: 6px 0 10px;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.no-layer p {
+  margin: 0 0 12px;
+  color: var(--soft);
+}
+
+.plate-picture {
+  position: sticky;
+  top: 18px;
+  align-self: start;
+  margin-top: 10px;
+}
+
+.plate-picture .hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+
+/* ── Typefaces ── */
+
+.family {
+  padding: 14px 0;
+}
+
+.family > b {
+  display: block;
+  overflow: hidden;
+  font-weight: 600;
+  font-size: 24px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.families ul {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.families ul > li {
+  display: flex;
+  align-items: center;
+  margin: 0 16px 4px 0;
+  color: var(--soft);
+}
+
+/* ── Other widths of a computer ── */
+
+@media (min-width: 1700px) {
+  .area-scenes[data-active="true"] {
+    grid-template-columns: 320px minmax(0, 1fr) 380px;
+  }
+}
+
+@media (max-width: 1180px) {
+  .area-scenes[data-active="true"] {
+    grid-template-columns: 232px minmax(0, 1fr) 300px;
+  }
+  .work {
+    padding: 16px;
+  }
+  .plates-of-output {
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 16px;
+    padding: 8px 16px 24px;
+  }
+  .bar-menus .what {
+    display: none;
+  }
+}
+
+/* ── A finger ── */
+
+@media (pointer: coarse) {
+  .scene,
+  .element {
+    height: 48px;
+  }
+  .scene > .scene-name {
+    font-size: 16px;
+  }
+  .scene > .mark {
+    width: 44px;
+  }
+  .element-name {
+    font-size: 16px;
+  }
+  .element > .ws-icon.ws-icon {
+    width: 44px;
+    height: 44px;
+  }
+  .scene-grip {
+    width: 18px;
+    height: 18px;
+    margin: -9px;
+  }
+  .props .ws-field,
+  .tick,
+  .colour input[type="color"] {
+    height: 44px;
+  }
+  .colour input[type="color"] {
+    width: 44px;
+  }
+  .one-of.ws-modes > button {
+    height: 38px;
+  }
+  .pictures .ws-button {
+    height: 44px;
+  }
+}
+
+/* ── A phone: the lists, and over them the open scene ── */
+
+[data-shell="phone"] .area-scenes[data-active="true"] {
+  display: flex;
+  flex-direction: column;
+}
+
+[data-shell="phone"] .side {
+  flex: 1;
+}
+
+[data-shell="phone"] .side > .now {
+  order: -1;
+  display: flex;
+  align-items: center;
+  padding: 8px 12px;
+}
+
+[data-shell="phone"] .side > .now > .film {
+  flex: none;
+  order: -1;
+  width: 112px;
+  margin-right: 12px;
+}
+
+[data-shell="phone"] .now-names {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 14px;
+}
+
+[data-shell="phone"] .work,
+[data-shell="phone"] .props,
+[data-shell="phone"] [data-open="scene"] .side,
+[data-shell="phone"] [data-open="scene"] > .bar {
+  display: none;
+}
+
+[data-shell="phone"] [data-open="scene"] .work {
+  flex: none;
+  display: flex;
+  padding: 6px 0 0;
+}
+
+[data-shell="phone"] [data-open="scene"] .props {
+  flex: 1;
+  display: block;
+}
+
+[data-shell="phone"] .scene-title {
+  margin: 0 8px 6px 4px;
+}
+
+[data-shell="phone"] .scene-title h1 {
+  font-size: 19px;
+}
+
+[data-shell="phone"] .scene-title .to-lists {
+  display: inline-flex;
+  margin: 0;
+}
+
+[data-shell="phone"] .canvas {
+  display: block;
+  container-type: normal;
+}
+
+[data-shell="phone"] .canvas > .film {
+  width: 100%;
+  border-radius: 0;
+}
+
+[data-shell="phone"] .other-live {
+  flex: 1 1 100%;
+  order: 3;
+  margin: 0 8px;
+}
+
+[data-shell="phone"] .bar-menus b {
+  max-width: 96px;
+}
+
+[data-shell="phone"] .bar-menus .what {
+  display: none;
+}
+
+/* The picture comes above the list while a plate is played in it. */
+[data-shell="phone"] .plates-of-output {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 10px 24px;
+}
+
+[data-shell="phone"] .plate-picture {
+  display: none;
+  order: -1;
+  align-self: stretch;
+  top: 0;
+  z-index: 2;
+  margin: 0 -10px;
+  padding: 0 0 6px;
+  background: var(--bg);
+}
+
+[data-shell="phone"] [data-playing="true"] > .plate-picture {
+  display: block;
+}
+
+[data-shell="phone"] .plate-picture > .film {
+  border-radius: 0;
+}
+
+[data-shell="phone"] .plate-picture > .hint {
+  padding: 0 10px;
+}
+
+/* On its side: the picture at the left, the values beside it. */
+@media (orientation: landscape) and (min-width: 560px) {
+  [data-shell="phone"] [data-open="scene"] .area-scenes[data-active="true"] {
+    flex-direction: row;
+  }
+  [data-shell="phone"] [data-open="scene"] .work {
+    flex: 1 1 0;
+    padding: 4px 8px 8px;
+  }
+  [data-shell="phone"] .canvas {
+    display: grid;
+    container-type: size;
+  }
+  [data-shell="phone"] .canvas > .film {
+    width: min(100cqw, 177.77cqh);
+    border-radius: 6px;
+  }
+  [data-shell="phone"] [data-open="scene"] .props {
+    flex: 0 0 320px;
+  }
+}

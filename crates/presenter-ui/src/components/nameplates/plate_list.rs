@@ -1,12 +1,10 @@
 //! The shared plate-list views (#871): the virtual "Pieseň" row, the person
-//! rows and the add form, over a [`NameplateStore`].
+//! rows and the form for a new one, over a [`NameplateStore`].
 //!
-//! Used by the stream editor's Menovky tab and the operator's Menovky view.
-//! The `data-role` contract is the editor's (#779): `stream-nameplate-song`,
-//! `stream-nameplate` rows with `stream-nameplate-name` / `-role` inputs and
-//! `-show` / `-preview` / `-hide` / `-up` / `-down` / `-delete` buttons, and the
-//! `stream-nameplate-add` form. #871 adds the drag handle
-//! (`stream-nameplate-drag`). [`RowOptions`] carries the per-page extras.
+//! Used by the stream editor's Menovky and the operator's Menovky.
+//! [`RowOptions`] carries what one of the pages adds. A row has one key for the
+//! stream: „Zobraziť“, and „Naživo“ (red) while its plate is there, which takes
+//! it off. When the plate on the stream has another text than its row, both.
 
 use std::collections::HashMap;
 
@@ -21,80 +19,132 @@ use super::order::drop_marker;
 use super::row_save::{PlateText, RowSave, Why};
 use super::save_rules::Texts;
 use super::{song_line, NameplateStore};
+use crate::components::icon::{icon, BIN, DOWN, HANDLE, PLAY, UP};
 use crate::state::saves::page::look_after;
 use crate::utils::dom_attr::bool_attr;
 
-/// Plays a plate in a preview frame: its source, its id and its two lines.
-type PlayPreview = fn(NameplateSource, Option<i64>, String, String);
+/// A plate for a preview: its source, its id and its two lines.
+pub type ToPreview = (NameplateSource, Option<i64>, String, String);
 
-/// What one page adds to the shared rows. `fn` pointers keep it `Copy` and
-/// free of reactive state.
-#[derive(Clone, Copy, Default)]
+/// What one page adds to the shared rows.
+#[derive(Clone, Copy)]
 pub struct RowOptions {
-    /// The editor's „Prehrať": plays the plate in its own preview frame,
-    /// never on air. `None` (the operator view) = no Prehrať button.
-    pub preview: Option<PlayPreview>,
-    /// Runs after „Skryť" (the editor clears its preview frame too).
-    pub after_hide: Option<fn()>,
-    /// Show each row's Stream Deck button number (#870 grid order).
-    pub numbered: bool,
+    /// The editor's „Prehrať“: plays the plate in its own preview, never on the
+    /// stream. The operator's page has none.
+    pub preview: Option<Callback<ToPreview>>,
+    /// After a plate was taken off (the editor clears its preview too).
+    pub after_hide: Option<Callback<()>>,
+    /// Each row shows its Stream Deck button (#870): only the output `stream` has
+    /// them.
+    pub numbered: Signal<bool>,
 }
 
-/// „Skryť": take the plate off air, then the page's extra.
+/// Take the plate off the stream, then what the page adds.
 fn hide(store: NameplateStore, options: RowOptions) {
     store.hide();
     if let Some(after) = options.after_hide {
-        after();
+        after.run(());
     }
 }
 
-/// The virtual "Pieseň" row: the live song (read-only), Zobraziť / Skryť.
+/// The keys of a row for the stream.
+#[component]
+fn OnStream(
+    show_role: &'static str,
+    /// Its plate is on the stream.
+    #[prop(into)]
+    is_on: Signal<bool>,
+    /// With the text that the row has.
+    #[prop(into)]
+    is_same: Signal<bool>,
+    show: Callback<()>,
+    hide: Callback<()>,
+) -> impl IntoView {
+    view! {
+        <Show when=move || !is_on.get() || !is_same.get()>
+            <button
+                type="button"
+                class="ws-button"
+                data-role=show_role
+                on:click=move |_| show.run(())
+            >
+                {move || if is_on.get() { "Zobraziť znova" } else { "Zobraziť" }}
+            </button>
+        </Show>
+        <Show when=move || is_on.get()>
+            <button
+                type="button"
+                class="ws-button on-air"
+                data-role="stream-nameplate-hide"
+                aria-pressed="true"
+                title="Zložiť zo streamu"
+                on:click=move |_| hide.run(())
+            >
+                "Naživo"
+            </button>
+        </Show>
+    }
+}
+
+/// The plate of the song that is on: its texts come with the song.
 #[component]
 pub fn NameplateSongRow(store: NameplateStore, options: RowOptions) -> impl IntoView {
-    let song_active = move || {
-        matches!(
-            store.active.get(),
-            Some(ActiveNameplate {
-                source: NameplateSource::Song,
-                ..
-            })
-        )
-    };
+    let on_air = Memo::new(move |_| {
+        let active = store.active.get()?;
+        (active.source == NameplateSource::Song).then_some((active.primary, active.secondary))
+    });
+    let is_on = Memo::new(move |_| on_air.with(Option::is_some));
+    let is_same = Memo::new(move |_| on_air.get().is_none_or(|shown| shown == store.song.get()));
+    let preview = options.preview.map(|preview| {
+        let play = move |_| {
+            let (name, library) = store.song.get_untracked();
+            let name = if name.is_empty() {
+                "Názov piesne".to_string()
+            } else {
+                name
+            };
+            preview.run((NameplateSource::Song, None, name, library));
+        };
+        view! {
+            <button
+                type="button"
+                class="ws-button ws-icon ws-quiet"
+                data-role="stream-nameplate-song-preview"
+                title="Prehrať v ukážke"
+                aria-label="Prehrať v ukážke"
+                on:click=play
+            >
+                {icon(PLAY)}
+            </button>
+        }
+    });
     view! {
         <div
-            class="nameplates__row nameplates__row--song"
+            class="plate is-song"
             data-role="stream-nameplate-song"
-            data-active=move || bool_attr(song_active())
+            data-active=move || bool_attr(is_on.get())
         >
-            {options.numbered.then(move || view! {
-                <span
-                    class="nameplates__button"
-                    data-role="stream-nameplate-button"
-                    title=button_title(SONG_BUTTON)
-                >
-                    {SONG_BUTTON.to_string()}
+            <Show when=move || options.numbered.get()>
+                <span class="plate-no" data-role="stream-nameplate-button" title=button_title(SONG_BUTTON)>
+                    {SONG_BUTTON}
                 </span>
-            })}
-            <div class="nameplates__texts">
-                <strong>"Pieseň (aktuálna)"</strong>
-                <span class="nameplates__song-live" data-role="stream-nameplate-song-live">
+            </Show>
+            <span class="plate-song">
+                <b>"Pieseň, ktorá práve ide"</b>
+                <span data-role="stream-nameplate-song-live">
                     {move || store.song.with(|(name, library)| song_line(name, library))}
                 </span>
-            </div>
-            <div class="nameplates__actions">
-                <button type="button" class="ui-button" data-role="stream-nameplate-song-show"
-                    on:click=move |_| store.show_song()>"Zobraziť"</button>
-                {options.preview.map(move |preview| view! {
-                    <button type="button" class="ui-button" data-role="stream-nameplate-song-preview"
-                        on:click=move |_| {
-                            let (name, library) = store.song.get_untracked();
-                            let name = if name.is_empty() { "Názov piesne".to_string() } else { name };
-                            preview(NameplateSource::Song, None, name, library);
-                        }>"Prehrať"</button>
-                })}
-                <button type="button" class="ui-button" data-role="stream-nameplate-hide"
-                    on:click=move |_| hide(store, options)>"Skryť"</button>
-            </div>
+            </span>
+            <span class="plate-tools">{preview}</span>
+            <span class="plate-keys">
+                <OnStream
+                    show_role="stream-nameplate-song-show"
+                    is_on=is_on
+                    is_same=is_same
+                    show=Callback::new(move |()| store.show_song())
+                    hide=Callback::new(move |()| hide(store, options))
+                />
+            </span>
         </div>
     }
 }
@@ -130,7 +180,7 @@ pub fn NameplateRows(store: NameplateStore, options: RowOptions) -> impl IntoVie
             .with(|list| list.iter().map(|p| p.id).collect::<Vec<_>>())
     };
     view! {
-        <ul class="nameplates__list" data-role="stream-nameplate-list">
+        <ul class="plates" data-role="stream-nameplate-list">
             <For
                 each=plate_ids
                 key=|id| *id
@@ -154,10 +204,10 @@ fn blur_on_enter(ev: KeyboardEvent) {
     }
 }
 
-/// One person-plate row: drag handle, (button number), name + role inputs
-/// (saved on blur), on-air highlight, Zobraziť / (Prehrať) / Skryť / ↑ / ↓ /
-/// Zmazať. Under the keyed `<For>` the row is reused across reorders, so its
-/// texts and its button number are read from the store by id, never captured.
+/// One person: the handle, the number, the name and the role (saved as the field
+/// is left), and its keys. Under the keyed `<For>` the row is reused across
+/// reorders, so its texts and its number are read from the store by id, never
+/// captured.
 #[component]
 fn NameplateRow(
     store: NameplateStore,
@@ -198,12 +248,22 @@ fn NameplateRow(
         save.leave();
     });
     let unsaved = move || save.unsaved();
-    let is_active = move || {
-        matches!(
-            store.active.get(),
-            Some(ActiveNameplate { source: NameplateSource::Person, nameplate_id: Some(a), .. }) if a == id
-        )
-    };
+    let on_air = Memo::new(move |_| match store.active.get()? {
+        ActiveNameplate {
+            source: NameplateSource::Person,
+            nameplate_id: Some(on),
+            primary,
+            secondary,
+            ..
+        } if on == id => Some((primary, secondary)),
+        _ => None,
+    });
+    let is_on = Memo::new(move |_| on_air.with(Option::is_some));
+    // The plate keeps the text it was shown with.
+    let is_same = Memo::new(move |_| {
+        let written = (name.shown.get(), role.shown.get());
+        on_air.with(|shown| shown.as_ref().is_none_or(|shown| *shown == written))
+    });
     // The row's POSITION (its Stream Deck button, the drop line), which a
     // reorder or a delete elsewhere changes while the id (the key) stays.
     let position = Memo::new(move |_| {
@@ -277,22 +337,45 @@ fn NameplateRow(
         _ => {}
     };
 
+    let preview = options.preview.map(|preview| {
+        let play = move |_| {
+            preview.run((
+                NameplateSource::Person,
+                Some(id),
+                name.value(),
+                role.value(),
+            ))
+        };
+        view! {
+            <button
+                type="button"
+                class="ws-button ws-icon ws-quiet"
+                data-role="stream-nameplate-preview"
+                title="Prehrať v ukážke"
+                aria-label="Prehrať v ukážke"
+                on:click=play
+            >
+                {icon(PLAY)}
+            </button>
+        }
+    });
+
     view! {
         <li
-            class="nameplates__row"
+            class="plate"
             data-role="stream-nameplate"
             data-nameplate-id=id.to_string()
-            data-active=move || bool_attr(is_active())
-            data-beyond-grid=move || options.numbered.then(|| bool_attr(beyond()))
+            data-active=move || bool_attr(is_on.get())
+            data-beyond-grid=move || options.numbered.get().then(|| bool_attr(beyond()))
             data-dragging=move || bool_attr(dragging())
             data-drop=marker
             data-unsaved=move || bool_attr(unsaved())
         >
             <button
                 type="button"
-                class="ui-button nameplates__handle"
+                class="plate-handle"
                 data-role="stream-nameplate-drag"
-                title="Ťahaním presuniete menovku (alebo šípkami hore / dole)"
+                title="Potiahni menovku na iné miesto (alebo šípkami hore a dole)"
                 aria-label="Presunúť menovku"
                 on:pointerdown=on_down
                 on:pointermove=on_move
@@ -301,19 +384,19 @@ fn NameplateRow(
                 on:lostpointercapture=on_cancel
                 on:keydown=on_handle_key
             >
-                "⠿"
+                {icon(HANDLE)}
             </button>
-            {options.numbered.then(move || view! {
+            <Show when=move || options.numbered.get()>
                 <span
-                    class="nameplates__button"
+                    class="plate-no"
                     data-role="stream-nameplate-button"
                     title=move || button().map(button_title).unwrap_or_default()
                 >
                     {move || button().map(|b| b.to_string()).unwrap_or_default()}
                 </span>
-            })}
-            <div class="nameplates__texts">
-                <input type="text" data-role="stream-nameplate-name" aria-label="Meno"
+            </Show>
+            <span class="plate-texts">
+                <input type="text" class="plate-name" data-role="stream-nameplate-name" aria-label="Meno"
                     prop:value=move || name.shown.get()
                     on:input=move |ev| {
                         name.draft.set(Some(event_target_value(&ev)));
@@ -321,7 +404,8 @@ fn NameplateRow(
                     }
                     on:keydown=blur_on_enter
                     on:blur=move |ev| save.commit_on_leave(event_target(&ev)) />
-                <input type="text" data-role="stream-nameplate-role" aria-label="Pozícia"
+                <input type="text" class="plate-role" data-role="stream-nameplate-role" aria-label="Pozícia"
+                    placeholder="pozícia"
                     prop:value=move || role.shown.get()
                     on:input=move |ev| {
                         role.draft.set(Some(event_target_value(&ev)));
@@ -330,55 +414,58 @@ fn NameplateRow(
                     on:keydown=blur_on_enter
                     on:blur=move |ev| save.commit_on_leave(event_target(&ev)) />
                 <Show when=unsaved>
-                    <span class="nameplates__unsaved" data-role="stream-nameplate-unsaved"
-                        title="Text sa neuložil. Uloží sa znova po obnovení siete alebo návrate na stránku, po stlačení Zobraziť alebo keď pole opustíte.">
+                    <span class="plate-unsaved" data-role="stream-nameplate-unsaved"
+                        title="Text sa neuložil. Uloží sa znova po obnovení siete alebo návrate na stránku, po stlačení Zobraziť alebo keď pole opustíš.">
                         "neuložené"
                     </span>
                 </Show>
-            </div>
-            <div class="nameplates__actions">
-                <button type="button" class="ui-button" data-role="stream-nameplate-show"
-                    on:click=move |_| save.show()>"Zobraziť"</button>
-                {options.preview.map(move |preview| view! {
-                    <button type="button" class="ui-button" data-role="stream-nameplate-preview"
-                        on:click=move |_| preview(NameplateSource::Person, Some(id), name.value(), role.value())>"Prehrať"</button>
-                })}
-                <button type="button" class="ui-button" data-role="stream-nameplate-hide"
-                    on:click=move |_| hide(store, options)>"Skryť"</button>
-                <button type="button" class="ui-button" data-role="stream-nameplate-up"
-                    title="Vyššie" aria-label="Vyššie" on:click=move |_| store.move_plate(id, true)>"↑"</button>
-                <button type="button" class="ui-button" data-role="stream-nameplate-down"
-                    title="Nižšie" aria-label="Nižšie" on:click=move |_| store.move_plate(id, false)>"↓"</button>
-                <button type="button" class="ui-button ui-button--danger" data-role="stream-nameplate-delete"
-                    on:click=move |_| store.delete(id)>"Zmazať"</button>
-            </div>
+            </span>
+            <span class="plate-tools">
+                {preview}
+                <button type="button" class="ws-button ws-icon ws-quiet" data-role="stream-nameplate-up"
+                    title="Vyššie" aria-label="Vyššie" on:click=move |_| store.move_plate(id, true)>{icon(UP)}</button>
+                <button type="button" class="ws-button ws-icon ws-quiet" data-role="stream-nameplate-down"
+                    title="Nižšie" aria-label="Nižšie" on:click=move |_| store.move_plate(id, false)>{icon(DOWN)}</button>
+                <button type="button" class="ws-button ws-icon ws-quiet" data-role="stream-nameplate-delete"
+                    title="Zmazať" aria-label="Zmazať menovku" on:click=move |_| store.delete(id)>{icon(BIN)}</button>
+            </span>
+            <span class="plate-keys">
+                <OnStream
+                    show_role="stream-nameplate-show"
+                    is_on=is_on
+                    is_same=is_same
+                    show=Callback::new(move |()| save.show())
+                    hide=Callback::new(move |()| hide(store, options))
+                />
+            </span>
         </li>
     }
 }
 
-/// „Pridať menovku": name + role, submitted with the button or Enter.
+/// A new person, at the end of the list: name and role, added with the key or
+/// Enter.
 #[component]
 pub fn NameplateAddForm(store: NameplateStore) -> impl IntoView {
     let new_name = RwSignal::new(String::new());
     let new_role = RwSignal::new(String::new());
+    let add = move |ev: web_sys::SubmitEvent| {
+        ev.prevent_default();
+        if store.add(new_name.get_untracked(), new_role.get_untracked()) {
+            new_name.set(String::new());
+            new_role.set(String::new());
+        }
+    };
     view! {
-        <form
-            class="nameplates__add"
-            data-role="stream-nameplate-add"
-            on:submit=move |ev| {
-                ev.prevent_default();
-                store.add(new_name.get_untracked(), new_role.get_untracked());
-                new_name.set(String::new());
-                new_role.set(String::new());
-            }
-        >
-            <input type="text" placeholder="Meno" aria-label="Meno novej menovky" data-role="stream-nameplate-new-name"
+        <form class="plate-new" data-role="stream-nameplate-add" on:submit=add>
+            <input type="text" class="ws-field" placeholder="Meno" aria-label="Meno novej menovky"
+                data-role="stream-nameplate-new-name" autocomplete="off"
                 prop:value=move || new_name.get()
                 on:input=move |ev| new_name.set(event_target_value(&ev)) />
-            <input type="text" placeholder="Pozícia (napr. pastor)" aria-label="Pozícia novej menovky" data-role="stream-nameplate-new-role"
+            <input type="text" class="ws-field" placeholder="Pozícia, napríklad pastor" aria-label="Pozícia novej menovky"
+                data-role="stream-nameplate-new-role" autocomplete="off"
                 prop:value=move || new_role.get()
                 on:input=move |ev| new_role.set(event_target_value(&ev)) />
-            <button type="submit" class="ui-button ui-button--primary" data-role="stream-nameplate-add-submit">
+            <button type="submit" class="ws-button" data-role="stream-nameplate-add-submit">
                 "Pridať menovku"
             </button>
         </form>

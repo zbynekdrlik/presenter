@@ -7,7 +7,7 @@
    side is wider than wstack's own limit for a finger, so its sizes are here.
    Safari 12 opens this page too: no `inset`, and no `gap` in a flex box. */
 
-body.operator {
+body.framed {
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   display: flex;
   flex-direction: column;
@@ -22,7 +22,7 @@ body.operator {
   --operator-line-line-height: 1.35;
 }
 
-body.operator[data-shell="phone"] {
+body.framed[data-shell="phone"] {
   height: 100vh;
   height: 100dvh;
 }
@@ -238,7 +238,7 @@ body.operator[data-shell="phone"] {
 }
 
 @media (min-width: 1360px) {
-  body.operator:not([data-shell="phone"]) .bar-warning {
+  body.framed:not([data-shell="phone"]) .bar-warning {
     position: static;
     flex: 0 1 auto;
     min-width: 0;
@@ -454,16 +454,16 @@ body.operator[data-shell="phone"] {
 /* ── A computer with little room: a small notebook or a tablet ── */
 
 @media (max-width: 1240px) {
-  body.operator:not([data-shell="phone"]) .bar {
+  body.framed:not([data-shell="phone"]) .bar {
     padding: 0 8px 0 16px;
   }
-  body.operator:not([data-shell="phone"]) .bar-sections button {
+  body.framed:not([data-shell="phone"]) .bar-sections button {
     margin-right: 16px;
   }
-  body.operator:not([data-shell="phone"]) .bar .ws-quiet {
+  body.framed:not([data-shell="phone"]) .bar .ws-quiet {
     padding: 0 8px;
   }
-  body.operator:not([data-shell="phone"]) .bar .ws-quiet > svg {
+  body.framed:not([data-shell="phone"]) .bar .ws-quiet > svg {
     display: none;
   }
   .bar-modes {
@@ -804,7 +804,7 @@ body.operator[data-shell="phone"] {
 
 /* The width too: with the keyboard up a small upright phone is wider than tall. */
 @media (orientation: landscape) and (min-width: 560px) {
-  body.operator[data-shell="phone"] {
+  body.framed[data-shell="phone"] {
     padding-left: calc(64px + env(safe-area-inset-left));
   }
   .phone-tabs {

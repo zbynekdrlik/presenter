@@ -2,11 +2,11 @@
   "display": ["base", "stage", "stage_ambient", "stream_output"],
   "tablet": ["base", "tablet"],
   "operator": [
-    "base", "theme", "controls", "translation_list", "settings", "settings_lists",
+    "base", "theme", "translation_list", "settings", "settings_lists",
     "nameplates", "frame", "songs", "verses", "timers", "assistant", "dialogs"
   ],
   "study": ["base", "translation_list", "study"],
   "settings": ["base", "theme", "settings", "settings_lists"],
-  "editor": ["base", "controls", "stream_editor", "nameplates"],
+  "editor": ["base", "theme", "frame", "nameplates", "editor"],
   "listen": ["base", "interpreter", "sepkar", "guest"]
 }

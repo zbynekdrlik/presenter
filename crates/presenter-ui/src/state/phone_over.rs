@@ -67,6 +67,7 @@ impl Page for OperatorsPage {
             Thing::Sheet => self.ctx.sheet_open.set(false),
             Thing::Box if self.ctx.talk.take_back() => {}
             Thing::Box => self.op.dialog.set(None),
+            Thing::Scene => {}
         }
     }
 

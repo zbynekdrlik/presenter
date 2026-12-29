@@ -1,75 +1,66 @@
-//! Stream-graphics operator editor (`/ui/stream`) — component tree + shared
-//! state (epic #718, ADR 0009; PR-6 #713).
+//! The editor of the stream's graphics (`/ui/stream`, ADR 0009): what it edits
+//! and what it asks the server for. The page is `pages/stream_editor.rs`.
 //!
-//! v1 skeleton per the epic architecture: base scenes as clickable COLUMNS
-//! (exclusive activation), an OVERLAY row (independent on/off toggles), plus
-//! add / remove / rename / reorder. Element CRUD + property panel is #714;
-//! preview iframe + assets are #715 — NOT here.
-//!
-//! Its requests are those of `presenter_api::stream`; what is live comes over
-//! `/live/ws` (`crate::live`, wired in the page).
+//! One output is edited at a time and, in it, the scenes of one preset. What is
+//! on the stream comes over `/live/ws`; everything else is read anew after each
+//! change. The chosen element has one working copy, the draft: the form, the
+//! picture and the frames in it all show that one.
 
+pub mod areas;
+pub mod bar;
 pub mod canvas_overlay;
+pub mod choice;
 pub mod def_sync;
-pub mod editor_assets;
-pub mod editor_fonts;
-pub mod editor_nameplates;
-pub mod editor_panel;
-pub mod editor_preview;
-pub mod editor_scenes;
-pub mod editor_tabs;
 pub mod element_form;
+pub mod element_list;
+pub mod elements;
+pub mod fields;
+pub mod file_key;
 pub mod font_faces;
+pub mod fonts;
 pub mod frame_math;
 pub mod gesture;
-pub mod number_field;
-pub mod output_manage;
-pub mod output_select;
-mod output_switch;
-pub mod percent_input;
+pub mod image_picker;
+pub mod lies_over;
+pub mod on_air;
+pub mod output_dialog;
+pub mod outputs;
+pub mod plates;
 pub mod playback_fields;
 pub mod playback_status;
-pub mod preset_bar;
+pub mod presets;
 pub mod prop_error;
 pub mod props_access;
+mod remembered;
+pub mod scene_list;
+pub mod scene_view;
+pub mod scenes;
 pub mod selection_intent;
 pub mod text_style_form;
 pub mod transition_choice;
 
 use leptos::prelude::*;
-use presenter_api::stream::files::{DeleteFont, ListFonts};
-use presenter_api::stream::outputs::{
-    BaseScene, EditOutput, InPreset, OutputEdit, Overlay, ReadOutput, ShowOverlay, ShowScene,
-};
-use presenter_api::stream::scenes::{
-    AddElement, AddScene, DeleteElement, DeleteScene, EditElement, EditScene, NewScene,
-    OrderElements, OrderScenes, SceneEdit, SceneOrder,
-};
-use presenter_api::stream::Order;
+use presenter_api::stream::outputs::{InPreset, ReadOutput};
 use presenter_core::{
     Frame, SceneKind, StreamElementProps, StreamFont, StreamOutputDef, StreamOutputSummary,
-    StreamPresetSummary, StreamShowState,
+    StreamPresetSummary, StreamSceneDef, StreamShowState,
 };
 
-use self::editor_tabs::EditorTab;
+use self::areas::{initial_area, Area};
+use self::outputs::{initial_output_slug, OutputForm};
 use self::prop_error::PropError;
-use self::props_access::with_frame_mut;
+use self::props_access::{default_element_props, with_frame_mut};
 use self::selection_intent::SelectionIntent;
 use crate::api::call::call;
 use crate::components::nameplates::NameplateStore;
+use crate::components::talk::Talk;
+use crate::state::on_now::OnNow;
 
-/// The default output slug — the editor opens this one unless a `?output=` param
-/// / `localStorage` value selects another (#785). Before #785 the editor was
-/// hard-wired to it; now it is only the DEFAULT, and every request of an output
-/// takes `StreamEditorCtx.output_slug` instead.
+/// The output that is opened when neither the address nor this browser names one.
 pub const DEFAULT_OUTPUT_SLUG: &str = "stream";
 
-/// Toast auto-hide delay, matching the settings page's 4200 ms.
-pub const TOAST_HIDE_MS: u32 = 4_200;
-
-/// Derive the show-state (active base + active overlays + revision) implied by
-/// a freshly-fetched def — used to seed the local `active` signal on load /
-/// refetch. Activation events update `active` directly afterwards.
+/// What is on the output as its fresh def says it. Later events change the
+/// signal `active` directly.
 pub fn show_state_from_def(def: &StreamOutputDef) -> StreamShowState {
     StreamShowState {
         active_scene_id: def.active_scene_id,
@@ -83,7 +74,7 @@ pub fn show_state_from_def(def: &StreamOutputDef) -> StreamShowState {
     }
 }
 
-/// The show-state of an output whose def has not loaded yet (nothing active).
+/// An output whose def has not come yet: nothing is on it.
 pub fn empty_show_state() -> StreamShowState {
     StreamShowState {
         active_scene_id: None,
@@ -92,100 +83,109 @@ pub fn empty_show_state() -> StreamShowState {
     }
 }
 
-/// Shared editor state, threaded (by value — every field is a `Copy` signal)
-/// into each sub-component. `def` is the full configuration; `active` is the
-/// live show-state (base + overlays). The toast triple mirrors the settings
-/// page's `ToastHandle`.
+/// What every part of the editor shares; each field is a `Copy` signal.
 #[derive(Clone, Copy)]
 pub struct StreamEditorCtx {
-    /// The output currently being edited (#785). Every output-scoped path builder
-    /// reads this instead of the `DEFAULT_OUTPUT_SLUG` constant; the header
-    /// switcher changes it via [`Self::switch_output`].
+    /// What the page says and asks.
+    pub talk: Talk,
+    /// It is a phone: the lists, and over them the scene that was opened.
+    pub phone: RwSignal<bool>,
+    /// The menu that a phone shows as a sheet (`choice.rs`).
+    pub sheet: RwSignal<Option<&'static str>>,
+    /// The dialog in which an output gets its name.
+    pub output_form: OutputForm,
+    /// The dialog in which a picture is chosen (`image_picker.rs`).
+    pub picks_image: RwSignal<bool>,
+    /// Scény, Menovky or Písma. All three stay in the page.
+    pub area: RwSignal<Area>,
+
+    /// The edited output (#785). Every request of an output names it.
     pub output_slug: RwSignal<String>,
-    /// The list of outputs for the header switcher (`GET /stream/api/outputs`).
     pub outputs: RwSignal<Vec<StreamOutputSummary>>,
-    /// The visible editor area — Scény / Menovky / Písma (#829). Every panel
-    /// stays mounted; switching only changes which one is shown.
-    pub tab: RwSignal<EditorTab>,
+    /// #1022: every preset, and the one whose scenes are edited (`None` until
+    /// the list came = the one on the stream). Choosing one puts nothing on the
+    /// stream: only „Prepnúť všetky výstupy“ does.
+    pub presets: RwSignal<Vec<StreamPresetSummary>>,
+    pub preset: RwSignal<Option<i64>>,
+
     pub def: RwSignal<Option<StreamOutputDef>>,
     pub active: RwSignal<StreamShowState>,
-    pub toast_msg: RwSignal<String>,
-    pub toast_visible: RwSignal<bool>,
-    pub toast_state: RwSignal<String>,
-    /// The scene currently opened for element authoring (#714). `None` = the
-    /// element panel is closed.
+    /// The large picture shows what is on the stream instead of the scene.
+    pub watches: RwSignal<bool>,
+
     pub selected_scene: RwSignal<Option<i64>>,
-    /// The element currently opened in the property form (#714). `None` = no
-    /// element selected (list only).
+    /// The chosen element; `draft` holds its values.
     pub selected_element: RwSignal<Option<i64>>,
-    /// Inline validation error for the property form — the server's 422 message
-    /// (#714), tagged with the element whose save failed (#787 reopen), so a late
-    /// error never shows under another element. `None` = no error.
+    /// What the server refused of the element it names (#714, #787).
     pub prop_error: RwSignal<Option<PropError>>,
-    /// The SINGLE working copy of the selected element's props (#777). Both the
-    /// property form and the canvas overlay read/write it, and the preview push
-    /// mirrors it into the output iframe so the preview equals the real output.
-    /// Kept as a bare props signal (not `Option`) so the property sub-forms'
-    /// `RwSignal<StreamElementProps>` prop type stays unchanged.
+    /// The working copy of the chosen element (#777); without one it means
+    /// nothing.
     pub draft: RwSignal<StreamElementProps>,
-    /// Which element `draft` currently holds. `None` ⇒ no element selected: the
-    /// canvas draws no handles and the preview override is cleared.
-    pub draft_element_id: RwSignal<Option<i64>>,
-    /// Uploaded web-font faces (#778): the picker's extra families + the upload
-    /// panel's list. Loaded on mount and after each upload/delete.
-    pub fonts: RwSignal<Vec<StreamFont>>,
-    /// #779: the selected output's plate list, the plate on air and the live
-    /// song (the Menovky panel). The store is shared with the operator's
-    /// Menovky view (#871, `components/nameplates`); it reads `output_slug`, so
-    /// an output switch reloads it for the new output.
-    pub plates: NameplateStore,
-    /// #787 reopen: monotonic local selection-intent counter. Every selection
-    /// change bumps it; an async action that selects on completion
-    /// (`add_element`) applies its selection only if its ticket is still current.
+    /// #787: every choice counts, so an answer that comes late chooses nothing
+    /// over a newer one.
     pub selection: StoredValue<SelectionIntent>,
-    /// #1022: every composition preset (`GET /stream/api/presets`).
-    pub presets: RwSignal<Vec<StreamPresetSummary>>,
-    /// #1022: the preset whose scenes the editor shows and edits (`None`
-    /// until the list loaded = the active one). Never what is on air: only
-    /// „Prepnúť“ switches the outputs (`preset_bar.rs`).
-    pub preset: RwSignal<Option<i64>>,
+
+    /// The uploaded fonts (#778).
+    pub fonts: RwSignal<Vec<StreamFont>>,
+    /// The nameplates of the edited output, the same list as the operator's
+    /// (#871). It reads `output_slug` itself.
+    pub plates: NameplateStore,
 }
 
 impl StreamEditorCtx {
-    /// Show a transient toast, hidden by the page after `TOAST_HIDE_MS`.
-    pub fn show_toast(self, msg: &str, variant: &str) {
-        show_editor_toast(
-            self.toast_msg,
-            self.toast_visible,
-            self.toast_state,
-            msg,
-            variant,
-        );
+    pub fn new(on_now: OnNow, talk: Talk) -> Self {
+        let output_slug = RwSignal::new(initial_output_slug());
+        Self {
+            talk,
+            phone: RwSignal::new(false),
+            sheet: RwSignal::new(None),
+            output_form: OutputForm::default(),
+            picks_image: RwSignal::new(false),
+            area: RwSignal::new(initial_area()),
+            output_slug,
+            outputs: RwSignal::new(Vec::new()),
+            presets: RwSignal::new(Vec::new()),
+            preset: RwSignal::new(None),
+            def: RwSignal::new(None),
+            active: RwSignal::new(empty_show_state()),
+            watches: RwSignal::new(false),
+            selected_scene: RwSignal::new(None),
+            selected_element: RwSignal::new(None),
+            prop_error: RwSignal::new(None),
+            draft: RwSignal::new(default_element_props("image")),
+            selection: StoredValue::new(SelectionIntent::default()),
+            fonts: RwSignal::new(Vec::new()),
+            plates: NameplateStore::new(output_slug, on_now, talk),
+        }
     }
 
-    /// Re-fetch the full def and reseed `active` from it. Called on mount, after
-    /// every config write, and on a `StreamConfigChanged` with a newer revision.
+    /// Everything the page shows, read for the first time or after the line was
+    /// lost.
+    pub fn load_all(self) {
+        self.refresh();
+        self.reload_outputs();
+        self.reload_presets();
+        self.plates.reload_list();
+    }
+
+    /// Read the def again: after every change made here, and when somebody else
+    /// changed it.
     pub fn refresh(self) {
         leptos::task::spawn_local(async move {
             self.reload_def().await;
         });
     }
 
-    /// Awaitable core of [`Self::refresh`] — refetch the def + reseed `active`.
-    /// Used where a follow-up action must SEQUENCE after the def is present
-    /// (e.g. `add_element` selecting the freshly-created element). Returns
-    /// whether a def was installed (false on a fetch error or when the operator
-    /// switched output meanwhile — the follow-up must then not run).
+    /// [`Self::refresh`] for what has to wait for it. False when no def was
+    /// taken: it failed, or the operator went to another output meanwhile.
     async fn reload_def(self) -> bool {
         let slug = self.output_slug.get_untracked();
         let preset = self.preset.get_untracked();
         let result = call(ReadOutput, slug.clone(), InPreset { preset }).await;
-        // #787: the operator may have switched output while this fetch was in
-        // flight — never install (or complain about) another output's def.
-        // #1022: the same for a switch of the edited preset.
+        // #787, #1022: another output or another preset is edited by now.
         let current = self.output_slug.get_untracked();
         let same_preset = self.presets.with_untracked(|list| {
-            preset_bar::same_preset_def(preset, self.preset.get_untracked(), list)
+            presets::same_preset_def(preset, self.preset.get_untracked(), list)
         });
         if current != slug || !same_preset {
             leptos::logging::log!(
@@ -195,15 +195,13 @@ impl StreamEditorCtx {
         }
         match result {
             Ok(def) => {
-                // #787 reopen: a refetch started before a newer write must not
-                // roll the def back; a def at least this new is already there.
-                // #1022: a preset that is not on air keeps its revision on a
-                // write, so the revision orders nothing there.
-                if self.editing_live_untracked()
-                    && !self
-                        .def
-                        .with_untracked(|cur| def_sync::should_install(cur.as_ref(), &def))
-                {
+                // #787: an answer that is older than the last change here must
+                // not undo it. #1022: a preset that is not on the stream keeps
+                // its revision, so there it says nothing.
+                let is_newer = self
+                    .def
+                    .with_untracked(|now| def_sync::should_install(now.as_ref(), &def));
+                if self.editing_live_untracked() && !is_newer {
                     leptos::logging::log!(
                         "stream editor: dropping stale def revision {} for {slug:?}",
                         def.config_revision
@@ -212,472 +210,144 @@ impl StreamEditorCtx {
                 }
                 self.active.set(show_state_from_def(&def));
                 self.def.set(Some(def));
+                self.leave_what_is_gone();
                 true
             }
             Err(e) => {
-                self.show_toast(&format!("Načítanie zlyhalo: {e}"), "error");
+                self.talk.bad(format!("Načítanie zlyhalo: {e}"));
                 false
             }
         }
     }
 
-    /// The currently-selected output slug (untracked — for use in handlers).
+    /// Somebody else may have deleted what is open here.
+    fn leave_what_is_gone(self) {
+        untrack(|| {
+            let has_scene = |id| self.scene(id, |_| ()).is_some();
+            let has_element = |id| self.stored_props(id).is_some();
+            if self.selected_scene.get().is_some_and(|id| !has_scene(id)) {
+                self.close_scene();
+            } else if self
+                .selected_element
+                .get()
+                .is_some_and(|id| !has_element(id))
+            {
+                self.let_go_of_element();
+            }
+        });
+    }
+
+    /// The edited output, for the requests.
     pub fn slug(self) -> String {
         self.output_slug.get_untracked()
     }
 
-    /// Exclusive base activation; `None` clears the base (transparent). The
-    /// returned show-state is applied directly (activation does not bump
-    /// `config_revision`, so no def refetch is needed).
-    pub fn activate_base(self, scene_id: Option<i64>) {
-        let slug = self.slug();
-        leptos::task::spawn_local(async move {
-            match call(ShowScene, slug.clone(), BaseScene { scene_id }).await {
-                Ok(state) => self.apply_active_for(&slug, state),
-                Err(e) => self.show_toast(&format!("Aktivácia zlyhala: {e}"), "error"),
-            }
-        });
+    /// What `read` finds on the scene `id`, tracked.
+    pub fn scene<T>(self, id: i64, read: impl FnOnce(&StreamSceneDef) -> T) -> Option<T> {
+        self.def.with(|def| {
+            let scenes = def.iter().flat_map(|def| &def.scenes);
+            scenes.into_iter().find(|scene| scene.id == id).map(read)
+        })
     }
 
-    /// Toggle one overlay on/off (independent of the base + other overlays).
-    pub fn toggle_overlay(self, scene_id: i64, active: bool) {
-        let slug = self.slug();
-        leptos::task::spawn_local(async move {
-            let at = (slug.clone(), scene_id);
-            match call(ShowOverlay, at, Overlay { active }).await {
-                Ok(state) => self.apply_active_for(&slug, state),
-                Err(e) => self.show_toast(&format!("Overlay zlyhal: {e}"), "error"),
-            }
-        });
+    /// The scenes of one kind, in their order.
+    pub fn scenes_of(self, kind: SceneKind) -> Vec<i64> {
+        self.def.with(|def| {
+            def.as_ref()
+                .map_or(Vec::new(), |def| ids_of_kind(def, kind))
+        })
     }
 
-    /// Apply an activation response only while `slug` is still the output being
-    /// edited (#787) — a late response must not paint another output's show-state.
-    fn apply_active_for(self, slug: &str, state: StreamShowState) {
-        let current = self.output_slug.get_untracked();
-        if current == slug {
-            self.active.set(state);
-        } else {
-            leptos::logging::log!(
-                "stream editor: dropping show-state for {slug:?} (now editing {current:?})"
-            );
-        }
+    /// Whether the scene is on the stream.
+    pub fn is_on(self, id: i64) -> bool {
+        self.active.with(|active| {
+            active.active_scene_id == Some(id) || active.active_overlay_ids.contains(&id)
+        })
     }
 
-    /// Create a base/overlay scene, then refetch the def.
-    pub fn add_scene(self, name: String, kind: SceneKind) {
-        let trimmed = name.trim().to_string();
-        if trimmed.is_empty() {
-            self.show_toast("Názov scény nesmie byť prázdny.", "error");
-            return;
-        }
-        leptos::task::spawn_local(async move {
-            // Into the preset that is edited (#1022).
-            let scene = NewScene {
-                name: trimmed,
-                kind,
-                preset_id: self.preset.get_untracked(),
-            };
-            match call(AddScene, self.slug(), scene).await {
-                Ok(_) => {
-                    self.refresh();
-                    self.show_toast("Scéna pridaná.", "success");
-                }
-                Err(e) => self.show_toast(&format!("Pridanie zlyhalo: {e}"), "error"),
-            }
-        });
+    /// #1022: a scene of another preset, edited only there. The name of that
+    /// preset.
+    pub fn shared_from(self, id: i64) -> Option<String> {
+        self.scene(id, |scene| {
+            scene.shared_from.as_ref().map(|from| from.name.clone())
+        })
+        .flatten()
     }
 
-    /// Delete a scene (native confirm dialog first), then refetch the def.
-    pub fn delete_scene(self, id: i64) {
-        // #1022: a scene other presets link disappears there too — say where.
-        let shared_with = self
-            .def
-            .get_untracked()
-            .and_then(|d| {
-                d.scenes
-                    .iter()
-                    .find(|s| s.id == id)
-                    .map(|s| s.shared_with.clone())
-            })
-            .unwrap_or_default();
-        let question = preset_bar::delete_scene_question(&shared_with);
-        let confirmed = crate::utils::window::window()
-            .confirm_with_message(&question)
-            .unwrap_or(false);
-        if !confirmed {
-            return;
-        }
-        leptos::task::spawn_local(async move {
-            match call(DeleteScene, id, ()).await {
-                Ok(()) => {
-                    if self.selected_scene.get_untracked() == Some(id) {
-                        self.close_panel();
-                    }
-                    self.refresh();
-                    self.show_toast("Scéna zmazaná.", "success");
-                }
-                Err(e) => self.show_toast(&format!("Zmazanie zlyhalo: {e}"), "error"),
-            }
-        });
+    // ---- The draft -------------------------------------------------------
+
+    /// What is stored of an element.
+    pub fn stored_props(self, id: i64) -> Option<StreamElementProps> {
+        self.def.with(|def| {
+            let mut elements = def
+                .iter()
+                .flat_map(|def| &def.scenes)
+                .flat_map(|scene| &scene.elements);
+            elements
+                .find(|element| element.id == id)
+                .map(|element| element.props.clone())
+        })
     }
 
-    /// Rename a scene, then refetch the def.
-    pub fn rename_scene(self, id: i64, name: String) {
-        let trimmed = name.trim().to_string();
-        if trimmed.is_empty() {
-            self.show_toast("Názov scény nesmie byť prázdny.", "error");
-            return;
-        }
-        leptos::task::spawn_local(async move {
-            let edit = SceneEdit {
-                name: Some(trimmed),
-                ..SceneEdit::default()
-            };
-            match call(EditScene, id, edit).await {
-                Ok(_) => {
-                    self.refresh();
-                    self.show_toast("Premenované.", "success");
-                }
-                Err(e) => self.show_toast(&format!("Premenovanie zlyhalo: {e}"), "error"),
-            }
-        });
-    }
-
-    /// Move a scene one step within its own kind (base or overlay). The server
-    /// reorder endpoint wants the FULL id set for the output and re-assigns
-    /// positions per-kind by list order, so we send base ids ++ overlay ids
-    /// with the one swap applied.
-    pub fn move_scene(self, id: i64, up: bool) {
-        let Some(def) = self.def.get_untracked() else {
-            return;
-        };
-        let mut base: Vec<i64> = kind_ids(&def, SceneKind::Base);
-        let mut overlay: Vec<i64> = kind_ids(&def, SceneKind::Overlay);
-        let list = if base.contains(&id) {
-            &mut base
-        } else {
-            &mut overlay
-        };
-        let Some(pos) = list.iter().position(|x| *x == id) else {
-            return;
-        };
-        let target = if up {
-            match pos.checked_sub(1) {
-                Some(t) => t,
-                None => return,
-            }
-        } else if pos + 1 < list.len() {
-            pos + 1
-        } else {
-            return;
-        };
-        list.swap(pos, target);
-        let mut ids = base;
-        ids.extend(overlay);
-        leptos::task::spawn_local(async move {
-            let order = SceneOrder {
-                ids,
-                preset_id: self.preset.get_untracked(),
-            };
-            match call(OrderScenes, self.slug(), order).await {
-                Ok(()) => self.refresh(),
-                Err(e) => self.show_toast(&format!("Zmena poradia zlyhala: {e}"), "error"),
-            }
-        });
-    }
-
-    /// Set the LAYER-level (kind-level) scene transition for a whole layer
-    /// (#752): `ms` is the crossfade in milliseconds, `0` = cut. Applies to ALL
-    /// base scene switches (`SceneKind::Base`) or ALL overlay on/off toggles
-    /// (`SceneKind::Overlay`). A config write, so it refetches the def.
-    pub fn set_kind_transition(self, kind: SceneKind, ms: u32) {
-        let mut edit = OutputEdit::default();
-        match kind {
-            SceneKind::Base => edit.base_transition_ms = Some(Some(ms)),
-            SceneKind::Overlay => edit.overlay_transition_ms = Some(Some(ms)),
-        }
-        leptos::task::spawn_local(async move {
-            match call(EditOutput, self.slug(), edit).await {
-                Ok(_) => {
-                    self.refresh();
-                    self.show_toast("Prechod uložený.", "success");
-                }
-                Err(e) => self.show_toast(&format!("Uloženie prechodu zlyhalo: {e}"), "error"),
-            }
-        });
-    }
-
-    // ---- Element authoring (#714) -----------------------------------------
-    // Selection changes (`select_scene`, `close_panel`, `select_element`,
-    // `deselect_element`, …) live in `selection_intent.rs`.
-
-    /// Seed the shared draft from an element's stored props (called by the form's
-    /// selection Effect). Sets both the working copy and its element id.
-    pub fn seed_draft(self, element_id: i64, props: StreamElementProps) {
-        self.draft.set(props);
-        self.draft_element_id.set(Some(element_id));
-    }
-
-    /// Overwrite the draft's `Frame` (used by the canvas overlay + numeric fields).
     pub fn set_draft_frame(self, frame: Frame) {
         self.draft.update(|p| with_frame_mut(p, |fr| *fr = frame));
     }
 
-    /// True when the draft differs from the stored props of its element — the
-    /// unsaved-changes signal (switch guard). UNTRACKED (called from handlers).
+    /// The draft is not what is stored, tracked.
     pub fn draft_is_dirty(self) -> bool {
-        self.draft_dirty_impl(false)
+        self.selected_element.get().is_some_and(|id| {
+            self.stored_props(id)
+                .is_some_and(|stored| self.draft.with(|draft| *draft != stored))
+        })
     }
 
-    /// Reactive sibling of [`Self::draft_is_dirty`] for the Save button's
-    /// unsaved indicator (TRACKS `draft` / `draft_element_id` / `def`).
-    pub fn draft_is_dirty_reactive(self) -> bool {
-        self.draft_dirty_impl(true)
-    }
-
-    fn draft_dirty_impl(self, tracked: bool) -> bool {
-        let id = if tracked {
-            self.draft_element_id.get()
-        } else {
-            self.draft_element_id.get_untracked()
+    /// „Vrátiť“: the draft is what is stored again.
+    pub fn restore_draft(self) {
+        let Some(id) = self.selected_element.get_untracked() else {
+            return;
         };
-        let Some(id) = id else {
-            return false;
-        };
-        let def = if tracked {
-            self.def.get()
-        } else {
-            self.def.get_untracked()
-        };
-        let Some(def) = def else {
-            return false;
-        };
-        let stored = def
-            .scenes
-            .iter()
-            .flat_map(|s| &s.elements)
-            .find(|e| e.id == id)
-            .map(|e| e.props.clone());
-        let draft = if tracked {
-            self.draft.get()
-        } else {
-            self.draft.get_untracked()
-        };
-        match stored {
-            Some(s) => s != draft,
-            None => false,
+        if let Some(stored) = untrack(|| self.stored_props(id)) {
+            self.draft.set(stored);
+            self.clear_prop_error_of(id);
         }
-    }
-
-    /// Create an element on a scene with the given default props, then refetch
-    /// the def INLINE (so the new element is present) and select it.
-    ///
-    /// #787 reopen: the current element is released FIRST (through the dirty
-    /// guard — declining keeps it and creates nothing), so no stale form stays
-    /// editable while the create is in flight, and the late response selects
-    /// the new element only if the operator made no other selection meanwhile.
-    pub fn add_element(self, scene_id: i64, props: StreamElementProps) {
-        if !self.confirm_discard_draft() {
-            return;
-        }
-        let ticket = self.bump_selection();
-        self.selected_element.set(None);
-        self.draft_element_id.set(None);
-        self.prop_error.set(None);
-        leptos::task::spawn_local(async move {
-            match call(AddElement, scene_id, props).await {
-                Ok(created) => {
-                    // Select it only if its def was installed (not after an
-                    // output switch mid-flight, #787) and no newer local
-                    // selection happened while the create was in flight.
-                    let installed = self.reload_def().await;
-                    if installed && self.selection_is_current(ticket) {
-                        self.prop_error.set(None);
-                        self.selected_element.set(Some(created.id));
-                    } else if installed {
-                        leptos::logging::log!(
-                            "stream editor: not selecting created element {} (selection changed meanwhile)",
-                            created.id
-                        );
-                    }
-                    self.show_toast("Prvok pridaný.", "success");
-                }
-                Err(e) => self.show_toast(&format!("Pridanie prvku zlyhalo: {e}"), "error"),
-            }
-        });
-    }
-
-    /// Delete an element (native confirm first), then refetch the def.
-    pub fn delete_element(self, element_id: i64) {
-        let confirmed = crate::utils::window::window()
-            .confirm_with_message("Zmazať tento prvok?")
-            .unwrap_or(false);
-        if !confirmed {
-            return;
-        }
-        leptos::task::spawn_local(async move {
-            match call(DeleteElement, element_id, ()).await {
-                Ok(()) => {
-                    if self.selected_element.get_untracked() == Some(element_id) {
-                        self.bump_selection();
-                        self.selected_element.set(None);
-                        self.draft_element_id.set(None);
-                    }
-                    self.reload_def().await;
-                    self.show_toast("Prvok zmazaný.", "success");
-                }
-                Err(e) => self.show_toast(&format!("Zmazanie prvku zlyhalo: {e}"), "error"),
-            }
-        });
-    }
-
-    /// Move an element one step in z-order within its scene. The server reorder
-    /// endpoint wants the FULL element-id set for the scene, so read the def,
-    /// list the scene's elements in order, swap the one pair, send them all.
-    pub fn move_element(self, element_id: i64, up: bool) {
-        let Some(def) = self.def.get_untracked() else {
-            return;
-        };
-        let Some(scene) = def
-            .scenes
-            .iter()
-            .find(|s| s.elements.iter().any(|e| e.id == element_id))
-        else {
-            return;
-        };
-        let scene_id = scene.id;
-        let mut ids: Vec<i64> = scene.elements.iter().map(|e| e.id).collect();
-        let Some(pos) = ids.iter().position(|x| *x == element_id) else {
-            return;
-        };
-        let target = if up {
-            match pos.checked_sub(1) {
-                Some(t) => t,
-                None => return,
-            }
-        } else if pos + 1 < ids.len() {
-            pos + 1
-        } else {
-            return;
-        };
-        ids.swap(pos, target);
-        leptos::task::spawn_local(async move {
-            match call(OrderElements, scene_id, Order { ids }).await {
-                Ok(()) => self.refresh(),
-                Err(e) => self.show_toast(&format!("Zmena poradia prvku zlyhala: {e}"), "error"),
-            }
-        });
-    }
-
-    /// PATCH the selected element's props (explicit Save). On a 422 the server
-    /// message is rendered inline (`prop_error`) and the def is left unchanged;
-    /// on success the def is refetched.
-    pub fn save_props(self, element_id: i64, props: StreamElementProps) {
-        leptos::task::spawn_local(async move {
-            match call(EditElement, element_id, props).await {
-                Ok(saved) => {
-                    // #787 reopen: apply the saved element locally at once, so
-                    // the draft is clean the moment the save succeeded (not only
-                    // after the refetch below lands).
-                    self.def.try_update(|d| {
-                        if let Some(d) = d.as_mut() {
-                            def_sync::apply_saved_element(d, &saved);
-                        }
-                    });
-                    self.clear_prop_error_of(element_id);
-                    self.refresh();
-                    self.show_toast("Uložené.", "success");
-                }
-                Err(e) => self.set_prop_error(element_id, &e),
-            }
-        });
-    }
-
-    // ---- Uploaded web fonts (#778) ----------------------------------------
-
-    /// Re-fetch the uploaded font faces into `fonts` (mount + after upload/delete).
-    pub fn reload_fonts(self) {
-        leptos::task::spawn_local(async move {
-            match call(ListFonts, (), ()).await {
-                Ok(list) => self.fonts.set(list),
-                Err(e) => self.show_toast(&format!("Načítanie fontov zlyhalo: {e}"), "error"),
-            }
-        });
-    }
-
-    /// Delete one font face (native confirm first), then reload the list. A
-    /// server 409 (the last face of an in-use family) surfaces as a toast.
-    pub fn delete_font(self, id: i64) {
-        let confirmed = crate::utils::window::window()
-            .confirm_with_message("Zmazať tento font?")
-            .unwrap_or(false);
-        if !confirmed {
-            return;
-        }
-        leptos::task::spawn_local(async move {
-            match call(DeleteFont, id, ()).await {
-                Ok(()) => {
-                    self.reload_fonts();
-                    self.show_toast("Font zmazaný.", "success");
-                }
-                Err(e) => self.show_toast(&format!("Zmazanie fontu zlyhalo: {e}"), "error"),
-            }
-        });
-    }
-
-    /// The DISTINCT uploaded font families (sorted) — the picker's extra options
-    /// beyond the built-in whitelist.
-    pub fn font_families(self) -> Vec<String> {
-        let mut fams: Vec<String> = self
-            .fonts
-            .get()
-            .into_iter()
-            .map(|f| f.family)
-            .collect::<std::collections::BTreeSet<_>>()
-            .into_iter()
-            .collect();
-        fams.sort();
-        fams
-    }
-
-    /// The uploaded weights available for `family` (sorted ascending) — used to
-    /// turn the weight control into a `<select>` for an uploaded family.
-    pub fn weights_for_family(self, family: &str) -> Vec<u16> {
-        let mut ws: Vec<u16> = self
-            .fonts
-            .get()
-            .into_iter()
-            .filter(|f| f.family == family)
-            .map(|f| f.weight)
-            .collect::<std::collections::BTreeSet<_>>()
-            .into_iter()
-            .collect();
-        ws.sort_unstable();
-        ws
     }
 }
 
-/// The editor toast from its three signals: [`StreamEditorCtx::show_toast`],
-/// and the plate store's toast callback, which is built before the ctx exists
-/// (#871).
-pub fn show_editor_toast(
-    text: RwSignal<String>,
-    visible: RwSignal<bool>,
-    state: RwSignal<String>,
-    msg: &str,
-    variant: &str,
-) {
-    state.set(variant.to_string());
-    text.set(msg.to_string());
-    visible.set(true);
+/// The scenes of one kind, in the order of the def.
+fn ids_of_kind(def: &StreamOutputDef, kind: SceneKind) -> Vec<i64> {
+    let scenes = def.scenes.iter().filter(|scene| scene.kind == kind);
+    scenes.map(|scene| scene.id).collect()
 }
 
-/// Scene ids of one kind, in current (def) order.
-fn kind_ids(def: &StreamOutputDef, kind: SceneKind) -> Vec<i64> {
-    def.scenes
-        .iter()
-        .filter(|s| s.kind == kind)
-        .map(|s| s.id)
-        .collect()
+/// `ids` with `id` one place earlier or later; `None` where it cannot go on.
+fn one_step(mut ids: Vec<i64>, id: i64, earlier: bool) -> Option<Vec<i64>> {
+    let from = ids.iter().position(|one| *one == id)?;
+    let to = if earlier {
+        from.checked_sub(1)?
+    } else {
+        from + 1
+    };
+    if to >= ids.len() {
+        return None;
+    }
+    ids.swap(from, to);
+    Some(ids)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::one_step;
+
+    #[test]
+    fn one_step_changes_places_with_the_neighbour() {
+        assert_eq!(one_step(vec![1, 2, 3], 2, true), Some(vec![2, 1, 3]));
+        assert_eq!(one_step(vec![1, 2, 3], 2, false), Some(vec![1, 3, 2]));
+    }
+
+    #[test]
+    fn at_the_end_of_the_list_there_is_no_step() {
+        assert_eq!(one_step(vec![1, 2], 1, true), None);
+        assert_eq!(one_step(vec![1, 2], 2, false), None);
+        assert_eq!(one_step(vec![1, 2], 9, true), None);
+    }
 }

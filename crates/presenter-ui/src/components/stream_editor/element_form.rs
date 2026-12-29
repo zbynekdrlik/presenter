@@ -1,681 +1,578 @@
-//! Per-element property form (#714; live-preview draft #777): the property form
-//! edits the SHARED working-copy draft on the ctx (`ctx.draft`), which the canvas
-//! overlay and the preview push also read/write — so numeric fields, the on-canvas
-//! outline and the live iframe stay in lock-step with NO save round trip. The
-//! draft re-seeds ONLY when the selected element changes (and not when the overlay
-//! already seeded it), so a live def refetch or a drag never clobbers edits. The
-//! Frame section is buffered numeric fields (clamped to the legal range on commit,
-//! so a save can never 422 on the frame); per-kind fields (image / color /
-//! countdown / lyrics / verse) build on the shared `TextStyleForm`; Save is
-//! EXPLICIT (PATCHes the draft; a 422 renders inline via `ctx.prop_error`).
+//! The values of the chosen element (#714). Every field writes into the draft, so
+//! the picture and the frames in it follow at once; the stream follows with
+//! „Uložiť“ (`element_list.rs` has the keys).
 
 use leptos::prelude::*;
 use presenter_core::{
-    AnimationPreset, ImageFit, StreamElementProps, STREAM_DEFAULT_FADE_MS,
+    AnimationPreset, Frame, ImageFit, StreamElementProps, TextBox, STREAM_DEFAULT_FADE_MS,
     STREAM_FRAME_POS_MAX_PCT, STREAM_FRAME_POS_MIN_PCT, STREAM_FRAME_SIZE_MAX_PCT,
 };
 
-use super::frame_math::MIN_SIZE_PCT;
-use super::number_field::{FrameField, FrameNumberField};
-use super::prop_error;
+use super::fields::{
+    from_percent, held, range, to_percent, value, Colour, Number, One, OneOf, Part, Pick, Range,
+    Tick, Value, PERCENT,
+};
+use super::frame_math::{round1, MIN_SIZE_PCT};
+use super::image_picker::ImageKey;
+use super::playback_fields::PlaybackFields;
 use super::props_access::{
-    default_text_box, read_transition, split_color, with_transition_mut, TsSlot,
+    default_text_box, join_color, read_frame, read_opacity, read_transition, split_color,
+    with_frame_mut, with_opacity_mut, with_transition_mut, TsSlot,
 };
 use super::text_style_form::TextStyleForm;
 use super::transition_choice::{self, TransitionChoice};
 use super::StreamEditorCtx;
 
-/// The two Presenter timers a countdown element can bind to. `timer_id` is
-/// forward-looking (the output page currently always renders
-/// `countdown_to_start` — #709 contract); ids 1/2 are the conventional mapping.
-const STREAM_TIMERS: &[(i64, &str)] = &[(1, "Odpočet do začiatku"), (2, "Časomiera kázne")];
+type Draft = RwSignal<StreamElementProps>;
 
-/// Property form for the currently-selected element.
+/// The two timers of Presenter. The output shows the countdown to the start
+/// whichever is chosen (#709).
+const TIMERS: [i64; 2] = [1, 2];
+const TIMER_NAMES: &[(&str, &str)] = &[("1", "Odpočet do začiatku"), ("2", "Časomiera kázne")];
+
+const FITS: [ImageFit; 3] = [ImageFit::Contain, ImageFit::Cover, ImageFit::Stretch];
+const FIT_NAMES: &[(&str, &str)] = &[
+    ("contain", "Celý obrázok"),
+    ("cover", "Vyplniť (orezať)"),
+    ("stretch", "Roztiahnuť"),
+];
+
+const ANIMATIONS: [AnimationPreset; 3] = [
+    AnimationPreset::SlideLeft,
+    AnimationPreset::SlideUp,
+    AnimationPreset::Wipe,
+];
+const ANIMATION_NAMES: &[(&str, &str)] = &[
+    ("slide_left", "Zľava"),
+    ("slide_up", "Zdola"),
+    ("wipe", "Odkrytie"),
+];
+
+const MILLISECONDS: Range = range(0.0, 10_000.0, 50.0);
+
 #[component]
 pub fn ElementForm(ctx: StreamEditorCtx) -> impl IntoView {
-    // The shared working copy (ctx.draft) — the canvas overlay + preview push read
-    // and write the SAME signal. Re-seeded only when the selection changes to a
-    // DIFFERENT element than the draft already holds (so a live def refetch, or the
-    // overlay's own synchronous seed on drag-start, never clobbers edits). def is
-    // read UNTRACKED so a live StreamConfigChanged refetch never reseeds.
     let draft = ctx.draft;
-    Effect::new(move |_| {
-        let Some(id) = ctx.selected_element.get() else {
-            return;
-        };
-        if ctx.draft_element_id.get_untracked() == Some(id) {
-            return;
-        }
-        if let Some(def) = ctx.def.get_untracked() {
-            if let Some(el) = def
-                .scenes
-                .iter()
-                .flat_map(|s| &s.elements)
-                .find(|e| e.id == id)
-            {
-                ctx.seed_draft(id, el.props.clone());
-            }
-        }
-    });
-
-    let kind = move || draft.get().kind_str().to_string();
-    let dirty = move || ctx.draft_is_dirty_reactive();
-    let shown_error = move || {
-        ctx.prop_error
-            .with(|e| prop_error::message_for(e.as_ref(), ctx.selected_element.get()))
-    };
-
-    view! {
-        <div class="stream-editor__prop-form" data-role="stream-prop-form">
-            <FrameFields draft=draft />
-
-            <Show when=move || kind() == "image">
-                <ImageFields draft=draft ctx=ctx />
-            </Show>
-            <Show when=move || kind() == "color">
-                <ColorFields draft=draft />
-            </Show>
-            <Show when=move || kind() == "lower_third">
-                <LowerThirdFields draft=draft ctx=ctx />
-            </Show>
-            <Show when=move || kind() == "playback">
-                <super::playback_fields::PlaybackFields draft=draft ctx=ctx />
-            </Show>
-            <Show when=move || kind() == "countdown">
-                <div class="stream-editor__kind-fields" data-role="stream-countdown-fields">
-                    <label class="stream-editor__field">
-                        <span>"Časovač"</span>
-                        <select
-                            data-role="stream-countdown-timer"
-                            prop:value=move || match draft.get() {
-                                StreamElementProps::Countdown { timer_id, .. } => timer_id.to_string(),
-                                _ => String::new(),
-                            }
-                            on:change=move |ev| {
-                                if let Ok(v) = event_target_value(&ev).parse::<i64>() {
-                                    draft.update(|p| {
-                                        if let StreamElementProps::Countdown { timer_id, .. } = p {
-                                            *timer_id = v;
-                                        }
-                                    });
-                                }
-                            }
-                        >
-                            {STREAM_TIMERS
-                                .iter()
-                                .map(|(id, name)| view! { <option value=id.to_string()>{*name}</option> })
-                                .collect_view()}
-                        </select>
-                    </label>
-                    <TextStyleForm draft=draft ts_slot=TsSlot::CountdownStyle label="Štýl" role="countdown" fonts=ctx.fonts />
-                    <CountdownBoxFields draft=draft />
-                </div>
-            </Show>
-            <Show when=move || kind() == "lyrics">
-                <div class="stream-editor__kind-fields" data-role="stream-lyrics-fields">
-                    <label class="stream-editor__field stream-editor__field--check">
-                        <input
-                            type="checkbox"
-                            data-role="stream-lyrics-show-main"
-                            prop:checked=move || matches!(draft.get(), StreamElementProps::Lyrics { show_main: true, .. })
-                            on:change=move |ev| {
-                                let on = event_target_checked(&ev);
-                                draft.update(|p| {
-                                    if let StreamElementProps::Lyrics { show_main, .. } = p { *show_main = on; }
-                                });
-                            }
-                        />
-                        <span>"Zobraziť hlavný text"</span>
-                    </label>
-                    <label class="stream-editor__field stream-editor__field--check">
-                        <input
-                            type="checkbox"
-                            data-role="stream-lyrics-show-translation"
-                            prop:checked=move || matches!(draft.get(), StreamElementProps::Lyrics { show_translation: true, .. })
-                            on:change=move |ev| {
-                                let on = event_target_checked(&ev);
-                                draft.update(|p| {
-                                    if let StreamElementProps::Lyrics { show_translation, .. } = p { *show_translation = on; }
-                                });
-                            }
-                        />
-                        <span>"Zobraziť preklad"</span>
-                    </label>
-                    <TextStyleForm draft=draft ts_slot=TsSlot::LyricsMain label="Hlavný text" role="main" fonts=ctx.fonts />
-                    <TextStyleForm draft=draft ts_slot=TsSlot::LyricsTranslation label="Preklad" role="translation" fonts=ctx.fonts />
-                </div>
-            </Show>
-            <Show when=move || kind() == "verse">
-                <div class="stream-editor__kind-fields" data-role="stream-verse-fields">
-                    <label class="stream-editor__field stream-editor__field--check">
-                        <input
-                            type="checkbox"
-                            data-role="stream-verse-show-secondary"
-                            prop:checked=move || matches!(draft.get(), StreamElementProps::Verse { show_secondary: true, .. })
-                            on:change=move |ev| {
-                                let on = event_target_checked(&ev);
-                                draft.update(|p| {
-                                    if let StreamElementProps::Verse { show_secondary, .. } = p { *show_secondary = on; }
-                                });
-                            }
-                        />
-                        <span>"Zobraziť druhý jazyk"</span>
-                    </label>
-                    <TextStyleForm draft=draft ts_slot=TsSlot::VerseText label="Text verša" role="text" fonts=ctx.fonts />
-                    <TextStyleForm draft=draft ts_slot=TsSlot::VerseSecondary label="Druhý jazyk" role="secondary" fonts=ctx.fonts />
-                    <TextStyleForm draft=draft ts_slot=TsSlot::VerseReference label="Odkaz" role="reference" fonts=ctx.fonts />
-                </div>
-            </Show>
-
-            // Content-transition control: lyrics, verse and playback (#843: the
-            // change between photos/videos). Image/color have no
-            // content_transition; countdown carries one in the model but ignores
-            // it (a per-tick fade flickers — #776), so the control is hidden for it.
-            <Show when=move || kind() == "lyrics" || kind() == "verse" || kind() == "playback">
-                <TransitionFields draft=draft />
-            </Show>
-
-            // #787 reopen: only the error of the element being edited — a late
-            // 422 from another element's save never shows here.
-            <Show when=move || shown_error().is_some()>
-                <p class="stream-editor__prop-error" data-role="stream-prop-error">
-                    {move || shown_error().unwrap_or_default()}
-                </p>
-            </Show>
-
-            <div class="stream-editor__prop-actions">
-                <Show when=dirty>
-                    <span class="stream-editor__unsaved" data-role="stream-unsaved">
-                        "Neuložené zmeny"
-                    </span>
-                </Show>
-                <button
-                    type="button"
-                    class="ui-button ui-button--primary"
-                    data-role="stream-prop-save"
-                    data-dirty=move || crate::utils::dom_attr::bool_attr(dirty())
-                    on:click=move |_| {
-                        if let Some(id) = ctx.draft_element_id.get_untracked() {
-                            ctx.save_props(id, draft.get_untracked());
-                        }
-                    }
-                >
-                    "Uložiť"
-                </button>
+    let fonts = ctx.fonts;
+    let kind = Memo::new(move |_| draft.with(|props| props.kind_str()));
+    let of_kind = move || {
+        match kind.get() {
+        "image" => view! { <ImageFields ctx=ctx /> }.into_any(),
+        "color" => view! { <ColourFields draft=draft /> }.into_any(),
+        "countdown" => view! { <CountdownFields ctx=ctx /> }.into_any(),
+        "lyrics" => view! {
+            <div data-role="stream-lyrics-fields">
+                <LyricsTicks draft=draft />
+                <TextStyleForm draft=draft ts_slot=TsSlot::LyricsMain label="Hlavný text" role="main" fonts=fonts />
+                <TextStyleForm draft=draft ts_slot=TsSlot::LyricsTranslation label="Preklad" role="translation" fonts=fonts />
             </div>
+        }
+        .into_any(),
+        "verse" => view! {
+            <div data-role="stream-verse-fields">
+                <VerseTicks draft=draft />
+                <TextStyleForm draft=draft ts_slot=TsSlot::VerseText label="Text verša" role="text" fonts=fonts />
+                <TextStyleForm draft=draft ts_slot=TsSlot::VerseSecondary label="Druhý jazyk" role="secondary" fonts=fonts />
+                <TextStyleForm draft=draft ts_slot=TsSlot::VerseReference label="Odkaz" role="reference" fonts=fonts />
+            </div>
+        }
+        .into_any(),
+        "lower_third" => view! { <PlateFields ctx=ctx /> }.into_any(),
+        "playback" => view! { <PlaybackFields ctx=ctx /> }.into_any(),
+        _ => ().into_any(),
+    }
+    };
+    // A countdown has one in the model but changes every second, and a fade would
+    // flicker (#776).
+    let changes = move || matches!(kind.get(), "lyrics" | "verse" | "playback");
+    view! {
+        <div class="element-form" data-role="stream-prop-form">
+            <FrameFields draft=draft />
+            {of_kind}
+            <Show when=changes>
+                <ChangeFields draft=draft />
+            </Show>
         </div>
     }
 }
 
-/// The shared Frame (x/y/w/h %) numeric inputs — all four kinds have a frame.
-/// Each is a BUFFERED [`FrameNumberField`] (#777): typing edits a local text
-/// buffer, and the parsed value is CLAMPED to the legal range on commit, so a
-/// save can never 422 on the frame. X/Y allow off-canvas positions
-/// (`STREAM_FRAME_POS_MIN/MAX_PCT`, -200..=300) for slide-in authoring; W/H stay
-/// positive (`MIN_SIZE_PCT..=STREAM_FRAME_SIZE_MAX_PCT`). Direct manipulation on
-/// the canvas overlay writes the SAME draft, so these fields update live during a
-/// drag/resize (and vice-versa).
+/// Where it is. It may lie outside the picture, for something that comes in; the
+/// numbers hold to what the server takes, so it never refuses a frame (#777).
 #[component]
-fn FrameFields(draft: RwSignal<StreamElementProps>) -> impl IntoView {
-    view! {
-        <fieldset class="stream-editor__frame" data-role="stream-frame">
-            <legend class="stream-editor__ts-legend">"Rám (% plátna)"</legend>
-            <FrameNumberField
-                draft=draft
-                field=FrameField::X
-                label="X"
-                role="stream-frame-x"
-                min=STREAM_FRAME_POS_MIN_PCT
-                max=STREAM_FRAME_POS_MAX_PCT
-                step=0.1
-            />
-            <FrameNumberField
-                draft=draft
-                field=FrameField::Y
-                label="Y"
-                role="stream-frame-y"
-                min=STREAM_FRAME_POS_MIN_PCT
-                max=STREAM_FRAME_POS_MAX_PCT
-                step=0.1
-            />
-            <FrameNumberField
-                draft=draft
-                field=FrameField::W
-                label="Šírka"
-                role="stream-frame-w"
-                min=MIN_SIZE_PCT
-                max=STREAM_FRAME_SIZE_MAX_PCT
-                step=0.1
-            />
-            <FrameNumberField
-                draft=draft
-                field=FrameField::H
-                label="Výška"
-                role="stream-frame-h"
-                min=MIN_SIZE_PCT
-                max=STREAM_FRAME_SIZE_MAX_PCT
-                step=0.1
-            />
-        </fieldset>
-    }
-}
-
-/// Image-kind fields: asset_id (numeric v1 + picker button wired in #715), fit,
-/// opacity.
-#[component]
-fn ImageFields(draft: RwSignal<StreamElementProps>, ctx: StreamEditorCtx) -> impl IntoView {
-    let asset_id = move || match draft.get() {
-        StreamElementProps::Image { asset_id, .. } => asset_id.to_string(),
-        _ => String::new(),
-    };
-    let fit = move || match draft.get() {
-        StreamElementProps::Image { fit, .. } => match fit {
-            ImageFit::Contain => "contain",
-            ImageFit::Cover => "cover",
-            ImageFit::Stretch => "stretch",
-        },
-        _ => "contain",
-    };
-    view! {
-        <div class="stream-editor__kind-fields" data-role="stream-image-fields">
-            <label class="stream-editor__field">
-                <span>"Číslo obrázka"</span>
-                <input type="number" min="1" step="1" data-role="stream-image-asset-id"
-                    prop:value=asset_id
-                    on:input=move |ev| {
-                        if let Ok(v) = event_target_value(&ev).parse::<i64>() {
-                            draft.update(|p| {
-                                if let StreamElementProps::Image { asset_id, .. } = p { *asset_id = v; }
-                            });
-                        }
-                    } />
-                <super::editor_assets::AssetPickerButton draft=draft ctx=ctx />
-            </label>
-            <label class="stream-editor__field">
-                <span>"Prispôsobenie"</span>
-                <select
-                    data-role="stream-image-fit"
-                    prop:value=fit
-                    on:change=move |ev| {
-                        let v = event_target_value(&ev);
-                        let f = match v.as_str() {
-                            "cover" => ImageFit::Cover,
-                            "stretch" => ImageFit::Stretch,
-                            _ => ImageFit::Contain,
-                        };
-                        draft.update(|p| {
-                            if let StreamElementProps::Image { fit, .. } = p { *fit = f; }
-                        });
-                    }
-                >
-                    <option value="contain">"Celý obrázok"</option>
-                    <option value="cover">"Vyplniť (orezať)"</option>
-                    <option value="stretch">"Roztiahnuť"</option>
-                </select>
-            </label>
-            // Opacity edited as an integer PERCENT, buffered + committed on blur
-            // (#776) — the wire stays 0..=1.
-            <super::percent_input::PercentInput draft=draft role="stream-image-opacity" />
-        </div>
-    }
-}
-
-/// Color-kind fields (#753): a native color picker (`<input type=color>`, which
-/// emits a `#rrggbb`) + an opacity input. Opacity is THE transparency control,
-/// so the color stays a solid RGB — no alpha byte here (unlike a `TextStyle`
-/// color). `split_color` strips any stored alpha for the picker's value.
-#[component]
-fn ColorFields(draft: RwSignal<StreamElementProps>) -> impl IntoView {
-    let color = move || match draft.get() {
-        StreamElementProps::Color { color, .. } => split_color(&color).0,
-        _ => "#000000".to_string(),
-    };
-    view! {
-        <div class="stream-editor__kind-fields" data-role="stream-color-fields">
-            <label class="stream-editor__field">
-                <span>"Farba"</span>
-                <input type="color" data-role="stream-color-value"
-                    prop:value=color
-                    on:input=move |ev| {
-                        let rgb = event_target_value(&ev);
-                        draft.update(|p| {
-                            if let StreamElementProps::Color { color, .. } = p { *color = rgb; }
-                        });
-                    } />
-            </label>
-            // Opacity edited as an integer PERCENT, buffered + committed on blur
-            // (#776) — the wire stays 0..=1.
-            <super::percent_input::PercentInput draft=draft role="stream-color-opacity" />
-        </div>
-    }
-}
-
-/// Countdown background-box control (#785): a toggleable translucent card behind
-/// the timer text (`Countdown.box`). Off ⇒ `None` (the today's-overlay look); on
-/// ⇒ a `TextBox` with colour, opacity %, padding % and corner-radius %. Opacity is
-/// an inline percent field (like `LowerThirdFields`' bar opacity) — the shared
-/// `PercentInput` targets an element's TOP-LEVEL `opacity`, which the countdown
-/// kind does not have, so it cannot edit the box's own opacity.
-#[component]
-fn CountdownBoxFields(draft: RwSignal<StreamElementProps>) -> impl IntoView {
-    let has_box = move || {
-        matches!(
-            draft.get(),
-            StreamElementProps::Countdown { r#box: Some(_), .. }
+fn FrameFields(draft: Draft) -> impl IntoView {
+    const PLACE: Range = held(STREAM_FRAME_POS_MIN_PCT, STREAM_FRAME_POS_MAX_PCT, 0.1);
+    const SIZE: Range = held(MIN_SIZE_PCT, STREAM_FRAME_SIZE_MAX_PCT, 0.1);
+    let side = move |read: fn(&Frame) -> f32, write: fn(&mut Frame, f32)| {
+        value(
+            draft,
+            move |props| Some(round1(read(&read_frame(props)))),
+            move |props, new: Option<f32>| {
+                if let Some(new) = new {
+                    with_frame_mut(props, |frame| write(frame, round1(new)));
+                }
+            },
         )
     };
-    let box_color = move || match draft.get() {
-        StreamElementProps::Countdown { r#box: Some(b), .. } => split_color(&b.color).0,
-        _ => "#0f172a".to_string(),
-    };
-    let box_opacity_pct = move || match draft.get() {
-        StreamElementProps::Countdown { r#box: Some(b), .. } => (b.opacity * 100.0).round() as i64,
-        _ => 60,
-    };
-    let box_padding = move || match draft.get() {
-        StreamElementProps::Countdown { r#box: Some(b), .. } => b.padding_pct.to_string(),
-        _ => "0".to_string(),
-    };
-    let box_radius = move || match draft.get() {
-        StreamElementProps::Countdown { r#box: Some(b), .. } => b.radius_pct.to_string(),
-        _ => "0".to_string(),
-    };
+    let x = side(|frame| frame.x_pct, |frame, new| frame.x_pct = new);
+    let y = side(|frame| frame.y_pct, |frame, new| frame.y_pct = new);
+    let w = side(|frame| frame.w_pct, |frame, new| frame.w_pct = new);
+    let h = side(|frame| frame.h_pct, |frame, new| frame.h_pct = new);
     view! {
-        <fieldset class="stream-editor__box-fields" data-role="stream-countdown-box-fields">
-            <legend class="stream-editor__ts-legend">"Pozadie"</legend>
-            <label class="stream-editor__field stream-editor__field--check">
-                <input
-                    type="checkbox"
-                    data-role="stream-countdown-box-enable"
-                    prop:checked=has_box
-                    on:change=move |ev| {
-                        let on = event_target_checked(&ev);
-                        draft.update(|p| {
-                            if let StreamElementProps::Countdown { r#box, .. } = p {
-                                *r#box = if on { Some(default_text_box()) } else { None };
-                            }
-                        });
-                    }
-                />
-                <span>"Zobraziť pozadie"</span>
-            </label>
-            <Show when=has_box>
-                <label class="stream-editor__field">
-                    <span>"Farba pozadia"</span>
-                    <input type="color" data-role="stream-countdown-box-color"
-                        prop:value=box_color
-                        on:input=move |ev| {
-                            let rgb = event_target_value(&ev);
-                            draft.update(|p| {
-                                if let StreamElementProps::Countdown { r#box: Some(b), .. } = p { b.color = rgb.clone(); }
-                            });
-                        } />
-                </label>
-                <label class="stream-editor__field">
-                    <span>"Priehľadnosť pozadia (%)"</span>
-                    <input type="number" min="0" max="100" step="1" data-role="stream-countdown-box-opacity"
-                        prop:value=box_opacity_pct
-                        on:input=move |ev| {
-                            if let Ok(v) = event_target_value(&ev).parse::<f32>() {
-                                let o = (v / 100.0).clamp(0.0, 1.0);
-                                draft.update(|p| {
-                                    if let StreamElementProps::Countdown { r#box: Some(b), .. } = p { b.opacity = o; }
-                                });
-                            }
-                        } />
-                </label>
-                <label class="stream-editor__field">
-                    <span>"Okraj (% výšky)"</span>
-                    <input type="number" min="0" max="100" step="0.1" data-role="stream-countdown-box-padding"
-                        prop:value=box_padding
-                        on:input=move |ev| {
-                            if let Ok(v) = event_target_value(&ev).parse::<f32>() {
-                                draft.update(|p| {
-                                    if let StreamElementProps::Countdown { r#box: Some(b), .. } = p { b.padding_pct = v; }
-                                });
-                            }
-                        } />
-                </label>
-                <label class="stream-editor__field">
-                    <span>"Zaoblenie (% výšky)"</span>
-                    <input type="number" min="0" max="100" step="0.1" data-role="stream-countdown-box-radius"
-                        prop:value=box_radius
-                        on:input=move |ev| {
-                            if let Ok(v) = event_target_value(&ev).parse::<f32>() {
-                                draft.update(|p| {
-                                    if let StreamElementProps::Countdown { r#box: Some(b), .. } = p { b.radius_pct = v; }
-                                });
-                            }
-                        } />
-                </label>
-            </Show>
-        </fieldset>
+        <Part name="Poloha a veľkosť (% obrazu)" role="stream-frame">
+            <div class="fields">
+                <Number label="Zľava" role="stream-frame-x" value=x range=PLACE />
+                <Number label="Zhora" role="stream-frame-y" value=y range=PLACE />
+                <Number label="Šírka" role="stream-frame-w" value=w range=SIZE />
+                <Number label="Výška" role="stream-frame-h" value=h range=SIZE />
+            </div>
+        </Part>
     }
 }
 
-/// Content-transition control for lyrics + verse: cut / crossfade / fade
-/// through empty (#834) as one radio group, plus the duration for either fade
-/// (kept when switching between the two). Countdown carries a
-/// `content_transition` in the model but ignores it (a per-tick fade flickers —
-/// #776), so the editor hides this control for it.
+/// The opacity of a whole element (#776).
 #[component]
-fn TransitionFields(draft: RwSignal<StreamElementProps>) -> impl IntoView {
-    let choice = move || read_transition(&draft.get()).map(|t| TransitionChoice::of(&t));
-    let has_duration = move || {
-        read_transition(&draft.get())
-            .and_then(|t| transition_choice::duration_ms(&t))
-            .is_some()
-    };
-    let duration = move || {
-        read_transition(&draft.get())
-            .and_then(|t| transition_choice::duration_ms(&t))
-            .unwrap_or(STREAM_DEFAULT_FADE_MS)
-            .to_string()
-    };
-    let pick = move |c: TransitionChoice| {
-        draft.update(|p| with_transition_mut(p, |t| *t = c.apply(t)));
-    };
-    // One shared name: a single selection across the three radios. Only one
-    // property form is mounted at a time, so the name is unique on the page.
-    const RADIO_GROUP: &str = "stream-content-transition";
-    view! {
-        <fieldset class="stream-editor__transition" data-role="stream-transition">
-            <legend class="stream-editor__ts-legend">"Prechod obsahu"</legend>
-            <label class="stream-editor__field stream-editor__field--check">
-                <input
-                    type="radio" name=RADIO_GROUP
-                    data-role="stream-transition-cut"
-                    prop:checked=move || choice() == Some(TransitionChoice::Cut)
-                    on:change=move |_| pick(TransitionChoice::Cut)
-                />
-                <span>"Strih (bez prechodu)"</span>
-            </label>
-            <label class="stream-editor__field stream-editor__field--check">
-                <input
-                    type="radio" name=RADIO_GROUP
-                    data-role="stream-transition-fade"
-                    prop:checked=move || choice() == Some(TransitionChoice::Crossfade)
-                    on:change=move |_| pick(TransitionChoice::Crossfade)
-                />
-                <span>"Prelínať (crossfade)"</span>
-            </label>
-            <label class="stream-editor__field stream-editor__field--check">
-                <input
-                    type="radio" name=RADIO_GROUP
-                    data-role="stream-transition-fade-through"
-                    prop:checked=move || choice() == Some(TransitionChoice::FadeThrough)
-                    on:change=move |_| pick(TransitionChoice::FadeThrough)
-                />
-                <span>"Prelínať cez prázdno"</span>
-            </label>
-            <Show when=has_duration>
-                <label class="stream-editor__field">
-                    <span>"Trvanie (ms)"</span>
-                    <input type="number" min="0" max="10000" step="50" data-role="stream-transition-ms"
-                        prop:value=duration
-                        on:input=move |ev| {
-                            if let Ok(v) = event_target_value(&ev).parse::<u32>() {
-                                draft.update(|p| with_transition_mut(p, |t| {
-                                    transition_choice::set_duration_ms(t, v);
-                                }));
-                            }
-                        } />
-                </label>
-            </Show>
-        </fieldset>
-    }
-}
-
-/// Lower-third ("menovka", #779) fields: bar colour + opacity, accent colour +
-/// width, two text styles (primary/secondary), padding, the animation preset,
-/// the in/out durations, and the auto-hide seconds. The plate's TEXT is runtime
-/// state (the nameplate list), not edited here — this form styles the LOOK.
-#[component]
-fn LowerThirdFields(draft: RwSignal<StreamElementProps>, ctx: StreamEditorCtx) -> impl IntoView {
-    let bar_color = move || match draft.get() {
-        StreamElementProps::LowerThird { bar_color, .. } => split_color(&bar_color).0,
-        _ => "#0f172a".to_string(),
-    };
-    let bar_opacity_pct = move || match draft.get() {
-        StreamElementProps::LowerThird { bar_opacity, .. } => (bar_opacity * 100.0).round() as i64,
-        _ => 100,
-    };
-    let accent_color = move || match draft.get() {
-        StreamElementProps::LowerThird { accent_color, .. } => split_color(&accent_color).0,
-        _ => "#38bdf8".to_string(),
-    };
-    let accent_width = move || match draft.get() {
-        StreamElementProps::LowerThird {
-            accent_width_pct, ..
-        } => accent_width_pct.to_string(),
-        _ => "0".to_string(),
-    };
-    let padding = move || match draft.get() {
-        StreamElementProps::LowerThird { padding_pct, .. } => padding_pct.to_string(),
-        _ => "0".to_string(),
-    };
-    let animation = move || match draft.get() {
-        StreamElementProps::LowerThird { animation, .. } => match animation {
-            AnimationPreset::SlideLeft => "slide_left",
-            AnimationPreset::SlideUp => "slide_up",
-            AnimationPreset::Wipe => "wipe",
+pub(super) fn Opacity(draft: Draft, role: &'static str) -> impl IntoView {
+    let opacity = value(
+        draft,
+        |props| read_opacity(props).map(to_percent),
+        |props, new: Option<f32>| {
+            if let Some(new) = new {
+                with_opacity_mut(props, |opacity| *opacity = from_percent(new));
+            }
         },
-        _ => "slide_left",
-    };
-    let in_ms = move || match draft.get() {
-        StreamElementProps::LowerThird { in_ms, .. } => in_ms.to_string(),
-        _ => "0".to_string(),
-    };
-    let out_ms = move || match draft.get() {
-        StreamElementProps::LowerThird { out_ms, .. } => out_ms.to_string(),
-        _ => "0".to_string(),
-    };
-    let auto_hide = move || match draft.get() {
-        StreamElementProps::LowerThird { auto_hide_s, .. } => auto_hide_s.to_string(),
-        _ => "0".to_string(),
-    };
+    );
+    view! { <Number label="Krytie v %" role=role value=opacity range=PERCENT class="wide" /> }
+}
 
+/// How a picture lies in its frame.
+#[component]
+pub(super) fn Fit(draft: Draft, role: &'static str) -> impl IntoView {
+    let fit = value(
+        draft,
+        |props| match props {
+            StreamElementProps::Image { fit, .. } | StreamElementProps::Playback { fit, .. } => {
+                FITS.iter().position(|one| one == fit).unwrap_or(0)
+            }
+            _ => 0,
+        },
+        |props, nr| match props {
+            StreamElementProps::Image { fit, .. } | StreamElementProps::Playback { fit, .. } => {
+                *fit = FITS[nr];
+            }
+            _ => {}
+        },
+    );
+    view! { <Pick label="V ráme" role=role value=fit options=FIT_NAMES /> }
+}
+
+#[component]
+fn ImageFields(ctx: StreamEditorCtx) -> impl IntoView {
+    let draft = ctx.draft;
     view! {
-        <div class="stream-editor__kind-fields" data-role="stream-lower-third-fields">
-            <label class="stream-editor__field">
-                <span>"Farba pruhu"</span>
-                <input type="color" data-role="stream-lt-bar-color"
-                    prop:value=bar_color
-                    on:input=move |ev| {
-                        let rgb = event_target_value(&ev);
-                        draft.update(|p| { if let StreamElementProps::LowerThird { bar_color, .. } = p { *bar_color = rgb; } });
-                    } />
-            </label>
-            <label class="stream-editor__field">
-                <span>"Priehľadnosť pruhu (%)"</span>
-                <input type="number" min="0" max="100" step="1" data-role="stream-lt-bar-opacity"
-                    prop:value=bar_opacity_pct
-                    on:input=move |ev| {
-                        if let Ok(v) = event_target_value(&ev).parse::<f32>() {
-                            let o = (v / 100.0).clamp(0.0, 1.0);
-                            draft.update(|p| { if let StreamElementProps::LowerThird { bar_opacity, .. } = p { *bar_opacity = o; } });
-                        }
-                    } />
-            </label>
-            <label class="stream-editor__field">
-                <span>"Farba akcentu"</span>
-                <input type="color" data-role="stream-lt-accent-color"
-                    prop:value=accent_color
-                    on:input=move |ev| {
-                        let rgb = event_target_value(&ev);
-                        draft.update(|p| { if let StreamElementProps::LowerThird { accent_color, .. } = p { *accent_color = rgb; } });
-                    } />
-            </label>
-            <label class="stream-editor__field">
-                <span>"Šírka akcentu (%)"</span>
-                <input type="number" min="0" max="100" step="0.5" data-role="stream-lt-accent-width"
-                    prop:value=accent_width
-                    on:input=move |ev| {
-                        if let Ok(v) = event_target_value(&ev).parse::<f32>() {
-                            draft.update(|p| { if let StreamElementProps::LowerThird { accent_width_pct, .. } = p { *accent_width_pct = v; } });
-                        }
-                    } />
-            </label>
+        <Part name="Obrázok" role="stream-image-fields">
+            <ImageKey ctx=ctx />
+            <div class="fields">
+                <Fit draft=draft role="stream-image-fit" />
+                <Opacity draft=draft role="stream-image-opacity" />
+            </div>
+        </Part>
+    }
+}
+
+/// #753: the colour is solid, the opacity stands beside it.
+#[component]
+fn ColourFields(draft: Draft) -> impl IntoView {
+    let colour = value(
+        draft,
+        |props| match props {
+            StreamElementProps::Color { color, .. } => split_color(color).0,
+            _ => String::new(),
+        },
+        |props, rgb| {
+            if let StreamElementProps::Color { color, .. } = props {
+                *color = rgb;
+            }
+        },
+    );
+    view! {
+        <Part name="Farba" role="stream-color-fields">
+            <div class="fields">
+                <Colour label="Farba" role="stream-color-value" value=colour />
+                <Opacity draft=draft role="stream-color-opacity" />
+            </div>
+        </Part>
+    }
+}
+
+/// Yes or no in one field of the props.
+fn tick(
+    draft: Draft,
+    field: impl Fn(&mut StreamElementProps) -> Option<&mut bool> + Send + Sync + 'static,
+    read: impl Fn(&StreamElementProps) -> bool + Send + Sync + 'static,
+) -> Value<bool> {
+    value(draft, read, move |props, on| {
+        if let Some(field) = field(props) {
+            *field = on;
+        }
+    })
+}
+
+#[component]
+fn LyricsTicks(draft: Draft) -> impl IntoView {
+    use StreamElementProps::Lyrics;
+    let main = tick(
+        draft,
+        |props| match props {
+            Lyrics { show_main, .. } => Some(show_main),
+            _ => None,
+        },
+        |props| {
+            matches!(
+                props,
+                Lyrics {
+                    show_main: true,
+                    ..
+                }
+            )
+        },
+    );
+    let translation = tick(
+        draft,
+        |props| match props {
+            Lyrics {
+                show_translation, ..
+            } => Some(show_translation),
+            _ => None,
+        },
+        |props| {
+            matches!(
+                props,
+                Lyrics {
+                    show_translation: true,
+                    ..
+                }
+            )
+        },
+    );
+    view! {
+        <Part name="Čo sa ukáže" role="stream-lyrics-shown">
+            <div class="ticks">
+                <Tick label="Hlavný text" role="stream-lyrics-show-main" value=main />
+                <Tick label="Preklad" role="stream-lyrics-show-translation" value=translation />
+            </div>
+        </Part>
+    }
+}
+
+#[component]
+fn VerseTicks(draft: Draft) -> impl IntoView {
+    use StreamElementProps::Verse;
+    let secondary = tick(
+        draft,
+        |props| match props {
+            Verse { show_secondary, .. } => Some(show_secondary),
+            _ => None,
+        },
+        |props| {
+            matches!(
+                props,
+                Verse {
+                    show_secondary: true,
+                    ..
+                }
+            )
+        },
+    );
+    view! {
+        <Part name="Čo sa ukáže" role="stream-verse-shown">
+            <div class="ticks">
+                <Tick label="Druhý jazyk" role="stream-verse-show-secondary" value=secondary />
+            </div>
+        </Part>
+    }
+}
+
+#[component]
+fn CountdownFields(ctx: StreamEditorCtx) -> impl IntoView {
+    let draft = ctx.draft;
+    let timer = value(
+        draft,
+        |props| match props {
+            StreamElementProps::Countdown { timer_id, .. } => {
+                TIMERS.iter().position(|one| one == timer_id).unwrap_or(0)
+            }
+            _ => 0,
+        },
+        |props, nr| {
+            if let StreamElementProps::Countdown { timer_id, .. } = props {
+                *timer_id = TIMERS[nr];
+            }
+        },
+    );
+    view! {
+        <div data-role="stream-countdown-fields">
+            <Part name="Časovač" role="stream-countdown-source">
+                <div class="fields">
+                    <Pick
+                        label="Ktorý čas"
+                        role="stream-countdown-timer"
+                        value=timer
+                        options=TIMER_NAMES
+                        class="whole"
+                    />
+                </div>
+            </Part>
+            <TextStyleForm draft=draft ts_slot=TsSlot::CountdownStyle label="Číslice" role="countdown" fonts=ctx.fonts />
+            <CountdownBox draft=draft />
+        </div>
+    }
+}
+
+/// A card behind the time (#785).
+#[component]
+fn CountdownBox(draft: Draft) -> impl IntoView {
+    fn card(props: &StreamElementProps) -> Option<&TextBox> {
+        match props {
+            StreamElementProps::Countdown { r#box, .. } => r#box.as_ref(),
+            _ => None,
+        }
+    }
+    fn card_mut(props: &mut StreamElementProps) -> Option<&mut TextBox> {
+        match props {
+            StreamElementProps::Countdown { r#box, .. } => r#box.as_mut(),
+            _ => None,
+        }
+    }
+    let number = move |read: fn(&TextBox) -> f32, write: fn(&mut TextBox, f32)| {
+        value(
+            draft,
+            move |props| card(props).map(read),
+            move |props, new: Option<f32>| {
+                if let (Some(card), Some(new)) = (card_mut(props), new) {
+                    write(card, new);
+                }
+            },
+        )
+    };
+    let is_there = value(
+        draft,
+        |props| card(props).is_some(),
+        |props, on| {
+            if let StreamElementProps::Countdown { r#box, .. } = props {
+                *r#box = on.then(default_text_box);
+            }
+        },
+    );
+    let colour = value(
+        draft,
+        |props| card(props).map_or(String::new(), |card| split_color(&card.color).0),
+        |props, rgb| {
+            if let Some(card) = card_mut(props) {
+                card.color = rgb;
+            }
+        },
+    );
+    let opacity = number(
+        |card| to_percent(card.opacity),
+        |card, new| card.opacity = from_percent(new),
+    );
+    let padding = number(|card| card.padding_pct, |card, new| card.padding_pct = new);
+    let radius = number(|card| card.radius_pct, |card, new| card.radius_pct = new);
+    const OF_HEIGHT: Range = range(0.0, 100.0, 0.1);
+    view! {
+        <Part name="Pozadie" role="stream-countdown-box-fields">
+            <div class="ticks">
+                <Tick label="Zobraziť pozadie" role="stream-countdown-box-enable" value=is_there />
+            </div>
+            <Show when=move || is_there.now.get()>
+                <div class="fields">
+                    <Colour
+                        label="Farba a krytie"
+                        role="stream-countdown-box-color"
+                        value=colour
+                        opacity=("stream-countdown-box-opacity", opacity)
+                    />
+                    <Number label="Okraj %" role="stream-countdown-box-padding" value=padding range=OF_HEIGHT />
+                    <Number label="Zaoblenie %" role="stream-countdown-box-radius" value=radius range=OF_HEIGHT />
+                </div>
+            </Show>
+        </Part>
+    }
+}
+
+/// How the content changes (#834).
+#[component]
+fn ChangeFields(draft: Draft) -> impl IntoView {
+    const CHOICES: [TransitionChoice; 3] = [
+        TransitionChoice::Cut,
+        TransitionChoice::Crossfade,
+        TransitionChoice::FadeThrough,
+    ];
+    let choice = value(
+        draft,
+        |props| {
+            let now = read_transition(props).map(|now| TransitionChoice::of(&now));
+            CHOICES
+                .iter()
+                .position(|one| Some(*one) == now)
+                .unwrap_or(0)
+        },
+        |props, nr| with_transition_mut(props, |now| *now = CHOICES[nr].apply(now)),
+    );
+    let duration = value(
+        draft,
+        |props| {
+            let now = read_transition(props).and_then(|now| transition_choice::duration_ms(&now));
+            Some(now.unwrap_or(STREAM_DEFAULT_FADE_MS) as f32)
+        },
+        |props, new: Option<f32>| {
+            if let Some(new) = new {
+                with_transition_mut(props, |now| {
+                    transition_choice::set_duration_ms(now, new as u32);
+                });
+            }
+        },
+    );
+    let choices = vec![
+        One {
+            role: "stream-transition-cut",
+            name: "Strih",
+            drawing: None,
+        },
+        One {
+            role: "stream-transition-fade",
+            name: "Prelínať",
+            drawing: None,
+        },
+        One {
+            role: "stream-transition-fade-through",
+            name: "Cez prázdno",
+            drawing: None,
+        },
+    ];
+    view! {
+        <Part name="Keď sa obsah zmení" role="stream-transition">
+            <OneOf label="Keď sa obsah zmení" value=choice options=choices />
+            <Show when=move || choice.now.get() != 0>
+                <div class="fields">
+                    <Number
+                        label="Ako dlho (ms)"
+                        role="stream-transition-ms"
+                        value=duration
+                        range=MILLISECONDS
+                        class="wide"
+                    />
+                </div>
+            </Show>
+        </Part>
+    }
+}
+
+/// The look of a nameplate (#779). Its words come from Menovky.
+#[component]
+fn PlateFields(ctx: StreamEditorCtx) -> impl IntoView {
+    use StreamElementProps::LowerThird;
+    let draft = ctx.draft;
+    // One arm of the enum has all of them: `$field` is read as a number and
+    // written back in its own type.
+    macro_rules! number {
+        ($field:ident, $kind:ty) => {
+            value(
+                draft,
+                |props| match props {
+                    LowerThird { $field, .. } => Some(*$field as f32),
+                    _ => None,
+                },
+                |props, new: Option<f32>| {
+                    if let (LowerThird { $field, .. }, Some(new)) = (props, new) {
+                        *$field = new as $kind;
+                    }
+                },
+            )
+        };
+    }
+    macro_rules! colour {
+        ($field:ident) => {
+            value(
+                draft,
+                |props| match props {
+                    LowerThird { $field, .. } => split_color($field).0,
+                    _ => String::new(),
+                },
+                |props, rgb: String| {
+                    if let LowerThird { $field, .. } = props {
+                        *$field = join_color(&rgb, u8::MAX);
+                    }
+                },
+            )
+        };
+    }
+    let bar = colour!(bar_color);
+    let bar_opacity = value(
+        draft,
+        |props| match props {
+            LowerThird { bar_opacity, .. } => Some(to_percent(*bar_opacity)),
+            _ => None,
+        },
+        |props, new: Option<f32>| {
+            if let (LowerThird { bar_opacity, .. }, Some(new)) = (props, new) {
+                *bar_opacity = from_percent(new);
+            }
+        },
+    );
+    let stripe = colour!(accent_color);
+    let stripe_width = number!(accent_width_pct, f32);
+    let padding = number!(padding_pct, f32);
+    let animation = value(
+        draft,
+        |props| match props {
+            LowerThird { animation, .. } => ANIMATIONS
+                .iter()
+                .position(|one| one == animation)
+                .unwrap_or(0),
+            _ => 0,
+        },
+        |props, nr| {
+            if let LowerThird { animation, .. } = props {
+                *animation = ANIMATIONS[nr];
+            }
+        },
+    );
+    let in_ms = number!(in_ms, u32);
+    let out_ms = number!(out_ms, u32);
+    let auto_hide = number!(auto_hide_s, u32);
+    const PART_OF_PLATE: Range = range(0.0, 100.0, 0.5);
+    view! {
+        <div data-role="stream-lower-third-fields">
+            <Part name="Pruh" role="stream-lt-bar">
+                <div class="fields">
+                    <Colour
+                        label="Farba a krytie"
+                        role="stream-lt-bar-color"
+                        value=bar
+                        opacity=("stream-lt-bar-opacity", bar_opacity)
+                    />
+                    <Number label="Okraj textu %" role="stream-lt-padding" value=padding range=PART_OF_PLATE class="wide" />
+                    <Colour label="Farba prúžku" role="stream-lt-accent-color" value=stripe />
+                    <Number label="Šírka prúžku %" role="stream-lt-accent-width" value=stripe_width range=PART_OF_PLATE class="wide" />
+                </div>
+            </Part>
             <TextStyleForm draft=draft ts_slot=TsSlot::LowerThirdPrimary label="Meno" role="primary" fonts=ctx.fonts />
             <TextStyleForm draft=draft ts_slot=TsSlot::LowerThirdSecondary label="Pozícia" role="secondary" fonts=ctx.fonts />
-            <label class="stream-editor__field">
-                <span>"Okraj textu (%)"</span>
-                <input type="number" min="0" max="100" step="0.5" data-role="stream-lt-padding"
-                    prop:value=padding
-                    on:input=move |ev| {
-                        if let Ok(v) = event_target_value(&ev).parse::<f32>() {
-                            draft.update(|p| { if let StreamElementProps::LowerThird { padding_pct, .. } = p { *padding_pct = v; } });
-                        }
-                    } />
-            </label>
-            <label class="stream-editor__field">
-                <span>"Animácia"</span>
-                <select data-role="stream-lt-animation"
-                    prop:value=animation
-                    on:change=move |ev| {
-                        let a = match event_target_value(&ev).as_str() {
-                            "slide_up" => AnimationPreset::SlideUp,
-                            "wipe" => AnimationPreset::Wipe,
-                            _ => AnimationPreset::SlideLeft,
-                        };
-                        draft.update(|p| { if let StreamElementProps::LowerThird { animation, .. } = p { *animation = a; } });
-                    }
-                >
-                    <option value="slide_left">"Zľava"</option>
-                    <option value="slide_up">"Zdola"</option>
-                    <option value="wipe">"Odkrytie"</option>
-                </select>
-            </label>
-            <label class="stream-editor__field">
-                <span>"Nábeh (ms)"</span>
-                <input type="number" min="0" max="10000" step="50" data-role="stream-lt-in-ms"
-                    prop:value=in_ms
-                    on:input=move |ev| {
-                        if let Ok(v) = event_target_value(&ev).parse::<u32>() {
-                            draft.update(|p| { if let StreamElementProps::LowerThird { in_ms, .. } = p { *in_ms = v; } });
-                        }
-                    } />
-            </label>
-            <label class="stream-editor__field">
-                <span>"Odchod (ms)"</span>
-                <input type="number" min="0" max="10000" step="50" data-role="stream-lt-out-ms"
-                    prop:value=out_ms
-                    on:input=move |ev| {
-                        if let Ok(v) = event_target_value(&ev).parse::<u32>() {
-                            draft.update(|p| { if let StreamElementProps::LowerThird { out_ms, .. } = p { *out_ms = v; } });
-                        }
-                    } />
-            </label>
-            <label class="stream-editor__field">
-                <span>"Auto-skryť (s, 0 = nikdy)"</span>
-                <input type="number" min="0" max="120" step="1" data-role="stream-lt-auto-hide"
-                    prop:value=auto_hide
-                    on:input=move |ev| {
-                        if let Ok(v) = event_target_value(&ev).parse::<u32>() {
-                            draft.update(|p| { if let StreamElementProps::LowerThird { auto_hide_s, .. } = p { *auto_hide_s = v; } });
-                        }
-                    } />
-            </label>
+            <Part name="Príchod a odchod" role="stream-lt-motion">
+                <div class="fields">
+                    <Pick label="Ako príde" role="stream-lt-animation" value=animation options=ANIMATION_NAMES />
+                    <Number label="Príde za (ms)" role="stream-lt-in-ms" value=in_ms range=MILLISECONDS class="wide" />
+                    <Number label="Odíde za (ms)" role="stream-lt-out-ms" value=out_ms range=MILLISECONDS class="wide" />
+                    <Number
+                        label="Skryť po (s), 0 = nikdy"
+                        role="stream-lt-auto-hide"
+                        value=auto_hide
+                        range=range(0.0, 120.0, 1.0)
+                        class="wide"
+                    />
+                </div>
+            </Part>
         </div>
     }
 }

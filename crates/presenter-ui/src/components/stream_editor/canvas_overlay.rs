@@ -19,7 +19,7 @@
 //! canvas deselects.
 
 use leptos::prelude::*;
-use presenter_core::{Frame, StreamElementDef, StreamElementProps};
+use presenter_core::{Frame, StreamElementDef};
 use wasm_bindgen::JsCast;
 use web_sys::{KeyboardEvent, PointerEvent};
 
@@ -96,9 +96,7 @@ pub fn CanvasOverlay(ctx: StreamEditorCtx) -> impl IntoView {
         if let Some(el) = overlay_ref.get_untracked() {
             let _ = el.focus();
         }
-        if ctx.deselect_element() {
-            leptos::logging::log!("stream canvas: empty-canvas click deselected the element");
-        }
+        ctx.deselect_element();
     };
 
     let on_key = move |ev: KeyboardEvent| {
@@ -107,7 +105,7 @@ pub fn CanvasOverlay(ctx: StreamEditorCtx) -> impl IntoView {
             on_escape(ctx, gesture);
             return;
         }
-        if ctx.draft_element_id.get_untracked().is_none() {
+        if ctx.selected_element.get_untracked().is_none() {
             return;
         }
         let step = if ev.shift_key() { 1.0 } else { 0.1 };
@@ -134,7 +132,7 @@ pub fn CanvasOverlay(ctx: StreamEditorCtx) -> impl IntoView {
     // REACTIVELY by id (keyed-`<For>` gotcha), so a drag / live def refetch never
     // leaves a captured value stale.
     let render_outline = move |id: i64| {
-        let selected = move || ctx.draft_element_id.get() == Some(id);
+        let selected = move || ctx.selected_element.get() == Some(id);
         let style = move || {
             let f = display_frame(ctx, id);
             format!(
@@ -147,20 +145,14 @@ pub fn CanvasOverlay(ctx: StreamEditorCtx) -> impl IntoView {
             if ev.button() != PRIMARY_BUTTON {
                 return;
             }
-            ctx.select_element(id);
-            // Only start a gesture if the selection actually took (the dirty-switch
-            // guard may decline). Seed the draft synchronously so the first
-            // pointermove edits THIS element, not the previously-selected one.
-            if ctx.selected_element.get_untracked() == Some(id) {
-                if ctx.draft_element_id.get_untracked() != Some(id) {
-                    ctx.seed_draft(id, stored_props(ctx, id));
-                }
+            // Not while it is asked about the values of the element before.
+            if ctx.select_element(id) {
                 begin(&ev, GestureKind::Move);
             }
         };
         view! {
             <div
-                class="stream-editor__overlay-el"
+                class="scene-frame"
                 data-role="stream-overlay-element"
                 data-element-id=id.to_string()
                 data-selected=selected_attr
@@ -174,7 +166,7 @@ pub fn CanvasOverlay(ctx: StreamEditorCtx) -> impl IntoView {
                             let h = *h;
                             view! {
                                 <span
-                                    class="stream-editor__overlay-handle"
+                                    class="scene-grip"
                                     data-role="stream-overlay-handle"
                                     data-handle=h.as_str()
                                     on:pointerdown=move |ev: PointerEvent| {
@@ -195,7 +187,7 @@ pub fn CanvasOverlay(ctx: StreamEditorCtx) -> impl IntoView {
 
     view! {
         <div
-            class="stream-editor__overlay"
+            class="scene-frames"
             data-role=OVERLAY_ROLE
             node_ref=overlay_ref
             tabindex="0"
@@ -228,10 +220,8 @@ fn on_escape(ctx: StreamEditorCtx, gesture: StoredValue<Gesture>) {
             leptos::logging::log!("stream canvas: Escape cancelled the gesture, frame restored");
             ctx.set_draft_frame(frame);
         }
-        Some(EscapeAction::Deselect) if ctx.deselect_element() => {
-            leptos::logging::log!("stream canvas: Escape deselected the element");
-        }
-        Some(EscapeAction::Deselect) | None => {}
+        Some(EscapeAction::Deselect) => ctx.deselect_element(),
+        None => {}
     }
 }
 
@@ -303,42 +293,22 @@ fn ids_bottom_to_top(elements: &[StreamElementDef]) -> Vec<i64> {
     keyed.into_iter().map(|(_, id)| id).collect()
 }
 
-/// The stored props of one element (default image props if it has vanished).
-fn stored_props(ctx: StreamEditorCtx, id: i64) -> StreamElementProps {
-    ctx.def
-        .get_untracked()
-        .and_then(|d| {
-            d.scenes
-                .iter()
-                .flat_map(|s| &s.elements)
-                .find(|e| e.id == id)
-                .map(|e| e.props.clone())
-        })
-        .unwrap_or_else(|| super::props_access::default_element_props("image"))
-}
-
 /// The frame to DRAW for element `id`: the live draft for the selected element,
 /// otherwise the element's stored frame.
 fn display_frame(ctx: StreamEditorCtx, id: i64) -> Frame {
-    if ctx.draft_element_id.get() == Some(id) {
+    if ctx.selected_element.get() == Some(id) {
         return read_frame(&ctx.draft.get());
     }
-    ctx.def
-        .get()
-        .and_then(|d| {
-            d.scenes
-                .iter()
-                .flat_map(|s| &s.elements)
-                .find(|e| e.id == id)
-                .map(|e| read_frame(&e.props))
-        })
-        .unwrap_or_else(super::props_access::default_frame)
+    let stored = ctx.stored_props(id);
+    stored.map_or_else(super::props_access::default_frame, |props| {
+        read_frame(&props)
+    })
 }
 
 /// Stored frames of every element in the selected scene EXCEPT the one being
 /// edited — the snap targets for a drag/resize.
 fn other_element_frames(ctx: StreamEditorCtx) -> Vec<Frame> {
-    let selected = ctx.draft_element_id.get_untracked();
+    let selected = ctx.selected_element.get_untracked();
     let Some(scene_id) = ctx.selected_scene.get_untracked() else {
         return Vec::new();
     };

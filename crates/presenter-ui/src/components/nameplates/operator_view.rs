@@ -32,13 +32,6 @@ pub const MENOVKY_VIEW: &str = "menovky";
 /// only it has slot variables).
 const OPERATOR_OUTPUT: &str = "stream";
 
-/// Numbered rows, no editor extras (no Prehrať, nothing after Skryť).
-const OPTIONS: RowOptions = RowOptions {
-    preview: None,
-    after_hide: None,
-    numbered: true,
-};
-
 /// The Menovky panel body, mounted by `pages/operator.rs`.
 #[component]
 pub fn OperatorNameplates() -> impl IntoView {
@@ -80,15 +73,13 @@ fn load_layer(has_layer: RwSignal<Option<bool>>, revision: StoredValue<u64>) {
 #[component]
 fn NameplateList() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
-    let toast = Callback::new(move |(msg, variant): (String, &'static str)| {
-        if variant == "error" {
-            ctx.talk.bad(msg);
-        } else {
-            ctx.talk.good(msg);
-        }
-    });
     let output = RwSignal::new(OPERATOR_OUTPUT.to_string());
-    let store = NameplateStore::new(output, ctx.on_now, toast);
+    let store = NameplateStore::new(output, ctx.on_now, ctx.talk);
+    let options = RowOptions {
+        preview: None,
+        after_hide: None,
+        numbered: Signal::stored(true),
+    };
     // With each new line, and when the server says that the list changed:
     // either way it answers.
     Effect::new(move |_| {
@@ -116,25 +107,23 @@ fn NameplateList() -> impl IntoView {
 
     let beyond_grid = move || store.plates.with(|list| any_beyond_grid(list.len()));
     view! {
-        <section class="nameplates-view" data-role="operator-nameplates">
-            <header class="nameplates-view__head">
-                <h2 class="nameplates-view__title">"Menovky"</h2>
-                <p class="nameplates-view__help" data-role="operator-nameplates-help">
-                    "Číslo pri riadku je tlačidlo na Stream Decku: 1 je pieseň, potom menovky v poradí tohto zoznamu. Šípkami ↑ ↓ alebo potiahnutím za úchyt ⠿ presuniete menovku na iné tlačidlo."
-                </p>
-            </header>
+        <section class="page-of-one" data-role="operator-nameplates">
+            <h1>"Menovky"</h1>
+            <p class="hint" data-role="operator-nameplates-help">
+                "Číslo pri riadku je tlačidlo na Stream Decku: 1 je pieseň, potom menovky v poradí tohto zoznamu. Šípkami alebo potiahnutím presunieš menovku na iné tlačidlo."
+            </p>
             <Show when=move || has_layer.get() == Some(false)>
-                <p class="nameplates-view__hint" data-role="operator-nameplates-no-layer">
-                    "Výstup \u{201e}stream\u{201c} zatiaľ nemá menovkovú vrstvu, takže menovka sa v streame neukáže. Vytvoríte ju v Stream Graphics, záložka Menovky: "
-                    <a href="/ui/stream?output=stream&tab=nameplates">"otvoriť Stream Graphics"</a>
+                <p class="hint is-warning" data-role="operator-nameplates-no-layer">
+                    "Výstup „stream“ zatiaľ nemá scénu s menovkou, takže sa menovka na streame neukáže. "
+                    <a href="/ui/stream?output=stream&tab=nameplates">"Vytvor ju v editore streamu"</a>
                     "."
                 </p>
             </Show>
-            <NameplateSongRow store=store options=OPTIONS />
-            <NameplateRows store=store options=OPTIONS />
+            <NameplateSongRow store=store options=options />
+            <NameplateRows store=store options=options />
             <Show when=beyond_grid>
-                <p class="nameplates-view__note" data-role="operator-nameplates-grid-note">
-                    "Mriežka 4 × 3 na Stream Decku má 12 tlačidiel: pieseň a 11 menoviek. Menovky od čísla 13 tam tlačidlo nemajú, pustíte ich len odtiaľto."
+                <p class="hint" data-role="operator-nameplates-grid-note">
+                    "Stream Deck má 12 tlačidiel: pieseň a 11 menoviek. Menovky od čísla 13 tam tlačidlo nemajú, pustíš ich len odtiaľto."
                 </p>
             </Show>
             <NameplateAddForm store=store />
