@@ -8,8 +8,8 @@ So for every program:
 
 - a sheet that styles a class of the program is listed, unless a listed one styles
   that class too;
-- a listed sheet styles at least one class of the program (else it is a download
-  for nothing);
+- a listed sheet styles at least one class of the program, or defines a variable
+  that another listed one uses (else it is a download for nothing);
 - a rule for bare elements (`input`, `html`) stands in `base`: it is meant for
   every page, and elsewhere only some programs would have it;
 - a variable (`--x`) and an animation that a listed sheet uses, and some sheet
@@ -73,6 +73,13 @@ def has_class(program: bytes, name: str) -> bool:
     return False
 
 
+def lends(name: str, listed: list, sheets: dict) -> bool:
+    """Does the sheet define a variable that another listed one uses and none of them has?"""
+    others = [sheets[one] for one in listed if one != name]
+    wanted = set().union(*(sheet.uses for sheet in others)) - set().union(*(sheet.defines for sheet in others))
+    return bool(sheets[name].defines & wanted)
+
+
 def problems(program: str, wasm: bytes, listed: list, sheets: dict) -> list:
     found = []
     for name, sheet in sheets.items():
@@ -87,7 +94,7 @@ def problems(program: str, wasm: bytes, listed: list, sheets: dict) -> list:
         missing = [cls for cls in hits if cls not in styled]
         if missing and name not in listed:
             found.append(f"{program}: {name}.css is not listed, but the program sets {', '.join(missing[:5])}")
-        if not hits and name in listed:
+        if not hits and name in listed and not lends(name, listed, sheets):
             found.append(f"{program}: {name}.css is listed, but the program sets none of its classes")
     for what, uses, defines in (("variable", "uses", "defines"), ("animation", "animations", "keyframes")):
         everywhere = set().union(*(getattr(sheet, defines) for sheet in sheets.values()))
