@@ -21,8 +21,7 @@ use crate::components::talk::role_of;
 use crate::components::version_label::VersionLabel;
 use crate::state::app_context::AppContext;
 use crate::state::operator::OperatorState;
-use crate::state::page_history::{self, Over};
-use crate::state::tap_shield;
+use crate::state::page_history::{self, Thing};
 use crate::state::view_nav::{label_of, set_view};
 use crate::utils::dom_attr::bool_attr;
 
@@ -31,10 +30,7 @@ pub fn open_more_sheet(op: &OperatorState) {
         return;
     }
     op.more_sheet_open.set(true);
-    page_history::lay(Over {
-        sheet: true,
-        ..page_history::here()
-    });
+    page_history::lay(Thing::Sheet);
 }
 
 /// Close it and take its entry away. Closed at once, not when the browser has
@@ -50,16 +46,12 @@ pub fn close_more_sheet(ctx: AppContext, op: &OperatorState) {
 /// underneath to the wall.
 fn hide(ctx: AppContext, op: &OperatorState) {
     op.more_sheet_open.set(false);
-    tap_shield::raise(ctx);
+    ctx.talk.shield.raise();
 }
 
 fn drop_entry() {
-    let over = page_history::here();
-    if over.sheet {
-        page_history::take_away(Over {
-            sheet: false,
-            ..over
-        });
+    if page_history::here().sheet {
+        page_history::take_away(Thing::Sheet);
     }
 }
 
@@ -77,7 +69,6 @@ pub fn MoreSheet() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
     let op = use_ctx!(OperatorState);
     let open = op.more_sheet_open;
-    let shield = ctx.tap_shield;
     // Loaded again with the sheet open, the page comes back without it.
     drop_entry();
     let phone = ctx.phone_shell;
@@ -90,7 +81,6 @@ pub fn MoreSheet() -> impl IntoView {
     });
 
     view! {
-        <div class="more-sheet-shield" data-role="more-sheet-shield" hidden=move || !shield.get()></div>
         <Show when=move || phone.get()>
             <Dialog
                 name="Viac"

@@ -34,3 +34,18 @@
   --own: #c2b6a2;
   --own-deep: #33302a;
 }
+
+/* A tap that has just opened or closed something falls on nothing the second time
+   (`state/tap_shield.rs`): over the dialogs and the messages of wstack. */
+.tap-shield {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1500;
+}
+
+.tap-shield[hidden] {
+  display: none;
+}

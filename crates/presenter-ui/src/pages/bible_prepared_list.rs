@@ -20,7 +20,7 @@ use super::bible_card::shown_now;
 use crate::api::call::call;
 use crate::components::drag_rows::{handle_of, slot_under};
 use crate::components::icon::{icon, BIN, HANDLE, PENCIL};
-use crate::components::modal::Dialog;
+use crate::components::modal::{self, Dialog};
 use crate::components::nameplates::order::{drop_marker, reorder_one_step, reorder_to_slot};
 use crate::state::app_context::AppContext;
 use crate::state::bible::{BibleState, PresentationDrag};
@@ -215,7 +215,7 @@ pub(crate) fn PresentationList() -> impl IntoView {
 fn PresentationCard(presentation: PreparedRow) -> impl IntoView {
     let bs = use_ctx!(BibleState);
     let ctx = use_ctx!(AppContext);
-    let dialog = use_ctx!(OperatorState).dialog;
+    let op = use_ctx!(OperatorState);
     let drag = bs.presentation_drag;
     let id = presentation.id;
     let name = presentation.name;
@@ -245,7 +245,7 @@ fn PresentationCard(presentation: PreparedRow) -> impl IntoView {
         is_active() && slides.with(|all| all.iter().any(|slide| shown_now(ctx, slide)))
     });
     let on_open = move |_| open_presentation(bs, ctx, id);
-    let on_edit = move |_| dialog.set(Some(Dialog::Prepared(id)));
+    let on_edit = move |_| modal::open(op, Dialog::Prepared(id));
     let on_down = move |ev: PointerEvent| {
         if ev.button() != PRIMARY_BUTTON {
             return;

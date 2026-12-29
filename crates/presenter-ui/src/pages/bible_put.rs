@@ -9,7 +9,7 @@ use super::bible_console::Console;
 use super::bible_prepared_list::reload_presentation_lists;
 use crate::api::call::call;
 use crate::components::icon::{icon, PLUS};
-use crate::components::modal::{submit, Dialog, DialogBox};
+use crate::components::modal::{self, submit, Dialog, DialogBox};
 use crate::state::app_context::AppContext;
 use crate::state::bible::BibleState;
 use crate::state::operator::OperatorState;
@@ -19,7 +19,7 @@ use presenter_core::words::counted;
 #[component]
 pub(super) fn PutVersesKey() -> impl IntoView {
     let c = use_ctx!(Console);
-    let dialog = use_ctx!(OperatorState).dialog;
+    let op = use_ctx!(OperatorState);
     view! {
         <button
             type="button"
@@ -27,7 +27,7 @@ pub(super) fn PutVersesKey() -> impl IntoView {
             data-role="put-verses"
             title="Pridať pripravený verš do pripravenej prezentácie"
             disabled=move || !c.ready.get()
-            on:click=move |_| dialog.set(Some(Dialog::PutVerses))
+            on:click=move |_| modal::open(op, Dialog::PutVerses)
         >
             {icon(PLUS)}
             <span>"Do pripravenej"</span>

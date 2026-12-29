@@ -227,20 +227,21 @@
   height: 16px;
 }
 
-/* All the translations, on <body> beside their row (`popover_place`). */
+/* All the translations, on <body> beside their row (`popover_place`): over the
+   page and its menus, under a dialog and a message. */
 .verse-all-behind {
   position: fixed;
   top: 0;
   right: 0;
   bottom: 0;
   left: 0;
-  z-index: 1100;
+  z-index: 990;
   touch-action: none;
 }
 
 .verse-all {
   position: fixed;
-  z-index: 1101;
+  z-index: 991;
   box-sizing: border-box;
   overflow-y: auto;
   border-radius: 14px;

@@ -21,6 +21,7 @@ use crate::components::talk::role_of;
 use crate::state::app_context::AppContext;
 use crate::state::view_nav::{set_view, VIEWS};
 use crate::utils::dom_attr::bool_attr;
+use crate::utils::keyboard::let_go_of_the_pressed_button;
 
 /// Sections with their own button in the header row.
 pub const DIRECT_VIEWS: [&str; 2] = ["worship", "bible"];
@@ -111,7 +112,12 @@ fn HeaderMenu(
     ];
     view! {
         <Menu label=label button_attrs=button attr:data-role="header-menu" attr:data-menu=id>
-            <div data-role="header-menu-panel" data-menu=id>
+            // The menu has given the focus to its button before the row does anything.
+            <div
+                data-role="header-menu-panel"
+                data-menu=id
+                on:click=|_| let_go_of_the_pressed_button()
+            >
                 {children()}
             </div>
         </Menu>

@@ -792,6 +792,16 @@ body.operator[data-shell="phone"] {
   --ws-bar: 56px;
 }
 
+/* As wstack says it up to 760 px; an iPad held upright is wider. */
+@media (orientation: portrait) {
+  [data-shell="phone"] .ws-message.ws-message {
+    right: 12px;
+    bottom: calc(12px + var(--ws-bar) + var(--ws-below, 0px) + env(safe-area-inset-bottom));
+    left: 12px;
+    max-width: none;
+  }
+}
+
 /* The width too: with the keyboard up a small upright phone is wider than tall. */
 @media (orientation: landscape) and (min-width: 560px) {
   body.operator[data-shell="phone"] {
@@ -851,20 +861,6 @@ body.operator[data-shell="phone"] {
 }
 
 /* ── The sheet "Viac" of a phone ── */
-
-/* The tap that closed the sheet falls on nothing under it. */
-.more-sheet-shield {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 1500;
-}
-
-.more-sheet-shield[hidden] {
-  display: none;
-}
 
 /* Its rows go nearly to the edge. */
 .ws-sheet .ws-inside > * {

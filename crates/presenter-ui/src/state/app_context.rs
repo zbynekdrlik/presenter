@@ -9,7 +9,6 @@ use presenter_core::{
 
 use super::{arrow_step, catalog, on_now, saves, session, slide_saves, song_load};
 use crate::components::talk::Talk;
-use crate::utils::moment::Moment;
 
 /// Load stage monitor baseline from persistent storage.
 fn load_baseline_from_storage() -> Option<(usize, usize)> {
@@ -104,8 +103,6 @@ pub struct AppContext {
     pub prepared_name: RwSignal<Option<String>>,
     pub prepared_asked_for: StoredValue<Option<BiblePresentationId>>,
     pub prepared_shown: RwSignal<Option<BiblePresentationId>>,
-    /// Taps fall on nothing for a moment (`state::tap_shield`).
-    pub tap_shield: Moment,
     pub stage_layouts: RwSignal<Vec<StageDisplayLayout>>,
     pub stage_monitor_baseline: RwSignal<Option<(usize, usize)>>,
     /// What the page says and asks.
@@ -147,7 +144,6 @@ impl AppContext {
             prepared_asked_for: StoredValue::new(None),
             prepared_shown: RwSignal::new(None),
             song_asked_for: StoredValue::new(None),
-            tap_shield: Moment::new(),
             stage_layouts: RwSignal::new(Vec::new()),
             stage_monitor_baseline: RwSignal::new(load_baseline_from_storage()),
             talk: Talk::default(),

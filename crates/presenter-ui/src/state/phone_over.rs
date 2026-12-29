@@ -7,9 +7,8 @@ use presenter_core::{BiblePresentationId, PresentationId};
 use wasm_bindgen::JsCast;
 
 use crate::state::app_context::AppContext;
-use crate::state::page_history::{self, Over};
+use crate::state::page_history::{self, Over, Thing};
 use crate::state::phone_shell::watch_media;
-use crate::state::tap_shield;
 
 /// The lists and the song stand beside each other (the same in `songs.css`).
 const BESIDE: &str = "(orientation: landscape) and (min-width: 560px)";
@@ -27,18 +26,11 @@ pub fn install(ctx: AppContext) {
         if is_beside {
             return;
         }
-        let here = page_history::here();
         let view = ctx.view.get_untracked();
         if view == "worship" && ctx.song_open.get_untracked() {
-            lies_over(ctx, Over { song: true, ..here });
+            lies_over(ctx, Thing::Song);
         } else if view == "bible" && untrack(|| is_prepared_over(ctx)) {
-            lies_over(
-                ctx,
-                Over {
-                    prepared: true,
-                    ..here
-                },
-            );
+            lies_over(ctx, Thing::Prepared);
         }
     });
 }
@@ -81,15 +73,15 @@ fn leave_the_text() {
     }
 }
 
-/// `over` covers the lists from now on: the phone's own Back takes it away, and
+/// `thing` covers the lists from now on: the phone's own Back takes it away, and
 /// a second tap of the same finger falls on nothing.
-fn lies_over(ctx: AppContext, over: Over) {
+fn lies_over(ctx: AppContext, thing: Thing) {
     if !ctx.phone_shell.get_untracked() {
         return;
     }
-    tap_shield::raise(ctx);
-    if page_history::here() != over {
-        page_history::lay(over);
+    ctx.talk.shield.raise();
+    if !page_history::here().has(thing) {
+        page_history::lay(thing);
     }
 }
 
@@ -129,21 +121,15 @@ pub fn song_shown(ctx: AppContext, song: PresentationId) {
         return;
     }
     ctx.song_open.set(true);
-    open_over(
-        ctx,
-        Over {
-            song: true,
-            ..page_history::here()
-        },
-    );
+    open_over(ctx, Thing::Song);
 }
 
 /// On its side a phone has room for both.
-fn open_over(ctx: AppContext, over: Over) {
+fn open_over(ctx: AppContext, thing: Thing) {
     let window = crate::utils::window::window();
     let beside = window.match_media(BESIDE).ok().flatten();
     if !beside.is_some_and(|media| media.matches()) {
-        lies_over(ctx, over);
+        lies_over(ctx, thing);
     }
 }
 
@@ -177,13 +163,7 @@ fn open_prepared(ctx: AppContext) {
         return;
     }
     ctx.prepared_open.set(true);
-    open_over(
-        ctx,
-        Over {
-            prepared: true,
-            ..page_history::here()
-        },
-    );
+    open_over(ctx, Thing::Prepared);
 }
 
 /// Back to the lists of the section that is shown.
@@ -200,10 +180,7 @@ pub fn close_song(ctx: AppContext) {
         return;
     }
     ctx.song_open.set(false);
-    page_history::take_away(Over {
-        song: false,
-        ..page_history::here()
-    });
+    page_history::take_away(Thing::Song);
 }
 
 /// No prepared presentation is shown any more: the page was loaded again, it was
@@ -211,11 +188,7 @@ pub fn close_song(ctx: AppContext) {
 /// as the first did, with its slides.
 pub fn prepared_gone(ctx: AppContext) {
     ctx.prepared_open.set(false);
-    let here = page_history::here();
-    if here.prepared {
-        page_history::take_away(Over {
-            prepared: false,
-            ..here
-        });
+    if page_history::here().prepared {
+        page_history::take_away(Thing::Prepared);
     }
 }

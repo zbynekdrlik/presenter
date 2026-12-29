@@ -6,7 +6,7 @@ use presenter_core::playlist::PlaylistEntryKind;
 use presenter_core::{Playlist, PlaylistEntry, PlaylistEntryId, PresentationId};
 
 use super::icon::{icon, CROSS, PENCIL, PLUS};
-use super::modal::Dialog;
+use super::modal::{self, Dialog};
 use super::presentation_list_drag::{
     drag_ended, drag_entry, drag_song, render_list_spacer, DropOn, Target,
 };
@@ -38,7 +38,7 @@ pub fn PresentationList() -> impl IntoView {
 
     let on_create = move |_| {
         let Some(playlist) = catalog.playlist_id() else {
-            op.dialog.set(Some(Dialog::NewSong));
+            modal::open(op, Dialog::NewSong);
             return;
         };
         ctx.talk.ask_name("Nový oddeľovač", "", move |name| {
@@ -213,7 +213,7 @@ impl Rows {
     }
 
     fn rename_song(self, id: PresentationId) -> impl IntoView {
-        let dialog = self.op.dialog;
+        let op = self.op;
         view! {
             <button
                 type="button"
@@ -224,7 +224,7 @@ impl Rows {
                 title="Upraviť pieseň"
                 on:click=move |ev: leptos::ev::MouseEvent| {
                     ev.stop_propagation();
-                    dialog.set(Some(Dialog::Song(id)));
+                    modal::open(op, Dialog::Song(id));
                 }
             >
                 {icon(PENCIL)}

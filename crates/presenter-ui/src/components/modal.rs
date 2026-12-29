@@ -12,6 +12,7 @@ use crate::api::ApiError;
 use crate::state::app_context::AppContext;
 use crate::state::operator::OperatorState;
 use crate::utils::dom_attr::bool_attr;
+use crate::utils::keyboard::let_go_of_the_pressed_button;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dialog {
@@ -26,6 +27,12 @@ pub enum Dialog {
     NewPrepared,
     Prepared(BiblePresentationId),
     PutVerses,
+}
+
+/// Open `dialog`, also in place of another.
+pub fn open(op: OperatorState, dialog: Dialog) {
+    let_go_of_the_pressed_button();
+    op.dialog.set(Some(dialog));
 }
 
 /// One dialog: wstack's box, open while `dialog` says so. Its content stays in

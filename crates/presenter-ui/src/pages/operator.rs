@@ -27,6 +27,7 @@ use crate::pages::bible::BiblePage;
 use crate::pages::settings::SettingsPage;
 use crate::state::app_context::AppContext;
 use crate::state::arrow_step::{arrow_target, StageSlide};
+use crate::state::boxes::Boxes;
 use crate::state::global_keys::{global_key, GlobalKey, KeyScope};
 use crate::state::operator::OperatorState;
 use crate::state::page_history;
@@ -60,6 +61,7 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
     // #850 §6.1: phone or desktop shell (`body[data-shell]`).
     crate::state::phone_shell::install_phone_shell(ctx.phone_shell);
     phone_over::install(ctx);
+    let boxes = Boxes::install(ctx, op);
     crate::state::keyboard_inset::install_keyboard_inset();
 
     // Reactive body attribute sync
@@ -96,7 +98,7 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
     setup_keyboard_shortcuts(ctx, op);
 
     // Popstate listener for browser back/forward (GAP 7)
-    setup_popstate_listener(ctx, op);
+    setup_popstate_listener(ctx, op, boxes);
 
     // Expose test helpers
     crate::utils::test_helpers::expose_globals(&ctx, &op);
@@ -304,7 +306,7 @@ fn focus(selector: &str) {
 }
 
 /// Back and Forward: the section from the address, and what lies over it.
-fn setup_popstate_listener(ctx: AppContext, op: OperatorState) {
+fn setup_popstate_listener(ctx: AppContext, op: OperatorState, boxes: Boxes) {
     let handler =
         Closure::<dyn Fn(web_sys::PopStateEvent)>::new(move |ev: web_sys::PopStateEvent| {
             let view = view_from_path(&crate::utils::window::current_pathname());
@@ -313,6 +315,7 @@ fn setup_popstate_listener(ctx: AppContext, op: OperatorState) {
             let over = page_history::read(&ev.state());
             op.more_sheet_open.set(over.sheet);
             phone_over::went_to(ctx, over);
+            boxes.went_to(over);
         });
     let window = crate::utils::window::window();
     let _ = window.add_event_listener_with_callback("popstate", handler.as_ref().unchecked_ref());

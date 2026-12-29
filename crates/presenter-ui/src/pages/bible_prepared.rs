@@ -9,14 +9,14 @@ use super::bible_prepared_list::{
 };
 use crate::api::call::call;
 use crate::components::icon::{icon, PLUS};
-use crate::components::modal::{first_on_a_computer, submit, Dialog, DialogBox};
+use crate::components::modal::{self, first_on_a_computer, submit, Dialog, DialogBox};
 use crate::state::app_context::AppContext;
 use crate::state::bible::BibleState;
 use crate::state::operator::OperatorState;
 
 #[component]
 pub(super) fn PreparedLists() -> impl IntoView {
-    let dialog = use_ctx!(OperatorState).dialog;
+    let op = use_ctx!(OperatorState);
     view! {
         <header class="list-head">
             <h2>"Pripravené"</h2>
@@ -26,7 +26,7 @@ pub(super) fn PreparedLists() -> impl IntoView {
                 data-role="presentation-create"
                 aria-label="Nová prezentácia"
                 title="Nová prezentácia"
-                on:click=move |_| dialog.set(Some(Dialog::NewPrepared))
+                on:click=move |_| modal::open(op, Dialog::NewPrepared)
             >
                 {icon(PLUS)}
             </button>
