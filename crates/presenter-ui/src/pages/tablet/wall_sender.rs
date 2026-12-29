@@ -197,6 +197,7 @@ impl WallSender {
             TapAction::Show {
                 presentation_id,
                 slide_id,
+                ..
             } => outgoing(ShowPreparedSlide, &(presentation_id, slide_id), &ask),
             TapAction::Clear => outgoing(ClearWall, &(), &ask),
         };
@@ -261,6 +262,11 @@ impl WallSender {
         }
     }
 
+    /// The line said what is on the wall.
+    pub fn shown(self) {
+        let _ = self.taps.try_update_value(WallTaps::shown);
+    }
+
     fn show_pending(self, ctx: &TabletContext) {
         let pending = self.taps.with_value(|taps| taps.pending().cloned());
         ctx.pending_tap.set(pending);
@@ -275,15 +281,10 @@ fn mark_on_wall(ctx: &TabletContext, action: &TapAction) {
             None
         }
         TapAction::Show {
-            presentation_id,
             slide_id: id,
-        } => Some(OwnSlide {
-            id,
-            is_empty: ctx.slides_cache.with_untracked(|cache| {
-                let slides = cache.get(&presentation_id).into_iter().flatten();
-                slides.into_iter().any(|one| one.id == id && one.is_empty())
-            }),
-        }),
+            is_empty,
+            ..
+        } => Some(OwnSlide { id, is_empty }),
     };
     ctx.own_slide.set(own);
 }

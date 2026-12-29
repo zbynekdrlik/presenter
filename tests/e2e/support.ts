@@ -960,3 +960,16 @@ export async function readyReferences(page: Page) {
   await expect(card.locator('[data-role="slide-trigger-zone"]')).toBeVisible();
   return { main, second };
 }
+
+/** Two taps by a finger that is slow: the second one is still down when the
+ *  moment without taps is over. */
+export async function slowDoubleTap(page: Page, at: { x: number; y: number }): Promise<void> {
+  const touch = await page.context().newCDPSession(page);
+  for (const held of [60, 300]) {
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at.x, y: at.y }] });
+    await page.waitForTimeout(held);
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForTimeout(150);
+  }
+  await touch.detach();
+}

@@ -58,12 +58,15 @@ right column. He never sees the wall.
   whole side column); they stay mounted, so nothing is lost and they are back on "Miesta". The column scrolls when its
   parts need more room than it has, on a phone always, and there the reader fills it;
   `components/interpreter/mod.rs::show` brings what he opened to its top and moves nothing but the
-  column (`scroll_into_view` moved the page too). The transcript follows its newest words also when the
-  column changes its height (`utils/resized.rs`).
+  column (`scroll_into_view` moved the page too). On its side and in usual letters the numbers and names stay
+  at the bottom of the column (`position: sticky`).
 - **Room is tested** (`interpreter-room.spec.ts`): the names of the places stand whole and break only
   before the verses, at least three places are seen in full, text on `--chosen` is `--soft` or
   stronger (`--muted` is 4.1:1 there), small and low phones keep a readable line of the chapter under
-  the yellow bar. What opens or closes under a finger raises the `TapShield`.
+  the yellow bar. For that a row of the list (`--place-scale`) and what stands around the chapter
+  (`--around-scale`) stop growing before A+ 2.0 where the screen is small, and from 1.5 on
+  (`LARGE_LETTERS`) the key of a row stands under the name. What opens, closes or leaves the list under a
+  finger raises the `TapShield`, also the cross of a tip.
 - **Translation names that are everyday words** ("the message", "amplified", "amp",
   `tokens::EVERYDAY_NAMES`) stay a barrier but carry a label only with "in / from / per / using
   (the) …" before or "translation / version / Bible / paraphrase / classic" after — "the message of

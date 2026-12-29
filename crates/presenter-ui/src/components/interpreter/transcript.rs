@@ -436,6 +436,11 @@ fn at_bottom(el: &web_sys::Element) -> bool {
     el.scroll_height() - el.scroll_top() - el.client_height() <= BOTTOM_SLACK_PX
 }
 
+/// The height of the text and the height of the list.
+fn sizes(el: &web_sys::Element) -> (i32, i32) {
+    (el.scroll_height(), el.client_height())
+}
+
 fn scroll_to_bottom(el: &web_sys::Element) {
     el.set_scroll_top(el.scroll_height());
 }
@@ -471,37 +476,27 @@ pub fn TranscriptColumn(
         Some(frozen) => frozen.sentences,
         None => model.shown_sentences(),
     });
-    // New text while following: scroll it into view once it is rendered —
-    // unless the reader scrolled up between the change and the frame. The
-    // column can be gone by then (#1031: it unmounts when the only mic with
-    // text turns out to be Slovak), so the frame reads through `try_`.
-    Effect::new(move |_| {
-        shown.track();
-        tail.track();
-        if model.following.get_untracked() {
-            request_animation_frame(move || {
-                if model.following.try_get_untracked() != Some(true) {
-                    return;
-                }
-                if let Some(el) = list.try_get_untracked().flatten() {
-                    scroll_to_bottom(&el);
-                }
-            });
+    // While he follows, the newest words stay in sight: after new text, when his
+    // reader opens on a phone, when he turns the screen or takes larger letters.
+    // The column can be gone by then (#1031: it unmounts when the only mic with
+    // text turns out to be Slovak), so the list is read through `try_`.
+    let content = NodeRef::<leptos::html::Div>::new();
+    let followed = StoredValue::new((0, 0));
+    let follow = move || {
+        if model.following.try_get_untracked() == Some(true) {
+            if let Some(el) = list.try_get_untracked().flatten() {
+                scroll_to_bottom(&el);
+                followed.set_value(sizes(&el));
+            }
         }
-    });
-    // The column gets lower when his reader opens on a phone: the newest words
-    // stay in sight.
-    Effect::new(move |_| {
-        if let Some(el) = list.get() {
-            on_resize(&el, move || {
-                if let Some(el) = list.try_get_untracked().flatten() {
-                    if model.following.try_get_untracked() == Some(true) {
-                        scroll_to_bottom(&el);
-                    }
-                }
-            });
-        }
-    });
+    };
+    for part in [list, content] {
+        Effect::new(move |_| {
+            if let Some(el) = part.get() {
+                on_resize(&el, follow);
+            }
+        });
+    }
     let settling = StoredValue::new(false);
     let on_scroll = move |_| {
         if model.frozen.with_untracked(Option::is_some) || settling.get_value() {
@@ -509,6 +504,11 @@ pub fn TranscriptColumn(
         }
         if let Some(el) = list.get_untracked() {
             let bottom = at_bottom(&el);
+            // The browser moved the list, not he: a size changed and `follow`
+            // has yet to run.
+            if !bottom && model.following.get_untracked() && followed.get_value() != sizes(&el) {
+                return;
+            }
             if bottom != model.following.get_untracked() {
                 model.following.set(bottom);
             }
@@ -567,6 +567,7 @@ pub fn TranscriptColumn(
             <div class="interpreter-transcript__list" data-role="transcript-list" node_ref=list on:scroll=on_scroll
                 on:click=on_tap
                 data-paused=move || if model.paused() { "true" } else { "false" }>
+              <div node_ref=content>
                 <For each=move || shown.get() key=|sentence| sentence.id
                     children=move |sentence: TranscriptSentence| {
                         let id = sentence.id.to_string();
@@ -589,6 +590,7 @@ pub fn TranscriptColumn(
                         </span>
                     </p>
                 </Show>
+              </div>
             </div>
             <Show when=move || !model.following.get()>
                 <button type="button" class="ws-button ws-main interpreter-to-live" data-role="transcript-live"

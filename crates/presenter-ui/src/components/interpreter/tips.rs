@@ -17,6 +17,7 @@ use crate::state::interpreter::{
     failure_status, fresh_ids, swipe_decision, swipe_offset, tip_error_text, tip_meta, tip_pair,
     visible_tips, SwipeDecision,
 };
+use crate::state::tap_shield::TapShield;
 use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
 use presenter_api::interpreter::{DismissAllTips, DismissTip, RestoreTip};
@@ -39,6 +40,8 @@ struct UndoOffer {
 /// the socket handler and the cards.
 #[derive(Clone, Copy)]
 pub struct TipsModel {
+    /// After a hide the next tip lies where the finger is.
+    shield: TapShield,
     tips: RwSignal<Vec<TipDto>>,
     /// What the server told last.
     told: StoredValue<Vec<TipDto>>,
@@ -58,8 +61,9 @@ pub struct TipsModel {
 }
 
 impl TipsModel {
-    pub fn new() -> Self {
+    pub fn new(shield: TapShield) -> Self {
         Self {
+            shield,
             tips: RwSignal::new(Vec::new()),
             told: StoredValue::new(Vec::new()),
             ready: RwSignal::new(false),
@@ -108,6 +112,7 @@ impl TipsModel {
 
     /// ✕ / swipe: hide at once, tell the server, offer "Späť" for 5 s.
     fn dismiss(self, id: i64) {
+        self.shield.raise();
         self.clear_error();
         self.pending_dismiss.update_value(|pending| {
             pending.insert(id);
@@ -161,6 +166,7 @@ impl TipsModel {
         let Some(offer) = self.undo_offer.get_untracked() else {
             return;
         };
+        self.shield.raise();
         self.clear_error();
         self.undo_offer.set(None);
         let in_flight = self
@@ -215,12 +221,6 @@ impl TipsModel {
 
     fn clear_error(self) {
         self.error.set(None);
-    }
-}
-
-impl Default for TipsModel {
-    fn default() -> Self {
-        Self::new()
     }
 }
 

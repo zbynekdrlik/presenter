@@ -4,7 +4,7 @@
  * card says what is on the wall also while something fails.
  */
 import { test, expect, type Browser, type Locator, type Page } from "@playwright/test";
-import { attachConsoleErrorCollector, PHONE_390, useTestServer } from "./support";
+import { attachConsoleErrorCollector, PHONE_390, useTestServer, slowDoubleTap } from "./support";
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -157,6 +157,17 @@ for (const [shell, profile] of [["tablet", TABLET], ["phone", PHONE_390]] as con
     await finish();
   });
 
+  test(`a slow double tap beside the open "Viac" sends no verse (${shell})`, async ({ browser }) => {
+    const { page, id, sent, finish } = await openTablet(browser, { ...profile, hasTouch: true });
+    await openSermon(page, id);
+    const more = await openMore(page);
+    await slowDoubleTap(page, await besideTheMenu(page));
+    await expect(more).toBeHidden();
+    await page.waitForTimeout(500);
+    expect(sent).toEqual([]);
+    await finish();
+  });
+
   test(`the second tap of a double tap on a presentation sends no verse (${shell})`, async ({ browser }) => {
     const { page, id, sent, finish } = await openTablet(browser, { ...profile, hasTouch: true });
     const row = page.locator(`[data-role="presentation-button"][data-presentation-id="${id}"]`);
@@ -209,6 +220,9 @@ test('the second tap of a double tap on "Načítať znova" sends no verse', asyn
   const loaded = page.waitForEvent("load");
   await page.touchscreen.tap(x, y);
   await page.waitForTimeout(150);
+  await page.touchscreen.tap(x, y);
+  // Nothing seems to happen, so he taps once more.
+  await page.waitForTimeout(600);
   await page.touchscreen.tap(x, y);
   await loaded;
   expect(sent).toEqual([]);
@@ -278,6 +292,33 @@ test("an empty slide on the wall stays empty when another presentation is opened
   await finish();
 });
 
+test("an empty slide is known to be empty also while the slides are read again", async ({ browser }) => {
+  let line!: Line;
+  const { page, id, finish } = await openTablet(browser, TABLET, async (tablet) => {
+    line = await holdLine(tablet);
+  });
+  const cards = await openSermon(page, id);
+  // After a cut nothing that was read before is trusted, and the answer takes long.
+  let asked = () => {};
+  const isAsked = new Promise<void>((resolve) => (asked = resolve));
+  await page.route(`**/bible/presentations/${id}`, async (route) => {
+    asked();
+    await new Promise((resolve) => setTimeout(resolve, 6_000));
+    await route.continue().catch(() => {});
+  });
+  line.isCut = true;
+  await page.waitForTimeout(2_500);
+  line.isCut = false;
+  await isAsked;
+  await cards.nth(2).tap();
+  await expect(state(cards.nth(2))).toHaveText("na stene");
+  await expect(role(page, "clear-bible")).not.toHaveClass(/is-shown/);
+  await page.waitForTimeout(6_500);
+  await expect(role(page, "clear-bible")).not.toHaveClass(/is-shown/);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await finish();
+});
+
 test("a tap that lost against another device leaves no old verse marked", async ({ browser }) => {
   let line!: Line;
   const { page, id, finish } = await openTablet(browser, TABLET, async (tablet) => {
@@ -312,8 +353,9 @@ for (const [width, height] of [[1024, 768], [844, 390], [768, 1024], [390, 844],
     await openSermon(page, id);
     const overview = (await (await fetch(new URL("/timers/overview", app.baseURL))).json()) as object;
     line.say({ type: "timers", overview: { ...overview, preachTimer: { state: "running", secondsElapsed: 3_725, limitSeconds: 3_600 } } });
-    await expect(role(page, "timer-elapsed")).toHaveText("1:02:05");
+    // Before the server's own next word, which would say the real time.
     line.isCut = true;
+    await expect(role(page, "timer-elapsed")).toHaveText("1:02:05");
     await expect(role(page, "network-indicator")).toHaveText("bez spojenia", { timeout: 25_000 });
     await expect(role(page, "timer-state")).toHaveText("naposledy");
     const boxes: Record<string, { x: number; y: number; width: number; height: number }> = {};
@@ -400,6 +442,7 @@ test("a list that could not be read does not say that nothing is prepared", asyn
   // Another one that is only on its way did not fail.
   const other = await sermon();
   const next = page.locator(`[data-role="presentation-button"][data-presentation-id="${other.id}"]`);
+  await page.route(`**/bible/presentations/${id}`, (route) => route.abort());
   fails = false;
   await role(page, "sidebar-toggle").tap();
   await expect(next).toBeVisible({ timeout: 15_000 });
@@ -408,6 +451,7 @@ test("a list that could not be read does not say that nothing is prepared", asyn
     await new Promise<void>((resolve) => (answer = resolve));
     await route.continue();
   });
+  await expect(role(page, "slides")).toHaveText("Slajdy sa nepodarilo načítať, skúšam to znova.");
   await next.tap();
   await expect(role(page, "slides")).toHaveText("Načítavam…");
   answer();
