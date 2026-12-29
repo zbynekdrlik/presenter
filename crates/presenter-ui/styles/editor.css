@@ -1122,6 +1122,10 @@ button.scene:disabled {
   padding: 4px 10px 24px;
 }
 
+[data-shell="phone"] .plates-list > .scenes-head {
+  padding-left: 6px;
+}
+
 [data-shell="phone"] .plate-picture {
   display: none;
   order: -1;
