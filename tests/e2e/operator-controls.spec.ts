@@ -12,6 +12,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import {
   assertVersionLabel,
+  headerMenu,
   useTestServer,
 } from "./support";
 
@@ -67,7 +68,10 @@ test.describe("Operator Control Buttons", () => {
     await page.waitForSelector('body[data-wasm-ready="true"]', {
       timeout: 30_000,
     });
+    const { toggle } = headerMenu(page, "connections");
+    await toggle.click();
     await assertVersionLabel(page, app.baseURL);
+    await toggle.click();
 
     const abletonButton = page.locator('[data-role="ableset-enable"]');
     await expect(abletonButton).toBeVisible();

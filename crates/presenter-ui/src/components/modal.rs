@@ -6,9 +6,11 @@ use leptos::prelude::*;
 use presenter_core::{LibraryId, PlaylistId, PresentationId};
 use wasm_bindgen::JsCast;
 
+use super::icon::{icon, CROSS};
 use crate::api::ApiError;
 use crate::state::app_context::AppContext;
 use crate::state::operator::OperatorState;
+use crate::utils::dom_attr::bool_attr;
 use crate::utils::window;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,6 +23,55 @@ pub enum Dialog {
     Playlist(PlaylistId),
     NewSong,
     Song(PresentationId),
+}
+
+/// The box of one dialog over the darkened page. Its content stays in the page
+/// while it is closed. A tap beside it closes it where nothing can be lost
+/// (`beside_closes`): a list, not what somebody is writing.
+#[component]
+pub fn DialogBox(
+    role: &'static str,
+    #[prop(into)] open: Signal<bool>,
+    #[prop(into)] title: Signal<&'static str>,
+    #[prop(optional)] title_role: Option<&'static str>,
+    #[prop(optional, into)] mode: Option<Signal<&'static str>>,
+    /// The name of its cross in the usage log.
+    #[prop(default = "dialog-close")]
+    close_role: &'static str,
+    #[prop(optional)] beside_closes: bool,
+    children: Children,
+) -> impl IntoView {
+    let dialog = use_ctx!(OperatorState).dialog;
+    view! {
+        <div
+            class="ask"
+            data-role=role
+            data-mode=move || mode.map(|mode| mode.get())
+            data-open=move || bool_attr(open.get())
+            style:display=move || if open.get() { "flex" } else { "none" }
+            on:click=move |ev| {
+                if beside_closes && ev.target() == ev.current_target() {
+                    dialog.set(None);
+                }
+            }
+        >
+            <section class="ask-box" role="dialog" aria-modal="true" aria-label=move || title.get()>
+                <header class="ask-head">
+                    <h2 data-role=title_role>{move || title.get()}</h2>
+                    <button
+                        type="button"
+                        class="ws-button ws-icon"
+                        data-role=close_role
+                        aria-label="Zavrieť"
+                        on:click=move |_| dialog.set(None)
+                    >
+                        {icon(CROSS)}
+                    </button>
+                </header>
+                {children()}
+            </section>
+        </div>
+    }
 }
 
 /// Send what a dialog asks for. None of it may be sent twice (#570, #571), so a
@@ -62,13 +113,6 @@ pub fn ask_for_name(message: &str) -> Option<String> {
     let typed = window::window().prompt_with_message(message).ok()??;
     let name = typed.trim();
     (!name.is_empty()).then(|| name.to_string())
-}
-
-/// A tap beside the dialog, on the element of `class` that covers the page.
-pub fn is_beside(ev: &web_sys::MouseEvent, class: &str) -> bool {
-    ev.target()
-        .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
-        .is_some_and(|tapped| tapped.class_list().contains(class))
 }
 
 /// Whether the box an event came from is ticked.

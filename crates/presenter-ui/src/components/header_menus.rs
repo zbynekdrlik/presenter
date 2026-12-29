@@ -1,8 +1,7 @@
-//! The desktop header's three short menus (#875 H1, mockup v3): Stránky (the
-//! sections that left the tab row, plus the study page), Obrazovky (the other
-//! surfaces, new tab) and Pripojenia (the Resolume + AI chips). One menu is
-//! open at a time; Escape, a press outside and picking an item close it. The
-//! panels overlay the page, they never push it.
+//! The three menus in a computer's bar (#875): Stránky (the sections without a
+//! button of their own, and the study page), Obrazovky (the other surfaces, each
+//! in a new tab) and Pripojenia (the server, Resolume and AI). One menu is open
+//! at a time; Escape, a press outside and picking an item close it.
 //!
 //! Mounted only on a desktop (`header.rs`): the phone shell keeps its tab bar
 //! and "Viac" sheet, and the chips must exist once, or their polls double
@@ -14,6 +13,7 @@ use presenter_api::devices::walls::ResolumeConnectionState;
 use wasm_bindgen::JsCast;
 
 use crate::components::ai_status::AiStatusChip;
+use crate::components::icon::{icon, CARET};
 use crate::components::resolume_status::{HostLink, ResolumeStatusChips};
 use crate::components::surface_nav::SurfaceNav;
 use crate::state::app_context::AppContext;
@@ -45,8 +45,12 @@ pub(crate) enum Health {
 
 /// A Resolume host is down once the server reports `error` (the chip's yellow
 /// and red); AI once its chip says `unavailable`. A failed last call or a
-/// first poll still on its way is not an outage.
-pub(crate) fn summarize(hosts: &[HostLink], ai_state: &str) -> Health {
+/// first poll still on its way is not an outage. A server that does not answer
+/// says nothing about the others: what is known of them is old.
+pub(crate) fn summarize(server_lost: bool, hosts: &[HostLink], ai_state: &str) -> Health {
+    if server_lost {
+        return Health::Down(vec!["server".to_string()]);
+    }
     let mut down: Vec<String> = hosts
         .iter()
         .filter(|h| h.state == ResolumeConnectionState::Error)
@@ -157,10 +161,10 @@ fn HeaderMenu(
     };
     let panel_id = format!("header-menu-{id}");
     view! {
-        <div class="header-menu" data-role="header-menu" data-menu=id data-open=move || bool_attr(is_open())>
+        <div class="menu" data-role="header-menu" data-menu=id data-open=move || bool_attr(is_open())>
             <button
                 type="button"
-                class="header-menu__button"
+                class="ws-button ws-quiet"
                 data-role="header-menu-toggle"
                 data-menu=id
                 data-state=move || state.map(|s| s.get()).unwrap_or("idle")
@@ -171,10 +175,10 @@ fn HeaderMenu(
                 on:click=toggle
             >
                 {label.run()}
-                <span class="header-menu__caret" aria-hidden="true">"\u{25be}"</span>
+                {icon(CARET)}
             </button>
             <div
-                class="header-menu__panel"
+                class="menu-panel"
                 id=panel_id
                 data-role="header-menu-panel"
                 data-menu=id
@@ -196,39 +200,53 @@ pub fn HeaderMenus(version: RwSignal<String>) -> impl IntoView {
 
     let hosts = RwSignal::new(Vec::<HostLink>::new());
     let ai_state = RwSignal::new("checking");
-    let health = Memo::new(move |_| hosts.with(|h| summarize(h, ai_state.get())));
+    // A page that is only starting has no line yet either; that is not a loss.
+    let was_connected = Memo::new(move |was: Option<&bool>| {
+        was.copied().unwrap_or(false) || ctx.ws_connected.get()
+    });
+    let health = Memo::new(move |_| {
+        let server_lost = was_connected.get() && !ctx.ws_connected.get();
+        hosts.with(|hosts| summarize(server_lost, hosts, ai_state.get()))
+    });
     let health_text = Signal::derive(move || health.with(health_label));
     let pages_active = Signal::derive(move || {
         let view = ctx.view.get();
         menu_views().any(|(id, _)| id == view)
     });
+    let section = move |(id, label): (&'static str, &'static str)| {
+        let is_shown = move || ctx.view.with(|view| view == id);
+        view! {
+            <button
+                type="button"
+                class="ws-row"
+                data-role="view-toggle"
+                data-view=id
+                data-active=move || bool_attr(is_shown())
+                aria-current=move || is_shown().then_some("page")
+                on:click=move |_| set_view(ctx.view, id)
+            >
+                <span>{label}</span>
+            </button>
+        }
+    };
 
     view! {
-        <div class="header-menus" data-role="header-menus">
+        <div class="bar-menus" data-role="header-menus">
             <HeaderMenu
                 id="pages"
                 open=open
                 active=pages_active
-                label=ViewFn::from(|| view! { <span class="header-menu__label">"Stránky"</span> })
+                label=ViewFn::from(|| view! { <span>"Stránky"</span> })
             >
-                <a class="header-menu__item" data-role="header-menu-study" href="/ui/study">"Štúdium"</a>
-                {menu_views().map(|(id, label)| view! {
-                    <button
-                        type="button"
-                        class="header-menu__item"
-                        data-role="view-toggle"
-                        data-view=id
-                        data-active=move || bool_attr(ctx.view.get() == id)
-                        on:click=move |_| set_view(ctx.view, id)
-                    >
-                        {label}
-                    </button>
-                }).collect_view()}
+                <a class="ws-row" data-role="header-menu-study" href="/ui/study">
+                    <span>"Študovanie Biblie"</span>
+                </a>
+                {menu_views().map(section).collect_view()}
             </HeaderMenu>
             <HeaderMenu
                 id="screens"
                 open=open
-                label=ViewFn::from(|| view! { <span class="header-menu__label">"Obrazovky"</span> })
+                label=ViewFn::from(|| view! { <span>"Obrazovky"</span> })
             >
                 <SurfaceNav />
             </HeaderMenu>
@@ -238,17 +256,15 @@ pub fn HeaderMenus(version: RwSignal<String>) -> impl IntoView {
                 state=Signal::derive(move || health.with(health_state))
                 title=health_text
                 label=ViewFn::from(move || view! {
-                    <span class="header-menu__dot" aria-hidden="true"></span>
-                    <span class="header-menu__label" data-role="connections-label">{move || health_text.get()}</span>
+                    <span class="status-dot" aria-hidden="true"></span>
+                    <span data-role="connections-label">{move || health_text.get()}</span>
                 })
             >
-                <div class="header-menu__status" data-role="connections-list">
+                <div data-role="connections-list">
                     <ResolumeStatusChips report=hosts />
                     <AiStatusChip report=ai_state />
                 </div>
-                <span class="header-menu__version operator__version-badge" data-role="header-version">
-                    {move || version.get()}
-                </span>
+                <span class="menu-version" data-role="header-version" data-testid="version">{move || version.get()}</span>
             </HeaderMenu>
         </div>
     }
@@ -274,6 +290,7 @@ mod tests {
     #[test]
     fn everything_answered_is_ok() {
         let health = summarize(
+            false,
             &[host("Bridge SNV", ResolumeConnectionState::Connected)],
             "ok",
         );
@@ -284,12 +301,13 @@ mod tests {
 
     #[test]
     fn no_host_configured_and_ai_up_is_ok() {
-        assert_eq!(summarize(&[], "ok"), Health::Ok);
+        assert_eq!(summarize(false, &[], "ok"), Health::Ok);
     }
 
     #[test]
     fn a_host_in_error_names_itself_on_the_button() {
         let health = summarize(
+            false,
             &[
                 host("Bridge SNV", ResolumeConnectionState::Connected),
                 host("CG Resolume", ResolumeConnectionState::Error),
@@ -304,6 +322,7 @@ mod tests {
     #[test]
     fn ai_unavailable_is_down_and_listed_after_the_hosts() {
         let health = summarize(
+            false,
             &[host("CG Resolume", ResolumeConnectionState::Error)],
             "unavailable",
         );
@@ -311,11 +330,20 @@ mod tests {
     }
 
     #[test]
+    fn a_lost_server_is_named_alone() {
+        let hosts = [host("CG Resolume", ResolumeConnectionState::Error)];
+        let health = summarize(true, &hosts, "unavailable");
+        assert_eq!(health_label(&health), "Odpojené: server");
+        assert_eq!(health_state(&health), "down");
+    }
+
+    #[test]
     fn a_first_poll_or_a_failed_last_call_is_not_an_outage() {
-        assert_eq!(summarize(&[], "checking"), Health::Checking);
-        assert_eq!(summarize(&[], "last_call_failed"), Health::Checking);
+        assert_eq!(summarize(false, &[], "checking"), Health::Checking);
+        assert_eq!(summarize(false, &[], "last_call_failed"), Health::Checking);
         assert_eq!(
             summarize(
+                false,
                 &[host("Bridge SNV", ResolumeConnectionState::Connecting)],
                 "ok"
             ),

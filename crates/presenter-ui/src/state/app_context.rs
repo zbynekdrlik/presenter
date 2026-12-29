@@ -91,6 +91,12 @@ pub struct AppContext {
     /// The song a Follow open just showed: its slide list lands on the stage
     /// slide, every other newly shown song opens at the top (#271, #853).
     pub follow_landing: StoredValue<Option<PresentationId>>,
+    /// On a phone the open song lies over the lists (`state::phone_song`).
+    pub song_open: RwSignal<bool>,
+    /// The song that is to lie there once it is loaded.
+    pub song_asked_for: StoredValue<Option<PresentationId>>,
+    /// Taps fall on nothing for a moment (`state::tap_shield`).
+    pub tap_shield: RwSignal<bool>,
     pub stage_layouts: RwSignal<Vec<StageDisplayLayout>>,
     pub stage_monitor_baseline: RwSignal<Option<(usize, usize)>>,
     pub toast_message: RwSignal<Option<String>>,
@@ -126,6 +132,9 @@ impl AppContext {
             song_to_start: StoredValue::new(arrow_step::SongToStart::default()),
             follow_pending: StoredValue::new(None),
             follow_landing: StoredValue::new(None),
+            song_open: RwSignal::new(false),
+            song_asked_for: StoredValue::new(None),
+            tap_shield: RwSignal::new(false),
             stage_layouts: RwSignal::new(Vec::new()),
             stage_monitor_baseline: RwSignal::new(load_baseline_from_storage()),
             toast_message: RwSignal::new(None),

@@ -232,10 +232,10 @@ test.describe("WASM Operator Slide Multi-Select (#554)", () => {
       page.locator('[data-role="slide-selection-count"]'),
     ).toHaveText("Vybrané: 2");
     await expect(page.locator(`[data-slide-id="${slideIds[0]}"]`)).toHaveClass(
-      /operator__slide-card--selected/,
+      /is-picked/,
     );
     await expect(page.locator(`[data-slide-id="${slideIds[2]}"]`)).toHaveClass(
-      /operator__slide-card--selected/,
+      /is-picked/,
     );
   });
 
@@ -322,10 +322,10 @@ test.describe("WASM Operator Slide Multi-Select (#554)", () => {
     await checkboxFor(page, slideIds[1]).click();
     await page.locator('[data-role="slide-cut"]').click();
     await expect(page.locator(`[data-slide-id="${slideIds[0]}"]`)).toHaveClass(
-      /operator__slide-card--cut/,
+      /is-cut/,
     );
     await expect(page.locator(`[data-slide-id="${slideIds[1]}"]`)).toHaveClass(
-      /operator__slide-card--cut/,
+      /is-cut/,
     );
 
     await insertBar(page, 5).click();
@@ -358,11 +358,11 @@ test.describe("WASM Operator Slide Multi-Select (#554)", () => {
     await checkboxFor(page, slideIds[1]).click();
     await page.locator('[data-role="slide-cut"]').click();
     await expect(page.locator(`[data-slide-id="${slideIds[1]}"]`)).toHaveClass(
-      /operator__slide-card--cut/,
+      /is-cut/,
     );
 
     await page.keyboard.press("Escape");
-    await expect(page.locator(".operator__slide-card--cut")).toHaveCount(0);
+    await expect(page.locator(".is-cut")).toHaveCount(0);
     expect(await domSlideOrder(page)).toEqual(slideIds);
   });
 
@@ -397,7 +397,7 @@ test.describe("WASM Operator Slide Multi-Select (#554)", () => {
     const order = await domSlideOrder(page);
     await checkboxFor(page, order[0]!).click();
     await page.keyboard.press("Control+x");
-    await expect(page.locator(".operator__slide-card--cut")).toHaveCount(1);
+    await expect(page.locator(".is-cut")).toHaveCount(1);
     await insertBar(page, 5).hover();
     const reorderResponse = page.waitForResponse(
       (r) => r.url().includes("/slides/reorder") && r.request().method() === "POST",
@@ -882,8 +882,8 @@ test.describe("WASM Operator Slide Multi-Select (#554)", () => {
     const boxShadowBefore = await card.evaluate(
       (el) => window.getComputedStyle(el).boxShadow,
     );
-    const outlineBefore = await checkbox.evaluate(
-      (el) => window.getComputedStyle(el).outlineStyle,
+    const groundBefore = await checkbox.evaluate(
+      (el) => window.getComputedStyle(el).backgroundColor,
     );
 
     await checkbox.click();
@@ -893,13 +893,17 @@ test.describe("WASM Operator Slide Multi-Select (#554)", () => {
     await expect(checkbox).toBeChecked();
     await expect(otherCheckbox).not.toBeChecked();
 
-    // ...AND it must be VISUALLY distinguishable — a computed style change
-    // on the checkbox itself (defect 1's actual gap: no `:checked` rule
-    // existed at all) and on the card.
-    const outlineAfter = await checkbox.evaluate(
-      (el) => window.getComputedStyle(el).outlineStyle,
+    // ...AND it must be VISUALLY distinguishable: the box is filled with a tick
+    // in it (defect 1's actual gap: no `:checked` rule existed at all), and the
+    // card has its ring.
+    const groundAfter = await checkbox.evaluate(
+      (el) => window.getComputedStyle(el).backgroundColor,
     );
-    expect(outlineAfter).not.toBe(outlineBefore);
+    expect(groundAfter).not.toBe(groundBefore);
+    const tick = await checkbox.evaluate(
+      (el) => window.getComputedStyle(el, "::after").content,
+    );
+    expect(tick, "a tick is drawn in the box").not.toBe("none");
 
     const boxShadowAfter = await card.evaluate(
       (el) => window.getComputedStyle(el).boxShadow,
@@ -908,10 +912,10 @@ test.describe("WASM Operator Slide Multi-Select (#554)", () => {
 
     // The untouched sibling checkbox stays plain — the change is scoped to
     // the checked one, not a global style shift.
-    const otherOutline = await otherCheckbox.evaluate(
-      (el) => window.getComputedStyle(el).outlineStyle,
+    const otherGround = await otherCheckbox.evaluate(
+      (el) => window.getComputedStyle(el).backgroundColor,
     );
-    expect(otherOutline).toBe(outlineBefore);
+    expect(otherGround).toBe(groundBefore);
 
     expect(consoleIssues, `console issues: ${consoleIssues.join(" | ")}`).toEqual([]);
   });

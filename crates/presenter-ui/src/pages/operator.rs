@@ -11,7 +11,6 @@ use crate::components::library_list::LibraryList;
 use crate::components::library_modal::LibraryModals;
 use crate::components::more_sheet::{close_more_sheet, MoreSheet};
 use crate::components::nameplates::operator_view::OperatorNameplates;
-use crate::components::phone_column;
 use crate::components::phone_tab_bar::PhoneTabBar;
 use crate::components::playlist_list::PlaylistList;
 use crate::components::playlist_modal::PlaylistModals;
@@ -20,10 +19,9 @@ use crate::components::presentation_modal::PresentationModals;
 use crate::components::search::SearchResults;
 use crate::components::slide_list::SlideList;
 use crate::components::stage_follow::setup_follow_on_live;
-use crate::components::stage_preview::{PreviewPlace, StagePreview};
+use crate::components::stage_now::SongNow;
 use crate::components::timer_panel::TimerPanel;
 use crate::components::toast::Toast;
-use crate::components::version_label::VersionLabel;
 use crate::pages::ai::AiPage;
 use crate::pages::bible::BiblePage;
 use crate::pages::settings::SettingsPage;
@@ -31,8 +29,11 @@ use crate::state::app_context::AppContext;
 use crate::state::arrow_step::{arrow_target, StageSlide};
 use crate::state::global_keys::{global_key, GlobalKey, KeyScope};
 use crate::state::operator::OperatorState;
+use crate::state::page_history;
+use crate::state::phone_song;
 use crate::state::show_slide::show_slide;
 use crate::state::song_load;
+use crate::state::view_nav::view_from_path;
 
 /// True from the first time `view` is `name`, for the rest of the page's life.
 fn opened_once(view: RwSignal<String>, name: &'static str) -> Memo<bool> {
@@ -57,6 +58,7 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
     setup_body_attributes(ctx);
     // #850 §6.1: phone or desktop shell (`body[data-shell]`).
     crate::state::phone_shell::install_phone_shell(ctx.phone_shell);
+    phone_song::install(ctx);
     crate::state::keyboard_inset::install_keyboard_inset();
 
     // Reactive body attribute sync
@@ -105,11 +107,8 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
     // Expose test helpers
     crate::utils::test_helpers::expose_globals(&ctx, &op);
 
-    let phone = ctx.phone_shell;
-    Effect::new(move |_| phone_column::keep_slides_in_place(phone));
-
     // The left column's sizes on a desktop (#944): each list is capped on its
-    // own, so it takes only the rows it has up to its size (operator_frame.css).
+    // own, so it takes only the rows it has up to its size (songs.css).
     let catalog_top_style = move || {
         let libraries = op.catalog_libraries_height.get();
         let playlists = op.catalog_playlists_height.get();
@@ -127,17 +126,9 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
         <Header />
         <SearchResults />
         <main class="operator__main">
-            <section
-                class="operator__worship"
-                data-view-panel="worship"
-                on:scroll=move |_| phone_column::column_scrolled(phone)
-            >
-                <section class="operator__catalog" data-role="catalog">
-                    <div
-                        class="operator__catalog-top"
-                        data-role="catalog-top"
-                        style=catalog_top_style
-                    >
+            <section class="songs" data-view-panel="worship">
+                <section class="lists" data-role="catalog">
+                    <div class="lists-top" data-role="catalog-top" style=catalog_top_style>
                         <LibraryList />
                         <Show when=move || !ctx.phone_shell.get()>
                             <LibraryResizer />
@@ -148,12 +139,9 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
                         <CatalogResizer />
                     </Show>
                     <PresentationList />
-                    // #875 H2: the live stage mirror at the bottom of the
-                    // lists, the column's full width (desktop; a phone keeps
-                    // its controls in the header). Mounted only while Piesne
-                    // is shown: one copy, one mirror socket at a time.
+                    // Only while Piesne is shown: the mirror is a display of its own.
                     <Show when=move || !ctx.phone_shell.get() && ctx.view.get() == "worship">
-                        <StagePreview place=PreviewPlace::Worship />
+                        <SongNow />
                     </Show>
                 </section>
                 <SlideList />
@@ -185,9 +173,6 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
         <LibraryModals />
         <PlaylistModals />
         <PresentationModals />
-        <footer class="operator__version">
-            <VersionLabel />
-        </footer>
     }
 }
 
@@ -236,7 +221,7 @@ fn setup_keyboard_shortcuts(ctx: AppContext, op: OperatorState) {
             // Escape: close the "Viac" sheet, then modals, then search
             if key == crate::utils::keyboard::KEY_ESCAPE {
                 if op.more_sheet_open.get_untracked() {
-                    close_more_sheet(&op);
+                    close_more_sheet(ctx, &op);
                     ev.prevent_default();
                     return;
                 }
@@ -339,18 +324,16 @@ fn focus(selector: &str) {
     }
 }
 
+/// Back and Forward: the section from the address, and what lies over it.
 fn setup_popstate_listener(ctx: AppContext, op: OperatorState) {
-    let view = ctx.view;
-    let more_sheet_open = op.more_sheet_open;
     let handler =
-        Closure::<dyn Fn(web_sys::PopStateEvent)>::new(move |_ev: web_sys::PopStateEvent| {
-            // Derive view from the current URL pathname
-            let v =
-                crate::state::view_nav::view_from_path(&crate::utils::window::current_pathname());
-            view.set(v.clone());
-            crate::state::session::set("view", &v);
-            // Back closes the "Viac" sheet (#850 §6.3).
-            more_sheet_open.set(false);
+        Closure::<dyn Fn(web_sys::PopStateEvent)>::new(move |ev: web_sys::PopStateEvent| {
+            let view = view_from_path(&crate::utils::window::current_pathname());
+            ctx.view.set(view.clone());
+            crate::state::session::set("view", &view);
+            let over = page_history::read(&ev.state());
+            op.more_sheet_open.set(over.sheet);
+            ctx.song_open.set(over.song);
         });
     let window = crate::utils::window::window();
     let _ = window.add_event_listener_with_callback("popstate", handler.as_ref().unchecked_ref());

@@ -9,8 +9,14 @@ use presenter_core::{PresentationId, SlideId};
 use wasm_bindgen::JsCast;
 
 use crate::state::app_context::AppContext;
+use crate::state::phone_song;
 
-/// Columns of a `.operator__slides` grid when its layout cannot be read (the
+/// The grid of slides, also Biblia's (`pages/bible_slides.rs`).
+const SLIDES: &str = "[data-role=\"slides\"]";
+/// The slides of the open song.
+const SONG_SLIDES: &str = "[data-role=\"song\"] [data-role=\"slides\"]";
+
+/// Columns of a slide grid when its layout cannot be read (the
 /// CSS default). The next-row anchor for an active slide at DOM index N is the
 /// slide at index N + the grid's column count.
 const DEFAULT_COLUMNS_PER_ROW: usize = 3;
@@ -30,7 +36,7 @@ fn columns_per_row(container: &web_sys::HtmlElement) -> usize {
 const DEFAULT_WHEEL_STEP_PX: f64 = 120.0;
 
 /// Lookahead-aware scroll: ensures the active slide AND the next row of
-/// slides are visible in the `.operator__slides` container. If the active
+/// slides are visible in the slide container. If the active
 /// slide is on the last row (no next-row anchor), falls back to "ensure
 /// active is visible". If the active slide is above the viewport (backward
 /// navigation), top-aligns it.
@@ -40,11 +46,11 @@ pub(super) fn scroll_slide_into_view(slide_id: SlideId) {
     let Some(document) = web_sys::window().and_then(|w| w.document()) else {
         return;
     };
-    let active_selector = format!(".operator__slides [data-slide-id=\"{slide_id}\"]");
+    let active_selector = format!("{SONG_SLIDES} [data-slide-id=\"{slide_id}\"]");
     let Ok(Some(active_el)) = document.query_selector(&active_selector) else {
         return;
     };
-    let Ok(Some(container_el)) = active_el.closest(".operator__slides") else {
+    let Ok(Some(container_el)) = active_el.closest(SLIDES) else {
         return;
     };
     let Ok(container) = container_el.dyn_into::<web_sys::HtmlElement>() else {
@@ -94,14 +100,14 @@ pub(super) fn scroll_slide_into_view(slide_id: SlideId) {
     }
 }
 
-/// Scrolls the `.operator__slides` container to its top. Used when the
+/// Scrolls the slide container to its top. Used when the
 /// operator opens a new presentation so the first slide is visible without
 /// manual scroll-up. Issue #271 concern 3.
 pub(super) fn scroll_slides_to_top() {
     let Some(document) = web_sys::window().and_then(|w| w.document()) else {
         return;
     };
-    let Ok(Some(container_el)) = document.query_selector(".operator__slides") else {
+    let Ok(Some(container_el)) = document.query_selector(SONG_SLIDES) else {
         return;
     };
     let Ok(container) = container_el.dyn_into::<web_sys::HtmlElement>() else {
@@ -111,11 +117,11 @@ pub(super) fn scroll_slides_to_top() {
 }
 
 /// Returns the pixel distance one wheel notch should scroll the
-/// `.operator__slides` container. Measures the first rendered slide card's
+/// slide container. Measures the first rendered slide card's
 /// height + the grid row gap so the step adapts to user font-size scaling.
 /// Falls back to `DEFAULT_WHEEL_STEP_PX` if no card is rendered.
 fn step_for_wheel(container: &web_sys::HtmlElement) -> f64 {
-    let Ok(Some(card_el)) = container.query_selector(".operator__slide-card") else {
+    let Ok(Some(card_el)) = container.query_selector("[data-slide-id]") else {
         return DEFAULT_WHEEL_STEP_PX;
     };
     let Ok(card) = card_el.dyn_into::<web_sys::HtmlElement>() else {
@@ -156,7 +162,7 @@ fn cap_wheel_delta(delta_y: f64, step: f64) -> f64 {
     delta_y.signum() * delta_y.abs().min(step)
 }
 
-/// Wheel handler for `.operator__slides`: intercepts the native (accelerated)
+/// Wheel handler for slide: intercepts the native (accelerated)
 /// scroll and applies a magnitude-respecting cap. Issue #271 concern 2:
 /// neutralises macOS scroll acceleration. Issue #301: per-event delta is
 /// capped at one row so high-frequency trackpad/mouse events can't blast
@@ -171,7 +177,7 @@ pub(super) fn handle_wheel_event(ev: web_sys::WheelEvent) {
     let Ok(el) = target.dyn_into::<web_sys::Element>() else {
         return;
     };
-    let Ok(Some(container_el)) = el.closest(".operator__slides") else {
+    let Ok(Some(container_el)) = el.closest(SLIDES) else {
         return;
     };
     let Ok(container) = container_el.dyn_into::<web_sys::HtmlElement>() else {
@@ -182,30 +188,65 @@ pub(super) fn handle_wheel_event(ev: web_sys::WheelEvent) {
     container.set_scroll_top((container.scroll_top() as f64 + capped) as i32);
 }
 
+/// The slide is in view once the page is drawn.
+pub(super) fn show_slide_soon(slide: SlideId) {
+    gloo_timers::callback::Timeout::new(0, move || scroll_slide_into_view(slide)).forget();
+}
+
+/// Scroll so that the slide is in the middle of the list.
+pub(super) fn center_slide(slide: SlideId) {
+    let slide = crate::utils::window::document()
+        .query_selector(&format!("{SONG_SLIDES} [data-slide-id=\"{slide}\"]"));
+    let Some(slide) = slide.ok().flatten() else {
+        return;
+    };
+    let Some(list) = slide.closest(SLIDES).ok().flatten() else {
+        return;
+    };
+    let (slide, seen) = (
+        slide.get_bounding_client_rect(),
+        list.get_bounding_client_rect(),
+    );
+    let above = (seen.height() - slide.height()).max(0.0) / 2.0;
+    let by = slide.top() - seen.top() - above;
+    list.set_scroll_top(list.scroll_top() + by.round() as i32);
+}
+
+/// The slide that comes on the wall is in view, in Naživo only: in Úprava the
+/// operator is where they write, and the stage moves every few seconds (#853).
+/// The mode is read untracked, so switching it never scrolls.
+pub(super) fn setup_scroll_on_stage_move(ctx: AppContext) {
+    let song = ctx.on_now.song;
+    Effect::new(move |before: Option<Option<SlideId>>| {
+        let now = song.with(|stage| stage.as_ref().and_then(|stage| stage.current_slide_id));
+        let is_live = ctx.mode.with_untracked(|mode| mode == "live");
+        if let Some(slide) = now.filter(|_| is_live && now != before.flatten()) {
+            show_slide_soon(slide);
+        }
+        now
+    });
+}
+
 /// Scroll when a different song is SHOWN (its content arrived, not when the
 /// selection id moves): to the top, so a new song starts at its first slide
 /// (#271 concern 3) — or, for a song a Follow open just showed
 /// (`AppContext::follow_landing`), to the stage's current slide when it is in
 /// that song (#853).
 /// Opening a song by hand, from search, a playlist or a reload always starts
-/// at the top, Follow on or off. On a phone it also brings the slides on the
-/// screen (#1144); a Follow open does not: nobody tapped, and a finger on its
-/// way to a list would hit a slide.
+/// at the top, Follow on or off. On a phone the song somebody asked for then
+/// lies over the lists (`state::phone_song`).
 pub(super) fn setup_scroll_on_song_shown(ctx: AppContext) {
     let selected_presentation = ctx.selected_presentation;
     let stage = ctx.on_now.song;
     let follow_landing = ctx.follow_landing;
-    let phone = ctx.phone_shell;
     Effect::new(move |prev_id: Option<Option<PresentationId>>| {
         let current_id = selected_presentation.with(|p| p.as_ref().map(|p| p.id));
         // Consumed on every run, so a Follow open never marks a later one.
         let follow_opened =
             current_id.is_some() && follow_landing.with_value(|id| *id == current_id);
         follow_landing.set_value(None);
-        if current_id.is_some() && current_id != prev_id.flatten() {
-            if !follow_opened {
-                super::phone_column::show_slides(phone);
-            }
+        if let Some(song) = current_id.filter(|_| current_id != prev_id.flatten()) {
+            phone_song::song_shown(ctx, song);
             let stage_slide = if follow_opened {
                 stage.with_untracked(|snapshot| {
                     snapshot

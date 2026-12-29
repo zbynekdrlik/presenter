@@ -92,7 +92,7 @@ async function openOperator(page: Page, viewport: { width: number; height: numbe
 /** Visible operator elements drawn with `text-transform: uppercase`. */
 function uppercaseElements(page: Page) {
   return page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>(".operator__header, .operator__header *, .operator__main *")]
+    [...document.querySelectorAll<HTMLElement>('[data-role="bar"], [data-role="bar"] *, .operator__main *')]
       .filter((el) => el.getClientRects().length > 0)
       .filter((el) => getComputedStyle(el).textTransform === "uppercase")
       .map((el) => `${el.tagName.toLowerCase()}.${el.className} "${el.innerText.trim().slice(0, 30)}"`),
@@ -104,7 +104,7 @@ function uppercaseElements(page: Page) {
 function labelTexts(page: Page, data: string) {
   return page.evaluate((dataSelector) => {
     const texts: string[] = [];
-    const roots = [...document.querySelectorAll<HTMLElement>(".operator__header, .operator__main")];
+    const roots = [...document.querySelectorAll<HTMLElement>('[data-role="bar"], .operator__main')];
     for (const root of roots) {
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -131,19 +131,18 @@ function englishIn(texts: string[]): string[] {
   );
 }
 
-/** Where the approved mockup v3 draws smaller controls than 40 px (#875,
- *  owner 2026-11-06): the Piesne list rows (30 px) with their "+" / ⋯ (26 px)
- *  and ⋮ menus, the work area's top row (32 px: the song title row with
- *  "+ Snímka" and the "Snímok v riadku" stepper, the same stepper on Biblia),
- *  and Biblia's 34 px sub-tabs + 36 px translation buttons (section 3, #850
- *  B2c). operator-mockup-v3.spec.ts and bible-console.spec.ts pin those sizes;
- *  here each area keeps its own floor, so a control shrinking below it still
- *  fails. Desktop only. */
+/** Where the approved pictures draw smaller controls than 40 px (desktop only,
+ *  a mouse): the lists of Piesne (rows 34 px, their buttons 28 px), the keys
+ *  under the mirror, the song's name row, the pieces of its map, the tools and
+ *  the part of a slide in Úprava (#1142); on Biblia the 32 px stepper, 34 px
+ *  sub-tabs and 36 px translation buttons (#850 B2c). Each area keeps its own
+ *  floor, so a control shrinking below it still fails. */
 const MOCKUP_DENSE: { selector: string; min: number }[] = [
-  { selector: 'body:not([data-shell="phone"]) [data-view-panel="worship"] .operator__group', min: 26 },
-  { selector: 'body:not([data-shell="phone"]) [data-view-panel="worship"] .operator__catalog-bottom', min: 26 },
+  { selector: 'body:not([data-shell="phone"]) [data-view-panel="worship"] [data-role="catalog"]', min: 28 },
+  { selector: 'body:not([data-shell="phone"]) [data-role="song-map"]', min: 18 },
+  { selector: 'body:not([data-shell="phone"]) [data-role="song"] [data-field="group"]', min: 22 },
+  { selector: 'body:not([data-shell="phone"]) [data-role="song"]', min: 28 },
   { selector: 'body:not([data-shell="phone"]) .operator__worktop', min: 32 },
-  { selector: 'body:not([data-shell="phone"]) .operator__slide-columns', min: 32 },
   { selector: 'body:not([data-shell="phone"]) [data-role="bible-tab"]', min: 34 },
   { selector: 'body:not([data-shell="phone"]) [data-role="console-translation"]', min: 36 },
   { selector: 'body:not([data-shell="phone"]) [data-role="console-translation-menu"]', min: 36 },
@@ -157,7 +156,7 @@ function smallControls(page: Page, min: number) {
     return [...document.querySelectorAll<HTMLElement>(".operator__main button, .operator__main select, .operator__main input")]
       .filter((el) => el.getClientRects().length > 0)
       .filter((el) => !(el instanceof HTMLInputElement && skip.includes(el.type)))
-      .filter((el) => !el.closest(".operator__stage-preview"))
+      .filter((el) => !el.closest('[data-role="stage-status"]'))
       .filter((el) => {
         // A dense mockup area lowers the floor to ITS approved size only,
         // so a control shrinking below that still fails.
@@ -172,11 +171,11 @@ function smallControls(page: Page, min: number) {
   }, { minHeight: min, dense: MOCKUP_DENSE });
 }
 
-/** Header row controls must lie inside the header (≤ 44 px, H1). */
+/** Header row controls must lie inside the header (56 px). */
 async function headerRowFits(page: Page) {
   return page.evaluate(() => {
-    const header = document.querySelector(".operator__header")!.getBoundingClientRect();
-    const outside = [...document.querySelectorAll<HTMLElement>(".operator__header button, .operator__header select, .operator__header input")]
+    const header = document.querySelector('[data-role="bar"]')!.getBoundingClientRect();
+    const outside = [...document.querySelectorAll<HTMLElement>('[data-role="bar"] button, [data-role="bar"] select, [data-role="bar"] input')]
       .filter((el) => el.getClientRects().length > 0)
       .filter((el) => {
         const r = el.getBoundingClientRect();
@@ -204,10 +203,9 @@ for (const viewport of VIEWPORTS) {
     const worship = page.locator('[data-view-panel="worship"]');
     await expect(worship).toBeVisible();
 
-    await expect(worship.locator(".operator__group h2").first()).toHaveText("Knižnice");
-    await expect(worship.locator("h2", { hasText: "Playlisty" })).toBeVisible();
-    await expect(page.locator(".operator__presentations-kind")).toHaveText("Piesne v knižnici");
-    await expect(worship.locator('[data-role="slides"] .empty')).toHaveText("Vyber pieseň vľavo.");
+    await expect(worship.locator('[data-role="catalog-top"] h2')).toHaveText(["Knižnice", "Playlisty"]);
+    await expect(worship.locator('[data-role="catalog-bottom"] h2')).toContainText("Piesne");
+    await expect(worship.locator('[data-role="slides"] .song-none')).toHaveText("Vyber pieseň vľavo.");
     await expect(page.locator('[data-role="global-search-query"]')).toHaveAttribute(
       "placeholder",
       "Hľadať pieseň alebo text",
@@ -215,7 +213,7 @@ for (const viewport of VIEWPORTS) {
     await expect(page.locator('[data-role="mode-toggle"][data-mode="live"]')).toHaveText("Naživo");
     await expect(page.locator('[data-role="mode-toggle"][data-mode="edit"]')).toHaveText("Úprava");
     await expect(page.locator('[data-role="stage-layout-select"]')).toHaveAttribute(
-      "title",
+      "aria-label",
       "Rozloženie na pódiových obrazovkách",
     );
     await expect(page.locator('[data-role="ableset-enable"]')).toHaveText("Ableton");
@@ -230,13 +228,13 @@ for (const viewport of VIEWPORTS) {
     expect(englishIn(await labelTexts(page, DATA))).toEqual([]);
     expect(await smallControls(page, 40)).toEqual([]);
     const row = await headerRowFits(page);
-    expect(row.height).toBeLessThanOrEqual(44);
+    expect(row.height).toBeLessThanOrEqual(56);
     expect(row.outside).toEqual([]);
 
     // Edit mode: the slide card controls follow the same rule.
     await page.locator('[data-role="mode-toggle"][data-mode="edit"]').click();
-    await expect(page.locator('[data-action="duplicate"]').first()).toHaveText("Duplikovať");
-    await expect(page.locator('[data-action="delete"]').first()).toHaveText("Zmazať");
+    await expect(page.locator('[data-action="duplicate"]').first()).toHaveAttribute("title", "Duplikovať slajd");
+    await expect(page.locator('[data-action="delete"]').first()).toHaveAttribute("title", "Zmazať slajd");
     expect(await uppercaseElements(page)).toEqual([]);
     expect(englishIn(await labelTexts(page, DATA))).toEqual([]);
     expect(await smallControls(page, 40)).toEqual([]);
@@ -294,7 +292,7 @@ for (const viewport of VIEWPORTS) {
     await clearLive.click();
     await expect(page.locator('[data-role="console-on-air"]')).toHaveText("Na stene: nič");
     const row = await headerRowFits(page);
-    expect(row.height).toBeLessThanOrEqual(44);
+    expect(row.height).toBeLessThanOrEqual(56);
     expect(row.outside).toEqual([]);
 
     // The other two tabs.

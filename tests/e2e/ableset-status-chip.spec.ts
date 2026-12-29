@@ -126,13 +126,14 @@ async function statusPolls(page: Page, count: number) {
 
 /** The header stays one row inside the window and the warning is not cut off. */
 async function headerRow(page: Page, width: number) {
-  const header = (await page.locator(".operator__header").boundingBox())!;
-  const settings = (await page.locator(".operator__settings-button").boundingBox())!;
+  const header = (await page.locator('[data-role="bar"]').boundingBox())!;
+  const settings = (await page.locator('[data-role="bar"] [data-role="view-toggle"][data-view="settings"]').boundingBox())!;
   const box = (await chip(page).boundingBox())!;
   const whole = await chip(page)
-    .locator(".operator__ableset-label")
+    .locator("span")
+    .last()
     .evaluate((el) => el.scrollWidth <= el.clientWidth);
-  expect(header.height, `${width} px`).toBeLessThanOrEqual(44);
+  expect(header.height, `${width} px`).toBeLessThanOrEqual(56);
   expect(settings.x + settings.width, `${width} px`).toBeLessThanOrEqual(width);
   expect(whole, `cut off at ${width} px`).toBe(true);
   return { header, box };
@@ -162,7 +163,7 @@ test("the warning comes when slides run without AbleSet and goes when it answers
 
   // In the top row, next to Pripojenia, readable without opening a menu, and
   // nowhere near Stage Output.
-  for (const width of [1200, 1280, 1920]) {
+  for (const width of [1366, 1440, 1920]) {
     await page.setViewportSize({ width, height: 800 });
     const { header, box } = await headerRow(page, width);
     const connections = (await headerMenu(page, "connections").toggle.boundingBox())!;
@@ -171,9 +172,15 @@ test("the warning comes when slides run without AbleSet and goes when it answers
     expect(box.x + box.width, `${width} px`).toBeLessThanOrEqual(search.x);
     expect(box.y, `${width} px`).toBeGreaterThanOrEqual(header.y);
     expect(box.y + box.height, `${width} px`).toBeLessThanOrEqual(header.y + header.height);
+    // The mouse finds its title, which says the song and since when.
+    const isUnderMouse = await chip(page).evaluate((warning) => {
+      const { x, y, width, height } = warning.getBoundingClientRect();
+      return warning.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    });
+    expect(isUnderMouse, `${width} px`).toBe(true);
   }
-  // No room in the row of a small tablet: it hangs under it, whole.
-  for (const width of [1024, 1199]) {
+  // No room in a narrower row: it hangs under it, whole.
+  for (const width of [1024, 1199, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     const { header, box } = await headerRow(page, width);
     expect(box.y, `${width} px`).toBeGreaterThanOrEqual(header.y + header.height);
@@ -192,7 +199,7 @@ test("on a phone the warning hangs under the header and moves nothing", async ({
   try {
     const messages = await openOperator(page);
     await statusPolls(page, 1);
-    const header = page.locator(".operator__header");
+    const header = page.locator('[data-role="bar"]');
     const before = (await header.boundingBox())!;
 
     ableSet!.setLatency(SILENT_MS);

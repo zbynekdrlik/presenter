@@ -99,7 +99,7 @@ test.describe("WASM Operator Playlist Operations", () => {
     // Find toggle button
     const toggleButton = page
       .locator(
-        '[data-role="playlist-modal"] [data-action="playlist-toggle-dashboard"]',
+        '[data-role="playlist-modal"] [data-role="playlist-row-dashboard"]',
       )
       .first();
     const toggleCount = await toggleButton.count();
@@ -117,7 +117,7 @@ test.describe("WASM Operator Playlist Operations", () => {
     await page.waitForFunction(
       (wasP) => {
         const btn = document.querySelector(
-          '[data-role="playlist-modal"] [data-action="playlist-toggle-dashboard"]',
+          '[data-role="playlist-modal"] [data-role="playlist-row-dashboard"]',
         );
         return btn && btn.getAttribute("aria-pressed") !== String(wasP);
       },

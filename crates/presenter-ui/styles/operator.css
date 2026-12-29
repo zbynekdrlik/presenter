@@ -1,683 +1,4 @@
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
 
-body.operator {
-  margin: 0;
-  min-height: 100vh;
-  height: 100vh;
-  display: flex;
-  flex-direction: column;
-  font-family: "Inter", "Segoe UI", system-ui, sans-serif;
-  background: var(--operator-bg);
-  color: var(--operator-text);
-  overflow: hidden;
-  --operator-line-limit-ch: 32;
-  --operator-line-line-height: 1.35;
-}
-
-/* #574: prominent banner shown when the server was redeployed under an
-   open operator tab. #640: `position: relative` (not `fixed`) — `body`
-   is `display: flex; flex-direction: column` and this banner is the FIRST
-   child (see operator.rs), so as an ordinary flex item it naturally takes
-   its own row and PUSHES `.operator__header` down instead of overlaying
-   it — no JS measurement needed. `position: relative` still lets
-   `z-index` apply, so it keeps outranking every modal overlay
-   (library/playlist/presentation edit modals sit at 1200/1300): the
-   banner and those modals are both un-nested descendants of `body`
-   sharing the same stacking context (no transform/filter/opacity/
-   isolation on any ancestor between them), so `relative` vs `fixed`
-   doesn't change that ordering. `body` itself never scrolls
-   (`overflow: hidden` above), so nothing here needs to stay pinned
-   through a scroll — it is impossible to miss regardless either way. */
-.operator__version-banner {
-  position: relative;
-  /* Must outrank every modal overlay (library/playlist/presentation edit
-     modals sit at 1200/1300) — a deploy during an open modal must still
-     show the reload banner on top, not behind the modal backdrop. */
-  z-index: 2000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.75rem;
-  padding: 0.5rem 1rem;
-  background: #b45309;
-  color: #fffbeb;
-  font-size: 0.85rem;
-  font-weight: 600;
-  box-shadow: var(--shadow-soft);
-}
-
-.operator__version-banner button {
-  background: #fffbeb;
-  color: #78350f;
-  border: none;
-  border-radius: 6px;
-  padding: 0.25rem 0.75rem;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.operator__header {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.75rem;
-  padding: 0.4rem 1rem;
-  background: linear-gradient(90deg, #111827, #1f2937);
-  color: #ffffff;
-  box-shadow: var(--shadow-soft);
-  position: sticky;
-  top: 0;
-  z-index: 10;
-}
-
-/* The desktop header row lives in header.css (#875 H1); the phone shell has
-   its own in phone_shell.css. */
-
-.operator__header h1 {
-  margin: 0;
-  font-size: 1rem;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.operator__header-left {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  flex-shrink: 0;
-}
-
-.operator__header-brand {
-  display: flex;
-  align-items: baseline;
-  gap: 0.5rem;
-  position: relative;
-}
-
-.operator__version-badge {
-  font-size: 0.65rem;
-  color: rgba(255, 255, 255, 0.45);
-  font-weight: 400;
-  white-space: nowrap;
-}
-
-.operator__header-right {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  margin-left: auto;
-  flex-shrink: 0;
-  align-self: center;
-}
-
-.operator__view-nav {
-  align-self: center;
-}
-
-.operator__search {
-  flex: 1;
-  min-width: 120px;
-  max-width: 280px;
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: 999px;
-  display: flex;
-  align-items: center;
-  padding: 0.35rem 0.75rem;
-  gap: 0.5rem;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.05);
-}
-
-.operator__search input {
-  flex: 1;
-  border: none;
-  background: transparent;
-  color: #ffffff;
-  font-size: 0.85rem;
-  outline: none;
-}
-
-/* Ours is the only clear button: Chromium draws its own in a search field. */
-.operator__search input::-webkit-search-cancel-button {
-  display: none;
-}
-
-.operator__search input::placeholder {
-  color: rgba(255, 255, 255, 0.6);
-}
-
-.operator__search button {
-  border: none;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.7);
-  font-size: 1rem;
-  cursor: pointer;
-  padding: 0;
-}
-
-.operator__search button:hover {
-  color: #ffffff;
-}
-
-.operator__search-icon {
-  flex: none;
-  box-sizing: border-box;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  border: 1.5px solid rgba(255, 255, 255, 0.6);
-  position: relative;
-}
-
-.operator__search [data-role="global-search-clear"] {
-  border: none;
-  background: transparent;
-  color: rgba(248, 250, 252, 0.75);
-  cursor: pointer;
-  padding: 0;
-  margin: 0;
-  font-size: 1.1rem;
-  line-height: 1;
-  transition: color 0.2s ease;
-}
-
-.operator__search [data-role="global-search-clear"]:hover {
-  color: #ffffff;
-}
-
-.operator__search [data-role="global-search-clear"][hidden] {
-  display: none;
-}
-
-.operator__search-icon::after {
-  content: "";
-  position: absolute;
-  width: 6px;
-  height: 1.5px;
-  background: rgba(255, 255, 255, 0.6);
-  top: 8.5px;
-  left: 6.5px;
-  transform: rotate(45deg);
-  border-radius: 999px;
-}
-
-.operator__search-anchor {
-  position: relative;
-  flex: none;
-  height: 0;
-  z-index: 20;
-}
-
-.operator__search-results {
-  position: absolute;
-  top: 4px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(520px, 50vw);
-  background: var(--operator-panel);
-  color: var(--operator-text);
-  border-radius: 14px;
-  border: 1px solid var(--operator-border);
-  box-shadow: var(--shadow-elevated);
-  max-height: 420px;
-  overflow-y: auto;
-  display: none;
-  z-index: 20;
-}
-
-.operator__search-results[data-visible="true"] {
-  display: block;
-}
-
-.operator__search-group {
-  padding: 0.75rem 1rem;
-}
-
-.operator__search-group + .operator__search-group {
-  border-top: 1px solid var(--operator-border);
-}
-
-.operator__search-group h3 {
-  margin: 0 0 0.35rem 0;
-  font-size: 0.75rem;
-  letter-spacing: 0.08em;
-  color: var(--operator-muted);
-}
-
-.operator__search-result {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  list-style: none;
-  margin: 0;
-  padding: 4px 6px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-
-@media (hover: hover) {
-  .operator__search-result:hover {
-    background: rgba(59, 124, 255, 0.12);
-  }
-}
-
-/* Margins, not flex gap: an iPad Air 2 (Safari 12) gets this shell. An empty
-   title (a library row) takes no room. */
-.operator__search-result-title:empty {
-  display: none;
-}
-
-.operator__search-result-title:not(:empty) + .operator__search-result-meta {
-  margin-left: 8px;
-}
-
-.operator__search-result-snippet:not(:empty) {
-  flex-basis: 100%;
-  margin-top: 2px;
-}
-
-.operator__search-result button {
-  width: 100%;
-  border: none;
-  background: transparent;
-  text-align: left;
-  padding: 0.4rem 0.55rem;
-  border-radius: 10px;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-}
-
-.operator__search-result button:hover {
-  background: rgba(59, 124, 255, 0.12);
-}
-
-.operator__search-result-title {
-  font-weight: 600;
-  font-size: 0.9rem;
-  color: var(--operator-text);
-}
-
-.operator__search-result-meta {
-  font-size: 0.75rem;
-  color: var(--operator-muted);
-}
-
-.operator__search-result-snippet {
-  font-size: 0.75rem;
-  color: #cbd5e1;
-}
-
-.operator__search-empty {
-  margin: 0;
-  font-size: 0.8rem;
-  color: var(--operator-muted);
-}
-
-/* #564/#573: Resolume connection indicator — one chip per ENABLED host,
-   mounted in the desktop Pripojenia menu (header.css) and the phone sheet, after the
-   surface-nav pills. Absent entirely when no host is configured/enabled (no
-   empty placeholder). Sized to sit inline with `.operator__surface-nav-link`
-   — compact height, no wrapping. */
-.operator__resolume-chips {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  flex-shrink: 0;
-  flex-wrap: nowrap;
-}
-
-.operator__resolume-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.18rem 0.55rem;
-  border-radius: 999px;
-  background: var(--operator-panel);
-  border: 1px solid var(--operator-border);
-  font-size: 0.7rem;
-  line-height: 1.2;
-  color: rgba(255, 255, 255, 0.75);
-  white-space: nowrap;
-  cursor: default;
-}
-
-/* The chip text is the host's arbitrary-length configured label — bound it
-   so several walls with long names can't overflow the sticky header (the
-   full name stays readable in the chip tooltip). */
-.operator__resolume-chip-label {
-  max-width: 12ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.operator__resolume-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  background: #475569;
-}
-
-/* Green = last composition fetch OK. Yellow = retrying (not yet 2 min down).
-   Red = failing for more than 2 min. */
-.operator__resolume-dot--green {
-  background: #22c55e;
-}
-
-.operator__resolume-dot--yellow {
-  background: #f59e0b;
-}
-
-.operator__resolume-dot--red {
-  background: #ef4444;
-}
-
-/* #598: AI connection indicator — a single chip mirroring the Resolume
-   chips' visual language (same Pripojenia menu, same dot +
-   pill shape), but rendered as a link straight to the AI panel
-   (`/ui/operator/ai`) since there's exactly one AI proxy to check, not one
-   chip per host. */
-.operator__ai-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.18rem 0.55rem;
-  border-radius: 999px;
-  background: var(--operator-panel);
-  border: 1px solid var(--operator-border);
-  font-size: 0.7rem;
-  line-height: 1.2;
-  color: rgba(255, 255, 255, 0.75);
-  white-space: nowrap;
-  text-decoration: none;
-  flex-shrink: 0;
-}
-
-.operator__ai-chip:hover {
-  border-color: rgba(255, 255, 255, 0.35);
-}
-
-.operator__ai-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  background: #475569;
-}
-
-/* Green = fully connected + authenticated. Yellow = genuinely unknown (first
-   poll, or 2+ consecutive poll failures). Red = a confirmed real problem —
-   logged out, proxy down, or the binary is missing (the label text says
-   which). */
-.operator__ai-dot--green {
-  background: #22c55e;
-}
-
-.operator__ai-dot--yellow {
-  background: #f59e0b;
-}
-
-.operator__ai-dot--red {
-  background: #ef4444;
-}
-
-.operator__stage-layout {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  flex-shrink: 0;
-}
-
-.operator__stage-layout-label {
-  font-size: 0.65rem;
-  letter-spacing: 0.08em;
-  color: rgba(255, 255, 255, 0.55);
-  white-space: nowrap;
-}
-
-.operator__stage-layout select {
-  background: var(--operator-panel);
-  color: var(--operator-text);
-  border: 1px solid var(--operator-border);
-  border-radius: 8px;
-  padding: 0.4rem 2rem 0.4rem 0.6rem;
-  font-size: 0.85rem;
-  cursor: pointer;
-  appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%2394a3b8' d='M2 4l4 4 4-4'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 0.5rem center;
-}
-
-.operator__stage-layout select option {
-  background: var(--operator-panel);
-  color: var(--operator-text);
-}
-
-.operator__stage-layout select:focus {
-  outline: none;
-  border-color: rgba(99, 102, 241, 0.6);
-  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.15);
-}
-
-.operator__view-nav {
-  font-size: 0.7rem;
-  letter-spacing: 0.16em;
-  color: #cbd5f5;
-  opacity: 0.75;
-}
-
-.operator__mode-toggle {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0.2rem;
-  background: rgba(255, 255, 255, 0.08);
-  border-radius: 12px;
-  padding: 0.2rem;
-  flex-shrink: 0;
-}
-
-.operator__view-nav button,
-.operator__mode-toggle button {
-  border: none;
-  background: transparent;
-  color: inherit;
-  padding: 0.45rem 0.9rem;
-  border-radius: 999px;
-  font-size: 0.85rem;
-  cursor: pointer;
-  transition:
-    background 0.2s ease,
-    color 0.2s ease;
-}
-
-.operator__view-nav button[data-active="true"],
-.operator__mode-toggle button[data-active="true"] {
-  background: #ffffff;
-  color: #1f2937;
-  box-shadow: 0 6px 12px rgba(15, 23, 42, 0.15);
-}
-
-.operator__main {
-  flex: 1;
-  display: flex;
-  position: relative;
-  overflow: hidden;
-  min-height: 0;
-}
-
-.operator__worship {
-  flex: 1;
-  display: flex;
-  gap: 1.5rem;
-  min-height: 0;
-}
-
-.operator__group-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.75rem;
-  margin-bottom: 0.75rem;
-}
-
-.operator__presentations-header h2 {
-  margin: 0;
-  font-size: 0.95rem;
-  font-weight: 600;
-  color: var(--operator-muted);
-  letter-spacing: 0.04em;
-}
-
-.operator__group h2 {
-  margin: 0;
-  font-size: 0.95rem;
-  font-weight: 600;
-  color: var(--operator-muted);
-  letter-spacing: 0.04em;
-}
-
-.operator__group-controls {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-}
-
-.operator__group-controls [data-role$="create"] {
-  font-size: 0.85rem;
-  padding: 0.3rem 0.7rem;
-  border-radius: 999px;
-  border: none;
-  background: rgba(59, 124, 255, 0.16);
-  color: var(--operator-accent-dark);
-  cursor: pointer;
-  transition:
-    background 0.2s ease,
-    color 0.2s ease;
-}
-
-.operator__group-controls [data-role$="create"]:hover {
-  background: rgba(59, 124, 255, 0.28);
-  color: #ffffff;
-}
-
-.operator__group-count {
-  border: 1px solid rgba(59, 124, 255, 0.35);
-  background: rgba(59, 124, 255, 0.12);
-  color: var(--operator-accent-dark);
-  border-radius: 999px;
-  padding: 0.25rem 0.65rem;
-  font-size: 0.85rem;
-  cursor: pointer;
-  min-width: 2.5rem;
-  text-align: center;
-  transition:
-    background 0.2s ease,
-    color 0.2s ease;
-}
-
-.operator__group-count:hover {
-  background: rgba(59, 124, 255, 0.24);
-  color: #ffffff;
-}
-
-.operator__group-count[disabled] {
-  opacity: 0.55;
-  cursor: default;
-}
-
-.operator__group-count[data-empty="true"] {
-  opacity: 0.6;
-}
-
-.operator__list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-}
-
-.operator__list-item {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-}
-
-.operator__favorites-empty {
-  color: var(--operator-muted);
-  font-size: 0.9rem;
-  margin: 0.4rem 0 0;
-}
-
-.operator__list-button {
-  width: 100%;
-  text-align: left;
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  background: rgba(99, 102, 241, 0.08);
-  border: 1px solid transparent;
-  border-radius: 10px;
-  padding: 0.55rem 0.75rem;
-  font-size: 0.9rem;
-  color: var(--operator-text);
-  cursor: pointer;
-  transition:
-    background 0.2s ease,
-    border 0.2s ease;
-}
-
-.operator__list-label {
-  flex: 1;
-}
-
-.operator__list-meta {
-  font-size: 0.75rem;
-  color: var(--operator-muted);
-  background: rgba(59, 124, 255, 0.16);
-  border-radius: 999px;
-  padding: 0.1rem 0.4rem;
-}
-
-.operator__list-button:hover {
-  border-color: rgba(59, 124, 255, 0.45);
-}
-
-.operator__list-button[data-active="true"] {
-  background: rgba(59, 124, 255, 0.18);
-  border-color: rgba(59, 124, 255, 0.6);
-  font-weight: 600;
-}
-
-.operator__list-row {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-}
-
-.operator__list-row > .operator__list-button {
-  flex: 1;
-}
-
-.operator__list-actions {
-  display: flex;
-  gap: 0.25rem;
-  align-items: center;
-}
 
 .operator__list-action {
   border: 1px solid transparent;
@@ -692,431 +13,9 @@ body.operator {
     color 0.2s ease;
 }
 
-.operator__list-action--icon {
-  width: 2.1rem;
-  height: 2.1rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  font-size: 1rem;
-}
-
 .operator__list-action:hover {
-  background: rgba(59, 124, 255, 0.16);
+  background: var(--chosen);
   color: var(--operator-text);
-}
-
-.operator__list-action--menu {
-  color: rgba(100, 116, 139, 0.9);
-  background: transparent;
-}
-
-.operator__list-action--menu:hover {
-  background: rgba(59, 124, 255, 0.16);
-  color: var(--operator-accent-dark);
-}
-
-.operator__playlist-modal-body ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.operator__playlist-modal-body li + li {
-  margin-top: 0.4rem;
-}
-
-.operator__presentation-list {
-  list-style: none;
-  margin: 0;
-  padding: 0.75rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  overflow-y: auto;
-}
-
-.operator__presentation-list[data-dropzone="append"] {
-  background: rgba(59, 124, 255, 0.08);
-  outline: 2px dashed rgba(59, 124, 255, 0.5);
-  outline-offset: -6px;
-}
-
-.operator__catalog-bottom[data-dropzone="append"] {
-  background: rgba(59, 124, 255, 0.04);
-}
-
-.operator__presentation-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.65rem;
-  background: rgba(148, 163, 184, 0.08);
-  border-radius: 10px;
-  padding: 0.55rem 0.75rem;
-  border: 1px solid transparent;
-  cursor: pointer;
-  transition:
-    background 0.2s ease,
-    border 0.2s ease;
-}
-
-.operator__presentation-item[data-drop-position] {
-  position: relative;
-}
-
-.operator__presentation-item[data-drop-position="before"]::before,
-.operator__presentation-item[data-drop-position="after"]::after {
-  content: "";
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  border-top: 3px solid rgba(59, 124, 255, 0.85);
-  border-radius: 999px;
-  pointer-events: none;
-}
-
-.operator__presentation-item[data-drop-position="before"]::before {
-  top: -6px;
-}
-
-.operator__presentation-item[data-drop-position="after"]::after {
-  bottom: -6px;
-}
-
-.operator__presentation-item.is-active {
-  background: rgba(59, 124, 255, 0.2);
-  border-color: rgba(59, 124, 255, 0.5);
-}
-
-.operator__presentation-item.is-stage-active {
-  box-shadow: 0 0 0 2px rgba(59, 124, 255, 0.35);
-}
-
-.operator__presentation-meta {
-  font-size: 0.75rem;
-  color: var(--operator-muted);
-  margin-left: auto;
-  margin-right: 0.35rem;
-}
-
-.operator__presentation-actions {
-  display: inline-flex;
-  gap: 0.35rem;
-}
-
-.operator__presentation-actions button {
-  border: none;
-  background: rgba(148, 163, 184, 0.15);
-  color: var(--operator-muted);
-  border-radius: 999px;
-  padding: 0.1rem 0.45rem;
-  cursor: pointer;
-}
-
-.operator__presentation-actions button:hover {
-  background: rgba(59, 124, 255, 0.2);
-  color: var(--operator-accent-dark);
-}
-
-/* #272: floating add button over the slides area (the song bubble moved
-   IN-FLOW inside .operator__slides itself — see below, #556 F5). */
-.operator__slides-area {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-}
-
-/* #556 F5: the song bubble used to be `position: absolute` here, pinned to
-   a FIXED screen position over `.operator__slides-area`. That only ever
-   protected whatever slide rendered at that exact spot at scrollTop=0
-   (the original #552 fix's `padding-top: 48px` reserved that gap) — once
-   the list scrolled, a DIFFERENT slide's row slid to that same physical
-   position and was silently covered, stealing its drag handle again. The
-   bubble is now rendered as the FIRST child inside `.operator__slides`
-   (a real grid item, `grid-column: 1 / -1` so it spans every column) with
-   `position: sticky; top: 0`, scoped to that same scrolling container. As
-   a genuine in-flow row it permanently reserves its own space — no slide
-   card is ever laid out underneath it, at ANY scroll position — while
-   `position: sticky` keeps it pinned to the top of the visible viewport
-   exactly like before.
-*/
-.operator__slides-bubble {
-  position: sticky;
-  top: 0;
-  grid-column: 1 / -1;
-  z-index: 10;
-  display: inline-flex;
-  align-items: center;
-  padding: 6px 14px;
-  border-radius: 999px;
-  background: rgba(20, 28, 50, 0.92);
-  color: #fff;
-  font-size: 13px;
-  font-weight: 600;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-  cursor: grab;
-  user-select: none;
-  max-width: 60%;
-  overflow: hidden;
-  pointer-events: auto;
-}
-
-.operator__slides-bubble:active {
-  cursor: grabbing;
-}
-
-.operator__slides-bubble-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.operator__slides-add-floating {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 10;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  border: none;
-  background: rgba(59, 124, 255, 0.9);
-  color: #fff;
-  font-size: 22px;
-  font-weight: 700;
-  line-height: 1;
-  cursor: pointer;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
-  pointer-events: auto;
-}
-
-.operator__slides-add-floating:hover {
-  background: rgba(59, 124, 255, 1);
-}
-
-.operator__stage-preview {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 1rem;
-  padding: 0.65rem 1rem;
-  background: #101828;
-  border: 1px solid rgba(148, 163, 184, 0.25);
-  color: #f8fafc;
-  min-width: 0;
-  border-radius: 14px;
-  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.25);
-}
-
-/* Live stage mirror (#460): a fixed-size window that shows the real /stage
-   render — lyrics / Bible / timer AND NDI video — proportionally shrunk. The
-   iframe is rendered at full 1920x1080 stage resolution and CSS-scaled by 1/8
-   so it shows EXACTLY the stage, just small. `overflow:hidden` clips it to the
-   slot; the scaled 1920x1080 fills the 240x135 wrapper precisely. */
-.operator__stage-iframe-wrap {
-  position: relative;
-  width: 240px;
-  height: 135px;
-  flex: 0 0 auto;
-  overflow: hidden;
-  border-radius: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.3);
-  background: #000;
-}
-
-.operator__stage-iframe {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 1920px;
-  height: 1080px;
-  border: 0;
-  transform: scale(0.125);
-  transform-origin: top left;
-  /* Operator clicks must not drive the embedded stage — the preview is a
-     read-only mirror, not an interactive surface. */
-  pointer-events: none;
-}
-
-/* #700: bible-tab verse preview (restored from pre-#460). Shown only on the
-   bible tab in place of the worship-only stage-mirror iframe. */
-.operator__bible-preview {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  min-width: 280px;
-  max-width: 400px;
-  padding: 0.5rem 0.75rem;
-}
-
-.operator__bible-preview-text {
-  font-size: 0.92rem;
-  line-height: 1.4;
-  color: #f8fafc;
-  max-height: 4.5em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.operator__bible-preview-ref {
-  display: flex;
-  justify-content: space-between;
-  font-size: 0.78rem;
-  color: #93c5fd;
-  font-style: italic;
-}
-
-.operator__bible-preview-empty {
-  color: #94a3b8;
-  font-size: 0.85rem;
-  font-style: italic;
-}
-
-.operator__stage-monitor {
-  position: absolute;
-  right: 0.35rem;
-  bottom: 0.25rem;
-  padding: 0;
-  border: none;
-  background: none;
-  color: #e2e8f0;
-  font-size: 0.78rem;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: baseline;
-  gap: 0.2rem;
-  cursor: pointer;
-  font-variant-numeric: tabular-nums;
-  text-shadow: 0 0 6px rgba(15, 23, 42, 0.85);
-}
-
-.operator__stage-monitor:hover {
-  color: #38bdf8;
-}
-
-.operator__stage-monitor:focus-visible {
-  outline: 2px solid rgba(56, 189, 248, 0.65);
-  outline-offset: 2px;
-}
-
-.operator__stage-monitor--alert {
-  color: #f87171;
-}
-
-.operator__stage-monitor-separator {
-  opacity: 0.6;
-}
-
-.operator__stage-monitor-count {
-  font-variant-numeric: tabular-nums;
-  min-width: 1.4ch;
-  text-align: right;
-  display: inline-block;
-}
-
-.operator__stage-monitor-count--connected {
-  color: #4ade80;
-}
-
-.operator__stage-monitor-count--issues {
-  color: #64748b;
-  transition: color 0.2s ease;
-}
-
-.operator__stage-monitor--alert .operator__stage-monitor-count--issues {
-  color: #f87171;
-  font-size: 1.15rem;
-  font-weight: 800;
-  animation: operatorStageMonitorPulse 1s ease-in-out infinite;
-  text-shadow: 0 0 8px rgba(248, 113, 113, 0.45);
-}
-
-@keyframes operatorStageMonitorPulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.35;
-  }
-}
-
-.operator__stage-preview-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  justify-content: center;
-  align-items: stretch;
-}
-
-.operator__stage-toggle {
-  border: 1px solid rgba(148, 163, 184, 0.35);
-  border-radius: 8px;
-  background: rgba(15, 23, 42, 0.6);
-  color: #f1f5f9;
-  padding: 0.35rem 0.7rem;
-  font-size: 0.75rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition:
-    background 0.2s ease,
-    border-color 0.2s ease;
-}
-
-.operator__stage-toggle[data-state="off"] {
-  background: rgba(15, 23, 42, 0.25);
-  color: rgba(226, 232, 240, 0.75);
-  border-color: rgba(148, 163, 184, 0.25);
-}
-
-.operator__stage-toggle:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.operator__clear-button {
-  position: absolute;
-  top: -0.45rem;
-  right: -0.45rem;
-  width: 2.1rem;
-  height: 2.1rem;
-  border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.45);
-  background: rgba(15, 23, 42, 0.92);
-  color: rgba(226, 232, 240, 0.92);
-  font-size: 1.1rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition:
-    background 0.2s ease,
-    transform 0.2s ease;
-}
-
-.operator__clear-button:hover {
-  background: rgba(59, 124, 255, 0.6);
-  transform: translateY(-1px);
-}
-
-.operator__clear-button[disabled] {
-  opacity: 0.45;
-  cursor: default;
-  transform: none;
-}
-
-.operator__group-count--static {
-  cursor: default;
-  border: 1px solid rgba(59, 124, 255, 0.2);
-}
-
-.operator__group-count--static:hover {
-  background: rgba(59, 124, 255, 0.16);
-  color: var(--operator-accent-dark);
 }
 
 /* #602 side finding: this used to duplicate `.operator__slides` with a
@@ -1138,11 +37,6 @@ body.operator {
     box-shadow 0.2s ease;
 }
 
-.operator__slide-card.is-active {
-  border-color: rgba(59, 124, 255, 0.6);
-  box-shadow: 0 0 0 3px rgba(59, 124, 255, 0.18);
-}
-
 .operator__slide-header {
   display: flex;
   align-items: center;
@@ -1154,35 +48,6 @@ body.operator {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-}
-
-.operator__slide-handle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.75rem;
-  height: 1.75rem;
-  border-radius: 0.6rem;
-  border: 1px solid rgba(148, 163, 184, 0.2);
-  background: rgba(148, 163, 184, 0.08);
-  color: var(--operator-muted);
-  font-size: 0.95rem;
-  cursor: grab;
-  transition:
-    background 0.2s ease,
-    border-color 0.2s ease,
-    color 0.2s ease;
-}
-
-.operator__slide-handle:hover {
-  background: rgba(59, 124, 255, 0.12);
-  border-color: rgba(59, 124, 255, 0.35);
-  color: var(--operator-accent-dark);
-}
-
-.operator__slide-handle:active {
-  cursor: grabbing;
-  background: rgba(59, 124, 255, 0.2);
 }
 
 .operator__slide-index {
@@ -1212,7 +77,7 @@ body.operator {
 }
 
 .operator__slide-controls button:hover {
-  background: rgba(59, 130, 246, 0.2);
+  background: var(--chosen);
   color: var(--operator-accent-dark);
 }
 
@@ -1232,15 +97,6 @@ body.operator {
   text-overflow: ellipsis;
 }
 
-.operator__slide-overflow {
-  color: #ef4444;
-  font-weight: 600;
-}
-
-.operator__slide-overflow[data-overflow-line="true"] {
-  display: inline;
-}
-
 .operator__slide-text--main {
   font-weight: 600;
   font-size: 1rem;
@@ -1248,11 +104,11 @@ body.operator {
 }
 
 .operator__slide-text--translation {
-  color: #93c5fd;
+  color: var(--link);
   font-style: italic;
   margin-top: 0.25rem;
   padding-top: 0.25rem;
-  border-top: 1px solid rgba(147, 197, 253, 0.2);
+  border-top: 1px solid var(--chosen);
 }
 
 /* #828: per-slide character counts (main / translation), muted; warning
@@ -1269,18 +125,18 @@ body.operator {
   line-height: 1.2;
   padding: 0 0.3rem;
   border-radius: 0.25rem;
-  color: #94a3b8;
+  color: var(--muted);
   background: rgba(148, 163, 184, 0.12);
   font-variant-numeric: tabular-nums;
 }
 
 .operator__slide-chars[data-field="translation"] {
-  color: #93c5fd;
+  color: var(--link);
 }
 
 .operator__slide-chars--over,
 .operator__slide-chars--over[data-field="translation"] {
-  color: #f59e0b;
+  color: var(--warn);
   background: rgba(245, 158, 11, 0.16);
 }
 
@@ -1294,36 +150,16 @@ body.operator {
 
 .operator__slide-reference {
   font-size: 0.7rem;
-  color: #94a3b8;
+  color: var(--muted);
   font-style: italic;
 }
 
 .operator__slide-reference--secondary {
-  color: #93c5fd;
-}
-
-.operator__slide-text--stage {
-  color: #5eead4;
-  font-family:
-    "IBM Plex Mono", "SFMono-Regular", Menlo, Monaco, Consolas,
-    "Liberation Mono", "Courier New", monospace;
-  font-size: 0.95rem;
+  color: var(--link);
 }
 
 .operator__slide-card[data-warning="true"] {
   box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.12);
-}
-
-.operator__slide-warning {
-  font-size: 0.75rem;
-  color: #dc2626;
-  text-align: center;
-  margin-top: -0.1rem;
-  display: none;
-}
-
-.operator__slide-warning[data-visible="true"] {
-  display: block;
 }
 
 .operator__slide-editor {
@@ -1382,7 +218,7 @@ body.operator[data-mode="edit"] .operator__slide-editor input {
 }
 
 .operator__slide-editor textarea[data-warning="true"] {
-  border-color: #f87171;
+  border-color: var(--red);
   background: rgba(239, 68, 68, 0.15);
 }
 
@@ -1404,106 +240,12 @@ body.operator[data-mode="live"] .operator__slide-controls {
   display: none;
 }
 
-body.operator[data-mode="live"] .operator__slide-handle {
-  display: none;
-}
-
-.operator__slide-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  font-size: 0.75rem;
-  letter-spacing: 0.08em;
-  background: rgba(59, 124, 255, 0.16);
-  color: var(--operator-accent-dark);
-  border-radius: 999px;
-  padding: 0.15rem 0.6rem;
-  white-space: nowrap;
-}
-
-.operator__slide-group--inherited {
-  opacity: 0.8;
-}
-
-/* ===== Per-slide stage-layout marker (#515) ===== */
-
-.operator__slide-stage-layout-select {
-  font-size: 0.7rem;
-  padding: 0.1rem 0.25rem;
-  border-radius: 4px;
-  border: 1px solid rgba(148, 163, 184, 0.5);
-  background: rgba(248, 250, 252, 0.9);
-  color: #334155;
-  max-width: 9rem;
-}
-
-.operator__slide-stage-layout-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  font-size: 0.7rem;
-  letter-spacing: 0.06em;
-  background: rgba(14, 165, 233, 0.16);
-  color: #0369a1;
-  border: 1px solid rgba(14, 165, 233, 0.4);
-  border-radius: 999px;
-  padding: 0.1rem 0.5rem;
-  white-space: nowrap;
-}
-
-/* Worship slide card variant — make edit textareas grow like bible */
-.operator__slide-card--worship .operator__slide-editor textarea {
-  field-sizing: content;
-  min-height: 2.5em;
-  max-height: none;
-  height: auto;
-  overflow-y: visible;
-}
-
-/* Worship slide header layout — group badge inline with index and controls */
-.operator__slide-card--worship .operator__slide-header {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-
-.operator__slide-card--worship .operator__slide-header-left {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex: 0 0 auto;
-}
-
 .operator__panel {
   position: absolute;
   inset: 0;
   background: var(--operator-bg);
   display: none;
   padding: 1.5rem;
-}
-
-body.operator[data-view="worship"] [data-view-panel="worship"] {
-  display: flex;
-}
-
-body.operator:not([data-view="worship"]) [data-view-panel="worship"] {
-  display: none;
-}
-
-body.operator[data-view="bible"] [data-view-panel="bible"],
-body.operator[data-view="timers"] [data-view-panel="timers"],
-body.operator[data-view="ai"] [data-view-panel="ai"],
-body.operator[data-view="menovky"] [data-view-panel="menovky"] {
-  display: block;
-}
-
-body.operator[data-view="settings"] [data-view-panel="settings"] {
-  display: block;
-}
-
-.operator__panel--settings {
-  padding: 0;
 }
 
 .operator__panel--bible iframe {
@@ -1537,7 +279,7 @@ body.operator[data-view="settings"] [data-view-panel="settings"] {
   margin-left: 0.5rem;
   padding: 0.125rem 0.5rem;
   border-radius: 999px;
-  background: rgba(59, 124, 255, 0.12);
+  background: var(--chosen);
 }
 
 .operator__timer-primary {
@@ -1593,7 +335,7 @@ body.operator[data-view="settings"] [data-view-panel="settings"] {
   flex: 1;
   border-radius: 8px;
   border: none;
-  background: rgba(59, 124, 255, 0.1);
+  background: var(--chosen);
   color: var(--operator-accent-dark);
   padding: 0.45rem 0.5rem;
   cursor: pointer;
@@ -1609,373 +351,13 @@ body.operator[data-view="settings"] [data-view-panel="settings"] {
 .operator__timer-links button {
   flex: 1;
   border-radius: 8px;
-  border: 1px solid rgba(59, 124, 255, 0.4);
-  background: rgba(59, 124, 255, 0.08);
+  border: 1px solid var(--accent);
+  background: var(--chosen);
   color: var(--operator-accent-dark);
   padding: 0.45rem 0.5rem;
   cursor: pointer;
 }
 
-.operator__toast {
-  position: fixed;
-  bottom: 1.5rem;
-  right: 1.5rem;
-  background: #334155;
-  color: #f1f5f9;
-  padding: 0.75rem 1rem;
-  border-radius: 10px;
-  box-shadow: var(--shadow-soft);
-  opacity: 0;
-  transform: translateY(8px);
-  transition:
-    opacity 0.2s ease,
-    transform 0.2s ease;
-  pointer-events: none;
-  z-index: 100;
-  max-width: 400px;
-  font-size: 0.85rem;
-}
-
-.operator__toast[data-visible="true"] {
-  opacity: 1;
-  transform: translateY(0);
-}
-
-.operator__toast[data-variant="success"] {
-  background: #166534;
-  color: #dcfce7;
-}
-
-.operator__toast[data-variant="error"] {
-  background: #991b1b;
-  color: #fecaca;
-}
-
-.operator__library-modal,
-.operator__playlist-modal {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(15, 23, 42, 0.65);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.2s ease;
-  padding: 1.5rem;
-  z-index: 1200;
-}
-
-.operator__library-modal[data-open="true"],
-.operator__playlist-modal[data-open="true"] {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.operator__library-modal-panel,
-.operator__playlist-modal-panel {
-  width: min(520px, 90vw);
-  max-height: 80vh;
-  background: var(--operator-panel);
-  border-radius: var(--operator-radius);
-  border: 1px solid var(--operator-border);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  box-shadow: var(--shadow-elevated);
-}
-
-.operator__library-modal-header,
-.operator__playlist-modal-header {
-  padding: 1rem 1.25rem;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  border-bottom: 1px solid var(--operator-border);
-}
-
-.operator__library-modal-header h3,
-.operator__playlist-modal-header h3 {
-  margin: 0;
-  font-size: 1.05rem;
-}
-
-.operator__library-modal-close,
-.operator__playlist-modal-close {
-  border: none;
-  background: transparent;
-  color: var(--operator-muted);
-  font-size: 1.3rem;
-  cursor: pointer;
-}
-
-.operator__library-modal-body,
-.operator__playlist-modal-body {
-  padding: 1rem 1.25rem;
-  overflow-y: auto;
-}
-
-.operator__library-edit {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(15, 23, 42, 0.65);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.25s ease;
-  padding: 1.5rem;
-  z-index: 1300;
-}
-
-.operator__library-edit[data-open="true"] {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.operator__library-edit-panel {
-  width: min(420px, 92vw);
-  background: var(--operator-panel);
-  border-radius: var(--operator-radius);
-  border: 1px solid var(--operator-border);
-  box-shadow: var(--shadow-elevated);
-}
-
-.operator__library-edit-form {
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
-  padding: 1.5rem;
-}
-
-.operator__library-edit-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.operator__library-edit-header h3 {
-  margin: 0;
-  font-size: 1.15rem;
-}
-
-.operator__library-edit-body {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.operator__library-edit-body label {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  font-size: 0.9rem;
-  color: var(--operator-muted);
-}
-
-.operator__library-edit-body input[type="text"] {
-  border-radius: 10px;
-  border: 1px solid var(--operator-border);
-  padding: 0.6rem 0.7rem;
-  font-size: 1rem;
-  color: var(--operator-text);
-  background: var(--operator-bg);
-}
-
-.operator__library-edit-body input[type="text"]:focus {
-  outline: none;
-  border-color: rgba(59, 124, 255, 0.65);
-  box-shadow: 0 0 0 3px rgba(59, 124, 255, 0.15);
-}
-
-.operator__library-edit-favorite {
-  flex-direction: row;
-  align-items: center;
-  gap: 0.6rem;
-  cursor: pointer;
-  color: var(--operator-text);
-}
-
-.operator__library-edit-favorite input {
-  width: 1.15rem;
-  height: 1.15rem;
-}
-
-.operator__library-edit-body select {
-  border-radius: 10px;
-  border: 1px solid var(--operator-border);
-  padding: 0.55rem 0.7rem;
-  font-size: 1rem;
-  color: var(--operator-text);
-  background: var(--operator-bg);
-}
-
-.operator__library-edit-body select:focus {
-  outline: none;
-  border-color: rgba(59, 124, 255, 0.65);
-  box-shadow: 0 0 0 3px rgba(59, 124, 255, 0.15);
-}
-
-.operator__library-edit-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 1rem;
-}
-
-.operator__library-edit[data-mode="create"] [data-role="library-edit-delete"] {
-  display: none;
-}
-
-.operator__library-edit-delete {
-  border: 1px solid rgba(239, 68, 68, 0.4);
-  background: rgba(239, 68, 68, 0.12);
-  color: rgb(239, 68, 68);
-  border-radius: 8px;
-  padding: 0.5rem 0.85rem;
-  cursor: pointer;
-}
-
-.operator__library-edit-delete:hover {
-  background: rgba(239, 68, 68, 0.22);
-}
-
-.operator__library-edit-actions {
-  display: flex;
-  gap: 0.75rem;
-}
-
-.operator__library-edit-actions button {
-  border: none;
-  border-radius: 8px;
-  padding: 0.5rem 0.85rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-/* #570: "Copy to library" row in the presentation-edit modal. */
-.operator__presentation-copy-row {
-  display: flex;
-  align-items: flex-end;
-  gap: 0.5rem;
-}
-
-.operator__presentation-copy-row label {
-  flex: 1;
-  min-width: 0;
-}
-
-.operator__presentation-copy-row select {
-  border-radius: 10px;
-  border: 1px solid var(--operator-border);
-  padding: 0.6rem 0.7rem;
-  font-size: 1rem;
-  color: var(--operator-text);
-  background: var(--operator-bg);
-  width: 100%;
-}
-
-.operator__presentation-copy-row button {
-  border: 1px solid var(--operator-border);
-  border-radius: 8px;
-  padding: 0.6rem 0.9rem;
-  font-weight: 600;
-  cursor: pointer;
-  color: var(--operator-text);
-  background: var(--operator-bg);
-}
-
-.operator__library-edit-actions [data-role="library-edit-cancel"] {
-  background: rgba(148, 163, 184, 0.18);
-  color: var(--operator-muted);
-}
-
-.operator__library-edit-actions [data-role="library-edit-save"] {
-  background: rgba(59, 124, 255, 0.16);
-  color: var(--operator-accent-dark);
-}
-
-.operator__library-edit-form[data-submitting="true"] button {
-  pointer-events: none;
-  opacity: 0.6;
-}
-
-.operator__presentation-create-options {
-  display: flex;
-  gap: 0.75rem;
-  margin-top: 0.5rem;
-}
-
-.operator__create-option {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.75rem 0.5rem;
-  background: var(--operator-bg);
-  border: 1px solid var(--operator-border);
-  border-radius: var(--operator-radius);
-  cursor: pointer;
-  color: var(--operator-fg);
-  transition:
-    border-color 0.15s,
-    background 0.15s;
-}
-
-.operator__create-option:hover {
-  border-color: var(--operator-accent);
-  background: var(--operator-panel);
-}
-
-.operator__create-option-label {
-  font-weight: 600;
-  font-size: 0.85rem;
-}
-
-.operator__create-option-desc {
-  font-size: 0.75rem;
-  color: var(--operator-muted);
-}
-
-.operator__presentation-create-paste-area textarea {
-  width: 100%;
-  min-height: 180px;
-  font-family: monospace;
-  font-size: 0.85rem;
-  padding: 0.5rem;
-  background: var(--operator-bg);
-  color: var(--operator-text);
-  border: 1px solid var(--operator-border);
-  border-radius: var(--operator-radius);
-  resize: vertical;
-}
-
-.operator__presentation-create-sub-actions {
-  display: flex;
-  gap: 0.5rem;
-  margin-top: 0.5rem;
-  justify-content: flex-end;
-}
-
-.operator__presentation-create-sub-actions button {
-  padding: 0.35rem 0.75rem;
-  border: 1px solid var(--operator-border);
-  border-radius: var(--operator-radius);
-  background: var(--operator-panel);
-  color: var(--operator-text);
-  cursor: pointer;
-  font-size: 0.85rem;
-}
-
-.operator__presentation-create-import-area input[type="file"] {
-  width: 100%;
-  font-size: 0.85rem;
-  color: var(--operator-text);
-}
-
-.operator__presentation-list .empty,
 .operator__slides .empty {
   color: var(--operator-muted);
   font-size: 0.9rem;
@@ -2002,39 +384,6 @@ body.operator[data-view="settings"] [data-view-panel="settings"] {
   overflow-y: auto;
   padding-right: 0.35rem;
   min-height: 0;
-}
-
-.operator__catalog-resizer {
-  flex: 0 0 10px;
-  cursor: row-resize;
-  margin: 0 -1.25rem;
-  background: linear-gradient(
-    90deg,
-    rgba(148, 163, 184, 0) 0%,
-    rgba(148, 163, 184, 0.2) 50%,
-    rgba(148, 163, 184, 0) 100%
-  );
-  border-radius: 999px;
-}
-
-.operator__catalog-bottom {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  border-top: 1px solid var(--operator-border);
-  padding-top: 0.85rem;
-  overflow-y: auto;
-  padding-right: 0.35rem;
-  margin-top: 0.85rem;
-}
-
-.operator__presentations-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  margin-bottom: 0.75rem;
 }
 
 .operator__slides-column {
@@ -2075,7 +424,7 @@ body.operator[data-view="settings"] [data-view-panel="settings"] {
   display: grid;
   /* #832: this browser's slides-per-row choice (inherited from `body`, set
      by the toolbar control) wins; without one the default applies — 3, or
-     2 on a phone (the ≤480 px query below sets the default only). */
+     2 on a phone (the rule below sets the default only). */
   --operator-slide-columns: 3;
   grid-template-columns: repeat(
     var(--operator-slide-columns-choice, var(--operator-slide-columns)),
@@ -2101,166 +450,18 @@ body[data-slide-columns-dense="true"] .operator__slide-text {
   overflow-wrap: anywhere;
 }
 
-/* #832: the slides-per-row stepper in the slides toolbar. */
-.operator__slide-columns {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  margin-left: auto;
-  font-size: 0.75rem;
-  color: var(--operator-muted);
-}
-
-.operator__slide-columns button {
-  min-width: 1.6rem;
-  padding: 0.1rem 0.35rem;
-  border-radius: 6px;
-  border: 1px solid var(--operator-border);
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-
-/* #850 §6.4: the slide toolbar under a finger (columns ±, add slide). */
-@media (pointer: coarse) {
-  .operator__slide-columns button,
-  .operator__slides-add-floating {
-    min-width: 44px;
-    min-height: 44px;
-  }
-}
-
-.operator__slide-columns-value {
-  min-width: 1.2rem;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-  color: var(--operator-text);
-}
-
 .operator__slide-card {
   padding: 0.85rem;
 }
-
-.operator__list-button {
-  font-size: 0.85rem;
-  padding: 0.5rem 0.7rem;
-}
-
-.operator__presentation-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-
-.operator__presentation-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border: 1px solid var(--operator-border);
-  border-radius: 10px;
-  padding: 0.55rem 0.75rem;
-  background: var(--operator-panel);
-  font-size: 0.84rem;
-  cursor: pointer;
-  transition:
-    border 0.2s ease,
-    box-shadow 0.2s ease,
-    background 0.2s ease;
-}
-
-.operator__presentation-item[data-drop-position] {
-  position: relative;
-}
-
-.operator__presentation-item[data-drop-position="before"]::before,
-.operator__presentation-item[data-drop-position="after"]::after {
-  content: "";
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  border-top: 3px solid rgba(59, 124, 255, 0.85);
-  border-radius: 999px;
-  pointer-events: none;
-}
-
-.operator__presentation-item[data-drop-position="before"]::before {
-  top: -6px;
-}
-
-.operator__presentation-item[data-drop-position="after"]::after {
-  bottom: -6px;
-}
-
-.operator__presentation-item.is-active {
-  border-color: rgba(59, 124, 255, 0.55);
-  box-shadow: 0 0 0 2px rgba(59, 124, 255, 0.2);
-}
-
-.operator__presentation-item.is-stage-active {
-  background: rgba(59, 124, 255, 0.1);
-}
-
-.operator__presentation-item[data-type="separator"] {
-  background: rgba(148, 163, 184, 0.08);
-  border-style: dashed;
-  font-style: italic;
-  cursor: default;
-}
-
-.operator__presentation-item[data-type="separator"] span {
-  opacity: 0.85;
-}
-/* Version footer */
-.operator__version {
-  position: fixed;
-  bottom: 0.5rem;
-  right: 0.75rem;
-  font-size: 0.7rem;
-  color: rgba(255, 255, 255, 0.35);
-  pointer-events: none;
-  z-index: 9999;
-}
-
 /* ── Responsive: tablet ── */
 @media (max-width: 1024px) {
-  /* The stage mirror follows this width (stage_preview.css, #875 H2). */
   .operator__catalog {
     flex: 0 0 260px;
   }
 }
 
-/* ── Responsive: phone ── */
-@media (max-width: 480px) {
-  .operator__header {
-    padding: 0.4rem 0.75rem;
-  }
-  .operator__header h1 {
-    font-size: 0.95rem;
-  }
-  .operator__version-badge {
-    display: none;
-  }
-  /* #832: the phone DEFAULT — an explicit per-browser choice still wins. */
-  .operator__slides {
-    --operator-slide-columns: 2;
-  }
-}
-
-/* ── Bible: hide floating add button except in prepared tab ── */
-body.operator.operator--bible .operator__slides-add-floating {
-  display: none;
-}
-body.operator.operator--bible[data-bible-tab="prepared"] .operator__slides-add-floating {
-  display: flex;
-}
-
-/* ── Bible prepared tab: show drag handles in LIVE mode ── */
-body.operator[data-mode="live"][data-bible-tab="prepared"]
-  .operator__slide-handle {
-  display: inline-flex;
+[data-shell="phone"] .operator__slides {
+  --operator-slide-columns: 2;
 }
 
 /* ── Drag-and-drop visual feedback (left/right insertion lines for grid layout) ── */
@@ -2271,7 +472,7 @@ body.operator[data-mode="live"][data-bible-tab="prepared"]
   top: 0;
   bottom: 0;
   width: 3px;
-  background: var(--operator-accent);
+  background: var(--accent);
   border-radius: 2px;
 }
 
@@ -2282,7 +483,7 @@ body.operator[data-mode="live"][data-bible-tab="prepared"]
   top: 0;
   bottom: 0;
   width: 3px;
-  background: var(--operator-accent);
+  background: var(--accent);
   border-radius: 2px;
 }
 
@@ -2295,14 +496,6 @@ body.operator[data-mode="live"][data-bible-tab="prepared"]
 /* ── Draggable card styling ── */
 .operator__slide-card[draggable="true"] {
   user-select: none;
-}
-
-.operator__slide-card[draggable="true"] .operator__slide-handle {
-  cursor: grab;
-}
-
-.operator__slide-card[draggable="true"] .operator__slide-handle:active {
-  cursor: grabbing;
 }
 
 /* ── AI Chat ── */
@@ -2352,13 +545,13 @@ body.operator[data-mode="live"][data-bible-tab="prepared"]
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: #ef4444;
+  background: var(--red);
   cursor: pointer;
   transition: background 0.2s;
 }
 
 .ai-chat__status[data-connected="true"] {
-  background: #22c55e;
+  background: var(--ok);
 }
 
 .ai-chat__btn {
@@ -2420,9 +613,9 @@ body.operator[data-mode="live"][data-bible-tab="prepared"]
 
 .ai-chat__btn--save {
   margin-top: 0.25rem;
-  background: var(--operator-accent);
-  border-color: var(--operator-accent);
-  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
 }
 
 .ai-chat__btn--save:hover {
@@ -2477,8 +670,8 @@ body.operator[data-mode="live"][data-bible-tab="prepared"]
 
 .ai-chat__message--user {
   align-self: flex-end;
-  background: var(--operator-accent);
-  color: #fff;
+  background: var(--accent);
+  color: var(--on-accent);
   border-bottom-right-radius: 4px;
 }
 
@@ -2507,7 +700,7 @@ body.operator[data-mode="live"][data-bible-tab="prepared"]
   font-size: 0.7rem;
   padding: 0.15rem 0.4rem;
   border-radius: 4px;
-  background: rgba(59, 130, 246, 0.2);
+  background: var(--chosen);
   color: var(--operator-accent-dark);
   white-space: nowrap;
   overflow: hidden;
@@ -2544,7 +737,7 @@ body.operator[data-mode="live"][data-bible-tab="prepared"]
 .ai-chat__error {
   padding: 0.5rem 1rem;
   background: rgba(239, 68, 68, 0.15);
-  color: #fca5a5;
+  color: var(--red);
   font-size: 0.8rem;
   flex-shrink: 0;
 }
@@ -2574,7 +767,7 @@ body.operator[data-mode="live"][data-bible-tab="prepared"]
 
 .ai-chat__textarea:focus {
   outline: none;
-  border-color: var(--operator-accent);
+  border-color: var(--accent);
 }
 
 .ai-chat__textarea:disabled {
@@ -2586,8 +779,8 @@ body.operator[data-mode="live"][data-bible-tab="prepared"]
   padding: 0.5rem 1.2rem;
   border: none;
   border-radius: 8px;
-  background: var(--operator-accent);
-  color: #fff;
+  background: var(--accent);
+  color: var(--on-accent);
   font-size: 0.9rem;
   font-weight: 500;
   cursor: pointer;
@@ -2603,239 +796,15 @@ body.operator[data-mode="live"][data-bible-tab="prepared"]
   cursor: not-allowed;
 }
 
-/* #274 follow-up: head/tail spacers and empty-state drop target */
-.operator__list-spacer {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    height: 16px;
-    background: transparent;
-    border: 0;
-    position: relative;
-}
-
-.operator__list-spacer[data-drop-position="before"]::before,
-.operator__list-spacer[data-drop-position="after"]::after {
-    content: "";
-    position: absolute;
-    left: 8px;
-    right: 8px;
-    height: 3px;
-    background: rgba(59, 124, 255, 0.85);
-    border-radius: 2px;
-    pointer-events: none;
-}
-
-.operator__list-spacer[data-drop-position="before"]::before {
-    top: -2px;
-}
-
-.operator__list-spacer[data-drop-position="after"]::after {
-    bottom: -2px;
-}
-
-.operator__list-empty-drop {
-    position: relative;
-}
-
-.operator__list-empty-drop[data-drop-position="before"]::before {
-    content: "";
-    position: absolute;
-    left: 8px;
-    right: 8px;
-    height: 3px;
-    background: rgba(59, 124, 255, 0.85);
-    border-radius: 2px;
-    pointer-events: none;
-    bottom: -2px;
-}
-
-/* ===== Worship slide save indicator (#313) ===== */
-.operator__slide-save-indicator {
-    margin-left: 0.5rem;
-    font-size: 0.85em;
-    font-weight: 500;
-    transition: opacity 200ms ease-out;
-}
-
-.operator__slide-save-indicator[data-status="saved"] {
-    color: #16a34a;
-}
-
-.operator__slide-save-indicator[data-status="saving"] {
-    color: #6b7280;
-}
-
-.operator__slide-save-indicator[data-status="failed"] {
-    color: #dc2626;
-    font-weight: 600;
-}
-
-/* --- Surface links (#326): the Obrazovky menu (header.css) and the phone's
-   "Viac" sheet (phone_shell.css). ---------------------------------------- */
-
-.operator__surface-nav {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
-    font-size: 0.8rem;
-    white-space: nowrap;
-}
-
-.operator__surface-nav-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.2rem;
-    padding: 0.15rem 0.5rem;
-    border: 1px solid var(--border-subtle, #2a2a2a);
-    border-radius: 999px;
-    color: var(--text-primary, #e0e0e0);
-    text-decoration: none;
-    transition: background 0.15s ease, border-color 0.15s ease;
-    line-height: 1.2;
-}
-
-.operator__surface-nav-link:hover {
-    background: var(--bg-hover, #2a2a2a);
-    border-color: var(--border-strong, #444);
-}
-
-.operator__surface-nav-link:focus-visible {
-    background: var(--bg-hover, #2a2a2a);
-    border-color: var(--border-strong, #444);
-    outline: 2px solid rgba(59, 124, 255, 0.6);
-    outline-offset: 2px;
-}
-
-.operator__surface-nav-icon {
-    opacity: 0.7;
-    font-size: 0.85em;
-}
-
-@media (max-width: 800px) {
-    .operator__surface-nav {
-        gap: 0.2rem;
-        font-size: 0.75rem;
-    }
-}
-
-/* #554 slide multi-select + clipboard */
-.operator__slide-select {
-  width: 1.15rem;
-  height: 1.15rem;
-  cursor: pointer;
-  accent-color: var(--operator-accent-dark);
-  border-radius: 3px;
-}
-/* #602 defect 1: the native `accent-color` tick alone was too subtle at grid
-   density for the checked state to register — a visible glow around the
-   checkbox itself, distinct from the unchecked state, so it reads at a
-   glance instead of requiring a hunt for a 17px tick. */
-.operator__slide-select:checked {
-  outline: 2px solid var(--operator-accent-dark);
-  outline-offset: 2px;
-  box-shadow: 0 0 0 3px rgba(59, 124, 255, 0.3);
-}
-.operator__slide-card--selected {
-  border-color: var(--operator-accent-dark);
-  box-shadow:
-    0 0 0 2px rgba(59, 124, 255, 0.45),
-    inset 0 0 0 9999px rgba(59, 124, 255, 0.12);
-}
-.operator__slide-card--cut {
-  opacity: 0.55;
-}
-.operator__slide-card--cut .operator__slide-header-left::after {
-  content: "cut";
-  margin-left: 0.4rem;
-  padding: 0 0.35rem;
-  font-size: 0.65rem;
-  border-radius: 6px;
-  background: rgba(148, 163, 184, 0.25);
-  color: var(--operator-muted);
-  letter-spacing: 0.04em;
-}
-.operator__slide-selection {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.4rem 0.6rem;
-  margin-bottom: 0.4rem;
-  background: var(--operator-panel);
-  border: 1px solid var(--operator-border);
-  border-radius: 10px;
-}
-.operator__slide-selection-count {
-  font-size: 0.8rem;
-  color: var(--operator-muted);
-  margin-right: auto;
-}
-/* #602 defect 2: the shortcut hint printed inside each action button —
-   visible on screen the moment a selection exists, not just on hover. */
-.operator__slide-selection-shortcut {
-  font-size: 0.68rem;
-  opacity: 0.7;
-  font-weight: 400;
-}
-.operator__slide-selection-drag {
-  cursor: grab;
-  font-size: 0.75rem;
-  padding: 0.3rem 0.5rem;
-  border-radius: 8px;
-  background: rgba(59, 124, 255, 0.12);
-  color: var(--operator-accent-dark);
-}
-/* Clipboard active: single column so every gap is one full-width bar. */
-.operator__slides--clipboard {
-  grid-template-columns: 1fr;
-}
-.operator__slide-insert-bar {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 1.5rem;
-  border: 1px dashed rgba(59, 124, 255, 0.45);
-  border-radius: 8px;
-  background: rgba(59, 124, 255, 0.06);
-  color: var(--operator-accent-dark);
-  font-size: 0.72rem;
-  cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
-}
-.operator__slide-insert-bar:hover {
-  background: rgba(59, 124, 255, 0.16);
-  border-color: rgba(59, 124, 255, 0.7);
-}
-
 /* ── #875 H3: one control size on every operator page (desktop) ──
    The 40 px base rule lives in controls.css (H4: ONE rule for the operator
    pages, Nastavenia and the Stream editor). Here only the operator's own
    exceptions: the controls lying ON the stage preview picture keep their H2
    sizes, and the main actions (show on the wall, clear the wall) get 48 px. */
-body.operator:not([data-shell="phone"]) .operator__main .operator__stage-preview button {
-  min-height: 0;
-}
 body.operator:not([data-shell="phone"]) .operator__main [data-role="console-show"],
 body.operator:not([data-shell="phone"]) .operator__main [data-role="console-preview-show"],
 body.operator:not([data-shell="phone"]) .operator__main [data-role="console-clear-live"],
 body.operator:not([data-shell="phone"]) .operator__main [data-role="clear-broadcast"],
 body.operator:not([data-shell="phone"]) .operator__main [data-role="slide-trigger"] {
   min-height: 48px;
-}
-
-/* Ableton / Sledovať pódium: one label, the state is the look (#875 H3).
-   On = filled accent, off = outline with dimmed text. */
-body.operator .operator__stage-toggle[data-state="on"] {
-  background: #2563eb;
-  border-color: #60a5fa;
-  color: #ffffff;
-}
-body.operator .operator__stage-toggle[data-state="off"] {
-  background: rgba(15, 23, 42, 0.82);
-  border-color: rgba(148, 163, 184, 0.35);
-  color: rgba(226, 232, 240, 0.6);
 }

@@ -104,7 +104,7 @@ async function openPresentation(
     timeout: 30_000,
   });
   // Wait for slide cards rendered by the WASM after it fetches the presentation.
-  await page.waitForSelector(".operator__slides .operator__slide-card", {
+  await page.waitForSelector('[data-role="slides"] [data-slide-id]', {
     state: "visible",
     timeout: 30_000,
   });
@@ -122,7 +122,7 @@ test("lookahead: clicking a slide makes next-row slide visible", async ({
 
   await openPresentation(page, presId15);
 
-  const cards = await page.locator(".operator__slides [data-slide-id]").all();
+  const cards = await page.locator('[data-role="slides"] [data-slide-id]').all();
   expect(cards.length).toBeGreaterThanOrEqual(12);
 
   // Click slide at index 3 — first slide of row 2 in a 3-column grid.
@@ -133,9 +133,9 @@ test("lookahead: clicking a slide makes next-row slide visible", async ({
   // The next-row anchor for index 3 is index 6 (index + 3 columns, the default).
   // It must be visible within the container (bottom <= container.bottom).
   const visibility = await page.evaluate(() => {
-    const container = document.querySelector(".operator__slides");
+    const container = document.querySelector('[data-role="slides"]');
     const allCards = document.querySelectorAll(
-      ".operator__slides [data-slide-id]",
+      '[data-role="slides"] [data-slide-id]',
     );
     if (!container || allCards.length < 7) return null;
     const cRect = container.getBoundingClientRect();
@@ -174,7 +174,7 @@ test("wheel: large delta is capped at one row per event", async ({ page }) => {
 
   // Reset scroll to top so we start from a known position.
   await page.evaluate(() => {
-    const c = document.querySelector(".operator__slides") as HTMLElement | null;
+    const c = document.querySelector('[data-role="slides"]') as HTMLElement | null;
     if (c) c.scrollTop = 0;
   });
   await page.waitForTimeout(50);
@@ -182,10 +182,10 @@ test("wheel: large delta is capped at one row per event", async ({ page }) => {
   // Dispatch a WheelEvent with deltaY=500 (much larger than step ≈ 221.6 px).
   // The handler must cap the scroll advance at step, not at deltaY.
   const result = await page.evaluate(() => {
-    const c = document.querySelector(".operator__slides") as HTMLElement | null;
+    const c = document.querySelector('[data-role="slides"]') as HTMLElement | null;
     if (!c) return null;
     const cardEl = c.querySelector(
-      ".operator__slide-card",
+      "[data-slide-id]",
     ) as HTMLElement | null;
     const cardHeight = cardEl ? cardEl.getBoundingClientRect().height : 0;
     // One row = a card + the grid's REAL row gap (the CSS gap changed with
@@ -239,13 +239,13 @@ test("wheel: small delta passes through proportionally (#301)", async ({
   await openPresentation(page, presId15);
 
   await page.evaluate(() => {
-    const c = document.querySelector(".operator__slides") as HTMLElement | null;
+    const c = document.querySelector('[data-role="slides"]') as HTMLElement | null;
     if (c) c.scrollTop = 0;
   });
   await page.waitForTimeout(50);
 
   const result = await page.evaluate(() => {
-    const c = document.querySelector(".operator__slides") as HTMLElement | null;
+    const c = document.querySelector('[data-role="slides"]') as HTMLElement | null;
     if (!c) return null;
 
     const before = c.scrollTop;
@@ -285,13 +285,13 @@ test("load-at-start: opening a new presentation scrolls slide list to top", asyn
   // Open the 15-slide presentation and scroll it to the bottom.
   await openPresentation(page, presId15);
   await page.evaluate(() => {
-    const c = document.querySelector(".operator__slides") as HTMLElement | null;
+    const c = document.querySelector('[data-role="slides"]') as HTMLElement | null;
     if (c) c.scrollTop = c.scrollHeight;
   });
   await page.waitForTimeout(50);
 
   const scrolledDown = await page.evaluate(() => {
-    const c = document.querySelector(".operator__slides") as HTMLElement | null;
+    const c = document.querySelector('[data-role="slides"]') as HTMLElement | null;
     return c?.scrollTop ?? 0;
   });
   expect(scrolledDown).toBeGreaterThan(0);
@@ -305,7 +305,7 @@ test("load-at-start: opening a new presentation scrolls slide list to top", asyn
   await page.waitForSelector('body[data-wasm-ready="true"]', {
     timeout: 30_000,
   });
-  await page.waitForSelector(".operator__slides .operator__slide-card", {
+  await page.waitForSelector('[data-role="slides"] [data-slide-id]', {
     state: "visible",
     timeout: 30_000,
   });
@@ -314,7 +314,7 @@ test("load-at-start: opening a new presentation scrolls slide list to top", asyn
   await page.waitForTimeout(300);
 
   const scrollAfterSwitch = await page.evaluate(() => {
-    const c = document.querySelector(".operator__slides") as HTMLElement | null;
+    const c = document.querySelector('[data-role="slides"]') as HTMLElement | null;
     return c?.scrollTop ?? -1;
   });
   expect(scrollAfterSwitch).toBe(0);
@@ -366,7 +366,7 @@ test("lookahead follows this browser's slides-per-row choice (#832): 5 per row",
 
   const columns = await page.evaluate(
     () =>
-      getComputedStyle(document.querySelector(".operator__slides")!)
+      getComputedStyle(document.querySelector('[data-role="slides"]')!)
         .gridTemplateColumns.split(" ")
         .filter((track) => track.length > 0).length,
   );
@@ -374,7 +374,7 @@ test("lookahead follows this browser's slides-per-row choice (#832): 5 per row",
 
   // A fully visible row whose NEXT row is still below the fold.
   const target = await page.evaluate(() => {
-    const container = document.querySelector(".operator__slides") as HTMLElement;
+    const container = document.querySelector('[data-role="slides"]') as HTMLElement;
     container.scrollTop = 0;
     const cards = Array.from(container.querySelectorAll("[data-slide-id]"));
     const box = container.getBoundingClientRect();
@@ -389,13 +389,13 @@ test("lookahead follows this browser's slides-per-row choice (#832): 5 per row",
   });
   expect(target).toBeGreaterThanOrEqual(0);
 
-  await page.locator(".operator__slides [data-slide-id]").nth(target).click();
+  await page.locator('[data-role="slides"] [data-slide-id]').nth(target).click();
   // Allow the scroll Effect (which runs after click) to settle.
   await page.waitForTimeout(300);
 
   // The next row is index + 5 at 5 per row — it must now be on screen.
   const nextRowVisible = await page.evaluate((index) => {
-    const container = document.querySelector(".operator__slides") as HTMLElement;
+    const container = document.querySelector('[data-role="slides"]') as HTMLElement;
     const cards = container.querySelectorAll("[data-slide-id]");
     const anchor = (cards[index + 5] as Element).getBoundingClientRect();
     return anchor.bottom <= container.getBoundingClientRect().bottom + 2;

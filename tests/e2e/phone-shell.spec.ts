@@ -49,7 +49,7 @@ async function open(browser: Browser, profile: BrowserContextOptions, path: stri
   return { context, page, errors };
 }
 
-test("the tab bar switches all six sections, the URL follows and Back returns", async ({
+test("the tabs and Viac switch all six sections, the URL follows and Back returns", async ({
   browser,
 }) => {
   const { context, page, errors } = await open(browser, PHONE_390, "/ui/operator");
@@ -58,16 +58,20 @@ test("the tab bar switches all six sections, the URL follows and Back returns", 
     await expect(page.locator('[data-role="mobile-menu-toggle"]')).toHaveCount(0);
     await expect(page.locator('[data-role="view-toggle"]').first()).toBeHidden();
     const tabs = page.locator('[data-role="phone-tab"]');
-    await expect(tabs).toHaveText(SECTIONS.map((s) => s.label));
+    // Five fit under a thumb; Nastavenia are in "Viac".
+    await expect(tabs).toHaveText(SECTIONS.slice(0, 5).map((s) => s.label));
 
     for (const section of SECTIONS.slice(1).concat(SECTIONS[0])) {
-      await page.locator(`[data-role="phone-tab"][data-view="${section.view}"]`).tap();
+      const inTabs = section.view !== "settings";
+      if (!inTabs) await page.locator('[data-role="more-toggle"]').tap();
+      await page
+        .locator(`[data-role="${inTabs ? "phone-tab" : "view-toggle"}"][data-view="${section.view}"]:visible`)
+        .tap();
       await expect(page.locator("body")).toHaveAttribute("data-view", section.view);
       expect(new URL(page.url()).pathname).toBe(section.path);
-      await expect(page.locator('[data-role="phone-tab"][aria-current="page"]')).toHaveAttribute(
-        "data-view",
-        section.view,
-      );
+      const current = page.locator('[data-role="phone-tab"][aria-current="page"]');
+      if (inTabs) await expect(current).toHaveAttribute("data-view", section.view);
+      else await expect(current).toHaveCount(0);
       await expect(page.locator(`[data-view-panel="${section.view}"]`)).toBeVisible();
     }
 
@@ -107,15 +111,14 @@ for (const [name, profile] of [
         await assertNoHorizontalOverflow(page);
         await assertMinFontSize(page.locator("input:visible, select:visible, textarea:visible"), 16);
         await assertMinTapTarget(page.locator('[data-role="phone-tab"]'), 44);
-        await assertMinTapTarget(page.locator('[data-role="mode-toggle"]'), 44);
+        await assertMinTapTarget(page.locator('[data-role="mode-toggle"]:visible'), 44);
         await assertMinTapTarget(page.locator('[data-role="more-toggle"]'), 44);
         if (section.view === "worship") {
           await assertMinTapTarget(page.locator('[data-role="clear-slide"]'), 44);
-          await assertMinTapTarget(page.locator('[data-role="ableset-follow"]'), 44);
         }
         // Worship and, until the console replaces it, Bible keep a search row.
         if (section.view !== "worship" && section.view !== "bible") {
-          const header = await page.locator(".operator__header").boundingBox();
+          const header = await page.locator('[data-role="bar"]').boundingBox();
           expect(header?.height ?? 999, `${section.view} header height`).toBeLessThanOrEqual(56);
         }
       }
@@ -212,9 +215,9 @@ test("a landscape phone gets the left rail; a desktop window keeps the top nav",
     try {
       await expect(desktop.page.locator("body")).toHaveAttribute("data-shell", "desktop");
       await expect(desktop.page.locator('[data-role="phone-tab-bar"]')).toHaveCount(0);
-      await expect(desktop.page.locator('[data-role="view-toggle"]')).toHaveText(
-        SECTIONS.map((s) => s.label),
-      );
+      const sections = desktop.page.locator('[data-role="view-toggle"]');
+      await expect(sections).toHaveCount(SECTIONS.length);
+      for (const [nr, section] of SECTIONS.entries()) await expect(sections.nth(nr)).toHaveAttribute("data-view", section.view);
       if (viewport.width === 1280) {
         await expect(desktop.page.locator('[data-role="stage-preview-frame"]')).toHaveCount(1);
       }

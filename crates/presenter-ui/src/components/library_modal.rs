@@ -5,10 +5,12 @@ use presenter_api::library::libraries::{
 use presenter_core::LibraryId;
 
 use super::catalog_open::open_library;
-use super::modal::{confirm, is_beside, submit, ticked, Dialog};
+use super::icon::{icon, STAR};
+use super::modal::{confirm, submit, ticked, Dialog, DialogBox};
 use crate::api::call::call;
 use crate::state::app_context::AppContext;
 use crate::state::operator::OperatorState;
+use crate::utils::dom_attr::bool_attr;
 
 /// The dialog with all libraries, and the one that makes or changes a library.
 #[component]
@@ -101,125 +103,104 @@ pub fn LibraryModals() -> impl IntoView {
     };
 
     view! {
-        // Library list modal
-        <div class="operator__library-modal" data-role="library-modal"
-            data-open=move || if lists() { "true" } else { "false" }
-            style:display=move || if lists() { "flex" } else { "none" }
-            on:click=move |ev| {
-                if is_beside(&ev, "operator__library-modal") {
-                    dialog.set(None);
-                }
-            }
+        <DialogBox
+            role="library-modal"
+            open=Signal::derive(lists)
+            title="Všetky knižnice"
+            close_role="library-modal-close"
+            beside_closes=true
         >
-            <div class="operator__library-modal-panel">
-                <header class="operator__library-modal-header">
-                    <h3>"Všetky knižnice"</h3>
-                    <button
-                        type="button"
-                        class="operator__library-modal-close"
-                        data-role="library-modal-close"
-                        aria-label="Zavrieť"
-                        on:click=move |_| dialog.set(None)
-                    >{"\u{00D7}"}</button>
-                </header>
-                <div class="operator__library-modal-body" data-role="library-modal-list">
-                    {move || {
-                        let favorites = catalog.favorites.get();
-                        catalog.libraries.get().into_iter().map(|library| {
-                            let id = library.id;
-                            let is_favorite = favorites.contains(&id);
-                            view! {
-                                <div class="operator__library-modal-item operator__list-row"
-                                    data-role="library-row"
-                                    data-library-id=id.to_string()
+            <div class="ask-list" data-role="library-modal-list">
+                {move || {
+                    let favorites = catalog.favorites.get();
+                    catalog.libraries.get().into_iter().map(|library| {
+                        let id = library.id;
+                        let is_favorite = favorites.contains(&id);
+                        view! {
+                            <div class="ask-row" data-role="library-row" data-library-id=id.to_string()>
+                                <button
+                                    type="button"
+                                    class="ws-button ws-icon star"
+                                    data-role="library-row-favorite"
+                                    aria-label="V zozname vľavo"
+                                    aria-pressed=bool_attr(is_favorite)
+                                    on:click=move |_| star(id, !is_favorite)
                                 >
-                                    <button
-                                        type="button"
-                                        class="operator__list-action operator__list-action--icon operator__list-action--star"
-                                        data-action="library-toggle-favorite"
-                                        data-role="library-row-favorite"
-                                        attr:aria-pressed=if is_favorite { "true" } else { "false" }
-                                        on:click=move |ev: leptos::ev::MouseEvent| {
-                                            ev.stop_propagation();
-                                            star(id, !is_favorite);
-                                        }
-                                    >
-                                        {if is_favorite { "\u{2605}" } else { "\u{2606}" }}
-                                    </button>
-                                    <button type="button" class="operator__list-button" data-role="library-row-open" on:click=move |_| {
+                                    {icon(STAR)}
+                                </button>
+                                <button
+                                    type="button"
+                                    class="ws-row"
+                                    data-role="library-row-open"
+                                    on:click=move |_| {
                                         dialog.set(None);
                                         open_library(ctx, id);
-                                    }>
-                                        <span class="operator__list-label">{library.name}</span>
-                                        <span class="operator__list-meta">{library.presentation_count}</span>
-                                    </button>
-                                </div>
-                            }
-                        }).collect::<Vec<_>>()
-                    }}
-                </div>
+                                    }
+                                >
+                                    <span>{library.name}</span>
+                                    <i>{library.presentation_count}</i>
+                                </button>
+                            </div>
+                        }
+                    }).collect::<Vec<_>>()
+                }}
             </div>
-        </div>
+        </DialogBox>
 
-        // Library edit/create modal
-        <div class="operator__library-edit" data-role="library-edit-modal"
-            data-mode=move || if is_new() { "create" } else { "edit" }
-            data-open=move || if edits() { "true" } else { "false" }
-            style:display=move || if edits() { "flex" } else { "none" }
+        <DialogBox
+            role="library-edit-modal"
+            open=Signal::derive(edits)
+            title=Signal::derive(move || if is_new() { "Nová knižnica" } else { "Upraviť knižnicu" })
+            title_role="library-edit-title"
+            mode=Signal::derive(move || if is_new() { "create" } else { "edit" })
         >
-            <div class="operator__library-edit-panel">
-                <form class="operator__library-edit-form" data-role="library-edit-form"
-                    on:submit=on_save
-                >
-                    <header class="operator__library-edit-header">
-                        <h3 data-role="library-edit-title">
-                            {move || if is_new() { "Nová knižnica" } else { "Upraviť knižnicu" }}
-                        </h3>
-                    </header>
-                    <div class="operator__library-edit-body">
-                        <label>
-                            <span>"Názov knižnice"</span>
-                            <input
-                                type="text"
-                                data-role="library-edit-name"
-                                autocomplete="off"
-                                required
-                                minlength="1"
-                                maxlength="120"
-                                prop:value=move || name.get()
-                                on:input=move |ev| name.set(event_target_value(&ev))
-                            />
-                        </label>
-                        <label class="operator__library-edit-favorite">
-                            <input
-                                type="checkbox"
-                                data-role="library-edit-favorite"
-                                prop:checked=move || favorite.get()
-                                on:change=move |ev| favorite.set(ticked(&ev))
-                            />
-                            <span>"Zobraziť v zozname vľavo"</span>
-                        </label>
-                    </div>
-                    <footer class="operator__library-edit-footer">
-                        <button
-                            type="button"
-                            class="operator__library-edit-delete"
-                            data-role="library-edit-delete"
-                            style:display=move || if is_new() { "none" } else { "inline-block" }
-                            prop:disabled=move || op.submitting.get()
-                            on:click=on_delete
-                        >"Zmazať knižnicu"</button>
-                        <div class="operator__library-edit-actions">
-                            <button type="button" data-role="library-edit-cancel"
-                                on:click=move |_| dialog.set(None)
-                            >"Zrušiť"</button>
-                            <button type="submit" data-role="library-edit-save"
-                                prop:disabled=move || op.submitting.get()
-                            >"Uložiť"</button>
-                        </div>
-                    </footer>
-                </form>
-            </div>
-        </div>
+            <form class="ask-form" data-role="library-edit-form" on:submit=on_save>
+                <label class="ask-field">
+                    <span>"Názov knižnice"</span>
+                    <input
+                        type="text"
+                        class="ws-field"
+                        data-role="library-edit-name"
+                        autocomplete="off"
+                        required
+                        minlength="1"
+                        maxlength="120"
+                        prop:value=move || name.get()
+                        on:input=move |ev| name.set(event_target_value(&ev))
+                    />
+                </label>
+                <label class="ask-tick">
+                    <input
+                        type="checkbox"
+                        data-role="library-edit-favorite"
+                        prop:checked=move || favorite.get()
+                        on:change=move |ev| favorite.set(ticked(&ev))
+                    />
+                    <span>"Zobraziť v zozname vľavo"</span>
+                </label>
+                <footer class="ask-foot">
+                    <button
+                        type="button"
+                        class="ws-button bad"
+                        data-role="library-edit-delete"
+                        hidden=is_new
+                        prop:disabled=move || op.submitting.get()
+                        on:click=on_delete
+                    >"Zmazať knižnicu"</button>
+                    <button
+                        type="button"
+                        class="ws-button"
+                        data-role="library-edit-cancel"
+                        on:click=move |_| dialog.set(None)
+                    >"Zrušiť"</button>
+                    <button
+                        type="submit"
+                        class="ws-button go"
+                        data-role="library-edit-save"
+                        prop:disabled=move || op.submitting.get()
+                    >"Uložiť"</button>
+                </footer>
+            </form>
+        </DialogBox>
     }
 }

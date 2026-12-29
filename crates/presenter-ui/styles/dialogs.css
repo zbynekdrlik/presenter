@@ -1,0 +1,261 @@
+/* The dialogs of Piesne (`components/modal.rs::DialogBox`): one box over the
+   darkened page, its name and a cross on top, what it does at the bottom. */
+
+.ask {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 12px;
+  background: var(--behind);
+}
+
+.ask-box {
+  display: flex;
+  flex-direction: column;
+  width: 460px;
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow:
+    0 0 0 1px var(--line),
+    var(--lifted);
+}
+
+.ask-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 14px 12px 10px 20px;
+}
+
+.ask-head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+  font: 600 17px/1.3 var(--ui);
+}
+
+.ask-head .icon {
+  color: var(--muted);
+}
+
+/* ── A list to choose from ── */
+
+.ask-list {
+  min-height: 0;
+  padding: 0 10px 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.ask-row {
+  display: flex;
+  align-items: center;
+}
+
+.ws-button.star {
+  flex: none;
+  color: var(--faint);
+}
+
+.ws-button.star[aria-pressed="true"],
+.ws-button.star[aria-pressed="true"]:hover:not(:disabled) {
+  background: none;
+  color: var(--accent);
+}
+
+.star[aria-pressed="true"] .icon {
+  fill: currentColor;
+}
+
+/* ── What is written and chosen in it ── */
+
+.ask-form {
+  min-height: 0;
+  padding: 4px 20px 20px;
+  overflow-y: auto;
+}
+
+.ask-field {
+  display: block;
+  margin-bottom: 16px;
+}
+
+.ask-field[hidden],
+.ask-ways[hidden] {
+  display: none;
+}
+
+.ask-field > span {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font: 500 13px/1.4 var(--ui);
+}
+
+.ask-tick {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  color: var(--soft);
+  font: 400 14px/1.4 var(--ui);
+  cursor: pointer;
+}
+
+.ask-tick input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0 10px 0 0;
+  accent-color: var(--accent);
+}
+
+.ask-select {
+  position: relative;
+}
+
+.ask-select .icon {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  margin-top: -8px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.ask-select .ws-field {
+  padding-right: 34px;
+}
+
+.ask-with {
+  display: flex;
+  align-items: flex-end;
+}
+
+.ask-with .ask-field {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.ask-with .ws-button {
+  margin-left: 8px;
+}
+
+.ask-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 22px;
+}
+
+.ask-foot .ws-button + .ws-button {
+  margin-left: 8px;
+}
+
+/* What the dialog is for, and what cannot be taken back: away from it. */
+.ws-button.go,
+.ws-button.go:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.ws-button.bad {
+  margin-right: auto;
+  background: none;
+  color: var(--red);
+}
+
+.ask-foot .ws-button:disabled {
+  opacity: 0.5;
+}
+
+/* ── The three ways to a new song ── */
+
+.ask-ways button {
+  display: block;
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--hi);
+  color: var(--text);
+  font: 400 14px/1.4 var(--ui);
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.ask-ways button:last-child {
+  margin-bottom: 0;
+}
+
+.ask-ways button:hover {
+  background: var(--line);
+}
+
+.ask-ways button:disabled {
+  opacity: 0.5;
+}
+
+.ask-ways b {
+  display: block;
+  font-weight: 600;
+}
+
+.ask-ways span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ask-text {
+  display: block;
+  width: 100%;
+  min-height: 220px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--hi);
+  color: var(--text);
+  font: 400 14px/1.5 var(--ui);
+  resize: vertical;
+}
+
+.ask-text::placeholder {
+  color: var(--muted);
+}
+
+.ask-text:focus {
+  outline: 2px solid transparent;
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.ask-file {
+  width: 100%;
+  color: var(--soft);
+  font: 400 14px/1.4 var(--ui);
+}
+
+/* A finger, and the field no phone zooms into. */
+@media (max-width: 760px) {
+  .ask-list .ws-row {
+    height: 48px;
+  }
+  .ask-tick {
+    min-height: 44px;
+  }
+  .ask-text {
+    font-size: 16px;
+  }
+  .ask-foot .ws-button {
+    padding: 0 12px;
+  }
+}

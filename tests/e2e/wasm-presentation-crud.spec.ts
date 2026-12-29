@@ -57,7 +57,7 @@ async function openLibrary(
   await page.locator('[data-role="library-more"]').click();
   await page
     .locator(
-      `[data-role="library-row"][data-library-id="${libraryId}"] .operator__list-button`,
+      `[data-role="library-row"][data-library-id="${libraryId}"] [data-role="library-row-open"]`,
     )
     .click();
   await page.waitForSelector('[data-role="presentation-list"]', {

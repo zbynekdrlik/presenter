@@ -6,13 +6,14 @@ paths:
   - "crates/presenter-ui/src/components/slide_list_scroll.rs"
   - "crates/presenter-ui/src/state/slide_columns.rs"
   - "crates/presenter-ui/src/state/session.rs"
-  - "crates/presenter-ui/styles/operator.css"
+  - "crates/presenter-ui/styles/songs.css"
+  - "crates/presenter-ui/src/components/slide_card.rs"
   - "tests/e2e/operator-slide-columns.spec.ts"
   - "tests/e2e/operator-edit-autoscroll.spec.ts"
   - "crates/presenter-ui/src/components/presentation_list.rs"
   - "crates/presenter-ui/src/pages/operator.rs"
   - "crates/presenter-ui/src/components/stage_follow.rs"
-  - "crates/presenter-ui/src/components/stage_preview.rs"
+  - "crates/presenter-ui/src/components/stage_now.rs"
   - "crates/presenter-ui/src/components/search.rs"
   - "crates/presenter-ui/src/components/slide_changes.rs"
   - "crates/presenter-ui/src/components/slide_reorder.rs"
@@ -26,13 +27,13 @@ paths:
 - **One setting, every grid.** `OperatorState.slide_columns` (1–8, `None` = no
   choice) is applied by `pages/operator.rs` to `body` as the inherited
   `--operator-slide-columns-choice` (`components::slide_columns::apply_slide_columns`).
-  `.operator__slides` uses `repeat(var(--operator-slide-columns-choice,
-  var(--operator-slide-columns)), …)`, with `--operator-slide-columns` = 3 and the
-  ≤480 px query setting only that DEFAULT to 2 — so an explicit choice wins on a
-  phone and no choice keeps the phone at 2. Never set `grid-template-columns`
-  directly in a media query again (it would beat the choice).
-  `.operator__slides--clipboard` (single column while choosing a paste target)
-  comes later in the file and must keep winning.
+  Piesne's `.slides` and Biblia's `.operator__slides` read it, with 3 (2 in the
+  phone's shell) as the DEFAULT, so an explicit choice wins on a phone too.
+  Never set `grid-template-columns` directly in a media query (it would beat
+  the choice). The single column while choosing a paste target
+  (`.slides-in-one-column`) must keep winning.
+- **Selecting, pasting and dragging of slides stay as they are** (the owner, 11.8.2026, #667): no
+  mark of the place while a slide is dragged, no other way to paste.
 - **Storage.** The choice is a normal persistent setting
   (`session::get_persistent` / `set_persistent`, key `operatorSlideColumns`).
   Since #832 `state/session.rs` talks to `web_sys::Storage` directly and NEVER
@@ -41,26 +42,19 @@ paths:
   JSON strings (`"\"5\""`) — the format gloo wrote and the E2E specs seed
   (`localStorage.setItem("presenter:operatorSlideColumns", JSON.stringify("5"))`).
 - **The stepper follows what the grid shows.** Without a choice it shows and
-  steps from `default_slide_columns(viewport width)` (≤480 px → 2, else 3),
-  tracked through a `resize` listener removed on unmount, so "+" on a phone goes
-  2 → 3, not 3 → 4.
+  steps from `default_slide_columns(phone)`, so "+" on a phone goes 2 → 3.
 - **Readable at 8.** 6+ per row sets `body[data-slide-columns-dense="true"]`
   (tighter cards, smaller type, `overflow-wrap: anywhere`) and grid children
   have `min-width: 0` — nothing may widen the grid past its container.
-- **Desktop card look = mockup v3 (#875, `styles/operator_frame.css`).** Live
-  cards are `aspect-ratio: 16 / 9` as a MINIMUM (never `overflow: hidden` or a
-  fixed height: at 6–8 per row the text must grow the card, not be cut), 10 px
-  radius, 1 px border, text top left, the header reordered under the text as
-  the 11 px caption; the slide on the wall is `.is-active` = 2 px red + "NA
-  STENE". Edit mode keeps the header on top. The stepper sits in the work
-  area's top row with its "Snímok v riadku" label (desktop only, 32 px
-  buttons; the phone keeps 44 px and no label).
-  "NA STENE" shows in Live mode only: in Edit mode it wrapped the card's
-  buttons onto a second line, so every AbleSet step grew the stage slide's row
-  48 px and the list jumped under the caret. One slide per row
-  (`body[data-slide-columns-single]`) drops the 16:9 minimum: a full-width
-  card was taller than the list, so Follow could never show the stage slide
-  whole.
+- **The card of a song (#1142, `slide_card.rs`, `songs.css`):** black and at
+  least as high as the wall is to its width (never a fixed height: at 6–8 per
+  row the text must grow the card, not be cut), its foot in the colour of its
+  part; on the wall = `.is-active`, a red ring and a red foot. In Úprava the
+  texts are fields on the slide and it is `--field` instead of black. Nothing
+  of a stage change may alter a card's height in Úprava: every AbleSet step
+  would move the list under the caret. One slide per row
+  (`body[data-slide-columns-single]`) drops the 16:9 minimum: a full-width card
+  was taller than the list, so Follow could never show the stage slide whole.
 - **Anything that assumes 3 columns is now wrong.** The #271 next-row lookahead
   (`slide_list_scroll::columns_per_row`) reads the grid's computed
   `grid-template-columns` (`state::slide_columns::track_count`); the

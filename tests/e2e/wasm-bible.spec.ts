@@ -1293,7 +1293,7 @@ test.describe("WASM Operator Bible Tests", () => {
     await clearBroadcast();
 
     // #700: the stage-mirror iframe is worship-only — absent on the bible tab.
-    await expect(page.locator("iframe.operator__stage-iframe")).toHaveCount(0);
+    await expect(page.locator('[data-role="stage-mirror"]')).toHaveCount(0);
     // The pre-#460 verse preview is shown instead.
     const versePreview = page.locator('[data-role="bible-preview"]');
     await expect(versePreview).toBeVisible();
@@ -1355,7 +1355,7 @@ test.describe("WASM Operator Bible Tests", () => {
       { timeout: 5_000 },
     );
     await expect(page.locator('[data-role="worship-preview"]')).toBeVisible();
-    await expect(page.locator("iframe.operator__stage-iframe")).toBeVisible();
+    await expect(page.locator('[data-role="stage-mirror"]')).toBeVisible();
 
     expect(consoleMessages).toEqual([]);
   });
@@ -2164,7 +2164,7 @@ test.describe("WASM Operator Bible Tests", () => {
 
     await navigateToBible(page);
 
-    const preview = page.locator(".operator__stage-preview");
+    const preview = page.locator('[data-role="stage-status"]');
     if ((await preview.count()) > 0) {
       const opacity = await preview.evaluate((el) => {
         return parseFloat(window.getComputedStyle(el).opacity);

@@ -30,7 +30,7 @@ async function gotoOperatorSettings(page: Page): Promise<void> {
   await page.waitForSelector('body[data-wasm-ready="true"]', {
     timeout: 30_000,
   });
-  await expect(page.locator(".operator__header")).toHaveCount(1);
+  await expect(page.locator('[data-role="bar"]')).toHaveCount(1);
 }
 
 type Rect = { left: number; right: number; top: number; bottom: number; height: number; middle: number };

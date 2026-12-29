@@ -1,0 +1,53 @@
+//! The heads of the lists on Piesne.
+
+use leptos::prelude::*;
+
+use super::icon::{icon, DOTS, PLUS};
+use super::modal::Dialog;
+use crate::state::operator::OperatorState;
+
+/// "Knižnice" or "Playlisty", with the buttons for all of them and for a new one.
+#[derive(Clone, Copy)]
+pub struct Kind {
+    pub title: &'static str,
+    pub all: &'static str,
+    pub all_role: &'static str,
+    pub all_dialog: Dialog,
+    pub new: &'static str,
+    pub new_role: &'static str,
+    pub new_dialog: Dialog,
+}
+
+/// `how_many` there are, also those the list does not show.
+pub fn list_head(
+    op: OperatorState,
+    kind: Kind,
+    how_many: impl Fn() -> usize + Send + Sync + 'static,
+) -> impl IntoView {
+    let open = move |dialog| op.dialog.set(Some(dialog));
+    view! {
+        <header class="list-head">
+            <h2>{kind.title}</h2>
+            <button
+                type="button"
+                class="ws-button ws-quiet ws-icon"
+                data-role=kind.all_role
+                aria-label=kind.all
+                title=move || format!("{} ({})", kind.all, how_many())
+                on:click=move |_| open(kind.all_dialog)
+            >
+                {icon(DOTS)}
+            </button>
+            <button
+                type="button"
+                class="ws-button ws-quiet ws-icon"
+                data-role=kind.new_role
+                aria-label=kind.new
+                title=kind.new
+                on:click=move |_| open(kind.new_dialog)
+            >
+                {icon(PLUS)}
+            </button>
+        </header>
+    }
+}

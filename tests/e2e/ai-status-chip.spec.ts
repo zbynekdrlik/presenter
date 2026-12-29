@@ -57,9 +57,6 @@ test("mounted once in the Pripojenia menu, never next to Stage Output; AI up = g
   const menu = headerMenu(page, "connections");
   await expect(page.locator('[data-role="ai-status-chip"]')).toHaveCount(1);
   await expect(menu.panel.locator('[data-role="ai-status-chip"]')).toHaveCount(1);
-  await expect(
-    page.locator('.operator__header-right [data-role="ai-status-chip"]'),
-  ).toHaveCount(0);
 
   // No Resolume host here, AI connected: everything answered, green, closed.
   await expect(menu.toggle).toHaveAttribute("data-state", "ok", { timeout: 30_000 });

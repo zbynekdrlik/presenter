@@ -11,8 +11,8 @@
      `aria-pressed` and the look (on = filled accent), as H3's Ableton /
      Sledovať pódium
    - `.ui-topbar` (+ `__title`, `__tab`, `__button`) — the 40 px top row of a
-     page that has no operator header (the Stream editor), the operator
-     header's look (header.css): 32 px controls inside the 40 px row
+     page that has no operator header (the Stream editor): 32 px controls
+     inside the 40 px row
    - fields: every text / number / url field, select and textarea inside
      `.settings-layout`, `.stream-editor` or the operator's Menovky
      (`.nameplates-view`, the same plate list as the editor's) and the verse
@@ -21,7 +21,7 @@
    Sizes: the ONE desktop rule at the end gives every button, select and field
    at least 40 px (H3's rule, extended here from the operator pages to
    Nastavenia and the Stream editor). The phone shell keeps its own sizes
-   (phone_shell.css). */
+   (operator_frame.css). */
 
 .ui-button,
 .ui-toggle {
@@ -232,7 +232,7 @@
 /* A form or a question a top-bar button opens (the Stream editor's output
    name form, its delete confirmation): a panel under the row, the full width
    of the bar, over the page — the row itself never grows (the operator
-   header's menus do the same, header.css). Its controls are full size. */
+   page's menus do the same, frame.css). Its controls are full size. */
 .ui-topbar__panel {
   position: absolute;
   top: calc(100% + 4px);
@@ -262,20 +262,18 @@
 }
 
 /* ── One control size (#875 H3, extended in H4) ──
-   The smallest button, select and field is 40 px tall on a desktop, on every
-   operator page, in Nastavenia (embedded and standalone) and in the Stream
+   The smallest button, select and field is 40 px tall on a desktop, on the
+   operator's sections (not on Piesne, whose sizes are wstack's), in Nastavenia (embedded and standalone) and in the Stream
    editor; the main actions (show on the wall, clear the wall) are 48 px.
    `:where()` keeps the rule at the specificity of a bare `button`, so a
    component that asks for MORE (the verse console's 44 / 48 px, the operator
-   Menovky's 44 px) still wins. Not here: the operator header row (header.css,
-   32 px controls in its 40 px row) and the Stream editor's top bar (the same
-   look, `.ui-topbar`), the controls lying ON the stage preview picture (H2,
-   stage_preview.css) and the phone shell (phone_shell.css: 44 px). The
+   Menovky's 44 px) still wins. Not here: the Stream editor's top bar
+   (`.ui-topbar`) and the phone shell (operator_frame.css: 44 px). The
    standalone /ui/settings and /ui/stream have no phone shell: their 40 px
    hold at every width. */
-:where(body.operator:not([data-shell="phone"]) .operator__main > section) button,
-:where(body.operator:not([data-shell="phone"]) .operator__main > section) select,
-:where(body.operator:not([data-shell="phone"]) .operator__main > section) input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+:where(body.operator:not([data-shell="phone"]) .operator__panel) button,
+:where(body.operator:not([data-shell="phone"]) .operator__panel) select,
+:where(body.operator:not([data-shell="phone"]) .operator__panel) input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
 :where(body.settings .settings-layout, .stream-editor > :not(.ui-topbar)) button,
 :where(body.settings .settings-layout, .stream-editor > :not(.ui-topbar)) select,
 :where(body.settings .settings-layout, .stream-editor > :not(.ui-topbar)) input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]) {

@@ -107,8 +107,8 @@ async function scrollTops(page: Page) {
           () =>
             requestAnimationFrame(() =>
               resolve({
-                list: document.querySelector(".operator__presentation-list")?.scrollTop ?? -1,
-                slides: document.querySelector(".operator__slides")?.scrollTop ?? -1,
+                list: document.querySelector('[data-role="presentation-list"]')?.scrollTop ?? -1,
+                slides: document.querySelector('[data-role="slides"]')?.scrollTop ?? -1,
                 marker: (window as any).__churnMarker === 1,
               }),
             ),
@@ -121,8 +121,8 @@ async function scrollTops(page: Page) {
 /** True when the slide card is fully inside the visible part of the slide list. */
 async function cardInView(page: Page, slideId: string): Promise<boolean> {
   return page.evaluate((sid) => {
-    const list = document.querySelector(".operator__slides") as HTMLElement | null;
-    const card = document.querySelector(`.operator__slides [data-slide-id="${sid}"]`) as HTMLElement | null;
+    const list = document.querySelector('[data-role="slides"]') as HTMLElement | null;
+    const card = document.querySelector(`[data-role="slides"] [data-slide-id="${sid}"]`) as HTMLElement | null;
     if (!list || !card) return false;
     const l = list.getBoundingClientRect();
     const c = card.getBoundingClientRect();
@@ -187,7 +187,7 @@ async function openOperator(page: Page) {
 
 async function openTestLibrary(page: Page) {
   await page.locator('[data-role="library-more"]').click();
-  await page.locator(`[data-role="library-row"][data-library-id="${libId}"] .operator__list-button`).click();
+  await page.locator(`[data-role="library-row"][data-library-id="${libId}"] [data-role="library-row-open"]`).click();
   await page.waitForSelector('[data-role="presentation-item"]');
 }
 
@@ -196,9 +196,9 @@ async function editSlide(page: Page, songNumber: number) {
   await page.locator('[data-role="mode-toggle"][data-mode="edit"]').first().click();
   const label = `Churn Song ${String(songNumber).padStart(2, "0")}`;
   await page.locator('[data-role="presentation-item"]', { hasText: label }).first().click();
-  await page.waitForSelector(".operator__slides [data-slide-id] textarea");
+  await page.waitForSelector('[data-role="slides"] [data-slide-id] textarea');
   const target = slideIds[presIds[songNumber - 1]][13];
-  const area = page.locator(`.operator__slides [data-slide-id="${target}"] textarea`).first();
+  const area = page.locator(`[data-role="slides"] [data-slide-id="${target}"] textarea`).first();
   await area.scrollIntoViewIfNeeded();
   await area.click();
   await page.keyboard.press("Control+End");
@@ -221,11 +221,11 @@ for (const source of ["library", "playlist"] as const) {
     }
     // The operator opens song 20 (not the one on stage) and scrolls both lists.
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 20" }).first().click();
-    await page.waitForSelector(".operator__slides [data-slide-id]");
+    await page.waitForSelector('[data-role="slides"] [data-slide-id]');
     await page.evaluate(() => {
       (window as any).__churnMarker = 1;
-      (document.querySelector(".operator__presentation-list") as HTMLElement).scrollTop = 300;
-      (document.querySelector(".operator__slides") as HTMLElement).scrollTop = 400;
+      (document.querySelector('[data-role="presentation-list"]') as HTMLElement).scrollTop = 300;
+      (document.querySelector('[data-role="slides"]') as HTMLElement).scrollTop = 400;
     });
     const before = await scrollTops(page);
     expect(before.list, "the song list must be scrollable for this test").toBeGreaterThan(0);
@@ -235,8 +235,8 @@ for (const source of ["library", "playlist"] as const) {
     const framesBefore = frames.count;
     await churnStage(presIds[1], 1);
     const song2Row = page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 02" }).first();
-    await expect(song2Row, "the stage song is highlighted").toHaveClass(/is-stage-active/);
-    await expect(page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 24" }).first()).not.toHaveClass(/is-stage-active/);
+    await expect(song2Row, "the stage song is highlighted").toHaveClass(/ws-live/);
+    await expect(page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 24" }).first()).not.toHaveClass(/ws-live/);
     await page.evaluate(() => {
       (document.querySelector('[data-role="presentation-item"]') as any).__churnTag = 1;
     });
@@ -275,8 +275,8 @@ for (const which of ["live", "other"] as const) {
     if (which === "live") {
       // Slide 1 must be above the visible area, so a pull toward the stage slide is observable.
       const firstAbove = await page.evaluate((firstId) => {
-        const list = document.querySelector(".operator__slides") as HTMLElement;
-        const first = document.querySelector(`.operator__slides [data-slide-id="${firstId}"]`) as HTMLElement;
+        const list = document.querySelector('[data-role="slides"]') as HTMLElement;
+        const first = document.querySelector(`[data-role="slides"] [data-slide-id="${firstId}"]`) as HTMLElement;
         return first.getBoundingClientRect().bottom < list.getBoundingClientRect().top;
       }, slideIds[live][0]);
       expect(firstAbove, "slide 1 starts above the visible list").toBe(true);
@@ -286,24 +286,24 @@ for (const which of ["live", "other"] as const) {
     await churnStage(live, 6);
     await expect.poll(() => frames.count - framesBefore, { message: "stage events reach the page" }).toBeGreaterThanOrEqual(6);
     if (which === "live") {
-      await expect(page.locator(`.operator__slides [data-slide-id="${slideIds[live][5]}"]`)).toHaveClass(/is-active/);
+      await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[live][5]}"]`)).toHaveClass(/is-active/);
     }
     const after = await scrollTops(page);
     const focused = await page.evaluate((sid) => {
-      const ta = document.querySelector(`.operator__slides [data-slide-id="${sid}"] textarea`);
+      const ta = document.querySelector(`[data-role="slides"] [data-slide-id="${sid}"] textarea`);
       return !!ta && document.activeElement === ta;
     }, target);
     console.log(`[edit ${which}] before ${JSON.stringify(before)} after ${JSON.stringify(after)} focused ${focused}`);
     expect(after.marker, "the page must not reload").toBe(true);
     expect(focused, "the slide being edited keeps focus").toBe(true);
-    await expect(page.locator(`.operator__slides [data-slide-id="${target}"]`), "the edited card stays marked").toHaveClass(/is-focused/);
+    await expect(page.locator(`[data-role="slides"] [data-slide-id="${target}"]`), "the edited card stays marked").toHaveClass(/is-focused/);
     await expect(area).toHaveValue(/ typing$/);
     expect(after.slides, "the slide list must not move away from the edited slide").toBe(before.slides);
     if (which === "live") {
       // AbleSet reaches the very slide being edited: its card turns active and must stay marked
       // as the edited one (the old DOM-poked class was dropped when the card's class changed).
       await send("POST", "/stage/state", { presentationId: live, currentSlideId: target });
-      const card = page.locator(`.operator__slides [data-slide-id="${target}"]`);
+      const card = page.locator(`[data-role="slides"] [data-slide-id="${target}"]`);
       await expect(card).toHaveClass(/is-active/);
       await expect(card, "the edited card stays marked while it is the stage slide").toHaveClass(/is-focused/);
     }
@@ -334,7 +334,7 @@ test("editing with AbleSet Follow on: a stage song change does not replace the s
     await expect.poll(() => frames.count - framesBefore, { message: "stage events reach the page" }).toBeGreaterThanOrEqual(3);
     const after = await scrollTops(page);
     const state = await page.evaluate((sid) => {
-      const ta = document.querySelector(`.operator__slides [data-slide-id="${sid}"] textarea`);
+      const ta = document.querySelector(`[data-role="slides"] [data-slide-id="${sid}"] textarea`);
       return { stillOpen: !!ta, focused: !!ta && document.activeElement === ta };
     }, target);
     console.log(`[follow edit] before ${JSON.stringify(before)} after ${JSON.stringify(after)} state ${JSON.stringify(state)}`);
@@ -362,20 +362,20 @@ test("back to Live with AbleSet Follow on: the operator catches up with the stag
     // Edit mode, song 3 open, nothing typed (so leaving Edit saves nothing and sends no stage event).
     await page.locator('[data-role="mode-toggle"][data-mode="edit"]').first().click();
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first().click();
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
 
     // AbleSet moves on to song 2 while the operator is in Edit mode: nothing switches yet.
     const framesBefore = frames.count;
     await churnStage(presIds[1], 3, 11); // slides 12–14 of song 2
     await expect.poll(() => frames.count - framesBefore, { message: "stage events reach the page" }).toBeGreaterThanOrEqual(3);
-    await expect(page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`)).toBeVisible();
+    await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`)).toBeVisible();
 
     // Back to Live: Follow opens song 2 without waiting for another stage event, so an arrow key
     // never sends a slide of the song that was open in Edit mode.
     const framesAtSwitch = frames.count;
     await page.locator('[data-role="mode-toggle"][data-mode="live"]').first().click();
     await expect(
-      page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[1]][0]}"]`),
+      page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[1]][0]}"]`),
       "Live mode opens the stage song",
     ).toBeAttached();
     expect(frames.count, "no stage event was needed to catch up").toBe(framesAtSwitch);
@@ -397,7 +397,7 @@ test("Follow: switching to Edit while the stage song is still loading keeps Edit
     await expect(page.locator('[data-role="ableset-follow"]'), "Follow is on").toHaveAttribute("data-state", "on");
     await openTestLibrary(page);
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first().click();
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
 
     // Song 2's detail answers slowly; the stage moves to song 2 and the operator clicks Edit meanwhile.
     const releaseSong2 = await gateRoute(page, `**/presentations/${presIds[1]}`);
@@ -411,14 +411,14 @@ test("Follow: switching to Edit while the stage song is still loading keeps Edit
     await landed(songAnswered); // ... and it lands while in Edit mode
     await settle(page);
     await expect(
-      page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`),
+      page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`),
       "Edit mode keeps song 3",
     ).toBeAttached();
 
     await page.unroute(`**/presentations/${presIds[1]}`);
     await page.locator('[data-role="mode-toggle"][data-mode="live"]').first().click();
     await expect(
-      page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[1]][0]}"]`),
+      page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[1]][0]}"]`),
       "back in Live the stage song opens",
     ).toBeAttached();
     expect(consoleMessages).toEqual([]);
@@ -433,7 +433,7 @@ test("Follow: a song whose edit is still being saved is opened with the edit", a
   await resetStage();
   await send("POST", "/integrations/ableset/follow", { enabled: true });
   const [mine, onStage] = [presIds[16], presIds[17]];
-  const shown = (song: string) => page.locator(`.operator__slides [data-slide-id="${slideIds[song][0]}"]`);
+  const shown = (song: string) => page.locator(`[data-role="slides"] [data-slide-id="${slideIds[song][0]}"]`);
   const open = (label: string) =>
     page.locator('[data-role="presentation-item"]', { hasText: label }).first().click();
   const mode = (name: string) => page.locator(`[data-role="mode-toggle"][data-mode="${name}"]`).first().click();
@@ -494,7 +494,7 @@ test("Follow: a song the operator clicks while the stage song's library is loadi
     await playlistButton.click();
     await expect(page.locator('[data-role="context-title"]')).toHaveText("_E2E Churn Set");
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first().click();
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
 
     // The library list (`GET /libraries/summary`, where Follow reads the song list) answers slowly; the stage moves to song 2 and the
     // operator clicks song 5 meanwhile.
@@ -505,12 +505,12 @@ test("Follow: a song the operator clicks while the stage song's library is loadi
     // Click while Follow waits for that library.
     await libraryRequested;
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 05" }).first().click();
-    await expect(page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[4]][0]}"]`)).toBeAttached();
+    await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[4]][0]}"]`)).toBeAttached();
     releaseLibrary();
     await landed(libraryAnswered); // the held library lands after the click
     await settle(page);
     await expect(
-      page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[4]][0]}"]`),
+      page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[4]][0]}"]`),
       "the clicked song stays open",
     ).toBeAttached();
     await expect(page.locator('[data-role="context-title"]'), "the playlist stays the context").toHaveText("_E2E Churn Set");
@@ -532,7 +532,7 @@ test("Follow: a stage song that fails to load is opened on the next stage change
     await expect(page.locator('[data-role="ableset-follow"]'), "Follow is on").toHaveAttribute("data-state", "on");
     await openTestLibrary(page);
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first().click();
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
 
     // Song 2's detail fails once — a malformed answer, so the browser logs nothing (a 5xx would).
     let failed = false;
@@ -546,18 +546,18 @@ test("Follow: a stage song that fails to load is opened on the next stage change
     await landed(failedAnswer);
     await settle(page);
     await expect(
-      page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`),
+      page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`),
       "song 3 stays shown",
     ).toBeAttached();
     await expect(
       page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first(),
       "and stays the selected song (so an arrow key sends what is shown)",
-    ).toHaveClass(/is-active/);
+    ).toHaveAttribute("data-active", "true");
 
     // The next stage change retries.
     await send("POST", "/stage/state", { presentationId: presIds[1], currentSlideId: slideIds[presIds[1]][1] });
     await expect(
-      page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[1]][0]}"]`),
+      page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[1]][0]}"]`),
       "song 2 opens on the next stage change",
     ).toBeAttached();
     await page.unroute(`**/presentations/${presIds[1]}`);
@@ -578,7 +578,7 @@ test("Follow: the selection stays on the shown song while the stage song loads, 
     await openTestLibrary(page);
     const song3Row = page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first();
     await song3Row.click();
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
 
     // Song 2 is held; the stage moves to song 2, then back to song 3 before song 2 arrives.
     const releaseSong2 = await gateRoute(page, `**/presentations/${presIds[1]}`);
@@ -587,19 +587,19 @@ test("Follow: the selection stays on the shown song while the stage song loads, 
     await send("POST", "/stage/state", { presentationId: presIds[1], currentSlideId: slideIds[presIds[1]][0] });
     await songRequested;
     await settle(page);
-    await expect(song3Row, "while song 2 loads, the shown song 3 stays selected").toHaveClass(/is-active/);
+    await expect(song3Row, "while song 2 loads, the shown song 3 stays selected").toHaveAttribute("data-active", "true");
 
     await send("POST", "/stage/state", { presentationId: presIds[2], currentSlideId: slideIds[presIds[2]][4] });
     await expect(
-      page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[2]][4]}"]`),
+      page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][4]}"]`),
       "the stage is back on song 3",
     ).toHaveClass(/is-active/);
     releaseSong2();
     await landed(songAnswered);
     await settle(page);
-    await expect(song3Row, "song 3 is still selected after song 2 arrived").toHaveClass(/is-active/);
-    await expect(page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`)).toBeAttached();
-    await expect(page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[1]][0]}"]`)).not.toBeAttached();
+    await expect(song3Row, "song 3 is still selected after song 2 arrived").toHaveAttribute("data-active", "true");
+    await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`)).toBeAttached();
+    await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[1]][0]}"]`)).not.toBeAttached();
     await page.unroute(`**/presentations/${presIds[1]}`);
     expect(consoleMessages).toEqual([]);
   } finally {
@@ -618,10 +618,10 @@ test("Live, Follow off: clicking the song on stage opens it at its first slide (
   await openTestLibrary(page);
   await send("POST", "/stage/state", { presentationId: presIds[1], currentSlideId: slideIds[presIds[1]][13] });
   const song2Row = page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 02" }).first();
-  await expect(song2Row, "song 2 is on stage").toHaveClass(/is-stage-active/);
+  await expect(song2Row, "song 2 is on stage").toHaveClass(/ws-live/);
 
   await song2Row.click();
-  await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[1]][0]}"]`);
+  await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[1]][0]}"]`);
   await settle(page);
   expect(await cardInView(page, slideIds[presIds[1]][0]), "slide 1 is in view").toBe(true);
   expect(await cardInView(page, slideIds[presIds[1]][13]), "the list did not jump to the stage slide").toBe(false);
@@ -639,7 +639,7 @@ test("Follow: a song clicked just before the stage changed does not replace the 
     await expect(page.locator('[data-role="ableset-follow"]'), "Follow is on").toHaveAttribute("data-state", "on");
     await openTestLibrary(page);
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first().click();
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
 
     // The operator clicks song 5, whose answer is held; the stage then moves to song 2.
     const releaseSong5 = await gateRoute(page, `**/presentations/${presIds[4]}`);
@@ -648,7 +648,7 @@ test("Follow: a song clicked just before the stage changed does not replace the 
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 05" }).first().click();
     await clickRequested;
     await send("POST", "/stage/state", { presentationId: presIds[1], currentSlideId: slideIds[presIds[1]][0] });
-    const song2First = page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[1]][0]}"]`);
+    const song2First = page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[1]][0]}"]`);
     await expect(song2First, "Follow opens the stage song").toBeAttached();
 
     // Song 5's late answer must not replace it.
@@ -656,11 +656,11 @@ test("Follow: a song clicked just before the stage changed does not replace the 
     await landed(clickAnswered);
     await settle(page);
     await expect(song2First, "song 2 stays shown").toBeAttached();
-    await expect(page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[4]][0]}"]`)).not.toBeAttached();
+    await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[4]][0]}"]`)).not.toBeAttached();
     await expect(
       page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 02" }).first(),
       "and selected",
-    ).toHaveClass(/is-active/);
+    ).toHaveAttribute("data-active", "true");
     await page.unroute(`**/presentations/${presIds[4]}`);
     expect(consoleMessages).toEqual([]);
   } finally {
@@ -684,9 +684,9 @@ test("Follow on: a Follow open lands on the stage slide, opening the stage song 
     await expect.poll(() => cardInView(page, song2Slide14), { message: "Follow lands on the stage slide" }).toBe(true);
 
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 05" }).first().click();
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[4]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[4]][0]}"]`);
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 02" }).first().click();
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[1]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[1]][0]}"]`);
     await settle(page);
     expect(await cardInView(page, slideIds[presIds[1]][0]), "slide 1 is in view").toBe(true);
     expect(await cardInView(page, song2Slide14), "a manual open does not jump to the stage slide").toBe(false);
@@ -707,7 +707,7 @@ test("Follow: a stage song whose request hangs is requested again on a later sta
     await expect(page.locator('[data-role="ableset-follow"]'), "Follow is on").toHaveAttribute("data-state", "on");
     await openTestLibrary(page);
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first().click();
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
 
     // The first request for song 2 never gets an answer.
     let first = true;
@@ -722,7 +722,7 @@ test("Follow: a stage song whose request hangs is requested again on a later sta
     await page.waitForTimeout(5_500);
     await send("POST", "/stage/state", { presentationId: presIds[1], currentSlideId: slideIds[presIds[1]][1] });
     await expect(
-      page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[1]][0]}"]`),
+      page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[1]][0]}"]`),
       "the next stage change requests song 2 again and opens it",
     ).toBeAttached();
     expect(consoleMessages).toEqual([]);
@@ -742,14 +742,14 @@ test("Follow turned on and straight off again does not open the stage song", asy
     await expect(follow, "Follow is off").toHaveAttribute("data-state", "off");
     await openTestLibrary(page);
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first().click();
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
 
     const releaseSong2 = await gateRoute(page, `**/presentations/${presIds[1]}`);
     await send("POST", "/stage/state", { presentationId: presIds[1], currentSlideId: slideIds[presIds[1]][0] });
     await expect(
       page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 02" }).first(),
       "song 2 is on stage",
-    ).toHaveClass(/is-stage-active/);
+    ).toHaveClass(/ws-live/);
     // Follow ON opens the stage song at once (held) ...
     const requested = page.waitForRequest(`**/presentations/${presIds[1]}`);
     const answered = page.waitForResponse(`**/presentations/${presIds[1]}`);
@@ -762,8 +762,8 @@ test("Follow turned on and straight off again does not open the stage song", asy
     releaseSong2();
     await landed(answered);
     await settle(page);
-    await expect(page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`), "song 3 stays").toBeAttached();
-    await expect(page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[1]][0]}"]`)).not.toBeAttached();
+    await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`), "song 3 stays").toBeAttached();
+    await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[1]][0]}"]`)).not.toBeAttached();
     await page.unroute(`**/presentations/${presIds[1]}`);
     expect(consoleMessages).toEqual([]);
   } finally {
@@ -781,7 +781,7 @@ test("Follow: a playlist the operator opens while the stage song's library loads
     await expect(page.locator('[data-role="ableset-follow"]'), "Follow is on").toHaveAttribute("data-state", "on");
     await openTestLibrary(page);
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first().click();
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
 
     // Follow opens song 2 and waits for its library (held); the operator opens the playlist meanwhile.
     const releaseLibrary = await gateRoute(page, "**/libraries/summary");
@@ -816,7 +816,7 @@ test("Follow: after it moves from a playlist to the stage song's library, a relo
     await playlistButton.click();
     await expect(page.locator('[data-role="context-title"]')).toHaveText("_E2E Churn Set");
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first().click();
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
 
     await send("POST", "/stage/state", { presentationId: presIds[1], currentSlideId: slideIds[presIds[1]][0] });
     await expect(page.locator('[data-role="context-title"]'), "Follow opens the song's library").toHaveText("_E2E Stage Churn");
@@ -824,7 +824,7 @@ test("Follow: after it moves from a playlist to the stage song's library, a relo
 
     await page.reload();
     await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
-    await expect(page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[1]][0]}"]`)).toBeAttached();
+    await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[1]][0]}"]`)).toBeAttached();
     await expect(page.locator('[data-role="context-title"]'), "the reload keeps the library").toHaveText("_E2E Stage Churn");
     await expect(playlistButton, "not the old playlist").toHaveAttribute("data-active", "false");
     expect(consoleMessages).toEqual([]);
@@ -854,10 +854,10 @@ test("Follow: a change of the stage song's playlist does not take the operator f
         entryIndex: 1,
       });
     await showSong2(0);
-    const song2First = page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[1]][0]}"]`);
+    const song2First = page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[1]][0]}"]`);
     await expect(song2First, "Follow opens the stage song").toBeAttached();
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 05" }).first().click();
-    const song5First = page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[4]][0]}"]`);
+    const song5First = page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[4]][0]}"]`);
     await expect(song5First).toBeAttached();
 
     // Another page takes the song above it out of the playlist: the displays draw it anew.
@@ -886,7 +886,7 @@ test("Edit: the refetch after a raced slide duplicate does not replace a song op
   await page.locator('[data-role="mode-toggle"][data-mode="edit"]').first().click();
   await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 07" }).first().click();
   const song7 = presIds[6];
-  await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[song7][0]}"]`);
+  await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[song7][0]}"]`);
 
   // Two duplicates whose answers cross: the first is held until the second has landed, so the
   // first answer sees a newer edit and the slide list reconciles with one refetch of song 7.
@@ -898,7 +898,7 @@ test("Edit: the refetch after a raced slide duplicate does not replace a song op
     if (duplicates === 1) await firstDuplicateHeld;
     await route.continue();
   });
-  const duplicate = page.locator(`.operator__slides [data-slide-id="${slideIds[song7][0]}"] [data-action="duplicate"]`).first();
+  const duplicate = page.locator(`[data-role="slides"] [data-slide-id="${slideIds[song7][0]}"] [data-action="duplicate"]`).first();
   const secondAnswered = page.waitForResponse(
     (resp) => resp.url().includes(`/presentations/${song7}/slides/`) && resp.url().endsWith("/duplicate"),
   );
@@ -906,7 +906,7 @@ test("Edit: the refetch after a raced slide duplicate does not replace a song op
   await expect.poll(() => duplicates).toBe(1);
   await duplicate.click();
   await landed(secondAnswered);
-  await expect(page.locator(".operator__slides [data-slide-id]")).toHaveCount(17);
+  await expect(page.locator('[data-role="slides"] [data-slide-id]')).toHaveCount(17);
 
   // The refetch is held; the operator opens song 8 meanwhile.
   const releaseRefetch = await gateRoute(page, `**/presentations/${song7}`);
@@ -915,13 +915,13 @@ test("Edit: the refetch after a raced slide duplicate does not replace a song op
   releaseFirstDuplicate();
   await refetchRequested;
   await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 08" }).first().click();
-  const song8First = page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[7]][0]}"]`);
+  const song8First = page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[7]][0]}"]`);
   await expect(song8First).toBeAttached();
   releaseRefetch();
   await landed(refetchAnswered);
   await settle(page);
   await expect(song8First, "song 8 stays shown").toBeAttached();
-  await expect(page.locator(`.operator__slides [data-slide-id="${slideIds[song7][0]}"]`)).not.toBeAttached();
+  await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[song7][0]}"]`)).not.toBeAttached();
   await page.unroute(`**/presentations/${song7}`);
   await page.unroute(`**/presentations/${song7}/slides/*/duplicate`);
   expect(consoleMessages).toEqual([]);
@@ -937,23 +937,23 @@ test("Edit: a slide duplicate answered after another song was opened leaves that
   await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 09" }).first().click();
   const song9 = presIds[8];
   const song10 = presIds[9];
-  await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[song9][0]}"]`);
+  await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[song9][0]}"]`);
 
   // The duplicate's answer is held while the operator opens song 10.
   const releaseDuplicate = await gateRoute(page, `**/presentations/${song9}/slides/*/duplicate`);
   const duplicateRequested = page.waitForRequest((req) => req.url().endsWith("/duplicate"));
   const duplicateAnswered = page.waitForResponse((resp) => resp.url().endsWith("/duplicate"));
-  await page.locator(`.operator__slides [data-slide-id="${slideIds[song9][0]}"] [data-action="duplicate"]`).first().click();
+  await page.locator(`[data-role="slides"] [data-slide-id="${slideIds[song9][0]}"] [data-action="duplicate"]`).first().click();
   await duplicateRequested;
   await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 10" }).first().click();
-  const song10First = page.locator(`.operator__slides [data-slide-id="${slideIds[song10][0]}"]`);
+  const song10First = page.locator(`[data-role="slides"] [data-slide-id="${slideIds[song10][0]}"]`);
   await expect(song10First).toBeAttached();
   releaseDuplicate();
   await landed(duplicateAnswered);
   await settle(page);
   await expect(song10First, "song 10 stays shown").toBeAttached();
-  await expect(page.locator(".operator__slides [data-slide-id]"), "with its own 16 slides").toHaveCount(16);
-  await expect(page.locator(`.operator__slides [data-slide-id="${slideIds[song9][0]}"]`)).not.toBeAttached();
+  await expect(page.locator('[data-role="slides"] [data-slide-id]'), "with its own 16 slides").toHaveCount(16);
+  await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[song9][0]}"]`)).not.toBeAttached();
   await page.unroute(`**/presentations/${song9}/slides/*/duplicate`);
   expect(consoleMessages).toEqual([]);
 });
@@ -968,7 +968,7 @@ test("Follow: a slow stage song still opens when a later stage change re-request
     await expect(page.locator('[data-role="ableset-follow"]'), "Follow is on").toHaveAttribute("data-state", "on");
     await openTestLibrary(page);
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first().click();
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
 
     // Each request for song 2 is held on its own gate.
     const gates: Array<() => void> = [];
@@ -987,7 +987,7 @@ test("Follow: a slow stage song still opens when a later stage change re-request
     gates[0]();
     await landed(firstAnswered);
     await expect(
-      page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[1]][0]}"]`),
+      page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[1]][0]}"]`),
       "the first answer opens song 2",
     ).toBeAttached();
     // Let the second request finish before removing the route (a handler still waiting when the
@@ -1014,12 +1014,12 @@ test("Edit: a Follow ON open whose stage song changed before it arrived does not
     await openTestLibrary(page);
     await page.locator('[data-role="mode-toggle"][data-mode="edit"]').first().click();
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first().click();
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
 
     await send("POST", "/stage/state", { presentationId: presIds[1], currentSlideId: slideIds[presIds[1]][0] });
     await expect(
       page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 02" }).first(),
-    ).toHaveClass(/is-stage-active/);
+    ).toHaveClass(/ws-live/);
     // Follow ON in Edit mode opens the stage song (held) ...
     const releaseSong2 = await gateRoute(page, `**/presentations/${presIds[1]}`);
     const requested = page.waitForRequest(`**/presentations/${presIds[1]}`);
@@ -1031,15 +1031,15 @@ test("Edit: a Follow ON open whose stage song changed before it arrived does not
     await send("POST", "/stage/state", { presentationId: presIds[3], currentSlideId: slideIds[presIds[3]][0] });
     await expect(
       page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 04" }).first(),
-    ).toHaveClass(/is-stage-active/);
+    ).toHaveClass(/ws-live/);
     releaseSong2();
     await landed(answered);
     await settle(page);
     await expect(
-      page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`),
+      page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`),
       "the song being edited stays",
     ).toBeAttached();
-    await expect(page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[1]][0]}"]`)).not.toBeAttached();
+    await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[1]][0]}"]`)).not.toBeAttached();
     await page.unroute(`**/presentations/${presIds[1]}`);
     expect(consoleMessages).toEqual([]);
   } finally {
@@ -1055,7 +1055,7 @@ test("a song that fails to load keeps the shown song selected", async ({ page })
   await openTestLibrary(page);
   const song3Row = page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first();
   await song3Row.click();
-  await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+  await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
 
   // Song 5's detail fails (a malformed answer, so the browser logs nothing).
   await page.route(`**/presentations/${presIds[4]}`, (route) =>
@@ -1064,11 +1064,11 @@ test("a song that fails to load keeps the shown song selected", async ({ page })
   const failed = page.waitForResponse(`**/presentations/${presIds[4]}`);
   await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 05" }).first().click();
   await landed(failed);
-  await expect(song3Row, "the selection returns to the song still shown").toHaveClass(/is-active/);
+  await expect(song3Row, "the selection returns to the song still shown").toHaveAttribute("data-active", "true");
   await expect(
     page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 05" }).first(),
-  ).not.toHaveClass(/is-active/);
-  await expect(page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`)).toBeAttached();
+  ).toHaveAttribute("data-active", "false");
+  await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`)).toBeAttached();
   await page.unroute(`**/presentations/${presIds[4]}`);
   expect(consoleMessages).toEqual([]);
 });
@@ -1086,7 +1086,7 @@ test("Follow: a songplayer push to the API layout does not cancel the stage song
     await expect(page.locator('[data-role="ableset-follow"]'), "Follow is on").toHaveAttribute("data-state", "on");
     await openTestLibrary(page);
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first().click();
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
 
     const releaseSong2 = await gateRoute(page, `**/presentations/${presIds[1]}`);
     const requested = page.waitForRequest(`**/presentations/${presIds[1]}`);
@@ -1103,7 +1103,7 @@ test("Follow: a songplayer push to the API layout does not cancel the stage song
     await expect.poll(() => frames.count - framesBefore, { message: "the API push reached the page" }).toBeGreaterThanOrEqual(1);
     releaseSong2();
     await expect(
-      page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[1]][0]}"]`),
+      page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[1]][0]}"]`),
       "song 2 still opens",
     ).toBeAttached();
     await page.unroute(`**/presentations/${presIds[1]}`);
@@ -1124,7 +1124,7 @@ test("Follow: a playlist the operator opens while the stage song itself loads st
     await expect(page.locator('[data-role="ableset-follow"]'), "Follow is on").toHaveAttribute("data-state", "on");
     await openTestLibrary(page);
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first().click();
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
 
     const releaseSong2 = await gateRoute(page, `**/presentations/${presIds[1]}`);
     const requested = page.waitForRequest(`**/presentations/${presIds[1]}`);
@@ -1135,7 +1135,7 @@ test("Follow: a playlist the operator opens while the stage song itself loads st
     await expect(page.locator('[data-role="context-title"]')).toHaveText("_E2E Churn Set");
     const libraryAnswered = page.waitForResponse("**/libraries/summary");
     releaseSong2();
-    await expect(page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[1]][0]}"]`), "song 2 opens").toBeAttached();
+    await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[1]][0]}"]`), "song 2 opens").toBeAttached();
     await landed(libraryAnswered);
     await settle(page);
     await expect(page.locator('[data-role="context-title"]'), "the playlist stays open").toHaveText("_E2E Churn Set");
@@ -1158,7 +1158,7 @@ test("Follow: a search result whose answer comes late does not replace the stage
     await expect(page.locator('[data-role="ableset-follow"]'), "Follow is on").toHaveAttribute("data-state", "on");
     await openTestLibrary(page);
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first().click();
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
 
     const releaseSong6 = await gateRoute(page, `**/presentations/${presIds[5]}`);
     const searchRequested = page.waitForRequest(`**/presentations/${presIds[5]}`);
@@ -1170,13 +1170,13 @@ test("Follow: a search result whose answer comes late does not replace the stage
       .click();
     await searchRequested;
     await send("POST", "/stage/state", { presentationId: presIds[1], currentSlideId: slideIds[presIds[1]][0] });
-    const song2First = page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[1]][0]}"]`);
+    const song2First = page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[1]][0]}"]`);
     await expect(song2First, "Follow opens the stage song").toBeAttached();
     releaseSong6();
     await landed(searchAnswered);
     await settle(page);
     await expect(song2First, "song 2 stays shown").toBeAttached();
-    await expect(page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[5]][0]}"]`)).not.toBeAttached();
+    await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[5]][0]}"]`)).not.toBeAttached();
     await page.unroute(`**/presentations/${presIds[5]}`);
     expect(consoleMessages).toEqual([]);
   } finally {
@@ -1195,7 +1195,7 @@ test("Follow: the session song restored after a reload does not replace a stage 
     await expect(page.locator('[data-role="ableset-follow"]'), "Follow is on").toHaveAttribute("data-state", "on");
     await openTestLibrary(page);
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first().click();
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
     // The stage is on the session song, so the reload itself opens nothing new.
     await send("POST", "/stage/state", { presentationId: presIds[2], currentSlideId: slideIds[presIds[2]][0] });
 
@@ -1207,13 +1207,13 @@ test("Follow: the session song restored after a reload does not replace a stage 
     await restoreRequested;
     await followReady(page);
     await send("POST", "/stage/state", { presentationId: presIds[1], currentSlideId: slideIds[presIds[1]][0] });
-    const song2First = page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[1]][0]}"]`);
+    const song2First = page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[1]][0]}"]`);
     await expect(song2First, "Follow opens the stage song").toBeAttached();
     releaseSong3();
     await landed(restoreAnswered);
     await settle(page);
     await expect(song2First, "song 2 stays shown").toBeAttached();
-    await expect(page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`)).not.toBeAttached();
+    await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`)).not.toBeAttached();
     await page.unroute(`**/presentations/${presIds[2]}`);
     expect(consoleMessages).toEqual([]);
   } finally {
@@ -1235,7 +1235,7 @@ test("Follow, API layout: back to Live opens the stage song even after a songpla
     await openTestLibrary(page);
     await page.locator('[data-role="mode-toggle"][data-mode="edit"]').first().click();
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first().click();
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
 
     // In Edit mode AbleSet moves the stage to song 2 (on an API layout only the camera-crew frame
     // carries it — the song list highlights it), then songplayer pushes text (a frame with no song).
@@ -1243,7 +1243,7 @@ test("Follow, API layout: back to Live opens the stage song even after a songpla
     await expect(
       page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 02" }).first(),
       "the stage change reached the page",
-    ).toHaveClass(/is-stage-active/);
+    ).toHaveClass(/ws-live/);
     const before = frames.count;
     const push = await fetch(new URL("/api/stage", baseURL), {
       method: "PUT",
@@ -1255,7 +1255,7 @@ test("Follow, API layout: back to Live opens the stage song even after a songpla
 
     await page.locator('[data-role="mode-toggle"][data-mode="live"]').first().click();
     await expect(
-      page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[1]][0]}"]`),
+      page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[1]][0]}"]`),
       "back in Live the stage song opens",
     ).toBeAttached();
     expect(consoleMessages).toEqual([]);
@@ -1284,7 +1284,7 @@ test("Follow: a song from another library opened right after Follow's previous l
     await page.locator(`[data-role="playlist-item"][data-playlist-id="${playlistId}"]`).first().click();
     await expect(page.locator('[data-role="context-title"]')).toHaveText("_E2E Churn Set");
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first().click();
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
 
     // Each library read is held on its own gate; the other song's detail too.
     const libraryGates: Array<() => void> = [];
@@ -1297,7 +1297,7 @@ test("Follow: a song from another library opened right after Follow's previous l
 
     // Song 2 opens and waits for its library; the stage moves on to the other library's song.
     await send("POST", "/stage/state", { presentationId: presIds[1], currentSlideId: slideIds[presIds[1]][0] });
-    await expect(page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[1]][0]}"]`)).toBeAttached();
+    await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[1]][0]}"]`)).toBeAttached();
     await expect.poll(() => libraryGates.length).toBe(1);
     await send("POST", "/stage/state", { presentationId: otherSong, currentSlideId: otherFirst });
     await otherRequested;
@@ -1306,7 +1306,7 @@ test("Follow: a song from another library opened right after Follow's previous l
     await expect(page.locator('[data-role="context-title"]')).toHaveText("_E2E Stage Churn");
     // ... then the other song arrives, and its library step must not mistake that switch for an operator pick.
     releaseOther();
-    await expect(page.locator(`.operator__slides [data-slide-id="${otherFirst}"]`)).toBeAttached();
+    await expect(page.locator(`[data-role="slides"] [data-slide-id="${otherFirst}"]`)).toBeAttached();
     await expect.poll(() => libraryGates.length).toBe(2);
     libraryGates[1]();
     await expect(page.locator('[data-role="context-title"]'), "the other song's library opens").toHaveText("_E2E Follow Other");
@@ -1328,7 +1328,7 @@ test("Follow: an older request failing after the song was re-requested does not 
     await followReady(page);
     await openTestLibrary(page);
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first().click();
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
 
     const held: Route[] = [];
     await page.route(`**/presentations/${presIds[1]}`, (route) => {
@@ -1346,7 +1346,7 @@ test("Follow: an older request failing after the song was re-requested does not 
     await settle(page);
     await held[1].continue();
     await expect(
-      page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[1]][0]}"]`),
+      page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[1]][0]}"]`),
       "the new request's answer still opens song 2",
     ).toBeAttached();
     await page.unroute(`**/presentations/${presIds[1]}`);
@@ -1371,7 +1371,7 @@ test("a failed open in a playlist keeps the shown occurrence for the next trigge
   await expect(rows).toHaveCount(3);
   // The second occurrence of song 3 (entry index 2).
   await rows.nth(2).click();
-  await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+  await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
   // Song 5 (entry index 1) fails to load.
   await page.route(`**/presentations/${presIds[4]}`, (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: "not-json" }),
@@ -1380,9 +1380,9 @@ test("a failed open in a playlist keeps the shown occurrence for the next trigge
   await rows.nth(1).click();
   await landed(failed);
   // The selection (and with it the occurrence) is back on the shown entry.
-  await expect(rows.nth(2)).toHaveClass(/is-active/);
+  await expect(rows.nth(2)).toHaveAttribute("data-active", "true");
   // A slide of the shown song goes to the stage: it must carry song 3's occurrence, not song 5's.
-  await page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[2]][1]}"]`).click();
+  await page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][1]}"]`).click();
   await expect
     .poll(async () => {
       const snap = await (await fetch(new URL("/stage/snapshot", baseURL))).json();
@@ -1405,9 +1405,9 @@ test("Edit: a song clicked while a Follow ON open loads cancels that open, even 
     await openTestLibrary(page);
     await page.locator('[data-role="mode-toggle"][data-mode="edit"]').first().click();
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first().click();
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
     await send("POST", "/stage/state", { presentationId: presIds[1], currentSlideId: slideIds[presIds[1]][0] });
-    await expect(page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 02" }).first()).toHaveClass(/is-stage-active/);
+    await expect(page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 02" }).first()).toHaveClass(/ws-live/);
 
     // Follow ON opens the stage song (held) ...
     const releaseSong2 = await gateRoute(page, `**/presentations/${presIds[1]}`);
@@ -1423,13 +1423,13 @@ test("Edit: a song clicked while a Follow ON open loads cancels that open, even 
     const failed = page.waitForResponse(`**/presentations/${presIds[4]}`);
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 05" }).first().click();
     await landed(failed);
-    await expect(page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first()).toHaveClass(/is-active/);
+    await expect(page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first()).toHaveAttribute("data-active", "true");
     // ... so the Follow open is no longer wanted.
     releaseSong2();
     await landed(answered);
     await settle(page);
-    await expect(page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`), "song 3 stays").toBeAttached();
-    await expect(page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[1]][0]}"]`)).not.toBeAttached();
+    await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`), "song 3 stays").toBeAttached();
+    await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[1]][0]}"]`)).not.toBeAttached();
     await page.unroute(`**/presentations/${presIds[1]}`);
     await page.unroute(`**/presentations/${presIds[4]}`);
     expect(consoleMessages).toEqual([]);
@@ -1446,7 +1446,7 @@ test("a search result that fails to load keeps the shown song selected", async (
   await openTestLibrary(page);
   const song3Row = page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first();
   await song3Row.click();
-  await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+  await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
   await page.route(`**/presentations/${presIds[5]}`, (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: "not-json" }),
   );
@@ -1457,8 +1457,8 @@ test("a search result that fails to load keeps the shown song selected", async (
     .first()
     .click();
   await landed(failed);
-  await expect(song3Row, "the selection returns to the song still shown").toHaveClass(/is-active/);
-  await expect(page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`)).toBeAttached();
+  await expect(song3Row, "the selection returns to the song still shown").toHaveAttribute("data-active", "true");
+  await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`)).toBeAttached();
   await page.unroute(`**/presentations/${presIds[5]}`);
   expect(consoleMessages).toEqual([]);
 });
@@ -1473,7 +1473,7 @@ test("Follow: a session song that fails to load after a reload is opened by the 
     await followReady(page);
     await openTestLibrary(page);
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first().click();
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
     await send("POST", "/stage/state", { presentationId: presIds[2], currentSlideId: slideIds[presIds[2]][0] });
 
     // After the reload the session song's first request fails; later ones answer.
@@ -1490,7 +1490,7 @@ test("Follow: a session song that fails to load after a reload is opened by the 
     await followReady(page);
     await send("POST", "/stage/state", { presentationId: presIds[2], currentSlideId: slideIds[presIds[2]][1] });
     await expect(
-      page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`),
+      page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`),
       "Follow opens the stage song the session could not load",
     ).toBeAttached();
     await page.unroute(`**/presentations/${presIds[2]}`);
@@ -1511,7 +1511,7 @@ test("Edit: a slide reorder answered after another song was opened leaves that s
   await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 11" }).first().click();
   const song11 = presIds[10];
   const song12 = presIds[11];
-  await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[song11][0]}"]`);
+  await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[song11][0]}"]`);
 
   const releaseReorder = await gateRoute(page, `**/presentations/${song11}/slides/reorder`);
   const reorderRequested = page.waitForRequest((req) => req.url().endsWith("/slides/reorder"));
@@ -1519,14 +1519,14 @@ test("Edit: a slide reorder answered after another song was opened leaves that s
   await dragSlide(page, slideIds[song11][0], slideIds[song11][2]);
   await reorderRequested;
   await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 12" }).first().click();
-  const song12First = page.locator(`.operator__slides [data-slide-id="${slideIds[song12][0]}"]`);
+  const song12First = page.locator(`[data-role="slides"] [data-slide-id="${slideIds[song12][0]}"]`);
   await expect(song12First).toBeAttached();
   releaseReorder();
   await landed(reorderAnswered);
   await settle(page);
   await expect(song12First, "song 12 stays shown").toBeAttached();
-  await expect(page.locator(".operator__slides [data-slide-id]"), "with its own 16 slides").toHaveCount(16);
-  await expect(page.locator(`.operator__slides [data-slide-id="${slideIds[song11][0]}"]`)).not.toBeAttached();
+  await expect(page.locator('[data-role="slides"] [data-slide-id]'), "with its own 16 slides").toHaveCount(16);
+  await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[song11][0]}"]`)).not.toBeAttached();
   await page.unroute(`**/presentations/${song11}/slides/reorder`);
   expect(consoleMessages).toEqual([]);
 });
@@ -1541,7 +1541,7 @@ test("Follow: a stage song that starts loading while a clicked song fails still 
     await followReady(page);
     await openTestLibrary(page);
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first().click();
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
 
     // The operator clicks song 5 (held, then failing); the stage moves to song 2 meanwhile (held).
     const song5: Route[] = [];
@@ -1558,11 +1558,11 @@ test("Follow: a stage song that starts loading while a clicked song fails still 
     const song5Failed = page.waitForResponse(`**/presentations/${presIds[4]}`);
     await song5[0].fulfill({ status: 200, contentType: "application/json", body: "not-json" });
     await landed(song5Failed);
-    await expect(page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first()).toHaveClass(/is-active/);
+    await expect(page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first()).toHaveAttribute("data-active", "true");
     // ... and the Follow open that started during that load must still land.
     releaseSong2();
     await expect(
-      page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[1]][0]}"]`),
+      page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[1]][0]}"]`),
       "song 2 opens",
     ).toBeAttached();
     await page.unroute(`**/presentations/${presIds[4]}`);
@@ -1587,7 +1587,7 @@ test("a failed click keeps the occurrence of the song actually shown, not of a c
   const rows = page.locator('[data-role="presentation-item"]');
   await expect(rows).toHaveCount(3);
   await rows.nth(0).click(); // song 3, occurrence 0
-  await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+  await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
 
   // Song 5 (occurrence 1) is clicked and held; song 6 (occurrence 2) is clicked and fails.
   const releaseSong5 = await gateRoute(page, `**/presentations/${presIds[4]}`);
@@ -1600,14 +1600,14 @@ test("a failed click keeps the occurrence of the song actually shown, not of a c
   const song6Failed = page.waitForResponse(`**/presentations/${presIds[5]}`);
   await rows.nth(2).click();
   await landed(song6Failed);
-  await expect(rows.nth(0), "back on the song still shown").toHaveClass(/is-active/);
+  await expect(rows.nth(0), "back on the song still shown").toHaveAttribute("data-active", "true");
   const song5Answered = page.waitForResponse(`**/presentations/${presIds[4]}`);
   releaseSong5(); // too late: song 5 is no longer selected
   await landed(song5Answered);
   await settle(page);
-  await expect(rows.nth(0), "song 5's late answer changes nothing").toHaveClass(/is-active/);
+  await expect(rows.nth(0), "song 5's late answer changes nothing").toHaveAttribute("data-active", "true");
 
-  await page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[2]][1]}"]`).click();
+  await page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][1]}"]`).click();
   await expect
     .poll(async () => {
       const snap = await (await fetch(new URL("/stage/snapshot", baseURL))).json();
@@ -1652,11 +1652,11 @@ test("Follow: catching up with a stage that has no song keeps the occurrence the
     // In Edit mode the operator picks the SECOND occurrence of song 3, then goes back to Live.
     await page.locator('[data-role="mode-toggle"][data-mode="edit"]').first().click();
     await rows.nth(2).click();
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
     await page.locator('[data-role="mode-toggle"][data-mode="live"]').first().click();
     await settle(page);
 
-    await page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[2]][1]}"]`).click();
+    await page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][1]}"]`).click();
     await expect
       .poll(async () => {
         const s2 = await (await fetch(new URL("/stage/snapshot", baseURL))).json();
@@ -1686,7 +1686,7 @@ test("Follow: the occurrence the stage mirrored while a clicked song loaded is t
     const rows = page.locator('[data-role="presentation-item"]');
     await expect(rows).toHaveCount(3);
     await rows.nth(1).click(); // song 5
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[4]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[4]][0]}"]`);
 
     // The operator clicks the SECOND song 3 (occurrence 2), held; the stage plays the FIRST one meanwhile.
     const releaseSong3 = await gateRoute(page, `**/presentations/${presIds[2]}`);
@@ -1700,10 +1700,10 @@ test("Follow: the occurrence the stage mirrored while a clicked song loaded is t
       playlistId: set.id,
       entryIndex: 0,
     });
-    await expect(rows.nth(0), "the stage is on song 3").toHaveClass(/is-stage-active/);
+    await expect(rows.nth(0), "the stage is on song 3").toHaveClass(/ws-live/);
     releaseSong3();
     await landed(song3Answered);
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
 
     // A click on song 5 fails: back to song 3 with the occurrence it is shown as (the stage's 0).
     await page.route(`**/presentations/${presIds[4]}`, (route) =>
@@ -1712,8 +1712,8 @@ test("Follow: the occurrence the stage mirrored while a clicked song loaded is t
     const failed = page.waitForResponse(`**/presentations/${presIds[4]}`);
     await rows.nth(1).click();
     await landed(failed);
-    await expect(rows.nth(2)).toHaveClass(/is-active/);
-    await page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[2]][1]}"]`).click();
+    await expect(rows.nth(2)).toHaveAttribute("data-active", "true");
+    await page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][1]}"]`).click();
     await expect
       .poll(async () => {
         const snap = await (await fetch(new URL("/stage/snapshot", baseURL))).json();
@@ -1742,12 +1742,12 @@ test("Edit: a Follow ON open of the song that ends up shown never replaces it wi
     const song13 = presIds[12]; // edited here, used by no other test
     const firstSlide = slideIds[song13][0];
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 13" }).first().click();
-    await page.waitForSelector(`.operator__slides [data-slide-id="${firstSlide}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${firstSlide}"]`);
     await send("POST", "/stage/state", { presentationId: song13, currentSlideId: firstSlide });
     await expect(
       page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 13" }).first(),
       "the stage frame reached the page",
-    ).toHaveClass(/is-stage-active/);
+    ).toHaveClass(/ws-live/);
 
     // The operator clicks song 5 (held, then failing) and turns Follow ON: Follow opens the stage
     // song 13 from "song 5 selected"; its answer is read from the server NOW and delivered later.
@@ -1773,10 +1773,10 @@ test("Edit: a Follow ON open of the song that ends up shown never replaces it wi
     const song5Failed = page.waitForResponse(`**/presentations/${presIds[4]}`);
     await song5[0].fulfill({ status: 200, contentType: "application/json", body: "not-json" });
     await landed(song5Failed);
-    await expect(page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 13" }).first()).toHaveClass(/is-active/);
+    await expect(page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 13" }).first()).toHaveAttribute("data-active", "true");
 
     // The operator edits song 13's first slide; the save lands.
-    const area = page.locator(`.operator__slides [data-slide-id="${firstSlide}"] textarea`).first();
+    const area = page.locator(`[data-role="slides"] [data-slide-id="${firstSlide}"] textarea`).first();
     const saved = page.waitForResponse(
       (r) => r.url().includes(`/presentations/${song13}/slides/`) && r.request().method() !== "GET",
     );
@@ -1816,12 +1816,12 @@ test("Follow, API layout: right after the page loads, Follow ON opens the stage 
     await expect(follow, "Follow is off").toHaveAttribute("data-state", "off");
     await openTestLibrary(page);
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first().click();
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
     // No stage frame since the page loaded: Follow ON must still know the stage song.
     await follow.first().click();
     await expect(follow).toHaveAttribute("data-state", "on");
     await expect(
-      page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[1]][0]}"]`),
+      page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[1]][0]}"]`),
       "Follow ON opens the stage song",
     ).toBeAttached();
     expect(consoleMessages).toEqual([]);
@@ -1838,7 +1838,7 @@ test("a double-click whose first load fails still shows the song", async ({ page
   await openOperator(page);
   await openTestLibrary(page);
   await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first().click();
-  await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+  await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
 
   // Song 5's first request fails — but only once the second (the double-click's) has been sent,
   // which is then answered.
@@ -1857,10 +1857,10 @@ test("a double-click whose first load fails still shows the song", async ({ page
   await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 05" }).first().dblclick();
   await expect.poll(() => requests, { message: "both clicks load the song" }).toBe(2);
   await expect(
-    page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[4]][0]}"]`),
+    page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[4]][0]}"]`),
     "the second load shows song 5",
   ).toBeAttached();
-  await expect(page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 05" }).first()).toHaveClass(/is-active/);
+  await expect(page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 05" }).first()).toHaveAttribute("data-active", "true");
   await page.unroute(`**/presentations/${presIds[4]}`);
   expect(consoleMessages).toEqual([]);
 });
@@ -1872,7 +1872,7 @@ test("a double-click whose second load fails fast while the first is slow still 
   await openOperator(page);
   await openTestLibrary(page);
   await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first().click();
-  await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+  await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
 
   // Song 5's first request is held; the second (the double-click's) fails at once.
   let releaseFirst!: () => void;
@@ -1897,10 +1897,10 @@ test("a double-click whose second load fails fast while the first is slow still 
   releaseFirst();
   await landed(firstAnswered);
   await expect(
-    page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[4]][0]}"]`),
+    page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[4]][0]}"]`),
     "the first load shows song 5",
   ).toBeAttached();
-  await expect(page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 05" }).first()).toHaveClass(/is-active/);
+  await expect(page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 05" }).first()).toHaveAttribute("data-active", "true");
   await page.unroute(`**/presentations/${presIds[4]}`);
   expect(consoleMessages).toEqual([]);
 });
@@ -1919,7 +1919,7 @@ test("Follow: opening the shown stage song from a playlist that lacks it still s
     await followReady(page);
     // Follow opens the stage song 2 from its library.
     await send("POST", "/stage/state", { presentationId: presIds[1], currentSlideId: slideIds[presIds[1]][0] });
-    await expect(page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[1]][0]}"]`)).toBeAttached();
+    await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[1]][0]}"]`)).toBeAttached();
     await expect(page.locator('[data-role="context-title"]')).toHaveText("_E2E Stage Churn");
     // The operator opens a playlist without song 2 (song 2 stays shown) and clicks song 5 there (held).
     await page.locator(`[data-role="playlist-item"][data-playlist-id="${set.id}"]`).first().click();
@@ -1932,7 +1932,7 @@ test("Follow: opening the shown stage song from a playlist that lacks it still s
     // AbleSet moves on within song 2: Follow brings the operator back to it — and to its library.
     await send("POST", "/stage/state", { presentationId: presIds[1], currentSlideId: slideIds[presIds[1]][1] });
     await expect(page.locator('[data-role="context-title"]'), "Follow switches to song 2's library").toHaveText("_E2E Stage Churn");
-    await expect(page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[1]][0]}"]`)).toBeAttached();
+    await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[1]][0]}"]`)).toBeAttached();
     releaseSong5();
     await landed(song5Answered);
     await page.unroute(`**/presentations/${presIds[4]}`);
@@ -1956,7 +1956,7 @@ test("a failed re-click of the shown song in a playlist keeps the occurrence cli
   const rows = page.locator('[data-role="presentation-item"]');
   await expect(rows).toHaveCount(3);
   await rows.nth(0).click(); // song 3, occurrence 0
-  await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+  await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
   // The second song 3 (occurrence 2) is clicked; reloading the (already shown) song fails.
   await page.route(`**/presentations/${presIds[2]}`, (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: "not-json" }),
@@ -1965,7 +1965,7 @@ test("a failed re-click of the shown song in a playlist keeps the occurrence cli
   await rows.nth(2).click();
   await landed(failed);
   await settle(page);
-  await page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[2]][1]}"]`).click();
+  await page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][1]}"]`).click();
   await expect
     .poll(async () => {
       const snap = await (await fetch(new URL("/stage/snapshot", baseURL))).json();
@@ -1994,7 +1994,7 @@ test("Follow: an open of the shown song that a failed click re-pointed still lan
     const rows = page.locator('[data-role="presentation-item"]');
     await expect(rows).toHaveCount(3);
     await rows.nth(0).click(); // song 3
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
 
     // Song 5 is clicked (held, then failing); the stage plays song 3 meanwhile and Follow opens it (held).
     const song5: Route[] = [];
@@ -2021,7 +2021,7 @@ test("Follow: an open of the shown song that a failed click re-pointed still lan
     releaseSong3();
     await landed(song3Answered);
     await expect(page.locator('[data-role="context-title"]'), "the open landed").toHaveText("_E2E Stage Churn");
-    await expect(page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`)).toBeAttached();
+    await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`)).toBeAttached();
     await page.unroute(`**/presentations/${presIds[2]}`);
     await page.unroute(`**/presentations/${presIds[4]}`);
     expect(consoleMessages).toEqual([]);
@@ -2037,7 +2037,7 @@ test("a slow session song that fails after the operator opened another song leav
   await openOperator(page);
   await openTestLibrary(page);
   await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first().click();
-  await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+  await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
 
   // After the reload the session song 3 loads slowly and then fails; a click on it fails at once.
   const song3: Route[] = [];
@@ -2051,7 +2051,7 @@ test("a slow session song that fails after the operator opened another song leav
   await openTestLibrary(page);
   // The operator opens song 5 (shown), then clicks song 3 (fails at once).
   await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 05" }).first().click();
-  await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[4]][0]}"]`);
+  await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[4]][0]}"]`);
   const clickFailed = page.waitForResponse(`**/presentations/${presIds[2]}`);
   await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first().click();
   await landed(clickFailed);
@@ -2063,7 +2063,7 @@ test("a slow session song that fails after the operator opened another song leav
   await expect(
     page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 05" }).first(),
     "the shown song 5 is selected",
-  ).toHaveClass(/is-active/);
+  ).toHaveAttribute("data-active", "true");
   await page.unroute(`**/presentations/${presIds[2]}`);
   expect(consoleMessages).toEqual([]);
 });
@@ -2076,7 +2076,7 @@ test("a re-click that fails while an earlier load of the same song hangs puts th
   await openTestLibrary(page);
   const song3Row = page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first();
   await song3Row.click();
-  await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+  await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
 
   // Song 5's first request never answers; a later click of it fails at once.
   let requests = 0;
@@ -2091,7 +2091,7 @@ test("a re-click that fails while an earlier load of the same song hangs puts th
   const failed = page.waitForResponse(`**/presentations/${presIds[4]}`);
   await song5Row.click();
   await landed(failed);
-  await expect(song3Row, "back on the song still shown").toHaveClass(/is-active/);
+  await expect(song3Row, "back on the song still shown").toHaveAttribute("data-active", "true");
   expect(consoleMessages).toEqual([]);
 });
 
@@ -2110,7 +2110,7 @@ test("a failed re-click's occurrence survives a later failed click (#496)", asyn
   const rows = page.locator('[data-role="presentation-item"]');
   await expect(rows).toHaveCount(3);
   await rows.nth(0).click(); // song 3, occurrence 0
-  await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+  await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
   // Re-clicking song 3's second occurrence fails, then clicking song 5 fails too.
   await page.route(`**/presentations/${presIds[2]}`, (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: "not-json" }),
@@ -2125,8 +2125,8 @@ test("a failed re-click's occurrence survives a later failed click (#496)", asyn
   const song5Failed = page.waitForResponse(`**/presentations/${presIds[4]}`);
   await rows.nth(1).click();
   await landed(song5Failed);
-  await expect(rows.nth(2)).toHaveClass(/is-active/);
-  await page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[2]][1]}"]`).click();
+  await expect(rows.nth(2)).toHaveAttribute("data-active", "true");
+  await page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][1]}"]`).click();
   await expect
     .poll(async () => {
       const snap = await (await fetch(new URL("/stage/snapshot", baseURL))).json();
@@ -2146,7 +2146,7 @@ test("a click failing soon after an earlier load of the same song hung still put
   await openTestLibrary(page);
   const song3Row = page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first();
   await song3Row.click();
-  await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+  await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
   // Song 5's first request never answers; the second click, right after, fails at once.
   let requests = 0;
   await page.route(`**/presentations/${presIds[4]}`, async (route) => {
@@ -2160,7 +2160,7 @@ test("a click failing soon after an earlier load of the same song hung still put
   await song5Row.click();
   await landed(failed);
   // Once the hung load stops counting (`STALE_LOAD_MS`), the failed click gives up after all.
-  await expect(song3Row, "back on the song still shown").toHaveClass(/is-active/, { timeout: 10_000 });
+  await expect(song3Row, "back on the song still shown").toHaveAttribute("data-active", "true", { timeout: 10_000 });
   expect(consoleMessages).toEqual([]);
 });
 
@@ -2177,7 +2177,7 @@ test("Follow: a stage frame on the shown song keeps a pending open of it, so its
     await openOperator(page);
     await followReady(page);
     await send("POST", "/stage/state", { presentationId: presIds[1], currentSlideId: slideIds[presIds[1]][0] });
-    await expect(page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[1]][0]}"]`)).toBeAttached();
+    await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[1]][0]}"]`)).toBeAttached();
     await page.locator(`[data-role="playlist-item"][data-playlist-id="${set.id}"]`).first().click();
     await expect(page.locator('[data-role="context-title"]')).toHaveText("_E2E Without Song 2b");
     // Song 5 is clicked (held, then failing); a stage frame on song 2 starts a Follow open (held).
@@ -2202,7 +2202,7 @@ test("Follow: a stage frame on the shown song keeps a pending open of it, so its
       })
       .toBe(presIds[1]);
     await send("POST", "/stage/state", { presentationId: presIds[1], currentSlideId: slideIds[presIds[1]][2] });
-    await expect(page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[1]][2]}"]`)).toHaveClass(/is-active/);
+    await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[1]][2]}"]`)).toHaveClass(/is-active/);
     releaseSong2();
     await landed(song2Answered);
     await expect(page.locator('[data-role="context-title"]'), "Follow switches to song 2's library").toHaveText("_E2E Stage Churn");
@@ -2234,7 +2234,7 @@ test("Follow: a kept open of the shown song takes the stage's latest occurrence 
     const rows = page.locator('[data-role="presentation-item"]');
     await expect(rows).toHaveCount(3);
     await rows.nth(0).click(); // song 3, occurrence 0
-    await page.waitForSelector(`.operator__slides [data-slide-id="${slideIds[presIds[2]][0]}"]`);
+    await page.waitForSelector(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`);
 
     // Song 5 is clicked (held, then failing); the stage plays song 3 at occurrence 2 and Follow opens it (held).
     const song5: Route[] = [];
@@ -2276,7 +2276,7 @@ test("Follow: a kept open of the shown song takes the stage's latest occurrence 
     await landed(libraryFailed);
     await settle(page);
     await expect(page.locator('[data-role="context-title"]'), "the playlist stays").toHaveText("_E2E Repeat Set 7");
-    await page.locator(`.operator__slides [data-slide-id="${slideIds[presIds[2]][2]}"]`).click();
+    await page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][2]}"]`).click();
     await expect
       .poll(async () => {
         const snap = await (await fetch(new URL("/stage/snapshot", baseURL))).json();

@@ -4,8 +4,8 @@
 body.settings {
   margin: 0;
   height: 100vh;
-  background: #0f172a;
-  color: #f8fafc;
+  background: var(--bg);
+  color: var(--text);
   font-family:
     "Inter",
     system-ui,
@@ -25,8 +25,8 @@ body.settings {
   flex-direction: column;
   height: 100%;
   overflow-y: auto;
-  background: #0f172a;
-  color: #f8fafc;
+  background: var(--bg);
+  color: var(--text);
   font-family:
     "Inter",
     system-ui,
@@ -46,8 +46,8 @@ body.settings {
   min-height: 40px;
   padding: 6px 16px;
   box-sizing: border-box;
-  background: #0b1222;
-  border-bottom: 1px solid #334155;
+  background: var(--bar);
+  border-bottom: 1px solid var(--line);
 }
 
 .settings__header-title h1 {
@@ -70,7 +70,7 @@ body.settings {
 
 .settings__header-nav .settings__link {
   text-decoration: none;
-  color: #3b82f6;
+  color: var(--accent);
   font-weight: 600;
 }
 
@@ -90,7 +90,7 @@ body.settings {
 }
 
 .settings__card {
-  background: #1e293b;
+  background: var(--panel);
   border-radius: 16px;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
   padding: 20px;
@@ -114,7 +114,7 @@ body.settings {
 
 .settings__card-header p {
   margin: 4px 0 0;
-  color: #94a3b8;
+  color: var(--muted);
   font-size: 0.9rem;
   max-width: 560px;
 }
@@ -133,15 +133,15 @@ body.settings {
   min-width: 48px;
   padding: 6px 12px;
   border-radius: 999px;
-  background: rgba(99, 102, 241, 0.2);
-  color: #a5b4fc;
+  background: var(--chosen);
+  color: var(--link);
   font-weight: 600;
   font-size: 0.95rem;
 }
 
 .settings__badge-label {
   font-size: 0.8rem;
-  color: #94a3b8;
+  color: var(--muted);
 }
 
 /* ── #819 compact form system ─────────────────────────────────────────────
@@ -155,7 +155,7 @@ body.settings {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  background: #0f172a;
+  background: var(--bg);
   border: 1px solid rgba(148, 163, 184, 0.25);
   border-radius: 12px;
   padding: 16px;
@@ -193,14 +193,19 @@ body.settings {
   align-items: flex-end;
 }
 
-.settings__form-row label {
+.settings__form-row label,
+.settings__choice {
   display: flex;
   flex-direction: column;
   gap: 6px;
   min-width: 0;
   font-size: 0.85rem;
   font-weight: 600;
-  color: #cbd5e1;
+  color: var(--soft);
+}
+
+.settings__choice .ws-modes {
+  align-self: flex-start;
 }
 
 /* The field LOOK is the shared one (controls.css, #875 H4); a form row only
@@ -237,7 +242,7 @@ body.settings {
   gap: 8px;
   min-height: 40px;
   font-size: 0.9rem;
-  color: #f8fafc;
+  color: var(--text);
 }
 
 .settings__form-checkbox input {
@@ -267,7 +272,7 @@ body.settings {
 }
 
 .settings__form-status[data-state="error"] {
-  color: #f87171;
+  color: var(--red);
 }
 
 .settings__form-status[data-state="success"] {
@@ -277,7 +282,7 @@ body.settings {
 .settings__hint {
   margin: 0;
   font-size: 0.8rem;
-  color: #94a3b8;
+  color: var(--muted);
 }
 
 .settings__toast {
@@ -285,8 +290,8 @@ body.settings {
   right: 28px;
   bottom: 28px;
   padding: 14px 20px;
-  background: #1e293b;
-  color: #f8fafc;
+  background: var(--panel);
+  color: var(--text);
   border-radius: 12px;
   box-shadow: 0 18px 40px rgba(15, 23, 42, 0.35);
   opacity: 0;
@@ -323,7 +328,7 @@ body.settings {
 
 .settings__legend-note {
   margin: 0;
-  color: #94a3b8;
+  color: var(--muted);
   font-size: 0.85rem;
   line-height: 1.4;
 }
@@ -347,12 +352,12 @@ body.settings {
 
 .settings__legend dt {
   font-weight: 600;
-  color: #e2e8f0;
+  color: var(--text);
 }
 
 .settings__legend dd {
   margin: 0;
-  color: #94a3b8;
+  color: var(--muted);
 }
 
 @media (max-width: 840px) {
@@ -396,11 +401,11 @@ body.settings {
 /* Video Sources */
 .settings__badge--ok {
   background: rgba(34, 197, 94, 0.2);
-  color: #22c55e;
+  color: var(--ok);
 }
 .settings__badge--off {
   background: rgba(239, 68, 68, 0.2);
-  color: #ef4444;
+  color: var(--red);
 }
 .settings__source-list {
   display: flex;
@@ -427,7 +432,7 @@ body.settings {
   flex-shrink: 0;
 }
 .settings__source-dot--active {
-  background: #22c55e;
+  background: var(--ok);
 }
 .settings__source-info {
   flex: 1 1 160px;
@@ -442,7 +447,7 @@ body.settings {
 }
 .settings__source-ndi {
   font-size: 0.8rem;
-  color: #94a3b8;
+  color: var(--muted);
 }
 /* "+ Pridať zdroj" keeps its natural width in the column form (#875 H4). */
 .settings__add-source {
@@ -457,7 +462,7 @@ body.settings {
 }
 .settings__ndi-field label {
   font-size: 0.85rem;
-  color: #cbd5e1;
+  color: var(--soft);
   font-weight: 600;
 }
 .settings__ndi-select {
@@ -506,7 +511,7 @@ body.settings {
 
 .settings__spend-calls {
   display: block;
-  color: #94a3b8;
+  color: var(--muted);
   font-size: 0.8rem;
   font-weight: 400;
 }

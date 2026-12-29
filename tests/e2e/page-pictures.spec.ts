@@ -227,10 +227,33 @@ async function openSong(page: Page): Promise<void> {
   await expect(page.locator("[data-slide-id]").first()).toBeVisible();
 }
 
+async function editSong(page: Page): Promise<void> {
+  await openSong(page);
+  await page.locator('[data-role="mode-toggle"][data-mode="edit"]:visible').click();
+  await expect(page.locator('[data-slide-id] [data-field="main"]').first()).toBeVisible();
+}
+
+/** The other colours of the operator's pages (Nastavenia → Farby). */
+async function openTurquoiseSong(page: Page): Promise<void> {
+  await page.evaluate(() => localStorage.setItem("presenter:theme", JSON.stringify("turquoise")));
+  await page.reload();
+  await page.waitForSelector(WASM_READY, { state: "attached", timeout: 30_000 });
+  await openSong(page);
+}
+
+async function newSong(page: Page): Promise<void> {
+  await page.locator('[data-role="library-item"]').first().click();
+  await page.locator('[data-role="presentation-create"]:visible').first().click();
+  await expect(page.locator('[data-role="presentation-create-name"]')).toBeVisible();
+}
+
 const PAGES: ({ name: string } & Picture)[] = [
   { name: "home", url: "/", ready: "body" },
   { name: "songs", url: "/ui/operator", ready: WASM_READY },
   { name: "song", url: "/ui/operator", ready: WASM_READY, act: openSong },
+  { name: "song-edit", url: "/ui/operator", ready: WASM_READY, act: editSong },
+  { name: "song-turquoise", url: "/ui/operator", ready: WASM_READY, act: openTurquoiseSong },
+  { name: "song-new", url: "/ui/operator", ready: WASM_READY, act: newSong },
   { name: "bible", url: "/ui/operator/bible", ready: WASM_READY },
   { name: "timers", url: "/ui/operator/timers", ready: WASM_READY },
   { name: "ai", url: "/ui/operator/ai", ready: WASM_READY },

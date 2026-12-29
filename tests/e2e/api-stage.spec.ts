@@ -336,11 +336,11 @@ test("api put does not switch preview when layout is worship-snv", async ({
   // reading its content — matches the explicit readiness gate in the sibling
   // wasm-stage / wasm-bible iframe tests.
   await expect(
-    page.frameLocator("iframe.operator__stage-iframe").locator(".stage-container"),
+    page.frameLocator('[data-role="stage-mirror"]').locator(".stage-container"),
   ).toBeVisible({ timeout: 30_000 });
   const currentInFrame = () =>
     page
-      .frameLocator("iframe.operator__stage-iframe")
+      .frameLocator('[data-role="stage-mirror"]')
       .locator(".stage__current-slide .stage__slide-text");
   // Re-assert the seeded state now that the preview iframe has connected, so a
   // late-connecting preview client cannot miss the original broadcast (mirrors

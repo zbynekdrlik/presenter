@@ -4,7 +4,6 @@
  * Verifies the worship slides page displays cleanly:
  * - No phantom stage-control__slide class
  * - Group badges are inside slide cards (not floating outside)
- * - No inline .operator__slide-group-label elements
  * - Zero console errors/warnings
  * - Repeated groups render with the --inherited modifier
  */
@@ -102,19 +101,10 @@ async function openPresentation(page: Page, target: SelectionTarget) {
     timeout: 30_000,
   });
 
-  // Click the specific library card by id.
-  // We must click the LIBRARY-LOAD button (the one with class
-  // "operator__list-button"), NOT a sibling action button. In the dashboard
-  // <li> the first button IS the load button, but in the modal <div> the
-  // first button is "toggle-favorite" (the ☆ star) — picking it would
-  // toggle the favorite state instead of loading presentations, leaving
-  // the test stuck waiting for an item that never appears. If the target
-  // library isn't in the dashboard, open the library-modal first so the
-  // modal row is in a visible state (programmatic .click() works on hidden
-  // elements but it's clearer to operate on a visible UI).
+  // The library by its id: from the list, or from the dialog with all of them.
   const libClicked = await page.evaluate((libId: string) => {
     let card = document.querySelector<HTMLElement>(
-      `[data-role="library-list"] [data-library-id="${libId}"]`,
+      `[data-role="library-item"][data-library-id="${libId}"]`,
     );
     if (!card) {
       // Open the library-more modal, then look for the modal row.
@@ -123,15 +113,11 @@ async function openPresentation(page: Page, target: SelectionTarget) {
       );
       moreBtn?.click();
       card = document.querySelector<HTMLElement>(
-        `[data-role="library-modal"] [data-library-id="${libId}"]`,
+        `[data-role="library-row"][data-library-id="${libId}"] [data-role="library-row-open"]`,
       );
     }
     if (!card) return false;
-    // Pick the load button specifically — never the favorite-toggle.
-    const loadBtn = card.querySelector<HTMLElement>(
-      "button.operator__list-button",
-    );
-    (loadBtn ?? card).click();
+    card.click();
     return true;
   }, target.libraryId);
   expect(libClicked, `library ${target.libraryName} not found in UI`).toBe(
@@ -192,18 +178,18 @@ test("worship slides render without phantom class or outside-card groups", async
   const phantomCount = await page.locator(".stage-control__slide").count();
   expect(phantomCount).toBe(0);
 
-  // All slide cards have the worship variant class
-  const worshipCards = await page
-    .locator(".operator__slide-card--worship")
+  // The slides are the ones of the song, with their number.
+  const cards = await page
+    .locator('[data-role="song"] [data-slide-id] [data-role="slide-number"]')
     .count();
-  expect(worshipCards).toBeGreaterThan(0);
+  expect(cards).toBeGreaterThan(0);
 
   // All slide-group elements are INSIDE a slide card (no orphans as siblings)
   const orphanGroups = await page
     .locator('[data-role="slide-group"]')
     .evaluateAll(
       (elements) =>
-        elements.filter((el) => !el.closest(".operator__slide-card")).length,
+        elements.filter((el) => !el.closest("[data-slide-id]")).length,
     );
   expect(orphanGroups).toBe(0);
 
@@ -211,42 +197,41 @@ test("worship slides render without phantom class or outside-card groups", async
   const badges = await page.locator('[data-role="slide-group"]').count();
   expect(badges).toBeGreaterThan(0);
 
-  // No inline .operator__slide-group-label (removed in #215)
-  const inlineLabels = await page
-    .locator(".operator__slide-group-label")
-    .count();
-  expect(inlineLabels).toBe(0);
-
   // Clean console
   expect(consoleMessages).toEqual([]);
 });
 
-test("worship slides use --inherited modifier for repeated groups", async ({
+test("the slides of one part all say its name, and the map joins them", async ({
   page,
 }) => {
-  // This test specifically asserts inherited-group rendering, so it MUST
-  // open a presentation that has at least one repeated group. Fail loudly
-  // if no such fixture exists.
+  // It MUST open a presentation that has at least one repeated group. Fail
+  // loudly if no such fixture exists.
   const target = await pickWorshipTarget(page, {
     requiresRepeatedGroups: true,
   });
   expect(
     target,
-    "test corpus has no worship presentations with repeated groups — cannot assert inherited modifier",
+    "test corpus has no worship presentations with repeated groups — nothing to join",
   ).not.toBeNull();
 
   await openPresentation(page, target!);
 
-  // At least one inherited badge must be in the DOM, since by definition
-  // a repeated group means the 2nd+ occurrence is inherited.
-  const inheritedCount = await page
-    .locator(".operator__slide-group--inherited")
-    .count();
-  expect(inheritedCount).toBeGreaterThan(0);
-
-  // And at least one NON-inherited badge (the first occurrence).
-  const nonInheritedCount = await page
-    .locator(".operator__slide-group:not(.operator__slide-group--inherited)")
-    .count();
-  expect(nonInheritedCount).toBeGreaterThan(0);
+  // The map joins the slides of one part, and each of them says the part's
+  // name, also the ones that have it from the slide before.
+  const parts = await page
+    .locator('[data-role="song-map-part"]')
+    .evaluateAll((parts) =>
+      parts.map((part) => ({
+        name: part.querySelector("small")!.textContent!.trim(),
+        slides: part.querySelectorAll('[data-role="song-map-slide"]').length,
+      })),
+    );
+  expect(parts.some((part) => part.name !== "" && part.slides > 1)).toBe(true);
+  const expected = parts.flatMap((part) => Array(part.slides).fill(part.name));
+  const shown = await page
+    .locator('[data-role="song"] [data-slide-id]')
+    .evaluateAll((cards) =>
+      cards.map((card) => card.querySelector('[data-role="slide-group"]')?.textContent?.trim() ?? ""),
+    );
+  expect(shown).toEqual(expected);
 });

@@ -1,17 +1,17 @@
-//! The phone header's "Viac" sheet (#850 spec §6.3): the status chips (their
-//! own top group, #573), the other surfaces, Stage Output (with a confirm) and
-//! the text mode. It closes on ✕, a tap on the backdrop, Escape and the
-//! browser's Back: opening pushes a history entry on the same URL, and every
-//! close goes through Back, so the entry never lingers.
+//! The sheet "Viac" of a phone's bar (#850): the stage (its layout with a
+//! question first), the connections, the other surfaces and Nastavenia. It
+//! closes on ✕, a tap beside it, Escape and the phone's own Back: it has an
+//! entry in the history (`state::page_history`) and every close takes it away.
 //!
-//! Mounted once in the phone shell and only shown or hidden: the chips keep
-//! their state and their polls between opens, and exactly one copy polls (the
-//! header mounts its copies only on a desktop). The stage controls mount per
-//! open, so a closed sheet never keeps a half-answered stage confirm.
+//! Mounted once and only shown or hidden, so the chips keep what they know and
+//! ask once (a computer has its own copies in the bar). The stage controls mount
+//! per open, so a closed sheet never keeps a half-answered question.
 
 use leptos::prelude::*;
 
 use crate::components::ai_status::AiStatusChip;
+use crate::components::header_menus::SETTINGS_VIEW;
+use crate::components::icon::{icon, of_section, CROSS};
 use crate::components::resolume_status::ResolumeStatusChips;
 use crate::components::stage_layout_select::StageLayoutSelect;
 use crate::components::stage_text_mode_picker::StageTextModePicker;
@@ -19,54 +19,55 @@ use crate::components::surface_nav::SurfaceNav;
 use crate::components::version_label::VersionLabel;
 use crate::state::app_context::AppContext;
 use crate::state::operator::OperatorState;
+use crate::state::page_history::{self, Over};
+use crate::state::tap_shield;
+use crate::state::view_nav::{label_of, set_view};
+use crate::utils::dom_attr::bool_attr;
 
-/// Open the sheet with its own history entry (Back closes it).
 pub fn open_more_sheet(op: &OperatorState) {
     if op.more_sheet_open.get_untracked() {
         return;
     }
     op.more_sheet_open.set(true);
-    let state = js_sys::Object::new();
-    let _ = js_sys::Reflect::set(&state, &"sheet".into(), &true.into());
-    let _ = crate::utils::window::window()
-        .history()
-        .and_then(|history| history.push_state(&state, ""));
+    page_history::lay(Over {
+        sheet: true,
+        ..page_history::here()
+    });
 }
 
-/// How long a closed sheet keeps catching taps: a second tap of a double tap
-/// on ✕ or the backdrop lands within this.
-const SHIELD_MS: u32 = 350;
-
-/// Close it and drop its history entry. Closed at once, not on the popstate: a
-/// double tap on ✕ must not go back twice and leave the page. The shield takes
-/// that second tap, which would otherwise send the slide underneath to the wall.
-pub fn close_more_sheet(op: &OperatorState) {
+/// Close it and take its entry away. Closed at once, not when the browser has
+/// gone back: a double tap on ✕ must not go back twice and leave the page.
+pub fn close_more_sheet(ctx: AppContext, op: &OperatorState) {
     if op.more_sheet_open.get_untracked() {
-        op.more_sheet_open.set(false);
-        let shield = op.more_sheet_shield;
-        shield.set(true);
-        gloo_timers::callback::Timeout::new(SHIELD_MS, move || shield.set(false)).forget();
-        let _ = crate::utils::window::window()
-            .history()
-            .and_then(|history| history.back());
+        hide(ctx, op);
+        drop_entry();
     }
 }
 
-/// A reload with the sheet open comes back closed but on its history entry;
-/// drop it, or the next Back seems to do nothing.
-fn drop_reloaded_entry() {
-    let window = crate::utils::window::window();
-    let Ok(history) = window.history() else {
-        return;
-    };
-    let on_entry = history
-        .state()
-        .ok()
-        .and_then(|state| js_sys::Reflect::get(&state, &"sheet".into()).ok())
-        .is_some_and(|sheet| sheet.is_truthy());
-    if on_entry {
-        let _ = history.back();
+/// The shield takes the second tap, which would otherwise send the slide
+/// underneath to the wall.
+fn hide(ctx: AppContext, op: &OperatorState) {
+    op.more_sheet_open.set(false);
+    tap_shield::raise(ctx);
+}
+
+fn drop_entry() {
+    let over = page_history::here();
+    if over.sheet {
+        page_history::take_away(Over {
+            sheet: false,
+            ..over
+        });
     }
+}
+
+/// A section picked in the sheet takes the place of the sheet's entry.
+fn go_to(ctx: AppContext, op: &OperatorState, view: &str) {
+    if ctx.view.with_untracked(|now| now == view) {
+        return close_more_sheet(ctx, op);
+    }
+    hide(ctx, op);
+    set_view(ctx.view, view);
 }
 
 #[component]
@@ -74,19 +75,18 @@ pub fn MoreSheet() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
     let op = use_ctx!(OperatorState);
     let open = op.more_sheet_open;
-    let shield = op.more_sheet_shield;
-    drop_reloaded_entry();
+    let shield = ctx.tap_shield;
+    // Loaded again with the sheet open, the page comes back without it.
+    drop_entry();
     let phone = ctx.phone_shell;
-    let close = move |_| close_more_sheet(&op);
+    let close = move |_| close_more_sheet(ctx, &op);
 
     // A window or tablet leaving the phone width takes the sheet with it.
-    {
-        Effect::new(move |_| {
-            if !phone.get() {
-                close_more_sheet(&op);
-            }
-        });
-    }
+    Effect::new(move |_| {
+        if !phone.get() {
+            close_more_sheet(ctx, &op);
+        }
+    });
 
     view! {
         <div class="more-sheet-shield" data-role="more-sheet-shield" hidden=move || !shield.get()></div>
@@ -94,37 +94,50 @@ pub fn MoreSheet() -> impl IntoView {
             <div
                 class="more-sheet"
                 data-role="more-sheet"
-                data-open=move || if open.get() { "true" } else { "false" }
-                aria-hidden=move || if open.get() { "false" } else { "true" }
+                data-open=move || bool_attr(open.get())
+                aria-hidden=move || bool_attr(!open.get())
             >
                 <div class="more-sheet__backdrop" data-role="more-sheet-backdrop" on:click=close></div>
                 <section class="more-sheet__panel" role="dialog" aria-label="Viac">
-                    <header class="more-sheet__head">
+                    <header>
                         <h2>"Viac"</h2>
                         <button
                             type="button"
-                            class="more-sheet__close"
+                            class="ws-button ws-quiet ws-icon"
                             data-role="more-sheet-close"
                             aria-label="Zavrieť"
                             on:click=close
                         >
-                            "\u{2715}"
+                            {icon(CROSS)}
                         </button>
                     </header>
-                    <div class="more-sheet__group" data-role="more-sheet-status">
-                        <ResolumeStatusChips />
-                        <AiStatusChip />
-                        <span class="more-sheet__version"><VersionLabel /></span>
-                    </div>
-                    <div class="more-sheet__group">
-                        <SurfaceNav />
-                    </div>
                     <Show when=move || open.get()>
-                        <div class="more-sheet__group">
+                        <div>
                             <StageLayoutSelect confirm=true />
                             <StageTextModePicker />
                         </div>
                     </Show>
+                    <div data-role="more-sheet-status">
+                        <ResolumeStatusChips />
+                        <AiStatusChip />
+                    </div>
+                    <SurfaceNav />
+                    <div>
+                        <button
+                            type="button"
+                            class="ws-row"
+                            data-role="view-toggle"
+                            data-view=SETTINGS_VIEW
+                            aria-current=move || {
+                                ctx.view.with(|view| view == SETTINGS_VIEW).then_some("page")
+                            }
+                            on:click=move |_| go_to(ctx, &op, SETTINGS_VIEW)
+                        >
+                            <span>{label_of(SETTINGS_VIEW)}</span>
+                            {icon(of_section(SETTINGS_VIEW))}
+                        </button>
+                        <span class="menu-version"><VersionLabel /></span>
+                    </div>
                 </section>
             </div>
         </Show>

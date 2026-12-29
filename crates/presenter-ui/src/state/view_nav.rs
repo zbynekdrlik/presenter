@@ -14,6 +14,12 @@ pub const VIEWS: [(&str, &str); 6] = [
     ("settings", "Nastavenia"),
 ];
 
+/// The name of a section.
+pub fn label_of(view: &str) -> &'static str {
+    let found = VIEWS.into_iter().find(|(id, _)| *id == view);
+    found.map_or("Piesne", |(_, label)| label)
+}
+
 /// The URL path of a view: worship is the bare operator path.
 pub fn view_path(view: &str) -> String {
     if view == "worship" {
@@ -43,11 +49,7 @@ pub fn set_view(view: RwSignal<String>, next: &str) {
     }
     view.set(next.to_string());
     crate::state::session::set("view", next);
-    let state = js_sys::Object::new();
-    let _ = js_sys::Reflect::set(&state, &"view".into(), &next.into());
-    let _ = crate::utils::window::window()
-        .history()
-        .and_then(|history| history.push_state_with_url(&state, "", Some(&view_path(next))));
+    crate::state::page_history::go(&view_path(next));
 }
 
 #[cfg(test)]
