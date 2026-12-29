@@ -1,9 +1,10 @@
 //! Presentation-slide editing and stage-trigger tools.
 
-use super::{str_field, uuid_field};
+use super::{slides_said, str_field, uuid_field};
 use crate::state::AppState;
 use presenter_api::library::slides::SlideTexts;
 use presenter_api::stage::SlideOnStage;
+use presenter_core::words::plural;
 use presenter_core::{PresentationId, SlideId};
 use presenter_library::Edit;
 use serde_json::{json, Value};
@@ -27,7 +28,7 @@ pub(super) async fn add_slide(args: &Value, state: &AppState) -> anyhow::Result<
         texts: texts(args)?,
     };
     let slides = state.songbook().slides.edit(pres_id, edit).await?;
-    let preview = format!("Added slide (now {} total)", slides.len());
+    let preview = format!("Spolu {}", slides_said(slides.len()));
     Ok((
         json!({"ok": true, "slide_count": slides.len()}).to_string(),
         preview,
@@ -44,7 +45,7 @@ pub(super) async fn update_slide(
         texts: texts(args)?,
     };
     state.songbook().slides.edit(pres_id, edit).await?;
-    Ok((json!({"ok": true}).to_string(), "Updated slide".to_string()))
+    Ok((json!({"ok": true}).to_string(), "Uložené".to_string()))
 }
 
 pub(super) async fn delete_slide(
@@ -58,7 +59,8 @@ pub(super) async fn delete_slide(
         .slides
         .edit(pres_id, Edit::Delete(slide_id))
         .await?;
-    let preview = format!("Deleted slide ({} remaining)", slides.len());
+    let left = plural(slides.len(), "Zostáva", "Zostávajú", "Zostáva");
+    let preview = format!("{left} {}", slides_said(slides.len()));
     Ok((
         json!({"ok": true, "remaining": slides.len()}).to_string(),
         preview,
@@ -85,10 +87,7 @@ pub(super) async fn reorder_slides(
         .slides
         .edit(pres_id, Edit::Order(ids))
         .await?;
-    Ok((
-        json!({"ok": true}).to_string(),
-        "Reordered slides".to_string(),
-    ))
+    Ok((json!({"ok": true}).to_string(), "Uložené".to_string()))
 }
 
 pub(super) async fn trigger_slide(
@@ -105,13 +104,10 @@ pub(super) async fn trigger_slide(
         entry_index: None,
     };
     state.program().choose(choice).await?;
-    Ok((
-        json!({"ok": true}).to_string(),
-        "Triggered slide on stage".to_string(),
-    ))
+    Ok((json!({"ok": true}).to_string(), "Zobrazené".to_string()))
 }
 
 pub(super) async fn clear_stage(state: &AppState) -> anyhow::Result<(String, String)> {
     state.program().sweep().await?;
-    Ok((json!({"ok": true}).to_string(), "Stage cleared".to_string()))
+    Ok((json!({"ok": true}).to_string(), "Zmazané".to_string()))
 }

@@ -1,272 +1,310 @@
-/* Standalone /ui/settings owns the <body> and fills the viewport. The embedded
-   operator panel does NOT own the body, so the visual chrome + scroll context
-   live on `.settings-layout` (below), which works in both contexts (#462). */
+/* The settings (`pages/settings`): in the operator's page and alone at
+   /ui/settings. A section is its name on the left and what it sets on the right;
+   on a narrow screen the name stands above. What belongs together lies on one
+   surface, its rows parted by a line; no card in a card. The rows of the lists
+   and their states are in settings_lists.css. */
+
 body.settings {
-  margin: 0;
   height: 100vh;
+  margin: 0;
   background: var(--bg);
-  color: var(--text);
-  font-family:
-    "Inter",
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
 }
 
-/* Self-contained layout: its own background/typography and its own scroll, so
-   it renders correctly whether mounted on body.settings (standalone) or inside
-   an operator panel (embedded). Fills its parent's height and scrolls its
-   overflow — the fix for #462 (the page previously had NO .settings-layout
-   rule, so it could not scroll inside the fixed-height iframe). */
+/* It scrolls itself, alone and in the operator's page (#462). What gets the
+   focus stops under the head of the page. */
 .settings-layout {
-  display: flex;
-  flex-direction: column;
   height: 100%;
+  scroll-padding: 72px 0 16px;
   overflow-y: auto;
-  background: var(--bg);
+  -webkit-overflow-scrolling: touch;
   color: var(--text);
-  font-family:
-    "Inter",
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
+  font: 400 14px/20px var(--ui);
 }
 
-/* #875 H4: the operator top bar's look (controls.css `.ui-topbar`): a dark,
-   compact row with the page name and the way back. */
 .settings__header {
+  position: sticky;
+  top: 0;
+  z-index: 5;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  min-height: 40px;
-  padding: 6px 16px;
+  min-height: 56px;
   box-sizing: border-box;
+  padding: 6px 24px;
   background: var(--bar);
-  border-bottom: 1px solid var(--line);
+}
+
+/* At least 16 px between the name and the way back (#819). */
+.settings__header-title {
+  margin-right: 16px;
 }
 
 .settings__header-title h1 {
   margin: 0;
-  font-size: 15px;
-  font-weight: 600;
+  font: 600 17px/24px var(--ui);
 }
 
-/* "← Back to hub" and the version label, side by side with a gap (they rendered
-   glued together: "← Back to hubv0.4.x"). On a narrow screen the version wraps
-   under the link; `nowrap` keeps each of them on one line at any width and with
-   either font (fallback or Inter), instead of one word per line. */
+/* On a narrow screen the version wraps under the link, never a word per line. */
 .settings__header-nav {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 16px;
+  justify-content: flex-end;
+  color: var(--muted);
+  font-size: 13px;
   white-space: nowrap;
 }
 
-.settings__header-nav .settings__link {
+.settings__link {
+  margin-right: 16px;
+  color: var(--link);
+  font-weight: 500;
+  font-size: 14px;
   text-decoration: none;
-  color: var(--accent);
-  font-weight: 600;
 }
 
-.settings__header-nav .settings__link:hover {
+.settings__link:hover {
   text-decoration: underline;
 }
 
-/* #819: compact spacing — cards 20 px apart, 20 px padding, 16 px between the
-   blocks inside a card. */
 .settings__main {
-  max-width: 1000px;
-  margin: 20px auto;
-  padding: 0 24px 40px;
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
+  max-width: 1080px;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 16px 24px 64px;
 }
+
+/* ── A section ── */
 
 .settings__card {
-  background: var(--panel);
-  border-radius: 16px;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
-  padding: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+  padding: 28px 0;
 }
 
-.settings__card-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
+.settings__card + .settings__card {
+  border-top: 1px solid var(--line);
+}
+
+.settings__card > * {
+  margin: 0;
+}
+
+.settings__card > * + * {
+  margin-top: 12px;
 }
 
 .settings__card-header h2 {
   margin: 0;
-  font-size: 1.25rem;
-  font-weight: 600;
+  font: 600 16px/24px var(--ui);
 }
 
 .settings__card-header p {
+  max-width: 560px;
   margin: 4px 0 0;
   color: var(--muted);
-  font-size: 0.9rem;
-  max-width: 560px;
+  font-size: 13.5px;
 }
 
+@media (min-width: 1000px) {
+  .settings__card {
+    display: grid;
+    grid-template-columns: 260px minmax(0, 1fr);
+    grid-column-gap: 56px;
+  }
+  .settings__card > * {
+    grid-column: 2;
+  }
+  /* Beside all of it; the rows it does not need are empty. */
+  .settings__card > .settings__card-header {
+    grid-row: 1 / span 30;
+    grid-column: 1;
+  }
+  .settings__card > .settings__card-header + * {
+    margin-top: 0;
+  }
+}
+
+/* How many there are, or whether it works. */
 .settings__badge-group {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
+  align-items: baseline;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 13.5px;
 }
 
 .settings__badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 48px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  background: var(--chosen);
-  color: var(--link);
+  margin-right: 5px;
+  color: var(--text);
   font-weight: 600;
-  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
 }
 
-.settings__badge-label {
-  font-size: 0.8rem;
-  color: var(--muted);
+.settings__badge--ok::before,
+.settings__badge--off::before,
+.settings__badge--checking::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin: 0 8px 1px 0;
+  border-radius: 50%;
+  background: var(--faint);
 }
 
-/* ── #819 compact form system ─────────────────────────────────────────────
-   ONE definition for every settings form: a field is its caption directly
-   above its input (6 px apart); the fields of a row sit in a responsive grid
-   (12 px gaps) and wrap to the next line on a narrow panel. A row is never
-   taller than its tallest field. (Before #819 a second, global
-   `.settings__form-row { flex-direction: column }` turned each label's 220 px
-   flex-basis into a 220 px HEIGHT — the "huge gaps" report.) */
+.settings__badge--ok::before {
+  background: var(--ok);
+}
+
+.settings__badge--off::before {
+  background: var(--warn);
+}
+
+/* ── A form (#819: one look for all) ── */
+
 .settings__form {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  background: var(--bg);
-  border: 1px solid rgba(148, 163, 184, 0.25);
+  box-sizing: border-box;
+  padding: 18px 20px;
   border-radius: 12px;
-  padding: 16px;
+  background: var(--panel);
+}
+
+.settings__form > * + *,
+.settings-layout .settings__form > .ws-button {
+  margin-top: 14px;
 }
 
 .settings__form-header h3 {
   margin: 0;
-  font-size: 1.05rem;
-  font-weight: 600;
+  font: 600 14.5px/20px var(--ui);
 }
 
+/* A field is its name right above it; the fields of a row stand beside each other
+   and wrap. A row is never higher than its highest field. */
 .settings__form-row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 12px;
+  grid-gap: 12px;
   align-items: end;
 }
 
-/* Label | Host | Port: two flexible text columns and a narrow port column. */
+/* Name, address, port. */
 .settings__form-row--connection {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 110px;
 }
 
-/* Host | HTTP port | Library (Ableton). */
+/* Address, port, library (Ableton). */
 .settings__form-row--port-middle {
   grid-template-columns: minmax(0, 1fr) 110px minmax(0, 1fr);
 }
 
-/* Auto-width controls on one line: a checkbox, a small input, buttons. A
-   single-field row is the same, so its one field keeps its natural width. */
+/* As wide as they are, in one line: a tick, a number, buttons. */
 .settings__form-row--inline,
 .settings__form-row--single {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
+  margin-right: -16px;
+  margin-bottom: -10px;
+}
+
+.settings-layout .settings__form-row--inline > *,
+.settings-layout .settings__form-row--single > * {
+  margin: 0 16px 10px 0;
 }
 
 .settings__form-row label,
+.settings__ndi-field label,
 .settings__choice {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: block;
   min-width: 0;
-  font-size: 0.85rem;
-  font-weight: 600;
   color: var(--soft);
+  font: 500 13px/18px var(--ui);
 }
 
-.settings__choice .ws-modes {
-  align-self: flex-start;
+.settings__form-row label > span,
+.settings__ndi-field label,
+.settings__choice > span {
+  display: block;
+  margin-bottom: 6px;
 }
 
-/* The field LOOK is the shared one (controls.css, #875 H4); a form row only
-   lays its fields out. */
-.settings__form-row input[type="text"],
-.settings__form-row input[type="number"],
-.settings__form-row select {
+.settings__form-row .ws-field {
   width: 100%;
   min-width: 0;
-  font-weight: 400;
+  box-sizing: border-box;
 }
 
-/* A port-sized field in a generic grid row: stays narrow, left-aligned. */
+.settings__form .ws-field:disabled {
+  opacity: 0.55;
+}
+
 .settings__form-control--small {
   max-width: 140px;
 }
 
-/* A caption + small number input in an inline row: the caption keeps its
-   natural width, the input is port-sized. */
-.settings__form-row .settings__form-control--tiny {
-  flex: 0 0 auto;
-}
-
-.settings__form-control--tiny input[type="number"] {
+.settings__form-control--tiny .ws-field {
   width: 110px;
 }
 
-/* A checkbox and its caption on ONE line, as tall as a text input so it
-   lines up with the inputs of an end-aligned row. */
+.settings__form-control--tiny .ws-field,
+.settings__form-control--small .ws-field {
+  font-variant-numeric: tabular-nums;
+}
+
+/* A tick with its text in one line, as high as the fields beside it. */
 .settings__form-row .settings__form-checkbox {
-  flex: 0 0 auto;
-  flex-direction: row;
+  display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  font-size: 0.9rem;
+  min-height: 36px;
   color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.settings__form-row .settings__form-checkbox > span {
+  margin: 0 0 0 10px;
 }
 
 .settings__form-checkbox input {
+  flex: none;
   width: 18px;
   height: 18px;
   margin: 0;
+  accent-color: var(--accent);
 }
 
-/* Buttons size to their content and sit left-aligned. */
+/* A tick that stands on the section itself. */
+.settings__card > .settings__form-row {
+  margin-bottom: 0;
+}
+
 .settings__form-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
   align-items: center;
-  justify-content: flex-start;
+  margin-right: -8px;
+  margin-bottom: -8px;
+}
+
+.settings__form .settings__form-actions > * {
+  margin: 0 8px 8px 0;
+}
+
+.settings-layout .ws-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.settings-layout .ws-button[data-lock="saving"]:disabled {
+  cursor: wait;
 }
 
 .settings__form-status {
-  font-size: 0.9rem;
-  margin: 0;
+  margin-bottom: 0;
+  font-size: 13.5px;
 }
 
-/* No message → no empty line under the form. The element stays in the DOM,
-   so every field's aria-describedby still resolves. */
+/* Nothing said takes no room; the fields still point at it. */
 .settings__form-status:empty {
   display: none;
 }
@@ -276,231 +314,161 @@ body.settings {
 }
 
 .settings__form-status[data-state="success"] {
-  color: #4ade80;
+  color: var(--ok);
 }
 
 .settings__hint {
-  margin: 0;
-  font-size: 0.8rem;
+  margin-bottom: 0;
   color: var(--muted);
+  font-size: 13px;
 }
+
+/* ── A message ── */
 
 .settings__toast {
   position: fixed;
-  right: 28px;
-  bottom: 28px;
-  padding: 14px 20px;
-  background: var(--panel);
+  right: 24px;
+  bottom: 24px;
+  z-index: 40;
+  max-width: 420px;
+  box-sizing: border-box;
+  padding: 11px 16px;
+  border-radius: 10px;
+  background: var(--line);
+  box-shadow: var(--lifted);
   color: var(--text);
-  border-radius: 12px;
-  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.35);
+  font: 500 14px/20px var(--ui);
   opacity: 0;
   pointer-events: none;
-  transform: translateY(20px);
+  transform: translateY(12px);
   transition:
-    opacity 0.2s ease,
-    transform 0.2s ease;
+    opacity 0.16s ease-out,
+    transform 0.16s ease-out;
 }
 
 .settings__toast[data-visible="true"] {
   opacity: 1;
-  transform: translateY(0);
+  transform: none;
 }
 
 .settings__toast[data-state="success"] {
-  background: #0f766e;
+  background: var(--said-ok);
 }
 
 .settings__toast[data-state="error"] {
-  background: #b91c1c;
+  background: var(--said-bad);
 }
+
+/* ── The names of the clips (#697) ── */
 
 .settings__legend {
-  background: rgba(148, 163, 184, 0.1);
-  border: 1px solid rgba(148, 163, 184, 0.25);
-  border-radius: 12px;
-  padding: 12px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  font-size: 0.9rem;
-}
-
-.settings__legend-note {
-  margin: 0;
-  color: var(--muted);
-  font-size: 0.85rem;
-  line-height: 1.4;
+  padding-top: 12px;
 }
 
 .settings__legend h3 {
   margin: 0;
-  font-size: 1.05rem;
-  font-weight: 600;
+  font: 600 14.5px/20px var(--ui);
+}
+
+.settings__legend-note {
+  max-width: 640px;
+  margin: 4px 0 12px;
+  color: var(--muted);
+  font-size: 13.5px;
 }
 
 .settings__legend dl {
   margin: 0;
-  display: grid;
-  gap: 0.25rem 1.25rem;
-  grid-template-columns: minmax(160px, auto) 1fr;
 }
 
 .settings__legend dl > div {
-  display: contents;
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  grid-column-gap: 20px;
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
 }
 
 .settings__legend dt {
-  font-weight: 600;
-  color: var(--text);
+  color: var(--soft);
+  font-weight: 500;
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
 }
 
 .settings__legend dd {
   margin: 0;
   color: var(--muted);
+  font-size: 13.5px;
 }
 
-@media (max-width: 840px) {
-  .settings__card {
-    padding: 16px;
-  }
+/* ── The source of a picture that is typed (#819: its own class) ── */
 
-  .settings__card-header {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .settings__badge-group {
-    flex-direction: row;
-    align-items: center;
-    gap: 12px;
-  }
-
-  .settings__form-row--connection,
-  .settings__form-row--port-middle {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  /* The clip-name legend stacks each name over its meaning: its 160 px name
-     column made the page 393 px on a 360 px phone (33 px too wide) once the NDI
-     input stopped setting 404 px (#819), and squeezed the meanings at 600 px. */
-  .settings__legend dl {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-@media (max-width: 480px) {
-  /* Phone: a narrower side padding leaves the nav more room; the top / bottom
-     padding stays. */
-  .settings__header {
-    padding-inline: 12px;
-  }
-}
-
-/* ── Video Sources (NDI) — merged from former WASM-orphan settings.css ── */
-/* Video Sources */
-.settings__badge--ok {
-  background: rgba(34, 197, 94, 0.2);
-  color: var(--ok);
-}
-.settings__badge--off {
-  background: rgba(239, 68, 68, 0.2);
-  color: var(--red);
-}
-.settings__source-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-/* `flex-wrap: wrap` + the info column's `min-width: 0`: on a phone the status badge
-   and the buttons wrap under the name instead of holding a ~510 px one-line row
-   (a not-found row made the standalone page 589 px wide on a 320 px phone, #819). */
-.settings__source-item {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  padding: 12px;
-  background: rgba(255, 255, 255, 0.05);
-  border-radius: 8px;
-}
-.settings__source-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #475569;
-  flex-shrink: 0;
-}
-.settings__source-dot--active {
-  background: var(--ok);
-}
-.settings__source-info {
-  flex: 1 1 160px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.settings__source-item .settings__status {
-  white-space: normal;
-}
-.settings__source-label {
-  font-weight: 600;
-}
-.settings__source-ndi {
-  font-size: 0.8rem;
-  color: var(--muted);
-}
-/* "+ Pridať zdroj" keeps its natural width in the column form (#875 H4). */
-.settings__add-source {
-  align-self: flex-start;
-}
-/* The NDI-name field: caption above the input + Scan button. Its own class —
-   it used to restyle the shared `.settings__form-row` globally (#819). */
-.settings__ndi-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.settings__ndi-field label {
-  font-size: 0.85rem;
-  color: var(--soft);
-  font-weight: 600;
-}
 .settings__ndi-select {
   display: flex;
-  gap: 8px;
 }
-.settings__ndi-select .settings__input {
+
+/* Its width is the room that is left, not its twenty letters: they made a
+   phone's page scroll sideways (#819). */
+.settings__ndi-select .ws-field {
   flex: 1;
-  /* A text input's intrinsic width is ~20 characters, and it counted towards the
-     card's minimum width: the page was 404 px wide on a 360 px phone and scrolled
-     sideways (#819). `width: 0` drops that minimum; `flex: 1` still fills the row. */
   width: 0;
   min-width: 0;
 }
 
-/* „Náklady AI" (#1137): one table per month, a purpose per row, a site per column. */
+.settings__ndi-select .ws-button {
+  flex: none;
+  margin-left: 8px;
+}
+
+.settings__form-hint {
+  margin-bottom: 0;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.settings__form-header + .settings__form-hint {
+  margin-top: 4px;
+}
+
+/* ── What the AI cost (#1137): a table a month, a purpose a row, a site a column ── */
+
 .settings__spend {
   width: 100%;
-  max-width: 560px;
   border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
 }
 
 .settings__spend th,
 .settings__spend td {
-  padding: 8px 6px;
+  padding: 8px 0 8px 16px;
+  border-bottom: 1px solid var(--line);
+  font-weight: 400;
   text-align: right;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.25);
+  vertical-align: baseline;
 }
 
 .settings__spend th:first-child {
+  padding-left: 0;
   text-align: left;
-  font-weight: 400;
 }
 
-.settings__spend thead th,
-.settings__spend thead th:first-child,
+.settings__spend thead th {
+  padding-top: 0;
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 13px;
+}
+
+.settings__spend thead th:first-child {
+  color: var(--text);
+  font-weight: 600;
+  font-size: 14.5px;
+}
+
 .settings__spend-total th:first-child,
 .settings__spend-total td {
+  border-bottom: 0;
   font-weight: 600;
 }
 
@@ -510,12 +478,111 @@ body.settings {
 }
 
 .settings__spend-calls {
-  display: block;
+  display: inline-block;
+  min-width: 44px;
+  margin-left: 6px;
   color: var(--muted);
-  font-size: 0.8rem;
   font-weight: 400;
+  font-size: 12.5px;
 }
 
 .settings__spend-dev {
-  margin: 0;
+  color: var(--soft);
+}
+
+/* ── A narrow screen ── */
+
+@media (max-width: 840px) {
+  .settings__form-row--connection,
+  .settings__form-row--port-middle {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 760px) {
+  .settings__header,
+  .settings__main {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+  .settings__form {
+    padding: 16px;
+  }
+  .settings__toast {
+    right: 12px;
+    left: 12px;
+    max-width: none;
+  }
+  /* Its name above what it means: beside each other they made the page 393 px
+     wide on a 360 px phone (#819). */
+  .settings__legend dl > div {
+    display: block;
+  }
+  .settings__spend-calls {
+    display: block;
+    margin: 0;
+  }
+}
+
+/* For a finger, also on a phone held on its side and on a tablet. */
+@media (max-width: 760px), (pointer: coarse) {
+  .settings-layout .ws-button,
+  .settings-layout .ws-field,
+  .settings-layout .settings__discovered-name {
+    height: 44px;
+  }
+  .settings-layout textarea.ws-field {
+    height: auto;
+  }
+  .settings-layout .ws-icon {
+    width: 44px;
+  }
+  .settings-layout .ws-modes {
+    padding: 0 3px;
+  }
+  /* 44 px to hit, 38 px of it filled. */
+  .settings-layout .ws-modes > button {
+    height: 44px;
+    border: solid transparent;
+    border-width: 3px 0;
+    border-radius: 10px;
+    background-clip: padding-box;
+  }
+  /* A line of text, and what a finger hits is higher than it. */
+  .settings__link {
+    position: relative;
+  }
+  .settings__link::after {
+    content: "";
+    position: absolute;
+    top: -12px;
+    right: -8px;
+    bottom: -12px;
+    left: -8px;
+  }
+  .settings__form-row .settings__form-checkbox {
+    min-height: 44px;
+  }
+  .settings__form-checkbox input {
+    width: 22px;
+    height: 22px;
+  }
+}
+
+/* Three of a few are wider than the narrowest phone. */
+@media (max-width: 359px) {
+  .settings-layout .ws-modes {
+    flex-wrap: wrap;
+  }
+}
+
+/* In the operator's page the tabs of a phone are under a message. */
+[data-shell="phone"] .settings__toast {
+  bottom: calc(76px + env(safe-area-inset-bottom));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings__toast {
+    transition: none;
+  }
 }

@@ -10,6 +10,7 @@ use presenter_core::bible::sermon::translation_short_code;
 use presenter_api::bible::sermons::SermonPassage;
 
 use crate::state::study::{StudyRoute, StudyView};
+use presenter_core::words::counted;
 
 /// The default folder (#952): the bookmarks with no folder, the list #915/#951
 /// always had. The Záložky sheet opens on it once no other folder was used for
@@ -233,11 +234,7 @@ pub fn folder_title(folder: Option<i64>, name: Option<&str>) -> String {
 
 /// How many places the folder view lists: `3 miesta`.
 pub fn places_count(count: usize) -> String {
-    match count {
-        1 => "1 miesto".to_string(),
-        2..=4 => format!("{count} miesta"),
-        _ => format!("{count} miest"),
-    }
+    counted(count, "miesto", "miesta", "miest")
 }
 
 #[cfg(test)]

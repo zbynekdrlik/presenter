@@ -9,11 +9,12 @@
  *   - the Slovak labels are on screen and no English word of the old copy is
  *     left outside the data containers (host labels and addresses, NDI names,
  *     scene names, server error text, the clip-name tokens, the version);
- *   - every button, select and field is at least 40 px tall, except the Stream
- *     editor's top row (the operator header's look: 32 px controls in a 40 px
- *     row) — the panel a top-row button opens is full size;
- *   - the buttons are the shared `.ui-button` / `.ui-toggle` (no page restyle);
- *     a state toggle carries `data-state` + `aria-pressed`;
+ *   - on Nastavenia no button or field is smaller than wstack-look makes it for a
+ *     mouse, in the Stream editor than 40 px, except its top row (32 px controls
+ *     in a 40 px row) — the panel a top-row button opens is full size;
+ *   - the buttons are shared ones: wstack-look's on Nastavenia, `.ui-button` and
+ *     `.ui-toggle` in the Stream editor; a state toggle carries `data-state` and
+ *     `aria-pressed`;
  *   - the Stream editor has ONE top row: Stream, the output, the output bar,
  *     the tabs and the way back fit inside it.
  *
@@ -153,23 +154,24 @@ function englishIn(texts: string[]): string[] {
   );
 }
 
-/** Visible buttons / selects / fields under `root` below 40 px; `.ui-topbar`'s own
- *  controls are left out (the operator header's 32 px look), its panel is not. */
-function smallControls(page: Page, root: string) {
+/** Visible buttons / selects / fields under `root` below `min` px; `.ui-topbar`'s own
+ *  controls are left out (the operator header's 32 px look), its panel is not. One of a few choices
+ *  has 30 px in a frame of 36, as in the operator's bar. */
+function smallControls(page: Page, root: string, min: number) {
   return page.evaluate(
-    ({ rootSelector, skip }) =>
+    ({ rootSelector, skip, least }) =>
       [...document.querySelectorAll<HTMLElement>(
         `${rootSelector} button, ${rootSelector} select, ${rootSelector} input`,
       )]
         .filter((el) => el.getClientRects().length > 0)
         .filter((el) => !(el instanceof HTMLInputElement && skip.includes(el.type)))
         .filter((el) => !el.closest(".ui-topbar") || !!el.closest(".ui-topbar__panel"))
-        .filter((el) => el.getBoundingClientRect().height < 39.5)
+        .filter((el) => el.getBoundingClientRect().height < (el.closest(".ws-modes") ? 30 : least) - 0.5)
         .map(
           (el) =>
             `${el.tagName.toLowerCase()}[${el.dataset.role ?? ""}] "${(el.innerText || el.getAttribute("aria-label") || "").trim().slice(0, 30)}" ${el.getBoundingClientRect().height.toFixed(1)} px`,
         ),
-    { rootSelector: root, skip: SKIP_TYPES },
+    { rootSelector: root, skip: SKIP_TYPES, least: min },
   );
 }
 
@@ -179,7 +181,7 @@ function unsharedButtons(page: Page, root: string, allowed: string[]) {
     ({ rootSelector, allowedClasses }) =>
       [...document.querySelectorAll<HTMLElement>(`${rootSelector} button`)]
         .filter((el) => el.getClientRects().length > 0)
-        .filter((el) => !["ui-button", "ui-toggle", ...allowedClasses].some((c) => el.classList.contains(c)))
+        .filter((el) => !allowedClasses.some((c) => el.classList.contains(c)))
         // One of a few choices, the shared part of wstack-look.
         .filter((el) => !el.parentElement?.classList.contains("ws-modes"))
         .map((el) => `button.${el.className} "${el.innerText.trim().slice(0, 30)}"`),
@@ -262,7 +264,6 @@ async function expectSettingsOnSharedControls(page: Page, root: string, ids: See
   await expect(sourceToggle).toHaveText("Aktívny");
   await expect(sourceToggle).toHaveAttribute("data-state", "off");
   await expect(sourceToggle).toHaveAttribute("aria-pressed", "false");
-  await expect(sourceToggle).toHaveClass(/\bui-toggle\b/);
 
   // The inline editor too: open a row's Upraviť, check, Zrušiť.
   await resolumeRow.getByRole("button", { name: "Upraviť", exact: true }).click();
@@ -273,9 +274,9 @@ async function expectSettingsOnSharedControls(page: Page, root: string, ids: See
 
   expect(await uppercaseElements(page, root)).toEqual([]);
   expect(englishIn(await labelTexts(page, root))).toEqual([]);
-  expect(await smallControls(page, root)).toEqual([]);
+  expect(await smallControls(page, root, 36)).toEqual([]);
   // The one chip that is not a button look: a discovered NDI name (data).
-  expect(await unsharedButtons(page, root, ["settings__discovered-name"])).toEqual([]);
+  expect(await unsharedButtons(page, root, ["ws-button", "settings__discovered-name"])).toEqual([]);
 
   await editor.getByRole("button", { name: "Zrušiť", exact: true }).click();
   await expect(editor).toHaveCount(0);
@@ -284,7 +285,7 @@ async function expectSettingsOnSharedControls(page: Page, root: string, ids: See
 for (const viewport of VIEWPORTS) {
   const size = `${viewport.width}×${viewport.height}`;
 
-  test(`Nastavenia in the operator at ${size}: Slovak labels, shared 40 px controls`, async ({ page }) => {
+  test(`Nastavenia in the operator at ${size}: Slovak labels, shared controls`, async ({ page }) => {
     const errors: string[] = [];
     attachConsoleErrorCollector(page, errors);
     const { ids, cleanup } = await seedSettingsRows(page, `${viewport.width}o`);
@@ -302,7 +303,7 @@ for (const viewport of VIEWPORTS) {
     expect(errors).toEqual([]);
   });
 
-  test(`standalone /ui/settings at ${size}: Slovak labels, shared 40 px controls`, async ({ page }) => {
+  test(`standalone /ui/settings at ${size}: Slovak labels, shared controls`, async ({ page }) => {
     const errors: string[] = [];
     attachConsoleErrorCollector(page, errors);
     const { ids, cleanup } = await seedSettingsRows(page, `${viewport.width}s`);
@@ -381,9 +382,9 @@ for (const viewport of VIEWPORTS) {
       await expect(page.locator(`[data-role="stream-tab-panel"][data-tab="${tab}"]`)).toBeVisible();
       expect(await uppercaseElements(page, ".stream-editor"), tab).toEqual([]);
       expect(englishIn(await labelTexts(page, ".stream-editor")), tab).toEqual([]);
-      expect(await smallControls(page, ".stream-editor"), tab).toEqual([]);
+      expect(await smallControls(page, ".stream-editor", 40), tab).toEqual([]);
       expect(
-        await unsharedButtons(page, ".stream-editor", ["ui-topbar__tab", "ui-topbar__button", "stream-editor__element-select"]),
+        await unsharedButtons(page, ".stream-editor", ["ui-button", "ui-toggle", "ui-topbar__tab", "ui-topbar__button", "stream-editor__element-select"]),
         tab,
       ).toEqual([]);
       row = await topRow(page);
@@ -401,7 +402,7 @@ for (const viewport of VIEWPORTS) {
     row = await topRow(page);
     expect(row.height).toBeLessThanOrEqual(44);
     expect(englishIn(await labelTexts(page, ".stream-editor"))).toEqual([]);
-    expect(await smallControls(page, ".stream-editor")).toEqual([]);
+    expect(await smallControls(page, ".stream-editor", 40)).toEqual([]);
     await page.locator('[data-role="stream-output-cancel"]').click();
     await expect(form).toHaveCount(0);
 

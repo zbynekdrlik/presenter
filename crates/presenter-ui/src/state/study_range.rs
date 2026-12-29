@@ -4,14 +4,11 @@
 
 use presenter_core::bible::sermon::MAX_ITEM_VERSES;
 
+use presenter_core::words::counted;
+
 /// "1 verš", "3 verše", "11 veršov".
 pub fn verse_count_text(count: u16) -> String {
-    let word = match count {
-        1 => "verš",
-        2..=4 => "verše",
-        _ => "veršov",
-    };
-    format!("{count} {word}")
+    counted(usize::from(count), "verš", "verše", "veršov")
 }
 
 /// A verse-sheet action on the whole selection: `Kopírovať (3 verše)` once more

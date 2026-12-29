@@ -528,6 +528,14 @@ body.operator[data-shell="phone"] {
 [data-view="menovky"] > main > [data-view-panel="menovky"],
 [data-view="settings"] > main > [data-view-panel="settings"] {
   display: block;
+  height: 100%;
+}
+
+/* A section that is one page, longer than the window. */
+.scrolls {
+  box-sizing: border-box;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 /* ── The version, small in the corner, and messages ── */

@@ -24,7 +24,7 @@ use super::list_card::{CardItem, CardText, ListCard, RowParts};
 use super::row_status::{
     android_announced, android_attempts, android_state, state_label, updated_created,
 };
-use super::ToastHandle;
+use super::{count_badge, ToastHandle};
 use crate::api::call::call;
 use crate::api::ApiError;
 
@@ -211,7 +211,7 @@ pub fn AndroidCard(toast: ToastHandle) -> impl IntoView {
             ),
             warning: warning.into_any(),
             actions: view! {
-                <button type="button" class="ui-button"
+                <button type="button" class="ws-button ws-quiet"
                     data-role="android-test" data-id=id.to_string()
                     on:click=move |_| test_display(id)>"Otestovať"</button>
             }
@@ -219,6 +219,7 @@ pub fn AndroidCard(toast: ToastHandle) -> impl IntoView {
         }
     };
     let displays = card.items();
+    let count_of = Signal::derive(move || Some(displays.with(Vec::len)));
 
     view! {
         <section class="settings__card">
@@ -227,12 +228,7 @@ pub fn AndroidCard(toast: ToastHandle) -> impl IntoView {
                     <h2>"Pódiové obrazovky Android"</h2>
                     <p>"Každý televízor Android ostane na pódiovej obrazovke: Presenter sa naň znova pripojí a otvorí pódium vždy, keď sa zariadenie objaví."</p>
                 </div>
-                <div class="settings__badge-group">
-                    <span class="settings__badge" data-role="android-count">
-                        {move || displays.with(Vec::len).to_string()}
-                    </span>
-                    <span class="settings__badge-label">"Obrazovky"</span>
-                </div>
+                {count_badge("android-count", count_of, ("obrazovka", "obrazovky", "obrazoviek"))}
             </header>
             {card.render_list(row)}
         </section>

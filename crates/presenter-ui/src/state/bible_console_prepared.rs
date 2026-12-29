@@ -9,7 +9,7 @@ use presenter_api::bible::sermons::{Sermon, SermonSlide};
 use presenter_core::{BiblePresentationId, BibleSlideId};
 
 use crate::state::bible_grid::without_translation_code;
-use crate::state::sermon_list::counted;
+use presenter_core::words::counted;
 
 /// A row's text is cut here (spec §8.1).
 const DETAIL_CHARS: usize = 80;

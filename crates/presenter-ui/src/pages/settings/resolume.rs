@@ -23,9 +23,10 @@ use super::list_card::{CardItem, CardText, ListCard, RowParts};
 use super::row_status::{
     latency_text, resolume_state, resolume_warning, state_label, updated_created, HostWarning,
 };
-use super::ToastHandle;
+use super::{count_badge, ToastHandle};
 use crate::api::call::call;
 use crate::api::ApiError;
+use presenter_core::words::{counted, plural};
 
 static TEXT: CardText<ConnectionForm> = CardText {
     editor: EditorSpec {
@@ -223,10 +224,10 @@ pub fn ResolumeCard(toast: ToastHandle) -> impl IntoView {
             warning: warning.into_any(),
             actions: view! {
                 <>
-                    <button type="button" class="ui-button"
+                    <button type="button" class="ws-button ws-quiet"
                         data-role="host-test" data-id=id.to_string()
                         on:click=move |_| test_host(id)>"Otestovať"</button>
-                    <button type="button" class="ui-button"
+                    <button type="button" class="ws-button ws-quiet"
                         data-role="host-refresh-mapping" data-id=id.to_string()
                         title="Znova načítať kompozíciu z Areny po úprave klipov v Arene"
                         prop:disabled=move || mapping_refreshing.get()
@@ -237,6 +238,7 @@ pub fn ResolumeCard(toast: ToastHandle) -> impl IntoView {
         }
     };
     let hosts = card.items();
+    let count_of = Signal::derive(move || Some(hosts.with(Vec::len)));
 
     view! {
         <section class="settings__card">
@@ -248,12 +250,7 @@ pub fn ResolumeCard(toast: ToastHandle) -> impl IntoView {
                         "Presenter načíta kompozíciu každej Areny pri pripojení. Keď v Arene pridáš, premenuješ alebo zmažeš klip, klikni na Načítať klipy."
                     </p>
                 </div>
-                <div class="settings__badge-group">
-                    <span class="settings__badge" data-role="host-count">
-                        {move || hosts.with(Vec::len).to_string()}
-                    </span>
-                    <span class="settings__badge-label">"Pripojenia"</span>
-                </div>
+                {count_badge("host-count", count_of, ("pripojenie", "pripojenia", "pripojení"))}
             </header>
             {card.render_list(row)}
             // #697: static reference of the special clip-name conventions
@@ -292,18 +289,14 @@ pub fn ResolumeCard(toast: ToastHandle) -> impl IntoView {
 /// refreshed composition still lacks, so the operator sees at once whether an
 /// edit in Arena was picked up.
 fn mapping_refreshed_message(missing_clips: &[String]) -> String {
-    match missing_clips.len() {
-        0 => "Klipy sú načítané — všetky nájdené.".to_string(),
-        1 => format!("Klipy sú načítané — chýba 1 klip: {}", missing_clips[0]),
-        n @ 2..=4 => format!(
-            "Klipy sú načítané — chýbajú {n} klipy: {}",
-            missing_clips.join(", ")
-        ),
-        n => format!(
-            "Klipy sú načítané — chýba {n} klipov: {}",
-            missing_clips.join(", ")
-        ),
+    let count = missing_clips.len();
+    if count == 0 {
+        return "Klipy sú načítané — všetky nájdené.".to_string();
     }
+    let missing = plural(count, "chýba", "chýbajú", "chýba");
+    let clips = counted(count, "klip", "klipy", "klipov");
+    let names = missing_clips.join(", ");
+    format!("Klipy sú načítané — {missing} {clips}: {names}")
 }
 
 #[cfg(test)]

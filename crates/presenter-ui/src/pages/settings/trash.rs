@@ -82,7 +82,7 @@ pub fn TrashCard(toast: ToastHandle) -> impl IntoView {
                                         </span>
                                     </div>
                                     <button
-                                        class="ui-button"
+                                        class="ws-button ws-quiet"
                                         data-role="restore-btn"
                                         on:click=move |_| restore(id)
                                     >
@@ -94,7 +94,9 @@ pub fn TrashCard(toast: ToastHandle) -> impl IntoView {
                     />
                 </Show>
             </div>
-            <header class="settings__card-header" data-role="trash-libraries-header">
+        </section>
+        <section class="settings__card" data-role="trash-libraries-card">
+            <header class="settings__card-header">
                 <div>
                     <h2>"Zmazané knižnice"</h2>
                     <p>"Obnov omylom zmazanú knižnicu — vráti sa aj s piesňami, ktoré zmazala spolu s ňou."</p>
@@ -129,7 +131,7 @@ pub fn TrashCard(toast: ToastHandle) -> impl IntoView {
                                         </span>
                                     </div>
                                     <button
-                                        class="ui-button"
+                                        class="ws-button ws-quiet"
                                         data-role="restore-library-btn"
                                         on:click=move |_| restore_library(id)
                                     >

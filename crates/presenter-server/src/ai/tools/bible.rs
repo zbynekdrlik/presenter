@@ -1,12 +1,13 @@
 //! Bible lookup, verse-loading, slide-resolution and trigger tools.
 
-use super::{str_field, u64_field};
+use super::{slides_said, str_field, u64_field};
 use crate::state::bible::BibleTriggerOverrides;
 use crate::state::bible_show_log::{BibleShowOrigin, BibleShowSource};
 use crate::state::AppState;
 use presenter_api::bible::console::PassageAsk;
 use presenter_core::bible::sermon::translation_short_code;
 use presenter_core::bible::{BookScope, SearchOrder};
+use presenter_core::words::counted;
 use presenter_core::BibleReference;
 use serde_json::{json, Value};
 
@@ -60,7 +61,7 @@ pub(super) async fn search_bible(
             })
         })
         .collect();
-    let preview = format!("Found {} passages", results.len());
+    let preview = counted(results.len(), "miesto", "miesta", "miest");
     Ok((serde_json::to_string(&results)?, preview))
 }
 
@@ -93,7 +94,7 @@ pub(super) async fn get_bible_passage(
         }
         None => Ok((
             json!({"error": "passage not found"}).to_string(),
-            "Passage not found".to_string(),
+            "Verš sa nenašiel".to_string(),
         )),
     }
 }
@@ -110,7 +111,7 @@ pub(super) async fn list_bible_translations(state: &AppState) -> anyhow::Result<
             })
         })
         .collect();
-    let preview = format!("Found {} translations", results.len());
+    let preview = counted(results.len(), "preklad", "preklady", "prekladov");
     Ok((serde_json::to_string(&results)?, preview))
 }
 
@@ -127,7 +128,7 @@ pub(super) async fn load_bible_verses(
         None => {
             return Ok((
                 json!({"error": "translation not found", "translation": translation}).to_string(),
-                format!("Translation '{translation}' not found"),
+                format!("Preklad {translation} tu nie je"),
             ));
         }
     };
@@ -181,16 +182,11 @@ pub(super) async fn load_bible_verses(
         }
     }
 
-    let preview = format!(
-        "{} {}:{}-{} ({}) - {}/{} verses",
-        book,
-        chapter,
-        verse_start,
-        verse_end,
-        short_code,
-        found_count,
-        verses.len()
-    );
+    let count = match verses.len() {
+        all if all == found_count => counted(all, "verš", "verše", "veršov"),
+        all => format!("nájdených {found_count} z {all} veršov"),
+    };
+    let preview = format!("{} ({short_code}), {count}", at.to_human_readable());
     Ok((serde_json::to_string(&verses)?, preview))
 }
 
@@ -231,14 +227,11 @@ pub(super) async fn resolve_bible_slides(
         })
         .collect();
 
+    let asked = named_verses(&book, chapter, (verse_start, verse_end)).to_human_readable();
     let preview = format!(
-        "{} {}:{}-{} ({}) - {} slides",
-        book,
-        chapter,
-        verse_start,
-        verse_end,
+        "{asked} ({}), {}",
         found.main_translation.code,
-        slide_data.len()
+        slides_said(slide_data.len())
     );
     Ok((serde_json::to_string(&slide_data)?, preview))
 }
@@ -261,6 +254,6 @@ pub(super) async fn trigger_bible_verse(
             BibleShowOrigin::internal(BibleShowSource::Ai),
         )
         .await?;
-    let preview = format!("Triggered {} {}:{}", book, chapter, verse_start);
+    let preview = format!("{book} {chapter}:{verse_start}");
     Ok((json!({"ok": true}).to_string(), preview))
 }

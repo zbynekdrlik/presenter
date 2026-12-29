@@ -161,12 +161,6 @@
 }
 
 /* What the dialog is for, and what cannot be taken back: away from it. */
-.ws-button.go,
-.ws-button.go:hover:not(:disabled) {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
 .ws-button.bad {
   margin-right: auto;
   background: none;

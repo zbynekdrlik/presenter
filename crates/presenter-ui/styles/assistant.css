@@ -1,0 +1,268 @@
+/* The section AI (`pages/ai`): a talk in the middle of the page, what is asked on
+   the right, what is answered as plain text, the field under it. */
+
+/* Its own settings over a talk on a low screen: then it scrolls as a whole. */
+.talk {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  box-sizing: border-box;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* As wide as a line that reads well; the talk scrolls over the whole width. */
+.talk-head,
+.talk-settings,
+.talk-ask {
+  flex: none;
+  width: 100%;
+  max-width: 824px;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+.talk-head {
+  display: flex;
+  align-items: center;
+  height: 60px;
+}
+
+.talk-head h2 {
+  margin: 0 6px 0 0;
+  color: var(--text);
+  font: 600 17px/24px var(--ui);
+}
+
+.talk-head .ws-dot {
+  margin: 0;
+}
+
+/* Not known yet whether the AI answers. */
+.talk-head .ws-dot:not([data-connected]) {
+  background: var(--muted);
+}
+
+.talk-head .ws-button {
+  flex: none;
+}
+
+/* Away from the key beside it: it takes the talk away at once. */
+.talk-head .talk-clear {
+  margin-left: auto;
+}
+
+.talk-settings {
+  padding-bottom: 16px;
+}
+
+.talk-settings[hidden] {
+  display: none;
+}
+
+.talk-messages {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  min-height: 120px;
+  box-sizing: border-box;
+  padding: 8px 24px 24px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.talk-messages > * {
+  flex: none;
+  width: 100%;
+  max-width: 776px;
+  margin-right: auto;
+  margin-left: auto;
+}
+
+.talk-empty {
+  margin-top: auto;
+  margin-bottom: auto;
+  color: var(--muted);
+  text-align: center;
+}
+
+.talk-empty p {
+  max-width: 440px;
+  margin: 0 auto;
+  font: 400 14px/1.55 var(--ui);
+}
+
+.talk-empty p:first-child {
+  margin-bottom: 8px;
+  color: var(--text);
+  font-weight: 500;
+  font-size: 17px;
+}
+
+.talk-said {
+  margin-bottom: 24px;
+}
+
+.talk-said > p {
+  margin: 0;
+  color: var(--text);
+  font: 400 15px/1.6 var(--ui);
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+}
+
+/* What was asked: on the right, as wide as its words. The column is 776 px in the
+   middle, so its right edge is found from the middle of the list. */
+.talk-said[data-message-role="user"] {
+  align-self: flex-end;
+  width: auto;
+  max-width: 620px;
+  box-sizing: border-box;
+  margin-right: 0;
+  padding: 10px 16px;
+  border-radius: 16px 16px 4px 16px;
+  background: var(--chosen);
+}
+
+/* 776 px, the room at its sides and the tabs of a phone on its side. */
+@media (min-width: 890px) {
+  .talk-said[data-message-role="user"] {
+    margin-right: calc(50% - 388px);
+  }
+}
+
+.talk-done {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.talk-done li {
+  position: relative;
+  padding: 3px 0 3px 22px;
+  color: var(--muted);
+  font: 400 13px/20px var(--ui);
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+}
+
+.talk-done li::before {
+  content: "";
+  position: absolute;
+  top: 10px;
+  left: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.talk-done li[data-state="done"]::before {
+  background: var(--ok);
+}
+
+.talk-done li[data-state="failed"]::before {
+  background: var(--red);
+}
+
+.talk-done b {
+  margin-right: 8px;
+  color: var(--soft);
+  font-weight: 500;
+}
+
+.talk-waits p {
+  margin: 0;
+  color: var(--soft);
+  font: 500 15px/1.6 var(--ui);
+}
+
+.talk-dots::after {
+  content: "…";
+  animation: talk-waits 1.4s infinite;
+}
+
+@keyframes talk-waits {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.ai-trouble {
+  box-sizing: border-box;
+  margin-top: 0;
+  margin-bottom: 0;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: var(--hi);
+  color: var(--red);
+  font: 500 14px/1.5 var(--ui);
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+}
+
+.talk-ask {
+  display: flex;
+  align-items: flex-end;
+  padding-bottom: 20px;
+}
+
+.talk-ask .ws-field {
+  flex: 1;
+  height: auto;
+  min-height: 84px;
+  max-height: 40vh;
+  box-sizing: border-box;
+  padding: 11px 14px;
+  border-radius: 12px;
+  line-height: 1.5;
+  resize: none;
+  field-sizing: content;
+}
+
+.talk-ask .ws-button {
+  height: 44px;
+  margin-left: 10px;
+  padding: 0 18px;
+}
+
+.talk-ask .ws-button:disabled {
+  opacity: 0.45;
+}
+
+@media (max-width: 760px) {
+  .talk-head,
+  .talk-settings,
+  .talk-messages {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+  .talk-head .ws-icon {
+    margin-right: -10px;
+  }
+  .talk-ask {
+    padding: 0 12px 12px;
+  }
+  .talk-said[data-message-role="user"] {
+    max-width: 88%;
+  }
+}
+
+/* The narrowest phones have room for its sign only. */
+@media (max-width: 359px) {
+  .talk-clear > span {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .talk-dots::after {
+    animation: none;
+  }
+}

@@ -165,7 +165,7 @@ impl EditorForm for ConnectionForm {
             <div class="settings__form-row settings__form-row--connection">
                 <label>
                     <span>"Názov"</span>
-                    <input type="text" node_ref=first data-role=role("label")
+                    <input type="text" class="ws-field" node_ref=first data-role=role("label")
                         placeholder=self.spec.label_placeholder required
                         aria-required="true"
                         aria-describedby=spec.message_id
@@ -175,7 +175,7 @@ impl EditorForm for ConnectionForm {
                 </label>
                 <label>
                     <span>"Adresa (názov alebo IP)"</span>
-                    <input type="text" data-role=role("host") placeholder=self.spec.host_placeholder required
+                    <input type="text" class="ws-field" data-role=role("host") placeholder=self.spec.host_placeholder required
                         aria-required="true"
                         aria-describedby=spec.message_id
                         aria-invalid=aria_invalid
@@ -185,7 +185,7 @@ impl EditorForm for ConnectionForm {
                 <label class="settings__form-control--small">
                     <span>"Port"</span>
                     // No native min/max/required — see `validate_connection` (#455).
-                    <input type="number" data-role=role("port")
+                    <input type="number" class="ws-field" data-role=role("port")
                         aria-required="true"
                         aria-describedby=spec.message_id
                         aria-invalid=aria_invalid

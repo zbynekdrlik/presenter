@@ -5,7 +5,6 @@ paths:
   - "crates/presenter-ui/styles/settings_lists.css"
   - "tests/e2e/settings*.spec.ts"
   - "tests/e2e/operator-settings-native.spec.ts"
-  - "crates/presenter-ui/styles/controls.css"
   - "tests/e2e/operator-labels-h4.spec.ts"
 ---
 
@@ -27,52 +26,42 @@ override of the shared one.
 
 A class in the markup needs a rule, and a rule needs markup: when you delete a CSS
 rule, grep `src/pages/settings/` for its class and drop it there too, and never add
-a class without CSS. Round 2 removed every CSS-less settings class
-(`settings__form-checkbox--inline` / `--block`, `--compact` forms / rows / button,
-`settings__card--feature` / `--ableton`, `settings__card-sub`,
-`settings__form--ableset`, the bare `settings__form-control`, `settings__host-port`,
-`settings__version`) and the rules without markup (`.settings__form-header p`; the
-pre-WASM `.settings__form--osc` / `__osc-status` / `__status-line` in operator.css).
-No spec selects any of them. The status / badge / source-dot modifiers are built in
-code (`format!("settings__status--{}")`, string literals) — grep for the stem
-before calling one dead.
+a class without CSS. The status and badge modifiers are built in code
+(`format!("settings__status--{}")`): grep for the stem before calling one dead.
 
-## Shared controls, Slovak copy (#875 H4)
+## The look is the operator's (#1142 step 8), Slovak copy (#875 H4)
 
-- Buttons are the shared `.ui-button` (`--primary` Save / Add, `--danger` Delete, `--quiet`
-  Cancel) and state buttons the shared `.ui-toggle` (`styles/controls.css`, one label, the state
-  is `data-state="on|off"` + `aria-pressed`: the video source's „Aktívny", `video-source-active`).
-  Fields take the shared look from controls.css; `settings.css` only lays them out. There is no
-  `settings__button` / `settings__btn` any more — never bring a per-page button look back. The
-  one button with its own look is the discovered-NDI chip (`settings__discovered-name`, data).
-- Desktop size: the ONE 40 px rule in controls.css covers the operator panel (no settings
-  exclusion since H4) and the standalone `body.settings .settings-layout`.
-- Every label is Slovak, sentence case, no `text-transform: uppercase` (badge labels, editor
-  titles and status badges lost theirs). The copy lives where it did: a card's `CardText`, the
-  form's labels, `row_status.rs`. A server state token stays the `data-state` / CSS modifier;
-  its TEXT is `row_status::state_label` (connected → Pripojené, disabled → Vypnuté, running →
-  Beží, …; an unknown token is shown capitalised). Slovak plurals: `failures_noun` (1 zlyhanie /
-  2–4 zlyhania / 5+ zlyhaní), `mapping_refreshed_message` (chýba 1 klip / chýbajú 2–4 klipy /
-  chýba 5 klipov). Server text (an error tail, `HTTP 500: …`, adb / pipeline errors), host
-  labels and addresses, NDI names and the clip-name tokens stay as they come.
+- A section is its name and what it is for on the left, its content on the right (from 1000 px of
+  width; narrower, one above the other). Sections are parted by a line, not by frames; what belongs
+  together lies on one surface (`--panel`), its rows parted by lines.
+- Buttons, fields and one-of-a-few choices are the parts of wstack-look: `ws-button` (`go` = what
+  the form is for, `ws-quiet` = in a row, `settings__delete` = takes something away), `ws-field`,
+  `ws-modes`. Something that is on or off is a `ws-button` with ONE label, `aria-pressed` and
+  `data-state="on|off"` („Aktívny", `video-source-active`). No look of a button in the settings'
+  own sheets. The one exception is the chip of a discovered NDI name (`settings__discovered-name`).
+- wstack-look's own rules come after ours with the same weight: a margin or a width for a part
+  needs a selector that says more (`.settings-layout .settings__form-row--inline > *`).
+- No colour is written as a number: the theme's variables (`theme.css`), so both themes work.
+  Secondary text is `--muted`, trouble `--warn`; red is only for taking away and a failed save.
+- Every label is Slovak, in sentence case. The copy lives with its card (`CardText`, the form's
+  labels, `row_status.rs`). A server state token stays the `data-state` / CSS modifier; its TEXT is
+  `row_status::state_label` (an unknown token is shown capitalised). A count takes its form from
+  `utils/text.rs` (`plural`, `counted`), the one place for it in the whole interface. Server text
+  (an error tail, `HTTP 500: …`, adb / pipeline errors), host labels and addresses, NDI names and
+  the clip-name tokens stay as they come.
 - The Resolume button is „Načítať klipy" (`host-refresh-mapping`); the card hint and the
   operator chip's `MISSING_CLIPS_HINT` name it the same way.
-- `operator-labels-h4.spec.ts` pins all of it (operator panel + standalone page).
+- `operator-labels-h4.spec.ts` pins the labels and the sizes (operator panel + standalone page).
 
-List rows, status badges and the inline editor live in `settings_lists.css` (split
-so neither file passes 800 lines). A program with a list lists both in
-`crates/presenter-ui/programs.json`, settings_lists.css right after settings.css. A new
-status state needs its `.settings__status--<state>` colour there.
+List rows, status badges and the inline editor live in `settings_lists.css`. A new status state
+needs its `.settings__status--<state>` colour there. Both sheets belong to the programs `operator`
+and `settings` (`programs.json`).
 
-## Row text contrast — at least 4.5:1, measured on the row background
+## Row text contrast: at least 4.5:1 (#819)
 
-The row background is `#334155`. Secondary text (`.settings__list-aside`,
-`.settings__list-meta--muted`) is `#cbd5e1` at 0.8rem or more (7.0:1); the shared
-`.ui-button` text is `#e2e8f0` (8.0:1), `--danger` `#fca5a5` (5.6:1). The old `#94a3b8` is only 4.0:1 there. A disabled row is
-dimmed with a darker dashed card (`#263346`), never with `opacity`: the old 0.75
-faded the secondary text (3.0:1), the warning (3.9:1) and the status badges
-(3.6–4.5:1) below 4.5:1, while only the label stayed readable. Before adding a
-colour to a row, compute its ratio against `#334155` and `#263346`.
+`--muted` on `--panel` keeps it in both themes (5.4:1 blue, 5.7:1 turquoise). A disabled row says so
+with the colour of its name and its status, never with `opacity`: that once took the warning and
+the secondary text below 4.5:1.
 
 ## List cards: `list_card::ListCard` + `host_editor::ListEditor<F>` over an `EditorForm`
 
@@ -241,12 +230,9 @@ by `CardItem::key`) with unit tests for this.
   360 and 320 px): a flex row with a text input needs `width: 0; min-width: 0`
   on the input (`min-width: 0` alone is not enough). Its ~20-character intrinsic
   width otherwise counts towards the card's minimum width (the NDI name input made
-  the page 404 px on a 360 px phone). The clip-name legend stacks to one column
-  at ≤ 840 px (its 160 px name column alone made the page 393 px).
-- The standalone header is the operator top bar's look since H4 (`#0b1222`, ≥ 40 px,
-  `padding: 6px 16px`, title „Nastavenia" 15 px, no description line). It has `gap: 16px`,
-  a minimum title–nav gap at every width. At ≤ 480 px only its side padding drops to 12 px
-  (`padding-inline`); the top / bottom padding stays. The header nav is `flex-wrap: wrap` +
+  the page 404 px on a 360 px phone).
+- The standalone header is the operator's bar (56 px, `--bar`). Title and nav keep a gap of 16 px
+  at every width. On a phone only its side padding shrinks; the top / bottom padding stays. The header nav is `flex-wrap: wrap` +
   `white-space: nowrap`.
 - Every row text that can carry a long unbroken token needs `overflow-wrap:
   anywhere` (`.settings__list-meta`, `-aside`, `.settings__host-addr`). The Android

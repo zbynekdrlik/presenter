@@ -39,3 +39,10 @@
   --lifted: 0 16px 48px rgba(0, 0, 0, 0.5);
   --behind: rgba(2, 6, 16, 0.66);
 }
+
+/* The one key of a form that does what the form is for. */
+.ws-button.go,
+.ws-button.go:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--on-accent);
+}

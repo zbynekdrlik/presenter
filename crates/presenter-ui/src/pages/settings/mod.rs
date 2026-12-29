@@ -40,6 +40,7 @@ use android::AndroidCard;
 use companion::CompanionCard;
 use listen::ListenCard;
 use preferences::PreferencesCard;
+use presenter_core::words::plural;
 use resolume::ResolumeCard;
 use trash::TrashCard;
 use video_sources::VideoSourcesCard;
@@ -49,6 +50,26 @@ use video_sources::VideoSourcesCard;
 pub(super) const STATUS_REFRESH_MS: u32 = 5_000;
 /// Toast auto-hide delay, matching the JS blob's 4200ms.
 const TOAST_HIDE_MS: u32 = 4_200;
+
+/// In the head of a section: how many of what it has.
+fn count_badge(
+    role: &'static str,
+    count: Signal<Option<usize>>,
+    (one, few, many): (&'static str, &'static str, &'static str),
+) -> impl IntoView {
+    let number = move || {
+        count
+            .get()
+            .map_or("—".to_string(), |count| count.to_string())
+    };
+    let of_what = move || plural(count.get().unwrap_or(0), one, few, many);
+    view! {
+        <div class="settings__badge-group">
+            <span class="settings__badge" data-role=role>{number}</span>
+            <span>{of_what}</span>
+        </div>
+    }
+}
 
 /// Parse a port from form input, rejecting anything outside 1..=65535.
 ///

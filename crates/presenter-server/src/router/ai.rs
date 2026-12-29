@@ -190,9 +190,11 @@ pub(super) async fn get_conversation(
                         }
                         "done".to_string()
                     });
+                    let result = msg.content.as_deref().unwrap_or_default();
                     pending_actions.push(ToolAction {
                         tool: name.clone(),
                         result_preview: preview,
+                        failed: crate::ai::tools::has_failed(result),
                     });
                 }
             }
