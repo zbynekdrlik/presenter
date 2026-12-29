@@ -97,7 +97,7 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
 - **What the page says and asks is `ctx.talk`** (`components/talk.rs`, #1142): `good` / `bad` / `plain` say
   something in wstack's one `Message`, which owns how long it is seen; `ask`, `ask_with` and `ask_name` are the
   page's questions. Never `confirm()` or `prompt()`: they stop the whole page, also the line that brings what
-  is on the wall. (Menovky, the stream editor, study and the interpreter still have them until they are drawn
+  is on the wall. (Study and the interpreter still have them until they are drawn
   anew.) The answer is an `Arc`: a `Callback` belongs to the row that asked and is gone when the row is drawn
   anew, and then the answer panics. A key of the page asks `talk.is_asking()` first. The message stands `--ws-bar` above the lower edge: a page
   whose own bar lies there says its height, so it is never over Zobraziť. A spec answers with `answer(page, yes)`.
@@ -154,10 +154,8 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
 - **Labels (H3):** Slovak, sentence case, no `text-transform: uppercase`. Data stays as stored.
   Controls of a computer are 40 px high except what the approved pictures draw smaller
   (`MOCKUP_DENSE` in `operator-labels-h3.spec.ts`); 48 px = show on the wall / clear the wall.
-- **Shared controls (H4):** `styles/controls.css` is the ONE look of a button (`.ui-button` +
-  `--primary` / `--danger` / `--quiet` / `--icon`), a state toggle (`.ui-toggle`) and the fields of
-  Nastavenia, the Stream editor and the plate list, until these are drawn with wstack's parts too. A
-  page places them and never restyles them. `operator-labels-h4.spec.ts`.
+- **Shared controls:** keys, fields, rows and dialogs are wstack-look's (`ws-…`). A page places
+  them and never restyles them. `operator-labels-h4.spec.ts`.
 - **Looking at a change without building the server:** a debug build of the one program
   (`cargo rustc --target wasm32-unknown-unknown --bin operator`, `wasm-bindgen`) behind a small proxy
   that serves the page and `styles/` from the tree and everything else from a CI-built server.
@@ -178,7 +176,7 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
 ## The Bible Tablet and the Stream editor on a phone (#850 spec §14)
 
 - `/ui/tablet` up to 720 px: the list and the slides take the screen in turn (`.is-collapsed`), the header wraps.
-- 44 px targets on `(max-width: 720px), (pointer: coarse)` in `tablet.css` and `stream_editor.css`; the editor's desktop sizes stay for a mouse. `tests/e2e/phone-secondary-pages.spec.ts`.
+- 44 px targets on `(max-width: 720px), (pointer: coarse)` in `tablet.css`; the editor has the operator's shell (`body[data-shell]`, the bar, sheets, one owner of Back). `tests/e2e/phone-secondary-pages.spec.ts`.
 
 ## A phone-size check on a fresh database misses seeded content (#850 §14)
 
