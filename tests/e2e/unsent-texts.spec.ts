@@ -6,6 +6,7 @@
  * a sermon, a nameplate (more about those in `operator-nameplates.spec.ts`).
  */
 import { test, expect, type APIRequestContext, type Browser, type Page } from "@playwright/test";
+import { holdWrites } from "./held-writes";
 import { goDeaf, routeLive, type LiveLine } from "./live-line";
 import { CUT_OFF, dropDeliberate, HEB_11_1_LINE, role, saved, sermonsOf, startEditing, text } from "./sermon-support";
 import { finish, openStudy } from "./study-support";
@@ -339,25 +340,22 @@ test("the newest text of a saved place goes beside its older one that hangs when
   request,
 }) => {
   const id = await savedPlace(request);
-  const opened = await openStudy(browser, app.baseURL, PHONE_390);
+  const line = await holdWrites(app.baseURL, (_, body) => body.text === "Staršie slová.");
+  const opened = await openStudy(browser, line.baseURL, PHONE_390);
   const { page } = opened;
-  let hanging = 0;
-  await page.route(PLACE_SAVE, (route) => {
-    if (route.request().postDataJSON().text !== "Staršie slová.") return route.continue();
-    hanging += 1;
-  });
   await role(page, "study-bookmarks").tap();
   await expect(role(page, "bookmarks")).toHaveAttribute("data-state", "ready");
   await role(page, "bookmarks-edit").tap();
   const edited = page.locator(`[data-bookmark-id="${id}"] [data-role="bookmark-edit"]`);
   await edited.fill("Staršie slová.");
-  await expect.poll(() => hanging).toBe(1);
+  await expect.poll(() => line.held).toBe(1);
   await edited.fill("Novšie slová.");
   page.on("dialog", (dialog) => dialog.accept());
   await page.reload();
   await expect.poll(() => placeText(id)).toBe("Novšie slová.");
-  expect(hanging).toBe(1);
+  expect(line.held).toBe(1);
   await finish(opened);
+  await line.close();
 });
 
 test("the page says so when a place with an unsaved text was deleted on another device", async ({ browser, request }) => {
