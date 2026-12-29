@@ -5,6 +5,8 @@
 use presenter_core::bible::people::{PersonRef, PersonYears, Sex, YearsKind};
 use presenter_core::bible::places::PlaceVerse;
 
+use presenter_core::words::counted;
+
 /// The longest id of the people's table fits (`test_gen_study_people.py` checks it).
 const ID_BYTES: usize = 40;
 
@@ -55,30 +57,21 @@ pub fn years_words(years: &PersonYears, sex: Sex) -> &'static str {
     }
 }
 
-/// 1 / 2-4 / more.
-fn counted(count: usize, forms: [&'static str; 3]) -> String {
-    let word = match count {
-        1 => forms[0],
-        2..=4 => forms[1],
-        _ => forms[2],
-    };
-    format!("{count} {word}")
-}
-
 /// "3 bratia: Eliáb, Abinadáb, Šamma", at most `NAMES` of them.
 pub fn siblings_line(siblings: &[PersonRef]) -> Option<String> {
     let all = |sex| siblings.iter().all(|one| one.sex == sex);
-    let forms = if siblings.is_empty() {
+    let (one, few, many) = if siblings.is_empty() {
         return None;
     } else if all(Sex::Male) {
-        ["brat", "bratia", "bratov"]
+        ("brat", "bratia", "bratov")
     } else if all(Sex::Female) {
-        ["sestra", "sestry", "sestier"]
+        ("sestra", "sestry", "sestier")
     } else {
-        ["súrodenec", "súrodenci", "súrodencov"]
+        ("súrodenec", "súrodenci", "súrodencov")
     };
     let names = named(siblings.iter(), siblings.len());
-    Some(format!("{}: {names}", counted(siblings.len(), forms)))
+    let count = counted(siblings.len(), one, few, many);
+    Some(format!("{count}: {names}"))
 }
 
 /// So many names stand for a longer list.
@@ -113,8 +106,8 @@ pub fn fold_line(middle: &[PersonRef]) -> String {
     } else {
         named(dated.into_iter(), middle.len())
     };
-    let forms = ["generácia", "generácie", "generácií"];
-    format!("+ {}: {names}", counted(middle.len(), forms))
+    let count = counted(middle.len(), "generácia", "generácie", "generácií");
+    format!("+ {count}: {names}")
 }
 
 /// The label over the partners who have no child in the table.

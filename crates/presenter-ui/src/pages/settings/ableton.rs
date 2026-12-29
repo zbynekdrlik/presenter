@@ -171,7 +171,7 @@ pub fn AbletonCard(toast: ToastHandle) -> impl IntoView {
                 <div class="settings__form-row settings__form-row--port-middle">
                     <label>
                         <span>"Adresa AbleSetu"</span>
-                        <input type="text" data-role="ableset-host" required
+                        <input type="text" class="ws-field" data-role="ableset-host" required
                             aria-required="true"
                             aria-describedby="ableton-form-status"
                             aria-invalid=move || (form_state.get() == "error").to_string()
@@ -180,7 +180,7 @@ pub fn AbletonCard(toast: ToastHandle) -> impl IntoView {
                     </label>
                     <label class="settings__form-control--small">
                         <span>"Port HTTP"</span>
-                        <input type="number" data-role="ableset-http-port" min="1" max="65535" required
+                        <input type="number" class="ws-field" data-role="ableset-http-port" min="1" max="65535" required
                             aria-required="true"
                             aria-describedby="ableton-form-status"
                             aria-invalid=move || (form_state.get() == "error").to_string()
@@ -189,7 +189,7 @@ pub fn AbletonCard(toast: ToastHandle) -> impl IntoView {
                     </label>
                     <label>
                         <span>"Názov knižnice"</span>
-                        <input type="text" data-role="ableset-library" required
+                        <input type="text" class="ws-field" data-role="ableset-library" required
                             aria-required="true"
                             aria-describedby="ableton-form-status"
                             aria-invalid=move || (form_state.get() == "error").to_string()
@@ -200,7 +200,7 @@ pub fn AbletonCard(toast: ToastHandle) -> impl IntoView {
                 <div class="settings__form-row settings__form-row--single">
                     <label class="settings__form-control--small">
                         <span>"Port pre OSC"</span>
-                        <input type="number" data-role="osc-port" min="1" max="65535" required
+                        <input type="number" class="ws-field" data-role="osc-port" min="1" max="65535" required
                             aria-required="true"
                             aria-describedby="ableton-form-status"
                             aria-invalid=move || (form_state.get() == "error").to_string()
@@ -209,7 +209,7 @@ pub fn AbletonCard(toast: ToastHandle) -> impl IntoView {
                     </label>
                 </div>
                 <div class="settings__form-actions">
-                    <button type="submit" class="ui-button ui-button--primary"
+                    <button type="submit" class="ws-button go"
                         data-role="ableset-submit" prop:disabled=move || busy.get()>"Uložiť"</button>
                 </div>
                 <p id="ableton-form-status" class="settings__form-status" data-role="ableset-form-status" data-state=move || form_state.get()>

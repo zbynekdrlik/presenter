@@ -1,0 +1,190 @@
+/* The section Časovače (`components/timer_panel.rs`): two timers beside each
+   other, on black as the screens show them. */
+
+.timers {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-gap: 24px 32px;
+  max-width: 1240px;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 24px;
+}
+
+.timer-head {
+  display: flex;
+  align-items: baseline;
+  height: 24px;
+  margin-bottom: 12px;
+}
+
+.timer-head h2 {
+  flex: 1;
+  margin: 0;
+  color: var(--text);
+  font: 600 17px/24px var(--ui);
+}
+
+.timer-state {
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+  font: 500 14px/24px var(--ui);
+}
+
+.timer-state[data-running="true"] {
+  color: var(--text);
+}
+
+.timer-state[data-running="true"]::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.timer-face {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 260px;
+  border-radius: 14px;
+  background: var(--wall);
+  color: var(--wall-text);
+}
+
+.timer-face p {
+  min-height: 1.15em;
+  margin: 0;
+  font: 600 104px/1.15 var(--ui);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+}
+
+.timer-face small {
+  min-height: 24px;
+  margin-top: 4px;
+  color: var(--wall-quiet);
+  font: 500 15px/24px var(--ui);
+  font-variant-numeric: tabular-nums;
+}
+
+.timer[data-zone="orange"] .timer-face small,
+.timer[data-zone="red"] .timer-face small,
+.timer[data-zone="red"] .timer-face p {
+  color: var(--warn);
+}
+
+.timer-keys {
+  display: flex;
+  margin-top: 12px;
+}
+
+.timer-keys .ws-button {
+  flex: 1;
+  height: 48px;
+  font-size: 15px;
+}
+
+.timer-keys .ws-button + .ws-button {
+  margin-left: 8px;
+}
+
+.timer-set {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  margin-top: 28px;
+}
+
+.timer-field {
+  display: block;
+  width: 180px;
+}
+
+.timer-field > span {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--soft);
+  font: 500 14px/20px var(--ui);
+}
+
+.timer-field .ws-field {
+  font-variant-numeric: tabular-nums;
+}
+
+.timer-field .ws-field[aria-invalid="true"] {
+  box-shadow: 0 0 0 2px var(--warn);
+}
+
+.timer-set .ws-button {
+  margin-left: 8px;
+}
+
+/* Under the field and its key, across. */
+.timer-hint {
+  order: 1;
+  width: 100%;
+  margin: 8px 0 0;
+  color: var(--muted);
+  font: 400 13px/20px var(--ui);
+}
+
+.timer-hint code {
+  color: var(--soft);
+  font: inherit;
+  font-weight: 600;
+}
+
+.timer-hint strong {
+  color: var(--warn);
+  font-weight: 500;
+}
+
+.timer-links {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 16px 0 0 -10px;
+}
+
+@media (max-width: 1100px) {
+  .timers {
+    grid-gap: 24px;
+  }
+  .timer-face {
+    height: 210px;
+  }
+  .timer-face p {
+    font-size: 80px;
+  }
+}
+
+@media (min-width: 1700px) {
+  .timer-face {
+    height: 330px;
+  }
+  .timer-face p {
+    font-size: 132px;
+  }
+}
+
+/* One under another where two would not have the room. */
+@media (max-width: 760px) {
+  .timers {
+    grid-template-columns: minmax(0, 1fr);
+    grid-gap: 36px;
+    padding: 16px 16px 32px;
+  }
+  .timer-face {
+    height: 176px;
+  }
+  .timer-face p {
+    font-size: 72px;
+  }
+  .timer-set {
+    margin-top: 20px;
+  }
+}

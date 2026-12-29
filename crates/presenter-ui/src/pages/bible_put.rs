@@ -14,7 +14,7 @@ use crate::components::modal::{submit, Dialog, DialogBox};
 use crate::state::app_context::AppContext;
 use crate::state::bible::BibleState;
 use crate::state::operator::OperatorState;
-use crate::state::sermon_list::counted;
+use presenter_core::words::counted;
 
 #[component]
 pub(super) fn PutVersesKey() -> impl IntoView {

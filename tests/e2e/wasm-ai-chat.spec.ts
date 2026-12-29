@@ -448,7 +448,7 @@ test.describe("AI Chat Connection Status", () => {
   test("connection status indicator is visible", async ({ page }) => {
     await navigateToAi(page);
 
-    const statusDot = page.locator('[data-role="ai-chat"] .ai-chat__status');
+    const statusDot = page.locator('[data-role="ai-connection"]');
     await expect(statusDot).toBeVisible();
   });
 

@@ -4,6 +4,8 @@
 use chrono::{Datelike, NaiveDate, Weekday};
 use presenter_api::bible::sermons::SermonRow;
 
+use presenter_core::words::counted;
+
 /// "Staršie" keeps this many rows.
 const OLDER_ROWS: usize = 20;
 
@@ -24,15 +26,6 @@ pub fn short_date(date: NaiveDate) -> String {
 /// `Kázeň · ne 19. 10.`: what tells a sermon among the prepared presentations.
 pub fn sermon_badge(service: NaiveDate) -> String {
     format!("Kázeň · {}", short_date(service))
-}
-
-pub fn counted(count: usize, one: &str, few: &str, many: &str) -> String {
-    let word = match count {
-        1 => one,
-        2..=4 => few,
-        _ => many,
-    };
-    format!("{count} {word}")
 }
 
 /// `3 miesta · 4 slajdy`

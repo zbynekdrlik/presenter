@@ -1,10 +1,16 @@
-use crate::api::call::call;
-use crate::state::app_context::AppContext;
-use crate::state::operator::OperatorState;
-use crate::utils::clipboard::copy_to_clipboard;
+//! The section Časovače: the countdown to the beginning and the sermon's timer,
+//! each on black as the screens show it, with its keys and its field under it.
+
 use leptos::prelude::*;
 use presenter_api::timers::CommandTimers;
 use presenter_core::{TimerCommand, TimerState};
+use wasm_bindgen::JsCast;
+
+use crate::api::call::call;
+use crate::components::icon::{icon, OUTSIDE, TWO};
+use crate::state::app_context::AppContext;
+use crate::utils::clipboard::copy_to_clipboard;
+use crate::utils::sermon_clock::{length, LimitZone};
 
 /// Operator-facing label of the preach timer state (#875 H3).
 pub fn timer_state_label(state: TimerState) -> &'static str {
@@ -16,296 +22,241 @@ pub fn timer_state_label(state: TimerState) -> &'static str {
     }
 }
 
-fn format_seconds(seconds: i64) -> String {
-    let abs = seconds.unsigned_abs();
-    let h = abs / 3600;
-    let m = (abs % 3600) / 60;
-    let s = abs % 60;
-    if h > 0 {
-        format!("{h}:{m:02}:{s:02}")
-    } else {
-        format!("{m}:{s:02}")
+fn send(ctx: AppContext, command: TimerCommand) {
+    leptos::task::spawn_local(async move {
+        if let Err(err) = call(CommandTimers, (), command).await {
+            ctx.show_toast(&format!("Časovač sa nezmenil: {err}"), "error");
+        }
+    });
+}
+
+#[component]
+pub fn TimerPanel() -> impl IntoView {
+    view! {
+        <div class="timers" data-role="timer-cards">
+            <Countdown />
+            <Sermon />
+        </div>
     }
 }
 
-/// Timer panel for the timers view.
+/// The page the stream opens for the countdown.
+const OVERLAY: &str = "/stream/timer";
+
 #[component]
-pub fn TimerPanel() -> impl IntoView {
+fn Countdown() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
-    let op = use_ctx!(OperatorState);
-
-    let timers = move || ctx.on_now.timers_overview();
-    let send_timer_cmd = move |cmd: TimerCommand| {
-        leptos::task::spawn_local(async move {
-            if let Err(err) = call(CommandTimers, (), cmd).await {
-                ctx.show_toast(&format!("Časovač sa nezmenil: {err}"), "error");
-            }
-        });
+    let countdown = move || ctx.on_now.timers_overview().map(|t| t.countdown_to_start);
+    let shift = move |offset_minutes| {
+        send(ctx, TimerCommand::AdjustCountdownTarget { offset_minutes });
     };
-
-    // Focus/blur tracking for countdown input
-    let on_countdown_focus = {
-        let countdown_input_active = op.countdown_input_active;
-        move |_| {
-            countdown_input_active.set(true);
-        }
-    };
-
-    let on_countdown_blur = {
-        let countdown_input_active = op.countdown_input_active;
-        let countdown_input_dirty = op.countdown_input_dirty;
-        move |ev: web_sys::FocusEvent| {
-            countdown_input_active.set(false);
-            // If dirty, save on blur
-            if countdown_input_dirty.get_untracked() {
-                if let Some(input) = ev.target().and_then(|t| {
-                    use wasm_bindgen::JsCast;
-                    t.dyn_into::<web_sys::HtmlInputElement>().ok()
-                }) {
-                    let val = input.value();
-                    if let Some((hours, minutes)) = parse_time_input(&val) {
-                        send_timer_cmd(TimerCommand::SetCountdownTargetLocal { hours, minutes });
-                    }
-                }
-                countdown_input_dirty.set(false);
-            }
-        }
-    };
-
-    let on_countdown_input = {
-        let countdown_input_dirty = op.countdown_input_dirty;
-        move |_| {
-            countdown_input_dirty.set(true);
-        }
-    };
-
-    let on_countdown_target = move |ev: web_sys::KeyboardEvent| {
-        if ev.key() != "Enter" {
-            return;
-        }
-        let input = ev.target().and_then(|t| {
-            use wasm_bindgen::JsCast;
-            t.dyn_into::<web_sys::HtmlInputElement>().ok()
-        });
-        if let Some(el) = input {
-            let val = el.value();
-            if let Some((hours, minutes)) = parse_time_input(&val) {
-                send_timer_cmd(TimerCommand::SetCountdownTargetLocal { hours, minutes });
-                op.countdown_input_dirty.set(false);
-            }
-        }
-    };
-
-    let on_offset_minus = move |_| {
-        send_timer_cmd(TimerCommand::AdjustCountdownTarget { offset_minutes: -5 });
-    };
-
-    let on_offset_plus = move |_| {
-        send_timer_cmd(TimerCommand::AdjustCountdownTarget { offset_minutes: 5 });
-    };
-
-    let on_preach_start = move |_| {
-        send_timer_cmd(TimerCommand::StartPreach);
-    };
-
-    let on_preach_pause = move |_| {
-        send_timer_cmd(TimerCommand::PausePreach);
-    };
-
-    let on_preach_reset = move |_| {
-        send_timer_cmd(TimerCommand::ResetPreach);
-    };
-
-    let on_preach_limit_focus = {
-        let active = op.preach_limit_input_active;
-        move |_| {
-            active.set(true);
-        }
-    };
-
-    let on_preach_limit_blur = {
-        let active = op.preach_limit_input_active;
-        let dirty = op.preach_limit_input_dirty;
-        move |ev: web_sys::FocusEvent| {
-            active.set(false);
-            if dirty.get_untracked() {
-                if let Some(input) = ev.target().and_then(|t| {
-                    use wasm_bindgen::JsCast;
-                    t.dyn_into::<web_sys::HtmlInputElement>().ok()
-                }) {
-                    let val = input.value();
-                    if let Some(seconds) = parse_limit_input(&val) {
-                        send_timer_cmd(TimerCommand::SetPreachLimit { seconds });
-                    }
-                }
-                dirty.set(false);
-            }
-        }
-    };
-
-    let on_preach_limit_input = {
-        let dirty = op.preach_limit_input_dirty;
-        move |_| {
-            dirty.set(true);
-        }
-    };
-
-    let on_preach_limit_keydown = move |ev: web_sys::KeyboardEvent| {
-        if ev.key() != "Enter" {
-            return;
-        }
-        let input = ev.target().and_then(|t| {
-            use wasm_bindgen::JsCast;
-            t.dyn_into::<web_sys::HtmlInputElement>().ok()
-        });
-        if let Some(el) = input {
-            let val = el.value();
-            if let Some(seconds) = parse_limit_input(&val) {
-                send_timer_cmd(TimerCommand::SetPreachLimit { seconds });
-                op.preach_limit_input_dirty.set(false);
-            }
-        }
-    };
-
-    let on_preach_limit_clear = move |_| {
-        send_timer_cmd(TimerCommand::ClearPreachLimit);
-    };
-
-    let on_overlay_open = move |_| {
-        let window = crate::utils::window::window();
-        let _ = window.open_with_url("/stream/timer");
-    };
-
-    let toast_message = ctx.toast_message;
-    let toast_variant = ctx.toast_variant;
-    let on_overlay_copy = move |_| {
-        let origin = crate::utils::window::window()
-            .location()
-            .origin()
-            .unwrap_or_default();
-        let url = format!("{origin}/stream/timer");
-        let copied = copy_to_clipboard(&url);
-        if copied {
-            toast_variant.set("success".to_string());
-            toast_message.set(Some("Adresa časovača skopírovaná".to_string()));
+    let copy_address = move |_| {
+        let origin = crate::utils::window::window().location().origin();
+        let url = format!("{}{OVERLAY}", origin.unwrap_or_default());
+        if copy_to_clipboard(&url) {
+            ctx.show_toast("Adresa časovača skopírovaná", "success");
         } else {
-            toast_variant.set("error".to_string());
-            toast_message.set(Some(format!("Nepodarilo sa skopírovať. Adresa: {url}")));
+            ctx.show_toast(&format!("Nepodarilo sa skopírovať. Adresa: {url}"), "error");
         }
     };
-
     view! {
-        <div class="operator__timers" data-role="timer-cards">
-            <article class="operator__timer-card" data-role="timer-countdown">
-                <header>
-                    <strong>"Odpočet"</strong>
-                </header>
-                <p class="operator__timer-primary" id="countdown-value">
+        <section class="timer" data-role="timer-countdown">
+            <header class="timer-head">
+                <h2>"Odpočet"</h2>
+            </header>
+            <div class="timer-face">
+                <p id="countdown-value">
                     {move || {
-                        timers()
-                            .map(|t| presenter_core::format_countdown(t.countdown_to_start.seconds_remaining))
+                        countdown()
+                            .map(|c| presenter_core::format_countdown(c.seconds_remaining))
                             .unwrap_or_else(|| "0:00".to_string())
                     }}
                 </p>
                 <small id="countdown-target">
                     {move || {
-                        timers()
-                            .map(|t| format!("Začiatok {}", t.countdown_to_start.target_local))
+                        countdown()
+                            .map(|c| format!("Začiatok {}", without_whole_minute(&c.target_local)))
                             .unwrap_or_default()
                     }}
                 </small>
-            </article>
+            </div>
+            <div class="timer-keys">
+                <button type="button" class="ws-button" data-role="countdown-offset-minus"
+                    on:click=move |_| shift(-5)>"−5 min"</button>
+                <button type="button" class="ws-button" data-role="countdown-offset-plus"
+                    on:click=move |_| shift(5)>"+5 min"</button>
+            </div>
+            <div class="timer-set">
+                <TypedTime
+                    role="countdown-target-input"
+                    caption="Začiatok bohoslužby"
+                    placeholder="HH:MM"
+                    hint=view! {
+                        "Napíš čas začiatku a stlač Enter, odpočet sa spustí sám. "
+                        <code>"18"</code>" je 18:00, "
+                        <code>"830"</code>" je 8:30, "
+                        <code>"1915"</code>" je 19:15."
+                    }.into_any()
+                    refusal="Taký čas nie je. Napíš napríklad 18:30."
+                    read=|text| {
+                        parse_time_input(text)
+                            .map(|(hours, minutes)| TimerCommand::SetCountdownTargetLocal { hours, minutes })
+                    }
+                />
+            </div>
+            <div class="timer-links">
+                <a class="ws-button ws-quiet" data-role="timer-overlay-open"
+                    href=OVERLAY target="_blank" rel="noopener">
+                    {icon(OUTSIDE)}
+                    <span>"Otvoriť časovač pre stream"</span>
+                </a>
+                <button type="button" class="ws-button ws-quiet" data-role="timer-overlay-copy"
+                    on:click=copy_address>
+                    {icon(TWO)}
+                    <span>"Kopírovať adresu časovača"</span>
+                </button>
+            </div>
+        </section>
+    }
+}
 
-            <article class="operator__timer-card" data-role="timer-preach">
-                <header>
-                    <strong>"Kázeň"</strong>
-                    <span class="operator__timer-state" id="preach-state">
-                        {move || {
-                            timers()
-                                .map(|t| timer_state_label(t.preach_timer.state))
-                                .unwrap_or(timer_state_label(TimerState::Idle))
-                        }}
-                    </span>
-                </header>
-                <p class="operator__timer-primary" id="preach-value">
-                    {move || {
-                        timers()
-                            .map(|t| format_seconds(t.preach_timer.seconds_elapsed))
-                            .unwrap_or_else(|| "0:00".to_string())
-                    }}
+#[component]
+fn Sermon() -> impl IntoView {
+    let ctx = use_ctx!(AppContext);
+    let sermon = move || ctx.on_now.timers_overview().map(|t| t.preach_timer);
+    let state = Memo::new(move |_| sermon().map_or(TimerState::Idle, |s| s.state));
+    let runs = move || state.get() == TimerState::Running;
+    let zone = Memo::new(move |_| sermon().as_ref().map_or(LimitZone::None, LimitZone::of));
+    let key = move |command: TimerCommand| move |_| send(ctx, command.clone());
+    view! {
+        <section class="timer" data-role="timer-preach" data-zone=move || zone.get().word()>
+            <header class="timer-head">
+                <h2>"Kázeň"</h2>
+                <span class="timer-state" id="preach-state" data-running=move || runs().to_string()>
+                    {move || timer_state_label(state.get())}
+                </span>
+            </header>
+            <div class="timer-face">
+                <p id="preach-value">
+                    {move || length(sermon().map_or(0, |s| s.seconds_elapsed))}
                 </p>
                 <small id="preach-limit">
                     {move || {
-                        timers()
-                            .and_then(|t| t.preach_timer.limit_seconds)
-                            .map(|s| format!("Limit: {}", format_seconds(s as i64)))
-                            .unwrap_or_else(|| "Bez limitu".to_string())
+                        let Some((elapsed, limit)) = sermon()
+                            .and_then(|s| s.limit_seconds.map(|limit| (s.seconds_elapsed, limit as i64)))
+                        else {
+                            return "Bez limitu".to_string();
+                        };
+                        match elapsed - limit {
+                            over if over > 0 => {
+                                format!("Limit: {}, nad limitom {}", length(limit), length(over))
+                            }
+                            _ => format!("Limit: {}", length(limit)),
+                        }
                     }}
                 </small>
-            </article>
-        </div>
-        <div class="operator__timer-actions" data-role="timer-actions">
-            <div class="operator__timer-group">
-                <h3>"Odpočet"</h3>
-                <label class="operator__timer-field">
-                    <span>"Začiatok bohoslužby"</span>
-                    <input
-                        type="text"
-                        inputmode="numeric"
-                        placeholder="HH:MM"
-                        data-role="countdown-target-input"
-                        aria-label="Začiatok bohoslužby (HH:MM)"
-                        on:focus=on_countdown_focus
-                        on:blur=on_countdown_blur
-                        on:input=on_countdown_input
-                        on:keydown=on_countdown_target
-                    />
-                </label>
-                <p class="operator__timer-help">
-                    "Napíš čas začiatku bohoslužby a stlač Enter. Príklady: "
-                    <code>"18"</code>" → 18:00, "
-                    <code>"830"</code>" → 8:30, "
-                    <code>"1915"</code>" → 19:15, "
-                    <code>"18:30"</code>" → 18:30. Zadaním času sa odpočet spustí sám."
-                </p>
-                <div class="operator__timer-buttons">
-                    <button type="button" data-role="countdown-offset-minus" on:click=on_offset_minus>"-5 min"</button>
-                    <button type="button" data-role="countdown-offset-plus" on:click=on_offset_plus>"+5 min"</button>
-                </div>
-                <div class="operator__timer-links">
-                    <button type="button" data-role="timer-overlay-open" on:click=on_overlay_open>"Otvoriť časovač pre stream"</button>
-                    <button type="button" data-role="timer-overlay-copy" on:click=on_overlay_copy>"Kopírovať adresu časovača"</button>
-                </div>
             </div>
-            <div class="operator__timer-group">
-                <h3>"Kázeň"</h3>
-                <label class="operator__timer-field">
-                    <span>"Limit kázne"</span>
-                    <input
-                        type="text"
-                        inputmode="numeric"
-                        placeholder="5"
-                        data-role="preach-limit-input"
-                        aria-label="Limit kázne (HH:MM alebo minúty)"
-                        on:focus=on_preach_limit_focus
-                        on:blur=on_preach_limit_blur
-                        on:input=on_preach_limit_input
-                        on:keydown=on_preach_limit_keydown
-                    />
-                </label>
-                <p class="operator__timer-help">
-                    "Napíš minúty (alebo HH:MM) a stlač Enter. "
-                    <button type="button" class="operator__list-action" data-role="preach-limit-clear" on:click=on_preach_limit_clear>
-                        "Zrušiť limit"
-                    </button>
-                </p>
-                <div class="operator__timer-buttons">
-                    <button type="button" data-command="start_preach" data-role="preach-start" on:click=on_preach_start>"Spustiť"</button>
-                    <button type="button" data-command="pause_preach" data-role="preach-pause" on:click=on_preach_pause>"Pozastaviť"</button>
-                    <button type="button" data-command="reset_preach" data-role="preach-reset" on:click=on_preach_reset>"Vynulovať"</button>
-                </div>
+            <div class="timer-keys">
+                <button type="button" class="ws-button" class:go=move || !runs()
+                    data-command="start_preach" data-role="preach-start"
+                    on:click=key(TimerCommand::StartPreach)>"Spustiť"</button>
+                <button type="button" class="ws-button" class:go=runs
+                    data-command="pause_preach" data-role="preach-pause"
+                    on:click=key(TimerCommand::PausePreach)>"Pozastaviť"</button>
+                <button type="button" class="ws-button"
+                    data-command="reset_preach" data-role="preach-reset"
+                    on:click=key(TimerCommand::ResetPreach)>"Vynulovať"</button>
             </div>
-        </div>
+            <div class="timer-set">
+                <TypedTime
+                    role="preach-limit-input"
+                    caption="Limit kázne"
+                    placeholder="minúty"
+                    hint=view! {
+                        "Napíš minúty a stlač Enter. "
+                        <code>"45"</code>" je 45 minút, "
+                        <code>"1:30"</code>" je hodina a pol."
+                    }.into_any()
+                    refusal="Taký limit nie je. Napíš napríklad 45."
+                    read=|text| {
+                        parse_limit_input(text).map(|seconds| TimerCommand::SetPreachLimit { seconds })
+                    }
+                />
+                <button type="button" class="ws-button" data-role="preach-limit-clear"
+                    on:click=key(TimerCommand::ClearPreachLimit)>"Zrušiť limit"</button>
+            </div>
+        </section>
+    }
+}
+
+/// A field for a time: what is written in it goes to the server with Enter, and
+/// when the field is left. A text that is no time is said under it.
+#[component]
+fn TypedTime(
+    role: &'static str,
+    caption: &'static str,
+    placeholder: &'static str,
+    hint: AnyView,
+    refusal: &'static str,
+    read: fn(&str) -> Option<TimerCommand>,
+) -> impl IntoView {
+    let ctx = use_ctx!(AppContext);
+    // Written since it was last sent.
+    let waits = StoredValue::new(false);
+    let refused = RwSignal::new(false);
+    let give = move |target: Option<web_sys::EventTarget>| {
+        let field = target.and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok());
+        let Some(text) = field.map(|field| field.value()) else {
+            return;
+        };
+        waits.set_value(false);
+        let command = read(&text);
+        refused.set(command.is_none() && !text.trim().is_empty());
+        if let Some(command) = command {
+            send(ctx, command);
+        }
+    };
+    let hint_id = format!("{role}-hint");
+    view! {
+        <label class="timer-field">
+            <span>{caption}</span>
+            <input
+                type="text"
+                class="ws-field"
+                inputmode="numeric"
+                autocomplete="off"
+                placeholder=placeholder
+                data-role=role
+                aria-describedby=hint_id.clone()
+                aria-invalid=move || refused.get().to_string()
+                on:input=move |_| {
+                    waits.set_value(true);
+                    refused.set(false);
+                }
+                on:keydown=move |ev| {
+                    if ev.key() == "Enter" {
+                        give(ev.target());
+                    }
+                }
+                on:blur=move |ev| {
+                    if waits.get_value() {
+                        give(ev.target());
+                    }
+                }
+            />
+        </label>
+        <p class="timer-hint" id=hint_id>
+            <span hidden=move || refused.get()>{hint}</span>
+            <strong hidden=move || !refused.get()>{refusal}</strong>
+        </p>
+    }
+}
+
+/// "10:00:00" as people say it, "10:00".
+fn without_whole_minute(time: &str) -> &str {
+    match time.strip_suffix(":00") {
+        Some(short) if short.contains(':') => short,
+        _ => time,
     }
 }
 
@@ -408,6 +359,14 @@ mod tests {
         assert_eq!(labels.len(), states.len());
         assert_eq!(timer_state_label(TimerState::Running), "Beží");
         assert!(!labels.contains("Idle"));
+    }
+
+    #[test]
+    fn a_beginning_on_the_minute_is_said_without_seconds() {
+        assert_eq!(without_whole_minute("10:00:00"), "10:00");
+        assert_eq!(without_whole_minute("00:00:00"), "00:00");
+        assert_eq!(without_whole_minute("10:00:07"), "10:00:07");
+        assert_eq!(without_whole_minute("10:00"), "10:00");
     }
 
     #[test]

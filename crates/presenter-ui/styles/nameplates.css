@@ -151,8 +151,9 @@
 
 /* ── The operator's Menovky view (#871) ── */
 
-.operator__panel--menovky {
-  overflow-y: auto;
+.plates-page {
+  padding: 24px;
+  background: var(--bg);
 }
 
 .nameplates-view {
@@ -218,8 +219,8 @@
 }
 
 @media (max-width: 480px) {
-  .operator__panel--menovky {
-    padding: 1rem;
+  .plates-page {
+    padding: 16px;
   }
 
   .nameplates-view .nameplates__texts {

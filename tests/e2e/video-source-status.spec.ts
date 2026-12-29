@@ -194,7 +194,6 @@ test("the row's active state follows the server, not this tab's own actions", as
     timeout: 30_000,
   });
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
-  await expect(row.locator(".settings__source-dot--active")).toHaveCount(1);
 });
 
 // #925 — SNV: SP-program was on the network (the finder listed it at its Dante address

@@ -9,6 +9,7 @@ use leptos::prelude::*;
 use presenter_core::{SceneKind, StreamOutputDef, STREAM_TRANSITION_MAX_MS};
 
 use super::StreamEditorCtx;
+use presenter_core::words::counted;
 
 /// Initial ms shown in a kind-transition input before the def loads (or when the
 /// layer is currently a cut and has no stored fade value) — matches the output's
@@ -486,12 +487,7 @@ fn KindTransitionControl(ctx: StreamEditorCtx, kind: SceneKind) -> impl IntoView
 
 /// "1 prvok", "2 prvky" … "4 prvky", "0 / 5 prvkov" (#875 H4: Slovak plural).
 fn element_count_text(count: usize) -> String {
-    let noun = match count {
-        1 => "prvok",
-        2..=4 => "prvky",
-        _ => "prvkov",
-    };
-    format!("{count} {noun}")
+    counted(count, "prvok", "prvky", "prvkov")
 }
 
 // ---- Reactive readers (track the def signal) ------------------------------

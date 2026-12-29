@@ -233,7 +233,7 @@ impl Section {
     }
 }
 
-/// One of today's three choices: a `ui-toggle`, ON for the current mode.
+/// One of today's three choices, pressed for the current mode.
 fn mode_button(
     section: Section,
     mode: SessionMode,
@@ -247,7 +247,7 @@ fn mode_button(
     };
     let on = move || current.get() == Some(mode);
     view! {
-        <button type="button" class="ui-toggle" data-role=role
+        <button type="button" data-role=role
             data-state=move || if on() { "on" } else { "off" }
             aria-pressed=move || on().to_string()
             prop:disabled=move || locked.get()
@@ -326,15 +326,15 @@ pub(super) fn Transcription(
                     <span>"Prepis mikrofónov (Soniox)"</span>
                 </label>
                 <label class="settings__form-control--tiny">
-                    "Denný limit (min)"
-                    <input type="number" node_ref=section.cap_ref data-role="listen-transcription-cap"
+                    <span>"Denný limit (min)"</span>
+                    <input type="number" class="ws-field" node_ref=section.cap_ref data-role="listen-transcription-cap"
                         min=*DAILY_CAP_MINUTES_RANGE.start() max=*DAILY_CAP_MINUTES_RANGE.end()
                         prop:value=move || cap.get()
                         prop:disabled=move || locked.get()
                         on:change=move |ev| section.on_cap(event_target_value(&ev)) />
                 </label>
             </div>
-            <div class="settings__form-actions">
+            <div class="ws-modes" role="group" aria-label="Kedy prepisovať">
                 {mode_button(section, SessionMode::On, mode, locked)}
                 {mode_button(section, SessionMode::Off, mode, locked)}
                 {mode_button(section, SessionMode::Auto, mode, locked)}
@@ -344,10 +344,9 @@ pub(super) fn Transcription(
                     data-role="listen-transcription-state" data-state=move || badge().1>
                     {move || session.with(|m| m.as_ref().map(|m| state_label(state_token(m.state))).unwrap_or("—"))}
                 </span>
-                " "
-                <span data-role="listen-transcription-line">
-                    {move || session.with(|m| m.as_ref().map(status_line).unwrap_or_default())}
-                </span>
+            </p>
+            <p class="settings__list-meta settings__list-meta--muted" data-role="listen-transcription-line">
+                {move || session.with(|m| m.as_ref().map(status_line).unwrap_or_default())}
             </p>
             {error}
         </div>
