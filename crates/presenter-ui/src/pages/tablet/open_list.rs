@@ -21,7 +21,7 @@ pub(super) fn OpenList() -> impl IntoView {
             aria-label="Prezentácie"
             hidden=move || !is_open.get()
         >
-            <div class="tablet-list-head">
+            <div class="tablet-list__top">
                 <h2>"Prezentácie"</h2>
                 <button
                     type="button"

@@ -232,20 +232,20 @@ body.tablet {
   display: none;
 }
 
-.tablet-list-head {
+.tablet-list__top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0 0 6px 12px;
 }
 
-.tablet-list-head h2 {
+.tablet-list__top h2 {
   margin: 0;
   color: var(--muted);
   font: 500 14px/1.4 var(--ui);
 }
 
-.tablet-list-head .ws-button.ws-icon {
+.tablet-list__top .ws-button.ws-icon {
   width: 44px;
   height: 44px;
 }
