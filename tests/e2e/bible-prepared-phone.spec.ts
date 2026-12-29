@@ -3,9 +3,9 @@
  * operator's Pripravené tab: nothing changed on screen (the slides sat ~1500 px
  * below the list), and once he scrolled to them the page stuck — every touch
  * scroll that started on a slide card moved nothing, up or down, until a reload.
- * Cause: the slide grid kept the desktop's own scroller (`overflow-y: auto` +
- * `overscroll-behavior: contain`) inside the phone's one scrolling column, so it
- * was a scroll container with nothing to scroll that never handed the gesture on.
+ * Cause: the slide grid was a scroller inside the phone's one scrolling column:
+ * with nothing to scroll it never handed the gesture on. Now (#1142) an open
+ * presentation lies over the whole lists and its slides are the only scroller.
  */
 import { test, expect, type Browser, type CDPSession, type Page } from "@playwright/test";
 import {
@@ -89,14 +89,20 @@ async function drag(cdp: CDPSession, x: number, fromY: number, toY: number) {
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 }
 
-const panelScroll = (page: Page) =>
-  page.locator(".operator__panel--bible").evaluate((panel) => Math.round(panel.scrollTop));
+const slides = (page: Page) => role(page, "slides-column").locator('[data-role="slides"]');
 
-/** The slide column's top, as the owner would see it. */
-const slidesOnScreen = (page: Page) =>
-  role(page, "slides-column").evaluate((column) => {
-    const top = Math.round(column.getBoundingClientRect().top);
-    return top >= 0 && top < window.innerHeight / 3 ? "on screen" : `top at ${top} px`;
+const slidesScroll = (page: Page) => slides(page).evaluate((area) => Math.round(area.scrollTop));
+
+/** Everything around the slides that scrolls too: a second scroller traps the finger (#941). */
+const scrollersAround = (page: Page) =>
+  slides(page).evaluate((area) => {
+    const found: string[] = [];
+    for (let at = area.parentElement; at; at = at.parentElement) {
+      if (at.scrollHeight > at.clientHeight + 1 && ["auto", "scroll"].includes(getComputedStyle(at).overflowY)) {
+        found.push(at.dataset.role ?? at.className);
+      }
+    }
+    return found;
   });
 
 async function openSermon(browser: Browser, id: string) {
@@ -107,12 +113,66 @@ async function openSermon(browser: Browser, id: string) {
   return opened;
 }
 
-test("opening a sermon on a phone brings its slides on screen", async ({ browser }) => {
+test("opening a sermon on a phone lays it over the lists, and back returns to them", async ({
+  browser,
+}) => {
   const id = await snvLikeData();
   const { context, page, errors } = await openSermon(browser, id);
-  await expect.poll(() => slidesOnScreen(page)).toBe("on screen");
+  const lists = page.locator('[data-view-panel="bible"] [data-role="catalog"]');
+  await expect(page.locator("body")).toHaveAttribute("data-prepared", "open");
+  await expect(lists).toBeHidden();
+  await expect(role(page, "phone-title")).toHaveText("Kázeň na telefóne");
   await expect(role(page, "sermon-badge")).toBeInViewport();
   await expect(role(page, "slide-card").first()).toBeInViewport();
+  await page.goBack();
+  await expect(lists).toBeVisible();
+  await expect(role(page, "slides-column")).toBeHidden();
+  // The same presentation again, and back with the key in the bar.
+  await page.locator(`[data-role="presentation-card"][data-presentation-id="${id}"]`).tap();
+  await expect(role(page, "slide-card").first()).toBeInViewport();
+  await role(page, "song-close").tap();
+  await expect(lists).toBeVisible();
+  expect(errors).toEqual([]);
+  await context.close();
+  expect((await fetch(`${app.baseURL}/bible/sermons/${id}`, { method: "DELETE" })).status).toBe(204);
+});
+
+test("a double tap on a presentation opens it and sends none of its slides; turned upright, Back returns to the lists", async ({
+  browser,
+}) => {
+  const id = await snvLikeData();
+  const { context, page, errors } = await openSermon(browser, id);
+  const lists = page.locator('[data-view-panel="bible"] [data-role="catalog"]');
+  await role(page, "song-close").tap();
+  await expect(lists).toBeVisible();
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/trigger")) sent.push(request.url());
+  });
+  // Its slides are here already, so the first tap puts them under the finger.
+  const card = page.locator(`[data-role="presentation-card"][data-presentation-id="${id}"]`);
+  await card.tap({ trial: true });
+  const box = (await card.boundingBox())!;
+  const [x, y] = [box.x + box.width / 3, box.y + box.height / 2];
+  await page.touchscreen.tap(x, y);
+  await page.touchscreen.tap(x, y);
+  await expect(page.locator("body")).toHaveAttribute("data-prepared", "open");
+  await page.waitForTimeout(600);
+  expect(sent).toEqual([]);
+
+  // On its side both have room; turned back, it covers the lists again.
+  await role(page, "song-close").tap();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await card.tap();
+  await expect(role(page, "slide-card").first()).toBeInViewport();
+  await expect(lists).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(lists).toBeHidden();
+  // Faster than any finger, Back would come before the page knows it was turned.
+  await expect.poll(() => page.evaluate(() => Boolean(history.state?.prepared))).toBe(true);
+  await page.goBack();
+  await expect(lists).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute("data-view", "bible");
   expect(errors).toEqual([]);
   await context.close();
   expect((await fetch(`${app.baseURL}/bible/sermons/${id}`, { method: "DELETE" })).status).toBe(204);
@@ -123,32 +183,23 @@ test("a finger on a sermon's slides scrolls the page both ways and the page stil
 }) => {
   const id = await snvLikeData();
   const { context, page, errors } = await openSermon(browser, id);
-  // The cause: the grid kept its own scroller inside the phone's one scrolling
-  // column. Chrome on SNV's data (taller cards with the NLT line) latched the
-  // finger onto that zero-room scroller and `contain` never handed the scroll
-  // on (scrollTop stuck at 880 of 5870); this suite's Chromium chains it anyway
-  // on the test data, so the cause itself is pinned here as well.
-  const grid = await role(page, "slides")
-    .filter({ has: role(page, "slide-card") })
-    .evaluate((element) => {
-      const style = getComputedStyle(element);
-      return `${style.overflowY} ${style.overscrollBehaviorY}`;
-    });
-  expect(grid, "the phone's slide grid must not be a scroller of its own").toBe("visible auto");
-  // Wherever the open left the page, put the first slide card under the finger.
-  await page.locator(".operator__panel--bible").evaluate((panel) => {
-    const card = panel.querySelector('[data-role="slide-card"]');
-    if (card) panel.scrollTop += card.getBoundingClientRect().top - 100;
-  });
+  expect(await scrollersAround(page)).toEqual([]);
+  // It comes over the lists from the side: waits until it stands.
+  await role(page, "slide-card").first().tap({ trial: true });
   const card = await role(page, "slide-card").first().boundingBox();
   expect(card).not.toBeNull();
   const x = Math.round((card?.x ?? 0) + (card?.width ?? 0) / 2);
+  // The finger starts on a card, not in the gap between two.
   const onCard = (y: number) =>
     page.evaluate(
-      ([px, py]) => document.elementFromPoint(px, py)?.closest('[data-role="slide-card"]') !== null,
+      ([px, py]) => {
+        const onIt = (at: number) => document.elementFromPoint(px, at)?.closest('[data-role="slide-card"]');
+        return [py, py - 15].find(onIt) ?? 0;
+      },
       [x, y],
     );
-  expect(await onCard(650)).toBe(true);
+  const low = await onCard(650);
+  expect(low).toBeGreaterThan(0);
 
   // No long task blocks the page while the finger works (the owner saw a
   // "frozen" page; on SNV it was the scroll trap, never a busy main thread).
@@ -162,19 +213,20 @@ test("a finger on a sermon's slides scrolls the page both ways and the page stil
 
   // Down through the slides…
   const cdp = await context.newCDPSession(page);
-  const before = await panelScroll(page);
-  for (let round = 0; round < 3; round += 1) await drag(cdp, x, 650, 250);
-  await expect.poll(() => panelScroll(page)).toBeGreaterThan(before + 600);
+  const before = await slidesScroll(page);
+  for (let round = 0; round < 3; round += 1) await drag(cdp, x, low, 250);
+  await expect.poll(() => slidesScroll(page)).toBeGreaterThan(before + 600);
 
   // …and back up, the finger again on a slide card.
-  expect(await onCard(250)).toBe(true);
-  const down = await panelScroll(page);
-  for (let round = 0; round < 3; round += 1) await drag(cdp, x, 250, 650);
-  await expect.poll(() => panelScroll(page)).toBeLessThan(down - 600);
+  const high = await onCard(265);
+  expect(high).toBeGreaterThan(0);
+  const down = await slidesScroll(page);
+  for (let round = 0; round < 3; round += 1) await drag(cdp, x, high, 650);
+  await expect.poll(() => slidesScroll(page)).toBeLessThan(down - 600);
 
   // The page still answers a tap.
-  await page.locator('[data-role="bible-tab"][data-tab="live"]').tap();
-  await expect(page.locator('[data-role="bible-tab"][data-tab="live"]')).toHaveAttribute("data-active", "true");
+  await role(page, "song-close").tap();
+  await expect(page.locator('[data-view-panel="bible"] [data-role="catalog"]')).toBeVisible();
   const longTasks = await page.evaluate(() => (window as unknown as { __longTasks: number[] }).__longTasks);
   expect(longTasks.filter((ms) => ms > 500), "a task over 500 ms blocked the page").toEqual([]);
 
@@ -196,7 +248,7 @@ async function longPresentation(name: string): Promise<string> {
   return id;
 }
 
-test("an ordinary prepared presentation: slides on screen, no inner scroller, a finger scrolls", async ({
+test("an ordinary prepared presentation: slides on screen, one scroller, a finger scrolls", async ({
   browser,
 }) => {
   const id = await longPresentation("Dlhá prezentácia");
@@ -204,21 +256,15 @@ test("an ordinary prepared presentation: slides on screen, no inner scroller, a 
   await page.locator('[data-role="bible-tab"][data-tab="prepared"]').tap();
   await page.locator(`[data-role="presentation-card"][data-presentation-id="${id}"]`).tap();
   await expect(role(page, "slide-card")).toHaveCount(8);
-  await expect.poll(() => slidesOnScreen(page)).toBe("on screen");
-  const grid = await role(page, "slides")
-    .filter({ has: role(page, "slide-card") })
-    .evaluate((element) => {
-      const style = getComputedStyle(element);
-      return `${style.overflowY} ${style.overscrollBehaviorY}`;
-    });
-  expect(grid, "the phone's slide grid must not be a scroller of its own").toBe("visible auto");
+  await expect(role(page, "slide-card").first()).toBeInViewport();
+  expect(await scrollersAround(page)).toEqual([]);
 
   const cdp = await context.newCDPSession(page);
   const card = await role(page, "slide-card").first().boundingBox();
   const x = Math.round((card?.x ?? 0) + (card?.width ?? 0) / 2);
-  const before = await panelScroll(page);
+  const before = await slidesScroll(page);
   for (let round = 0; round < 3; round += 1) await drag(cdp, x, 650, 250);
-  await expect.poll(() => panelScroll(page)).toBeGreaterThan(before + 600);
+  await expect.poll(() => slidesScroll(page)).toBeGreaterThan(before + 600);
   expect(errors).toEqual([]);
   await context.close();
 });
@@ -227,7 +273,7 @@ test("an ordinary prepared presentation: slides on screen, no inner scroller, a 
 const twoFrames = (page: Page) =>
   page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 
-test("the open never moves the page once the operator left Pripravené, nor on a desktop", async ({
+test("a presentation that comes after the operator left Pripravené does not open over the page", async ({
   browser,
 }) => {
   const id = await longPresentation("Pomalá prezentácia");
@@ -246,26 +292,84 @@ test("the open never moves the page once the operator left Pripravené, nor on a
   await page.locator(`[data-role="presentation-card"][data-presentation-id="${id}"]`).tap();
   await page.locator('[data-role="bible-tab"][data-tab="live"]').tap();
   await expect(page.locator('[data-role="bible-tab"][data-tab="live"]')).toHaveAttribute("data-active", "true");
-  const before = await panelScroll(page);
   release();
   await answered;
   await twoFrames(page);
-  expect(await panelScroll(page)).toBe(before);
+  await expect(page.locator("body")).toHaveAttribute("data-prepared", "list");
+  await expect(role(page, "console-field")).toBeVisible();
+  // Nor when the operator comes back: the list is there, not a presentation.
+  await page.locator('[data-role="bible-tab"][data-tab="prepared"]').tap();
+  await twoFrames(page);
+  await expect(page.locator('[data-bible-panel="prepared"]')).toBeVisible();
+  await expect(role(page, "slides-column")).toBeHidden();
   expect(errors).toEqual([]);
   await context.close();
+});
 
-  // A desktop: the panel never scrolls, the slide column keeps its own place.
-  const desktop = await browser.newContext({ viewport: { width: 1280, height: 800 }, baseURL: app.baseURL });
-  const wide = await desktop.newPage();
-  const wideErrors: string[] = [];
-  attachConsoleErrorCollector(wide, wideErrors);
-  await wide.goto("/ui/operator/bible");
-  await wide.waitForSelector('body[data-wasm-ready="true"]', { state: "attached", timeout: 30_000 });
-  await wide.locator('[data-role="bible-tab"][data-tab="prepared"]').click();
-  await wide.locator(`[data-role="presentation-card"][data-presentation-id="${id}"]`).click();
-  await expect(role(wide, "slide-card")).toHaveCount(8);
-  await twoFrames(wide);
-  expect(await panelScroll(wide)).toBe(0);
-  expect(wideErrors).toEqual([]);
-  await desktop.close();
+/** A tap where the open presentation's first slide stands, 60 ms after it came. */
+const tapAsItComes = (page: Page) =>
+  page.evaluate(() => {
+    const body = document.body;
+    delete body.dataset.hit;
+    const column = document.querySelector('[data-role="slides-column"]')!;
+    const look = () => {
+      const card = column.querySelector<HTMLElement>('[data-role="slide-card"]');
+      if (body.dataset.prepared !== "open" || !card) return;
+      seen.disconnect();
+      setTimeout(() => {
+        const box = column.getBoundingClientRect();
+        const under = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        body.dataset.hit = under?.closest<HTMLElement>("[data-role]")?.dataset.role ?? "nothing";
+        (under as HTMLElement | null)?.click();
+      }, 60);
+    };
+    const seen = new MutationObserver(look);
+    seen.observe(body, { attributes: true, childList: true, subtree: true });
+  });
+
+/** Taps the presentation in the list, and once more as its slides come. */
+async function doubleTap(page: Page, id: string) {
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/trigger")) sent.push(request.url());
+  });
+  await tapAsItComes(page);
+  await page.locator(`[data-role="presentation-card"][data-presentation-id="${id}"]`).tap();
+  await expect(page.locator("body")).toHaveAttribute("data-hit", /.+/);
+  await page.waitForTimeout(300);
+  expect(sent, "the second tap fell on a slide").toEqual([]);
+  await expect(page.locator("body")).toHaveAttribute("data-prepared", "open");
+}
+
+test("a page loaded again over an open presentation, or one deleted elsewhere: the next one opens as the first did", async ({
+  browser,
+}) => {
+  const [first, second] = [await longPresentation("Pred načítaním"), await longPresentation("Po načítaní")];
+  const { context, page, errors } = await openPhoneOperator(browser);
+  const lists = page.locator('[data-view-panel="bible"] [data-role="catalog"]');
+  const prepared = page.locator('[data-role="bible-tab"][data-tab="prepared"]');
+  await prepared.tap();
+  await doubleTap(page, first);
+  await page.reload();
+  await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached", timeout: 30_000 });
+  await expect(page.locator("body")).toHaveAttribute("data-prepared", "list");
+  await prepared.tap();
+  await doubleTap(page, second);
+  await page.goBack();
+  await expect(lists).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute("data-prepared", "list");
+
+  // Deleted for good from a computer while the phone has it open.
+  await doubleTap(page, second);
+  const at = `${app.baseURL}/bible/presentations/${second}`;
+  expect((await fetch(`${at}/archive`, { method: "POST" })).ok).toBeTruthy();
+  expect((await fetch(at, { method: "DELETE" })).ok).toBeTruthy();
+  await expect(lists).toBeVisible();
+  await doubleTap(page, first);
+  // Biblia tapped once more leads back to the lists, as Piesne does.
+  await page.locator('[data-role="phone-tab"][data-view="bible"]').tap();
+  await expect(lists).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute("data-view", "bible");
+  expect(errors).toEqual([]);
+  await context.close();
 });

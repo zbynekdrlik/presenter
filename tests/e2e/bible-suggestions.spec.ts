@@ -100,10 +100,8 @@ test("a reference the guest says becomes a card; a tap previews and only Zobrazi
   const tipsLine = page.locator('[data-role="console-ai-tips-line"]');
   await expect(section).toHaveAttribute("data-tips", "off");
   await expect(tips).toHaveAttribute("data-state", "off");
-  await expect(tips).toHaveText("AI tipy: vypnuté");
-  await expect(tipsLine).toContainText(
-    "Prepis teraz nebeží (nevidno nahrávanie, žiadny operátor nemá tipy zapnuté, tlmočník nie je otvorený).",
-  );
+  await expect(tips).toHaveAttribute("aria-pressed", "false");
+  await expect(tipsLine).toContainText("Prepis teraz nebeží.");
   await expect(page.locator('[data-role="console-suggestion"]')).toHaveCount(0);
   const triggers: Request[] = [];
   page.on("request", (req) => {
@@ -131,7 +129,7 @@ test("a reference the guest says becomes a card; a tap previews and only Zobrazi
     // the transcription starts.
     await tips.click();
     await expect(tips).toHaveAttribute("data-state", "on");
-    await expect(tips).toHaveText("AI tipy: zapnuté");
+    await expect(tips).toHaveAttribute("aria-pressed", "true");
     await expect(section).toHaveAttribute("data-tips", "on");
     await expect(tipsLine).toContainText("Prepis beží pre teba.");
     const demand = await (await request.get(url("/bible/suggestions/tips"))).json();
@@ -140,10 +138,10 @@ test("a reference the guest says becomes a card; a tap previews and only Zobrazi
 
     const card = page.locator('[data-role="console-suggestion"]').first();
     await expect(card).toBeVisible({ timeout: 60_000 });
-    await expect(page.locator('[data-role="console-suggested"]')).toContainText("Návrhy AI");
-    await expect(card.locator(".console-row__label")).toHaveText("Ján 3:16");
+    await expect(page.locator('[data-role="console-suggested"]')).toContainText("Počuté z mikrofónov");
+    await expect(card.locator('[data-role="console-row-label"]')).toHaveText("Ján 3:16");
     await expect(card.locator('[data-role="console-suggestion-heard"]')).toHaveText(
-      "počul som: „Turn with me to John three sixteen.“",
+      "„Turn with me to John three sixteen.“",
     );
     // #1043: who said it, when, and the passage itself to check it by.
     await expect(card.locator('[data-role="console-suggestion-source"]')).toHaveText("hosť");

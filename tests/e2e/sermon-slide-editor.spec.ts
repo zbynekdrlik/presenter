@@ -126,7 +126,7 @@ test("a tap on an empty slide takes the verse off the wall", async ({ browser })
   await sermons.write(id, (await sermons.read(id)).text.replace("\n\n", "\n\n\n"));
   const first = (await sermons.read(id)).slides[0].mainText.slice(0, 30);
   const { context, page, errors } = await openPrepared(browser, id, 3);
-  await expect(inCard(page, 1, "empty-slide")).toHaveText("prázdna snímka");
+  await expect(inCard(page, 1, "empty-slide")).toHaveText("Prázdny slajd");
   await card(page, 0).click();
   await expect.poll(onWall).toContain(first);
   await expect(card(page, 0)).toHaveAttribute("data-on-wall", "true");
@@ -170,7 +170,7 @@ test("on a computer the empty slide is a low band between the two topics", async
     const [first, second, gap, another, last] = await boxes();
     expect(second.y).toBe(first.y);
     for (const band of [gap, another]) {
-      expect(band.height).toBeGreaterThanOrEqual(44);
+      expect(band.height).toBeGreaterThanOrEqual(34);
       expect(band.height).toBeLessThanOrEqual(60);
       expect(band.width).toBeGreaterThan(2 * first.width);
     }
@@ -211,7 +211,7 @@ test("two changes made in the same moment are both kept", async ({ browser }) =>
   });
   const { context, page, errors } = await openPrepared(browser, id, 2);
   await setMode(page, "edit");
-  // The field is left by the tap on "+ Prázdna": the text and the new slide go
+  // The field is left by the tap on +: the text and the new slide go
   // out together, and the text's answer is the later one.
   const release = await gateRoute(page, /\/bible\/presentations\/[^/]+\/slides\/[^/]+$/);
   await inCard(page, 0, "slide-main-edit").fill("Prvá prepísaná");

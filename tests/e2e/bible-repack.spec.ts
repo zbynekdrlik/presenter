@@ -7,7 +7,7 @@
  * Like an operator: a presentation holds three one-verse slides of one
  * passage. Saving the same limit offers nothing; raising the limit offers
  * the button, a click joins the three verses into one slide (Pripravené tab
- * shows "1 snímka", the server holds one slide with all three lines).
+ * counts 1, the server holds one slide with all three lines).
  */
 
 import { test, expect, type Page } from "@playwright/test";
@@ -139,7 +139,7 @@ test("a changed character limit can be applied to the saved presentations", asyn
   const card = page.locator(
     `[data-role="presentation-card"][data-presentation-id="${id}"]`,
   );
-  await expect(card).toContainText("1 snímka");
+  await expect(card.locator('[data-role="presentation-count"]')).toHaveText("1");
 
   await setCharacterLimit(320);
   expect(messages).toEqual([]);

@@ -12,6 +12,7 @@ pub const CROSS: &str = "M7 7l10 10M17 7L7 17";
 /// In the list on the left; filled when it is (`.star` in `dialogs.css`).
 pub const STAR: &str = "M12 4.5l2.3 4.8 5.2.7-3.8 3.6 1 5.2-4.7-2.6-4.7 2.6 1-5.2L4.5 10l5.2-.7z";
 pub const BACK: &str = "M15 5l-7 7 7 7";
+pub const FORWARD: &str = "M9 5l7 7-7 7";
 pub const MORE: &str = "M4 7h16M4 12h16M4 17h16";
 pub const DOTS: &str = "M4 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0M11 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0M18 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0";
 pub const DOTS_DOWN: &str = "M11 5a1 1 0 1 0 2 0a1 1 0 1 0-2 0M11 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0M11 19a1 1 0 1 0 2 0a1 1 0 1 0-2 0";

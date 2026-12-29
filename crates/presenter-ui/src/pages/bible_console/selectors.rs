@@ -91,12 +91,12 @@ pub(super) fn PassageSelectors(console: Console) -> impl IntoView {
     let field = move |pick: fn(&Selection) -> u16| move || shown.with(|sel| sel.as_ref().map(pick));
 
     view! {
-        <div class="console-pick" data-role="console-pick">
-            <label class="console-pick__field console-pick__field--book">
-                <span class="console-pick__label">"Kniha"</span>
+        <div class="verse-pick" data-role="console-pick">
+            <label>
+                <span>"Kniha"</span>
                 <select
-                    class="console-pick__select"
                     data-role="console-pick-book"
+                    aria-label="Kniha"
                     on:change=move |ev| {
                         change(PickChange::Book(event_target_value(&ev)));
                         show_current(&ev, shown.with_untracked(|s| s.as_ref().map(|s| s.code.clone())));
@@ -120,21 +120,21 @@ pub(super) fn PassageSelectors(console: Console) -> impl IntoView {
                 </select>
             </label>
             <NumberSelect
-                label="Kapitola"
+                words=("Kapitola", "Kapitola")
                 role="console-pick-chapter"
                 options=chapters
                 value=Signal::derive(field(|s| s.chapter))
                 on_pick=Callback::new(move |n| change(PickChange::Chapter(n)))
             />
             <NumberSelect
-                label="Od verša"
+                words=("Od", "Od verša")
                 role="console-pick-start"
                 options=starts
                 value=Signal::derive(field(|s| s.start))
                 on_pick=Callback::new(move |n| change(PickChange::Start(n)))
             />
             <NumberSelect
-                label="Do verša"
+                words=("Do", "Do verša")
                 role="console-pick-end"
                 options=ends
                 value=Signal::derive(field(|s| s.end))
@@ -147,7 +147,8 @@ pub(super) fn PassageSelectors(console: Console) -> impl IntoView {
 /// A chapter or verse selector: disabled while there is no passage.
 #[component]
 fn NumberSelect(
-    label: &'static str,
+    /// On the page, and for somebody who does not see it.
+    words: (&'static str, &'static str),
     role: &'static str,
     options: Memo<Vec<u16>>,
     value: Signal<Option<u16>>,
@@ -155,12 +156,11 @@ fn NumberSelect(
 ) -> impl IntoView {
     let disabled = move || options.with(Vec::is_empty);
     view! {
-        <label class="console-pick__field">
-            <span class="console-pick__label">{label}</span>
+        <label>
+            <span>{words.0}</span>
             <select
-                class="console-pick__select"
                 data-role=role
-                aria-label=label
+                aria-label=words.1
                 prop:disabled=disabled
                 on:change=move |ev| {
                     if let Ok(n) = event_target_value(&ev).parse::<u16>() {

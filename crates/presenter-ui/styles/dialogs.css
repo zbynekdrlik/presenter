@@ -173,6 +173,15 @@
   color: var(--red);
 }
 
+/* It takes something away, but not for good. */
+.ws-button.aside-key {
+  margin-right: auto;
+}
+
+.ask-foot .ws-button[hidden] {
+  display: none;
+}
+
 .ask-foot .ws-button:disabled {
   opacity: 0.5;
 }

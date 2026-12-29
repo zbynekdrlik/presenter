@@ -67,9 +67,12 @@ async function openOperator(browser: Browser, viewport = PHONE_390) {
   return { context, page, errors };
 }
 
+/** The text of the slide that goes to the wall next, as the phone shows it. */
+const readyText = (page: Page) => role(page, "console-preview").locator(".slide-main");
+
 const onWall = async () => JSON.stringify(await json<unknown>("/bible/active-slide"));
 
-test("a tap previews the stored text, Zobraziť and Ďalší walk the prepared order", async ({ browser }) => {
+test("a tap previews the stored text, Zobraziť walks the prepared order", async ({ browser }) => {
   const id = await sermon("Viera", [1, 2]);
   await cutFirstWord(id);
   const stored = await sermonOf(id);
@@ -93,14 +96,13 @@ test("a tap previews the stored text, Zobraziť and Ďalší walk the prepared o
 
   await rows.first().click();
   await expect(role(page, "bible-console")).toHaveAttribute("data-preview-ready", "true");
-  await expect(role(page, "console-preview-main")).toHaveText(stored.slides[0].mainText);
+  await expect(readyText(page)).toHaveText(stored.slides[0].mainText);
   await expect(rows.first()).toHaveAttribute("aria-pressed", "true");
   expect(triggers, "a tap never shows").toEqual([]);
   expect(resolved, "the stored slide, never the whole verse").toEqual([]);
 
   await role(page, "console-show").click();
-  await expect(role(page, "console-show")).toContainText("Ďalší:");
-  await expect(role(page, "console-preview-main")).toHaveText(stored.slides[1].mainText);
+  await expect(readyText(page)).toHaveText(stored.slides[1].mainText);
   await expect(rows.nth(1)).toHaveAttribute("aria-pressed", "true");
   expect(triggers).toEqual([`/bible/presentations/${id}/slides/${stored.slides[0].id}/trigger`]);
   expect(await onWall()).toContain(stored.slides[0].mainText.slice(0, 30));
@@ -111,7 +113,7 @@ test("a tap previews the stored text, Zobraziť and Ďalší walk the prepared o
   expect(await onWall()).toContain(stored.slides[1].mainText.slice(0, 30));
 
   await role(page, "console-prev").click();
-  await expect(role(page, "console-preview-main")).toHaveText(stored.slides[0].mainText);
+  await expect(readyText(page)).toHaveText(stored.slides[0].mainText);
   expect(errors).toEqual([]);
   await context.close();
 });
@@ -143,7 +145,14 @@ test("a verse the preacher adds or cuts reaches an open console, a sermon of ano
   await expect(role(page, "console-prepared-row")).toHaveCount(2);
   await cutFirstWord(id);
   const stored = await sermonOf(id);
-  await expect(role(page, "console-preview-main")).toHaveText(stored.slides[0].mainText);
+  await expect(readyText(page)).toHaveText(stored.slides[0].mainText);
+  // A computer has the slides of the whole sermon beside it.
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const cards = role(page, "slide-card").locator(".slide-main");
+  await expect(cards).toHaveText(stored.slides.map((slide) => slide.mainText));
+  await sermons.addVerses(id, 1);
+  await cutFirstWord(id);
+  await expect(cards).toHaveText((await sermonOf(id)).slides.map((slide) => slide.mainText));
   expect(errors).toEqual([]);
   await context.close();
 });
@@ -179,7 +188,7 @@ test("an empty slide between topics is a gap in the console and takes the verse 
   const { context, page, errors } = await openOperator(browser);
   await expect(role(page, "console-prepared-row")).toHaveCount(2);
   const gap = role(page, "console-prepared-gap");
-  await expect(gap).toHaveText("prázdna snímka");
+  await expect(gap).toHaveText("prázdny slajd");
   await assertMinTapTarget(gap, 44);
   await assertNoHorizontalOverflow(page);
 
@@ -187,15 +196,16 @@ test("an empty slide between topics is a gap in the console and takes the verse 
   await expect(role(page, "bible-console")).toHaveAttribute("data-preview-ready", "true");
   await role(page, "console-show").click();
   // The next step is the empty slide, and it says so before it is taken.
-  await expect(role(page, "console-show")).toContainText("Ďalší: prázdna snímka");
-  await expect(role(page, "console-preview-empty-slide")).toContainText("verš zo steny zmizne");
+  await expect(role(page, "console-show")).toHaveText("Zobraziť prázdny slajd");
+  await expect(role(page, "console-preview").locator('[data-role="empty-slide"]')).toContainText("verš zo steny zmizne");
   await expect(gap).toHaveAttribute("aria-pressed", "true");
   const first = slides[0].mainText.slice(0, 30);
   await expect.poll(onWall).toContain(first);
 
   await role(page, "console-show").click();
   await expect.poll(onWall).not.toContain(first);
-  await expect(role(page, "console-show")).toContainText(slides[2].mainReference);
+  const place = slides[2].mainReference.replace(/ \([^)]*\)$/, "");
+  await expect(role(page, "console-show")).toHaveText(`Zobraziť ${place}`);
   await role(page, "console-show").click();
   await expect.poll(onWall).toContain(slides[2].mainText.slice(0, 30));
   expect(errors).toEqual([]);

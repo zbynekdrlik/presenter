@@ -1,0 +1,1682 @@
+/* Biblia (`docs/mockups/look-bible-v1.html`): on the left the console, the
+   prepared presentations or the settings, on the right the slides. The lists,
+   the slides and what is on now look as on Piesne (`songs.css`); here is what
+   verses have on top. Blue is what is ready for the wall, red what is on it. */
+
+.verse-tabs {
+  flex: none;
+  display: flex;
+  margin: 12px 10px 0;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--hi);
+}
+
+.verse-tabs button {
+  flex: 1;
+  height: 30px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--muted);
+  font: 600 13.5px/1.2 var(--ui);
+  transition:
+    background 0.2s var(--ease),
+    color 0.2s;
+}
+
+.verse-tabs button[aria-pressed="true"] {
+  background: var(--bg);
+  color: var(--text);
+}
+
+.verse-side {
+  display: none;
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 0 10px 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  -webkit-overflow-scrolling: touch;
+}
+
+.verse-side[data-visible="true"] {
+  display: block;
+}
+
+.verse-side[data-bible-panel="live"][data-visible="true"] {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+}
+
+.verse-side .list {
+  max-height: none;
+  overflow: visible;
+}
+
+/* ── The console: the field, the four choices, the translations, the keys ── */
+
+.console {
+  flex: none;
+  padding: 12px 10px 0;
+}
+
+.verse-ask {
+  display: flex;
+  align-items: center;
+  height: 48px;
+  padding: 0 6px 0 14px;
+  border-radius: 10px;
+  background: var(--hi);
+  color: var(--muted);
+}
+
+.verse-ask:focus-within {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.verse-ask > .icon {
+  flex: none;
+  margin-right: 10px;
+}
+
+.verse-ask input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  font: 500 17px/1.3 var(--ui);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.verse-ask input::placeholder {
+  color: var(--muted);
+  font-weight: 400;
+  opacity: 1;
+}
+
+.verse-ask input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.verse-ask .ws-button.ws-icon {
+  flex: none;
+  color: var(--muted);
+}
+
+.verse-pick {
+  display: grid;
+  grid-template-columns: minmax(0, 1.9fr) minmax(56px, 1.1fr) minmax(0, 0.9fr) minmax(0, 0.9fr);
+  grid-gap: 2px;
+  margin-top: 8px;
+  overflow: hidden;
+  border-radius: 10px;
+}
+
+.verse-pick label {
+  position: relative;
+  display: block;
+  background: var(--hi);
+  transition: background 0.15s;
+}
+
+.verse-pick span {
+  position: absolute;
+  top: 6px;
+  left: 12px;
+  color: var(--muted);
+  font: 400 11.5px/1.35 var(--ui);
+  pointer-events: none;
+}
+
+.verse-pick select {
+  display: block;
+  width: 100%;
+  height: 50px;
+  margin: 0;
+  padding: 16px 4px 0 12px;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  font: 600 15px/1.35 var(--ui);
+  text-overflow: ellipsis;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.verse-pick select:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.verse-pick select option {
+  background: var(--panel);
+  color: var(--text);
+}
+
+.verse-pick select:focus-visible {
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.verse-tr {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  margin-top: 8px;
+  padding-left: 10px;
+  color: var(--muted);
+  font: 400 12.5px/1.4 var(--ui);
+}
+
+.verse-tr + .verse-tr {
+  margin-top: 2px;
+}
+
+.verse-tr b {
+  flex: none;
+  width: 50px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.verse-tr button {
+  flex: none;
+  height: 30px;
+  margin: 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--soft);
+  font: 600 13.5px/1.2 var(--ui);
+  transition:
+    background 0.12s,
+    color 0.12s;
+}
+
+.verse-tr button[aria-pressed="true"] {
+  background: var(--chosen);
+  color: var(--text);
+}
+
+.verse-tr .verse-all-key {
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  padding: 0 7px;
+  color: var(--muted);
+}
+
+.verse-tr .icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* All the translations, on <body> beside their row (`popover_place`). */
+.verse-all-behind {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1100;
+  touch-action: none;
+}
+
+.verse-all {
+  position: fixed;
+  z-index: 1101;
+  box-sizing: border-box;
+  overflow-y: auto;
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: var(--lifted);
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.verse-all .translation-list__heading {
+  color: var(--muted);
+}
+
+.verse-all .translation-list__option {
+  color: var(--text);
+}
+
+.verse-all .translation-list__option:hover {
+  background: var(--hi);
+}
+
+.verse-all .translation-list__option[aria-pressed="true"] {
+  background: var(--chosen);
+  color: var(--text);
+}
+
+.verse-keys {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr) 46px;
+  grid-gap: 6px;
+  margin-top: 12px;
+}
+
+.verse-keys button {
+  display: grid;
+  place-items: center;
+  height: 46px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--hi);
+  color: var(--soft);
+  touch-action: manipulation;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+.verse-keys button[aria-disabled="true"],
+.verse-keys button:disabled {
+  color: var(--faint);
+  cursor: default;
+}
+
+.verse-keys .verse-show {
+  background: var(--accent);
+  color: var(--on-accent);
+  font: 650 15.5px/1.2 var(--ui);
+}
+
+.verse-show span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.verse-keys .verse-show[aria-disabled="true"] {
+  background: var(--hi);
+  color: var(--muted);
+}
+
+/* What the page says about the passage. */
+.verse-status,
+.verse-warning,
+.verse-error {
+  margin: 0;
+  padding: 4px 10px 8px;
+  color: var(--muted);
+  font: 400 13px/1.4 var(--ui);
+}
+
+.verse-warning {
+  color: var(--warn);
+}
+
+.verse-error {
+  color: var(--red);
+}
+
+.console > .verse-error {
+  padding: 8px 2px 0;
+}
+
+/* ── What was found, heard, shown today and prepared by the preacher ── */
+
+.verses-found {
+  flex: 1 1 110px;
+  min-height: 96px;
+  padding: 4px 10px 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  -webkit-overflow-scrolling: touch;
+}
+
+.list-head[hidden] {
+  display: none;
+}
+
+.ws-row > span > b {
+  font-weight: inherit;
+}
+
+.ws-row .why {
+  display: block;
+  overflow: hidden;
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-row.two {
+  height: 48px;
+}
+
+.ws-row.two > span {
+  line-height: 1.32;
+}
+
+.ws-row[aria-pressed="true"] {
+  background: var(--chosen);
+  color: var(--text);
+}
+
+.ws-row em {
+  color: var(--link);
+  font-style: normal;
+}
+
+/* How long ago it was heard. */
+.ws-row.heard {
+  height: auto;
+  min-height: 48px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.heard .heard-text {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 2px;
+  color: var(--soft);
+  font: 400 12.5px/1.4 var(--ui);
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.heard .was-shown {
+  margin-left: 8px;
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 12px;
+}
+
+.heard[data-already-shown="true"] b {
+  color: var(--muted);
+}
+
+.ws-row.gap {
+  color: var(--muted);
+}
+
+.verse-or {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 4px 6px;
+}
+
+.verse-or > span {
+  margin: 0 10px 6px 4px;
+  color: var(--muted);
+  font: 400 13px/1.4 var(--ui);
+}
+
+.verse-or .ws-button {
+  margin: 0 6px 6px 0;
+}
+
+/* Whose verses or slides they are. */
+.verse-of {
+  margin: 0;
+  padding: 4px 10px;
+  overflow: hidden;
+  color: var(--muted);
+  font: 400 12.5px/1.4 var(--ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.verse-older > summary,
+.list-more > summary {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  margin-top: 8px;
+  padding: 0 10px;
+  color: var(--muted);
+  font: 600 12.5px/1.4 var(--ui);
+  list-style: none;
+  cursor: pointer;
+}
+
+.verse-older > summary::-webkit-details-marker,
+.list-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.verse-older > summary::before,
+.list-more > summary::before {
+  content: "";
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin: 0 9px 0 2px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+  transition: transform 0.15s;
+}
+
+.verse-older[open] > summary::before,
+.list-more[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.verse-tips {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 30px;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--soft);
+  font: 500 12.5px/1.2 var(--ui);
+}
+
+.verse-tips::after {
+  content: "";
+  width: 28px;
+  height: 16px;
+  margin-left: 8px;
+  border-radius: 9px;
+  background:
+    radial-gradient(circle at 8px 8px, var(--muted) 5.5px, transparent 6px),
+    var(--line);
+  transition: background 0.15s;
+}
+
+.verse-tips[aria-pressed="true"]::after {
+  background:
+    radial-gradient(circle at 20px 8px, var(--on-accent) 5.5px, transparent 6px),
+    var(--accent);
+}
+
+/* ── The prepared presentations ── */
+
+/* Being dragged, and where it lands. */
+.list-row[data-dragging="true"] {
+  opacity: 0.45;
+}
+
+.list-row[data-drop="before"] {
+  box-shadow: 0 -2px 0 var(--accent);
+}
+
+.list-row[data-drop="after"] {
+  box-shadow: 0 2px 0 var(--accent);
+}
+
+.list-handle {
+  cursor: grab;
+  touch-action: none;
+}
+
+@media (hover: hover) {
+  .list-row > .list-handle.ws-button.ws-icon {
+    right: 33px;
+  }
+  .list-row:hover > .two > span {
+    margin-right: 40px;
+  }
+}
+
+/* In the archive the two keys always stand. */
+.list-row[data-role="archived-presentation"] > .ws-button {
+  position: static;
+  flex: none;
+  opacity: 1;
+  color: var(--soft);
+}
+
+.sermon-of {
+  display: flex;
+  margin: 10px 0 0;
+  color: var(--muted);
+  font: 400 13px/1.4 var(--ui);
+}
+
+.sermon-of a {
+  margin-left: 14px;
+  color: var(--link);
+}
+
+.sermon-of span {
+  align-self: center;
+}
+
+.sermon-of .ws-button {
+  margin-left: 10px;
+}
+
+/* ── Nastavenie ── */
+
+.verse-limit {
+  padding: 0 10px 14px;
+  color: var(--soft);
+}
+
+.verse-limit label {
+  display: block;
+  margin: 2px 0 8px;
+  font: 500 13.5px/1.4 var(--ui);
+}
+
+.verse-limit > span {
+  display: flex;
+  align-items: center;
+}
+
+.verse-limit input {
+  width: 72px;
+  height: 36px;
+  margin: 0 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  font: 600 17px/1.2 var(--ui);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.verse-limit input:focus {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.verse-limit input::-webkit-inner-spin-button,
+.verse-limit input::-webkit-outer-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
+}
+
+.verse-limit > .ws-button {
+  margin: 12px 8px 0 0;
+}
+
+.tick-row {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--soft);
+  font: 500 13.5px/1.4 var(--ui);
+  cursor: pointer;
+}
+
+.tick-row input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0 12px 0 0;
+  accent-color: var(--accent);
+}
+
+.tick-row b {
+  flex: none;
+  width: 52px;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.tick-row span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── The verse on the wall, with both its texts ── */
+
+.now .tally i {
+  margin-left: 6px;
+  color: var(--muted);
+  font-style: normal;
+  font-weight: 500;
+}
+
+.verses .now-screen {
+  padding: 8px 0;
+}
+
+.verses .now-screen p {
+  flex: none;
+  -webkit-line-clamp: 5;
+  font-size: 13.5px;
+  line-height: 1.28;
+}
+
+.verses .now-screen p.other {
+  -webkit-line-clamp: 3;
+  margin-top: 6px;
+  color: var(--wall-rest);
+  font-weight: 450;
+  font-size: 11px;
+}
+
+.verses .now-screen small {
+  padding-top: 5px;
+  font-weight: 600;
+  font-size: 10.5px;
+}
+
+.verses .now-screen[data-active="false"] small {
+  font-weight: 500;
+  font-size: 13px;
+}
+
+.now .key-verse {
+  color: var(--text);
+}
+
+/* ── A chapter is worked like a song ── */
+
+.verses .song-title h1 {
+  cursor: default;
+}
+
+.song-title h1 i {
+  margin-left: 10px;
+  color: var(--muted);
+  font-weight: 500;
+  font-style: normal;
+  font-size: 14px;
+  letter-spacing: 0;
+}
+
+.map[hidden],
+.chapter[hidden],
+.verse-ready[hidden] {
+  display: none;
+}
+
+.verses .map-part {
+  --tone: var(--accent);
+}
+
+.map-part .is-own::before {
+  background: var(--own);
+}
+
+.verses .song-none .ws-button {
+  margin-left: 14px;
+}
+
+/* A verse, a piece. A long chapter's scrolls, so the slides keep their room. */
+.chapter {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(29px, 1fr));
+  grid-gap: 4px 3px;
+  max-height: 88px;
+  margin-top: 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.chapter button {
+  min-width: 0;
+  margin: 0;
+  padding: 6px 0 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: 500 12px/1.4 var(--ui);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  touch-action: manipulation;
+}
+
+.chapter button::before {
+  content: "";
+  display: block;
+  height: 6px;
+  margin-bottom: 2px;
+  border-radius: 3px;
+  background: var(--accent);
+  opacity: 0.3;
+  transition:
+    opacity 0.15s,
+    background 0.15s;
+}
+
+.chapter .is-ready {
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.chapter .is-ready::before {
+  opacity: 1;
+}
+
+.chapter .is-live {
+  color: var(--text);
+}
+
+.chapter .is-live::before {
+  background: var(--live);
+  opacity: 1;
+}
+
+.verse-ready {
+  flex: none;
+}
+
+.verse-ready .slide-face,
+.verse-ready .slide-foot {
+  transition: opacity 0.12s;
+}
+
+.verse-ready[data-state="loading"] .slide-face,
+.verse-ready[data-state="loading"] .slide-foot {
+  opacity: 0.5;
+  transition-delay: 0.2s;
+}
+
+.verse-ready > p {
+  padding: 2px 24px 8px;
+}
+
+/* ── A card: a verse, or a slide of a prepared presentation ── */
+
+.slide.verse {
+  --tone: var(--link);
+  --deep: var(--chosen);
+}
+
+.slide.verse.is-own {
+  --tone: var(--own);
+  --deep: var(--own-deep);
+}
+
+.verse .slide-face {
+  min-height: 168px;
+  min-height: max(168px, calc(17.55vw / var(--in-row)));
+  aspect-ratio: auto;
+  padding: 16px 18px;
+}
+
+.verse p.slide-main,
+.verse p.slide-translation {
+  white-space: pre-line;
+}
+
+.verse .slide-main {
+  font-weight: 600;
+  font-size: 18px;
+  font-size: clamp(15px, calc(3.7vw / var(--in-row)), 21px);
+  line-height: 1.34;
+}
+
+.verse .slide-translation {
+  font-size: 13.5px;
+  font-size: clamp(12.5px, calc(2.5vw / var(--in-row)), 14.5px);
+  line-height: 1.4;
+}
+
+.verse.is-own .slide-main {
+  font-weight: 700;
+  font-size: 22px;
+  font-size: clamp(17px, calc(4.7vw / var(--in-row)), 27px);
+  line-height: 1.2;
+  letter-spacing: -0.012em;
+}
+
+/* Quiet, until a text is longer than the limit (#828). */
+.slide-chars {
+  flex: none;
+  margin-left: auto;
+  padding-left: 6px;
+  font-weight: 500;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.slide-chars span {
+  opacity: 0.6;
+}
+
+.slide-chars span + span::before {
+  content: "+ ";
+  margin-left: 4px;
+}
+
+.slide-chars [data-over="true"] {
+  color: var(--warn);
+  opacity: 1;
+}
+
+.slide-of {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+
+.slide-chars + .slide-live,
+.slide-ready + .slide-live {
+  margin-left: 9px;
+  padding: 0;
+}
+
+.slide-ready {
+  flex: none;
+  display: none;
+  color: var(--accent);
+}
+
+.verse.is-ready:not(.is-active) {
+  box-shadow:
+    0 0 0 2px var(--bg),
+    0 0 0 4px var(--accent);
+}
+
+.verse.is-ready:not(.is-active) .slide-ready {
+  display: block;
+}
+
+.verse.is-ready .slide-main {
+  color: var(--wall-text);
+}
+
+.verse.is-active .slide-chars [data-over="true"] {
+  color: inherit;
+}
+
+/* An empty slide parts two topics and clears the wall. */
+.slide.is-line {
+  grid-column: 1 / -1;
+}
+
+.slide.is-line:not(.is-edited) {
+  background: none;
+  box-shadow: none;
+}
+
+.slide.is-line:not(.is-edited)::before,
+.slide.is-line:not(.is-edited) > .slide-foot {
+  display: none;
+}
+
+.slide-gap {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  color: var(--muted);
+  font: 500 12.5px/1.4 var(--ui);
+}
+
+.slide-gap::before,
+.slide-gap::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  margin-right: 14px;
+  background: var(--line);
+}
+
+.slide-gap::after {
+  margin: 0 0 0 14px;
+}
+
+.is-line.is-ready .slide-gap {
+  color: var(--accent);
+}
+
+.is-line.is-ready .slide-gap::before,
+.is-line.is-ready .slide-gap::after {
+  height: 2px;
+  background: var(--accent);
+}
+
+.is-line.is-active .slide-gap {
+  color: var(--red);
+}
+
+.is-line.is-active .slide-gap::before,
+.is-line.is-active .slide-gap::after {
+  height: 2px;
+  background: var(--live);
+}
+
+.slide.is-over {
+  opacity: 0.6;
+}
+
+/* ── A card that is written in ── */
+
+.verse.is-edited .slide-face {
+  padding: 8px 10px 10px;
+}
+
+/* Low also in Úprava: the field and the keys in one row. */
+.slide.is-line.is-edited {
+  flex-direction: row;
+  align-items: center;
+}
+
+.is-line.is-edited .slide-face {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 6px 4px 6px 10px;
+}
+
+.verse .slide-computed {
+  padding: 4px 6px;
+}
+
+.slide-face input.slide-ref {
+  box-sizing: border-box;
+  width: 100%;
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  outline: 0;
+  background: none;
+  color: var(--on-field);
+  font: 500 12px/1.4 var(--ui);
+  text-align: center;
+  opacity: 0.8;
+}
+
+.slide-face input.slide-ref:focus {
+  background: var(--shade);
+  box-shadow: inset 0 -2px 0 var(--accent);
+  opacity: 1;
+}
+
+.slide-keys {
+  flex: none;
+  display: flex;
+  margin-right: -6px;
+}
+
+.slide-foot > * + .slide-keys {
+  margin-left: 6px;
+}
+
+.slide-keys .slide-handle,
+.slide-keys .ws-button.ws-icon {
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  color: inherit;
+}
+
+.slide-keys .icon {
+  width: 15px;
+  height: 15px;
+}
+
+@media (hover: hover) {
+  .verse-tabs button:hover,
+  .verse-ask .ws-button:hover,
+  .chapter button:hover,
+  .is-line:hover .slide-gap,
+  .verse-older > summary:hover,
+  .list-more > summary:hover {
+    color: var(--text);
+  }
+  .verse-pick label:hover {
+    background: var(--line);
+  }
+  .verse-tr button:not([aria-pressed="true"]):hover,
+  .tick-row:hover {
+    background: var(--hi);
+    color: var(--text);
+  }
+  .verse-keys button:not([aria-disabled="true"]):not(:disabled):hover {
+    background: var(--line);
+    color: var(--text);
+  }
+  .verse-keys .verse-show:not([aria-disabled="true"]):hover {
+    background: var(--link);
+    color: var(--on-accent);
+  }
+  .chapter button:hover::before {
+    opacity: 0.9;
+  }
+  .slide-keys .ws-button.ws-icon:hover {
+    background: var(--shade);
+    color: var(--wall-text);
+  }
+}
+
+/* ── A tablet or a small notebook ── */
+
+@media (max-width: 1180px) {
+  body:not([data-shell="phone"]) .verse-tabs button {
+    font-size: 12.5px;
+  }
+  body:not([data-shell="phone"]) .verse-tr {
+    padding-left: 8px;
+    font-size: 11.5px;
+  }
+  body:not([data-shell="phone"]) .verse-tr b {
+    width: 45px;
+  }
+  body:not([data-shell="phone"]) .verse-tr button {
+    min-width: 30px;
+    padding: 0 4px;
+    font-size: 12.5px;
+  }
+  body:not([data-shell="phone"]) .verse-pick span {
+    left: 9px;
+    font-size: 10.5px;
+  }
+  body:not([data-shell="phone"]) .verse-pick select {
+    padding-left: 9px;
+    font-size: 14px;
+  }
+  .verses .now-screen p {
+    -webkit-line-clamp: 4;
+    font-size: 12.5px;
+  }
+  .verses .now-screen p.other {
+    -webkit-line-clamp: 2;
+    font-size: 10.5px;
+  }
+}
+
+@media (max-height: 760px) {
+  body:not([data-shell="phone"]) .verse-tabs {
+    margin-top: 8px;
+  }
+  body:not([data-shell="phone"]) .console {
+    padding-top: 8px;
+  }
+  body:not([data-shell="phone"]) .verse-ask,
+  body:not([data-shell="phone"]) .verse-keys button {
+    height: 42px;
+  }
+  body:not([data-shell="phone"]) .verse-tr {
+    margin-top: 4px;
+  }
+  body:not([data-shell="phone"]) .verse-tr + .verse-tr {
+    margin-top: 0;
+  }
+  body:not([data-shell="phone"]) .verse-keys {
+    margin-top: 6px;
+  }
+}
+
+@media (max-height: 740px) {
+  body:not([data-shell="phone"]) .verses .now-screen p {
+    -webkit-line-clamp: 3;
+    font-size: 11.5px;
+  }
+  body:not([data-shell="phone"]) .verses .now-screen p.other {
+    -webkit-line-clamp: 2;
+    margin-top: 3px;
+    font-size: 9.5px;
+  }
+  body:not([data-shell="phone"]) .verses .now-screen small {
+    align-self: center;
+    padding-top: 2px;
+    font-size: 9.5px;
+  }
+}
+
+/* ── A phone ── */
+
+[data-shell="phone"] .verses {
+  touch-action: manipulation;
+}
+
+[data-shell="phone"] .verse-tabs {
+  margin: 10px 14px 0;
+  border-radius: 11px;
+}
+
+[data-shell="phone"] .verse-tabs button {
+  height: 38px;
+  border-radius: 9px;
+  font-size: 15px;
+}
+
+[data-shell="phone"] .verse-side {
+  padding: 0;
+  overflow: visible;
+}
+
+[data-shell="phone"] .verse-ask {
+  height: 52px;
+  border-radius: 12px;
+}
+
+[data-shell="phone"] .verse-ask input {
+  font-size: 18px;
+}
+
+[data-shell="phone"] .verse-pick span {
+  top: 8px;
+  font-size: 12px;
+}
+
+[data-shell="phone"] .verse-pick select {
+  height: 56px;
+  padding-top: 20px;
+  font-size: 17px;
+}
+
+[data-shell="phone"] .verse-tr {
+  height: 44px;
+  margin-top: 6px;
+  padding-left: 4px;
+  font-size: 13.5px;
+}
+
+[data-shell="phone"] .verse-tr + .verse-tr {
+  margin-top: 0;
+}
+
+[data-shell="phone"] .verse-tr b {
+  width: 66px;
+}
+
+/* 44 px for a finger, 38 px of it filled: the chosen ones of the two rows do
+   not touch. */
+[data-shell="phone"] .verse-tr button {
+  height: 44px;
+  min-width: 44px;
+  padding: 0 12px;
+  border: solid transparent;
+  border-width: 3px 0;
+  border-radius: 11px;
+  background-clip: padding-box;
+  font-size: 15px;
+}
+
+[data-shell="phone"] .ws-row.two {
+  height: 58px;
+}
+
+[data-shell="phone"] .ws-row.heard {
+  height: auto;
+  min-height: 58px;
+}
+
+[data-shell="phone"] .verse-tips,
+[data-shell="phone"] .verse-older > summary,
+[data-shell="phone"] .list-more > summary {
+  height: 44px;
+  font-size: 13.5px;
+}
+
+[data-shell="phone"] .tick-row {
+  height: 48px;
+  font-size: 16px;
+}
+
+[data-shell="phone"] .tick-row input {
+  width: 20px;
+  height: 20px;
+}
+
+[data-shell="phone"] .verse-limit label,
+[data-shell="phone"] .verse-status {
+  font-size: 15px;
+}
+
+[data-shell="phone"] .verse-limit input {
+  height: 44px;
+}
+
+[data-shell="phone"] .verse-limit .ws-button.ws-icon {
+  width: 44px;
+}
+
+/* The keys lie at the bottom over what scrolls, and above the keyboard. */
+[data-shell="phone"] .verse-bar {
+  position: -webkit-sticky;
+  position: sticky;
+  bottom: var(--kb-inset, 0px);
+  z-index: 5;
+  order: 20;
+  flex: none;
+  margin-top: auto;
+  padding: 10px 14px;
+  background: var(--bar);
+}
+
+[data-shell="phone"][data-bible-tab="live"] .verses > .verse-bar > * {
+  margin-right: 0;
+  margin-left: 0;
+}
+
+[data-shell="phone"] .verse-bar .verse-error {
+  padding: 0 2px 8px;
+}
+
+[data-shell="phone"] .verse-keys {
+  grid-template-columns: 60px minmax(0, 1fr) 60px;
+  grid-gap: 8px;
+  margin: 0;
+}
+
+[data-shell="phone"] .verse-keys button {
+  height: 54px;
+  border-radius: 12px;
+}
+
+[data-shell="phone"] .verse-keys .verse-show {
+  padding: 0 8px;
+  font-size: 17.5px;
+}
+
+/* Which verse it sends stands there whole, on two lines if need be. */
+[data-shell="phone"] .verse-show span {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+[data-shell="phone"] .verse-show span[data-length="long"] {
+  font-size: 15px;
+}
+
+[data-shell="phone"] .verse-show span[data-length="longest"] {
+  font-size: 13px;
+  line-height: 1.1;
+}
+
+/* A prepared presentation lies over the lists like a song. */
+[data-shell="phone"] .verses > .lists {
+  display: block;
+}
+
+[data-shell="phone"] .verses > .song {
+  display: none;
+}
+
+[data-shell="phone"][data-prepared="open"] .verses > .song {
+  display: flex;
+}
+
+[data-shell="phone"][data-prepared="open"] .verses > .lists {
+  display: none;
+}
+
+[data-shell="phone"][data-view="bible"][data-prepared="open"] .bar-title {
+  flex-basis: calc(100% - 60px);
+}
+
+[data-shell="phone"][data-view="bible"][data-prepared="open"] .bar-modes {
+  order: 5;
+  margin: 4px auto 4px 0;
+}
+
+[data-shell="phone"] .verses .song-head {
+  flex-wrap: wrap;
+}
+
+[data-shell="phone"] .verses .song-head[hidden] {
+  display: none;
+}
+
+[data-shell="phone"] .sermon-of {
+  flex: 1 1 100%;
+  order: 2;
+  margin-top: 6px;
+  line-height: 32px;
+}
+
+[data-shell="phone"] .map-part .is-own::before {
+  opacity: 0.7;
+}
+
+/* Verše: what is ready stands right under the choice, the lists come after it.
+   So the two sides are one column, and `order` says what stands where. */
+[data-shell="phone"][data-bible-tab="live"] .verses {
+  display: none;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overflow-anchor: none;
+  background: var(--bg);
+  -webkit-overflow-scrolling: touch;
+}
+
+[data-shell="phone"][data-view="bible"][data-bible-tab="live"] .verses {
+  display: flex;
+}
+
+[data-shell="phone"][data-bible-tab="live"] .verses > .lists,
+[data-shell="phone"][data-bible-tab="live"] .verses > .song,
+[data-shell="phone"][data-bible-tab="live"] .verses .console,
+[data-shell="phone"] .verse-side[data-bible-panel="live"][data-visible="true"] {
+  display: contents;
+}
+
+[data-shell="phone"][data-bible-tab="live"] .verses > * > *,
+[data-shell="phone"][data-bible-tab="live"] .console > * {
+  flex: none;
+  margin-right: 14px;
+  margin-left: 14px;
+}
+
+[data-shell="phone"][data-bible-tab="live"] .verse-tabs {
+  order: 1;
+}
+
+[data-shell="phone"][data-bible-tab="live"] .verse-ask {
+  order: 2;
+  margin-top: 12px;
+}
+
+[data-shell="phone"][data-bible-tab="live"] .verse-pick {
+  order: 3;
+}
+
+[data-shell="phone"][data-bible-tab="live"] .verse-trs {
+  order: 4;
+}
+
+[data-shell="phone"][data-bible-tab="live"] .verses .song-head {
+  order: 5;
+  display: block;
+  padding: 12px 0 0;
+}
+
+[data-shell="phone"][data-bible-tab="live"] .verses .song-head[hidden] {
+  display: none;
+}
+
+[data-shell="phone"][data-bible-tab="live"] .verses .song-title {
+  display: flex;
+  margin: 0;
+}
+
+[data-shell="phone"][data-bible-tab="live"] .verses .song-title h1 {
+  display: block;
+  font-size: 19px;
+}
+
+/* One row that goes sideways: the slide stands right under it, above the keys. */
+[data-shell="phone"] .chapter {
+  grid-template-columns: none;
+  grid-auto-columns: minmax(40px, 1fr);
+  grid-auto-flow: column;
+  max-height: none;
+  margin-top: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+[data-shell="phone"] .chapter::-webkit-scrollbar {
+  display: none;
+}
+
+/* A low screen keeps the room for the slide: its name stands in it and on the key. */
+@media (max-height: 780px) {
+  [data-shell="phone"][data-bible-tab="live"] .verses .song-title {
+    display: none;
+  }
+}
+
+[data-shell="phone"] .chapter button {
+  min-height: 44px;
+  padding-top: 12px;
+  font-size: 13px;
+}
+
+[data-shell="phone"][data-bible-tab="live"] .verses .verse-ready {
+  order: 6;
+  margin-top: 6px;
+  margin-bottom: 6px;
+}
+
+[data-shell="phone"][data-bible-tab="live"] .verses .verse-ready[hidden] {
+  display: none;
+}
+
+[data-shell="phone"] .verse-ready > p {
+  padding: 8px 2px 0;
+}
+
+[data-shell="phone"][data-bible-tab="live"] .verses .verses-found {
+  order: 7;
+  flex: none;
+  margin: 0;
+  padding: 0 6px 20px;
+  overflow: visible;
+}
+
+/* While a reference is typed: the field, what it means, and what else it may. */
+[data-shell="phone"][data-bible-tab="live"] .verses > [data-typing="true"] .verse-pick,
+[data-shell="phone"][data-bible-tab="live"] .verses > [data-typing="true"] .verse-trs,
+[data-shell="phone"][data-bible-tab="live"] .verses > [data-typing="true"] ~ .song .song-head {
+  order: 8;
+}
+
+[data-shell="phone"] .verse .slide-face {
+  min-height: 86px;
+  padding: 13px 14px;
+}
+
+[data-shell="phone"] .verse .slide-main {
+  font-size: 17px;
+  line-height: 1.32;
+}
+
+[data-shell="phone"] .verse .slide-translation {
+  font-size: 14px;
+}
+
+[data-shell="phone"] .verse.is-own .slide-main {
+  font-size: 19px;
+}
+
+/* As wide as the longest word of a book's name, "Tesaloničanom". */
+[data-shell="phone"] .verse:not(.is-edited) .slide-foot {
+  width: 88px;
+  padding: 6px 2px;
+}
+
+[data-shell="phone"] .verse:not(.is-edited) .slide-part {
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+[data-shell="phone"] .slide.verse.is-active:not(.is-edited) .slide-part {
+  display: block;
+}
+
+[data-shell="phone"] .verse:not(.is-edited) .slide-number {
+  display: none;
+}
+
+[data-shell="phone"] .verse:not(.is-edited) .slide-ready,
+[data-shell="phone"] .verse:not(.is-edited) .slide-chars {
+  font-size: 11px;
+}
+
+[data-shell="phone"] .slide.is-line:not(.is-edited) {
+  display: block;
+}
+
+[data-shell="phone"] .slide-gap {
+  height: 44px;
+  font-size: 13.5px;
+}
+
+[data-shell="phone"] .verse .slide-main:focus,
+[data-shell="phone"] .verse.is-edited .slide-main,
+[data-shell="phone"] .slide-face input.slide-ref {
+  font-size: 16px;
+}
+
+[data-shell="phone"] .slide-face input.slide-ref {
+  height: 40px;
+}
+
+[data-shell="phone"] .slide-keys .slide-handle,
+[data-shell="phone"] .slide-keys .ws-button.ws-icon {
+  width: 40px;
+  height: 44px;
+}
+
+/* While somebody types, the keyboard has the bottom of the screen. */
+[data-shell="phone"]:has(.verse-ask input:focus) .phone-tabs {
+  display: none;
+}
+
+@media (orientation: landscape) and (min-width: 560px) {
+  [data-shell="phone"]:has(.verse-ask input:focus) .phone-tabs {
+    display: flex;
+  }
+}
+
+/* A message never covers the keys. */
+[data-shell="phone"][data-view="bible"][data-bible-tab="live"] .operator__toast {
+  bottom: calc(142px + env(safe-area-inset-bottom));
+}
+
+[data-shell="phone"][data-view="bible"][data-bible-tab="live"]:has(.verse-ask input:focus)
+  .operator__toast {
+  bottom: calc(var(--kb-inset, 0px) + 84px);
+}
+
+/* On its side: the choice on the left, what is ready on the right. */
+@media (orientation: landscape) and (min-width: 560px) {
+  [data-shell="phone"][data-view="bible"][data-bible-tab] .verses {
+    display: grid;
+    grid-template-columns: 300px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    overflow: hidden;
+  }
+  /* The names of the prepared ones need less, their slides stand two in a row. */
+  [data-shell="phone"][data-view="bible"][data-bible-tab="prepared"] .verses {
+    grid-template-columns: 250px minmax(0, 1fr);
+  }
+  [data-shell="phone"][data-bible-tab] .verses > .lists {
+    grid-row: 1 / -1;
+    display: block;
+    padding-bottom: 12px;
+  }
+  [data-shell="phone"][data-bible-tab] .verses > .song {
+    grid-row: 1 / 2;
+    grid-column: 2;
+    display: block;
+    overflow-y: auto;
+  }
+  [data-shell="phone"][data-bible-tab="prepared"] .verses > .song {
+    grid-row: 1 / -1;
+    display: flex;
+    overflow: hidden;
+  }
+  [data-shell="phone"] .verse-bar {
+    position: static;
+    grid-column: 2;
+    margin-bottom: var(--kb-inset, 0px);
+    padding: 8px 14px;
+  }
+  [data-shell="phone"] .verse-keys {
+    grid-template-columns: 46px minmax(0, 1fr) 46px;
+  }
+  [data-shell="phone"] .verse-keys button {
+    height: 46px;
+  }
+  [data-shell="phone"] .verse-show span[data-length] {
+    font-size: 13px;
+    line-height: 1.1;
+  }
+  [data-shell="phone"] .verse-tabs button {
+    font-size: 13px;
+  }
+  [data-shell="phone"][data-bible-tab="live"] .verses .song-head {
+    padding-top: 0;
+  }
+  [data-shell="phone"] .verse-tr {
+    padding-left: 0;
+  }
+  [data-shell="phone"] .verse-tr b {
+    width: 54px;
+  }
+  [data-shell="phone"] .verse-tr button {
+    padding: 0 7px;
+    font-size: 14px;
+  }
+  /* Two in a row, or one beside the choice, are too narrow for the name beside
+     the text. */
+  [data-shell="phone"] .slide.verse.verse:not(.is-edited) {
+    flex-direction: column;
+  }
+  [data-shell="phone"] .slide.verse.verse:not(.is-edited) .slide-face {
+    flex: 1 0 auto;
+  }
+  [data-shell="phone"] .slide.verse.verse:not(.is-edited) .slide-foot {
+    flex-direction: row;
+    justify-content: flex-start;
+    width: auto;
+    height: 28px;
+    padding: 0 10px;
+    text-align: left;
+  }
+  [data-shell="phone"] .slide.verse.verse:not(.is-edited) .slide-foot > * {
+    margin: 0 8px 0 0;
+  }
+  [data-shell="phone"] .slide.verse.verse:not(.is-edited) .slide-part {
+    white-space: nowrap;
+  }
+  /* The verse that is on stands in the one row of the bar. */
+  [data-shell="phone"][data-view="bible"] .bar-title {
+    display: none;
+  }
+  [data-shell="phone"][data-view="bible"][data-prepared="open"] .bar-modes {
+    order: 0;
+    margin: 0;
+  }
+  [data-shell="phone"][data-view="bible"] .bar .strip {
+    order: 0;
+    flex: 1 1 0;
+    margin: 0 8px;
+  }
+  [data-shell="phone"][data-view="bible"][data-bible-tab="live"] .operator__toast {
+    bottom: calc(var(--kb-inset, 0px) + 74px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .verse-tabs button,
+  .verse-tips::after,
+  .chapter button::before {
+    transition: none;
+  }
+}

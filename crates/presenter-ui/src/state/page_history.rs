@@ -1,5 +1,6 @@
 //! The entries of the tab's history. An entry says, besides its address, what
-//! lies over the page of a phone: the sheet "Viac" and the open song. So the
+//! lies over the page of a phone: the sheet "Viac", the open song and the open
+//! prepared presentation. So the
 //! phone's own Back closes them, and a page loaded again looks as it did.
 
 use wasm_bindgen::JsValue;
@@ -9,10 +10,12 @@ use wasm_bindgen::JsValue;
 pub struct Over {
     pub sheet: bool,
     pub song: bool,
+    pub prepared: bool,
 }
 
 const SHEET: &str = "sheet";
 const SONG: &str = "song";
+const PREPARED: &str = "prepared";
 /// The entry was made only to put something over the page, so the entry before
 /// it is the same page without it.
 const LAID: &str = "laid";
@@ -22,6 +25,7 @@ pub fn read(state: &JsValue) -> Over {
     Over {
         sheet: says(state, SHEET),
         song: says(state, SONG),
+        prepared: says(state, PREPARED),
     }
 }
 
@@ -87,7 +91,13 @@ fn says(state: &JsValue, what: &str) -> bool {
 
 fn written(over: Over, laid: bool) -> JsValue {
     let state = js_sys::Object::new();
-    for (key, is) in [(SHEET, over.sheet), (SONG, over.song), (LAID, laid)] {
+    let says = [
+        (SHEET, over.sheet),
+        (SONG, over.song),
+        (PREPARED, over.prepared),
+        (LAID, laid),
+    ];
+    for (key, is) in says {
         let _ = js_sys::Reflect::set(&state, &key.into(), &is.into());
     }
     state.into()

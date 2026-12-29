@@ -24,8 +24,11 @@ pub fn operator_id() -> String {
     id
 }
 
-/// The line under the switch: what the switch costs and who the
-/// transcription runs for now.
+/// What the switch means, said by the switch itself.
+pub const SWITCH_COST: &str = "Vypnuté: kvôli tvojim tipom sa nič neprepisuje a nič sa neplatí";
+
+/// The line under the switch: what it brings and who the transcription runs for
+/// now.
 pub fn demand_line(demand: &TranscriptionDemand, me: &str) -> String {
     let mine = demand.tips_on(me);
     let others = demand.tips_operators.iter().any(|id| id != me);
@@ -42,19 +45,16 @@ pub fn demand_line(demand: &TranscriptionDemand, me: &str) -> String {
             (false, true) => "pre teba a pre tlmočníka",
             (false, false) => "pre teba",
         };
-        return format!("Prepis beží {whom}. Vypnuté = kvôli tvojim tipom sa nič neprepisuje.");
+        return format!("Prepis beží {whom}.");
     }
     let now = match (demand.active, interpreter, others) {
         (true, _, _) if demand.recording => "Prepis teraz beží, lebo sa nahráva.",
         (true, true, true) => "Prepis teraz beží pre tlmočníka a iného operátora.",
         (true, true, false) => "Prepis teraz beží len pre tlmočníka.",
         (true, false, _) => "Prepis teraz beží pre iného operátora.",
-        (false, false, false) if !demand.needed => {
-            "Prepis teraz nebeží (nevidno nahrávanie, žiadny operátor nemá tipy zapnuté, tlmočník nie je otvorený)."
-        }
         (false, _, _) => "Prepis teraz nebeží.",
     };
-    format!("Vypnuté = kvôli tvojim tipom sa nič neprepisuje a nič sa neplatí. {now}")
+    format!("Keď ich zapneš, ukážu sa tu verše, o ktorých sa hovorí. {now}")
 }
 
 /// `pred 20 s`, `pred 4 min`, `pred 2 h` — when the card was last heard.
@@ -79,14 +79,6 @@ pub fn source_chip(item: &SuggestionDto) -> (String, &'static str) {
             },
         ),
         None => (item.mic_label.clone(), "mic"),
-    }
-}
-
-/// `počul som: „…“` (the speaker is the chip; the mic only when unknown).
-pub fn heard_text(item: &SuggestionDto) -> String {
-    match item.speaker {
-        Some(_) => format!("počul som: „{}“", item.heard),
-        None => crate::state::bible_console_suggested::heard_line(item),
     }
 }
 
@@ -150,7 +142,7 @@ mod tests {
     fn the_line_says_who_the_transcription_runs_for() {
         assert_eq!(
             demand_line(&demand(&["me-123456"], 1, true, true), "me-123456"),
-            "Prepis beží pre teba a pre tlmočníka. Vypnuté = kvôli tvojim tipom sa nič neprepisuje."
+            "Prepis beží pre teba a pre tlmočníka."
         );
         assert!(
             demand_line(&demand(&["me-123456"], 0, true, true), "me-123456")
@@ -169,10 +161,10 @@ mod tests {
             "Prepis teraz nebeží — Denný limit prepisu dosiahnutý."
         );
         let off_nobody = demand_line(&demand(&[], 0, false, false), "me-123456");
-        assert!(off_nobody.ends_with(
-            "Prepis teraz nebeží (nevidno nahrávanie, žiadny operátor nemá tipy zapnuté, tlmočník nie je otvorený)."
-        ));
-        assert!(off_nobody.starts_with("Vypnuté = kvôli tvojim tipom sa nič neprepisuje"));
+        assert_eq!(
+            off_nobody,
+            "Keď ich zapneš, ukážu sa tu verše, o ktorých sa hovorí. Prepis teraz nebeží."
+        );
         assert!(demand_line(&demand(&[], 1, true, true), "me-123456")
             .ends_with("Prepis teraz beží len pre tlmočníka."));
         assert!(
@@ -195,7 +187,7 @@ mod tests {
         };
         assert_eq!(
             demand_line(&recorded(&["me-123456"], true), "me-123456"),
-            "Prepis beží pre teba a aj preto, že sa nahráva. Vypnuté = kvôli tvojim tipom sa nič neprepisuje."
+            "Prepis beží pre teba a aj preto, že sa nahráva."
         );
         assert!(demand_line(&recorded(&["other-1234"], true), "me-123456")
             .ends_with("Prepis teraz beží, lebo sa nahráva."));
@@ -221,14 +213,6 @@ mod tests {
             ("tlmočník".to_string(), "interpreter")
         );
         assert_eq!(source_chip(&item(0, None)), ("mic 2".to_string(), "mic"));
-        assert_eq!(
-            heard_text(&item(0, Some(Speaker::Guest))),
-            "počul som: „John three sixteen“"
-        );
-        assert_eq!(
-            heard_text(&item(0, None)),
-            "počul som: „John three sixteen“ (mic 2)"
-        );
     }
 
     #[test]

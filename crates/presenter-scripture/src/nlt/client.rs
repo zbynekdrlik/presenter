@@ -3,10 +3,11 @@
 //! `GET {base}/api/passages?ref=<Book>.<ch>.<start>-<end>&version=NLT&key=<key>`
 //! returns one HTML page per range. Limits: the anonymous key `TEST` allows
 //! ≤50 verses per request and ≤500 requests per day; a registered key ≤500
-//! verses and ≤5000 requests. Ranges are therefore requested in ≤50-verse
-//! chunks, and every chunk is cached in memory so re-loading a passage costs
-//! no request. The API CLAMPS an out-of-range request (verses past the end of
-//! a chapter come back as the chapter's last verse, a missing chapter as the
+//! verses and ≤5000 requests. A chapter is therefore asked for in whole
+//! fifties (1-50, 51-100, …), whatever verses of it are wanted, and each fifty
+//! is kept in memory: a passage, its whole chapter and every step in it are one
+//! request. The API CLAMPS an out-of-range request (verses past the end of a
+//! chapter come back as the chapter's last verse, a missing chapter as the
 //! book's last chapter), so every page is filtered to the requested range.
 //!
 //! After the API was UNREACHABLE (timeout, no connection) the client fails
@@ -119,7 +120,7 @@ impl NltClient {
             .verse_end
             .min(start.saturating_add(MAX_VERSES_PER_FETCH - 1));
         let mut verses = Vec::new();
-        for (from, to) in chunk_ranges(start, end, MAX_VERSES_PER_REQUEST) {
+        for (from, to) in whole_fifties(start, end) {
             let key = ChunkKey {
                 book_code: book_code.trim().to_ascii_uppercase(),
                 chapter: at.chapter,
@@ -133,7 +134,10 @@ impl NltClient {
                 // The chapter ended before `from`; later chunks are empty too.
                 break;
             }
-            verses.extend(chunk.iter().cloned());
+            let wanted = chunk
+                .iter()
+                .filter(|verse| (start..=end).contains(&verse.verse));
+            verses.extend(wanted.cloned());
         }
         Ok(verses)
     }
@@ -315,27 +319,21 @@ fn in_range(page: Vec<NltVerse>, key: &ChunkKey) -> Vec<NltVerse> {
         .collect()
 }
 
-/// The API's `ref` for one chunk: `1Jn.1.1-3`, or `1Jn.1.4` for one verse.
+/// The API's `ref` for one chunk: `1Jn.1.1-50`.
 pub(super) fn api_reference(abbreviation: &str, chapter: u16, start: u16, end: u16) -> String {
-    if start == end {
-        format!("{abbreviation}.{chapter}.{start}")
-    } else {
-        format!("{abbreviation}.{chapter}.{start}-{end}")
-    }
+    format!("{abbreviation}.{chapter}.{start}-{end}")
 }
 
-/// `start..=end` split into consecutive ranges of at most `max` verses.
-pub(super) fn chunk_ranges(start: u16, end: u16, max: u16) -> Vec<(u16, u16)> {
-    let max = max.max(1);
-    let mut ranges = Vec::new();
-    let mut from = start;
-    while from <= end {
-        let to = from.saturating_add(max - 1).min(end);
-        ranges.push((from, to));
-        if to == u16::MAX {
-            break;
-        }
-        from = to + 1;
-    }
-    ranges
+/// The fifties of a chapter that hold the verses `start..=end`.
+pub(super) fn whole_fifties(start: u16, end: u16) -> Vec<(u16, u16)> {
+    let size = MAX_VERSES_PER_REQUEST;
+    let fifty_of = |verse: u16| verse.max(1).saturating_sub(1) / size;
+    let first_verse = |fifty: u16| fifty * size + 1;
+    (fifty_of(start)..=fifty_of(end))
+        .take_while(|_| start <= end)
+        .map(|fifty| {
+            let from = first_verse(fifty);
+            (from, from.saturating_add(size - 1))
+        })
+        .collect()
 }

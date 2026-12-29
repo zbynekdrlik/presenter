@@ -18,14 +18,15 @@ use presenter_api::bible::wall::SwitchTips;
 use presenter_core::listen::ai_tips::AiTipsSwitch;
 use presenter_core::listen::detect::suggestions::SuggestionDto;
 
-use super::{Console, Picked, Preview};
+use super::stepping::aim_from;
+use super::Console;
 use crate::api::call::call;
 use crate::state::app_context::AppContext;
-use crate::state::bible_console_step::rebase;
 use crate::state::bible_console_suggested::{suggestion_key, suggestion_target, NUMBERING_NOTE};
 use crate::state::bible_console_tips::{
-    ago_label, demand_line, heard_text, operator_id, source_chip, split_recent,
+    ago_label, demand_line, operator_id, source_chip, split_recent, SWITCH_COST,
 };
+use crate::utils::dom_attr::bool_attr;
 use gloo_timers::callback::Interval;
 
 /// How often the cards' "pred N min" and the 30-min fold are re-read.
@@ -44,35 +45,38 @@ pub(super) fn SuggestedSection(console: Console) -> impl IntoView {
     let split = Memo::new(move |_| items.with(|list| split_recent(list, now_ms.get())));
     let older_count = move || split.with(|(_, older)| older.len());
     let line = move || demand.with(|d| demand_line(d, &me.get_value()));
+    // Also while something is typed: that is when the hint helps (the owner, #1024).
     view! {
         <section
-            class="console-suggested"
             data-role="console-suggested"
             data-tips=move || if tips_on.get() { "on" } else { "off" }
         >
-            <div class="console-suggested__head">
-                <h3 class="console-suggested__heading">"Návrhy AI"</h3>
-                <Show when=move || tips_on.get() && items.with(|i| !i.is_empty())>
-                    <span class="console-suggested__count" data-role="console-suggested-count">
-                        {move || items.with(Vec::len)}
-                    </span>
-                </Show>
-                <TipsSwitch tips_on=tips_on me=me/>
-            </div>
-            <p class="console-suggested__explain" data-role="console-ai-tips-line">{line}</p>
+            <header class="list-head">
+                <h2>
+                    "Počuté z mikrofónov"
+                    <Show when=move || tips_on.get() && items.with(|i| !i.is_empty())>
+                        " "
+                        <span data-role="console-suggested-count">
+                            {move || items.with(Vec::len)}
+                        </span>
+                    </Show>
+                </h2>
+                <TipsSwitch tips_on=tips_on me=me />
+            </header>
+            <p class="verse-status" data-role="console-ai-tips-line">{line}</p>
             <Show when=move || tips_on.get()>
                 <For
                     each=move || split.get().0
                     key=suggestion_key
-                    children=move |item| suggestion_card(c, item, now_ms)
+                    children=move |item| suggestion_row(c, item, now_ms)
                 />
                 <Show when=move || { older_count() > 0 }>
-                    <details class="console-suggested__older" data-role="console-suggested-older">
+                    <details class="verse-older" data-role="console-suggested-older">
                         <summary>{move || format!("Staršie návrhy ({})", older_count())}</summary>
                         <For
                             each=move || split.get().1
                             key=suggestion_key
-                            children=move |item| suggestion_card(c, item, now_ms)
+                            children=move |item| suggestion_row(c, item, now_ms)
                         />
                     </details>
                 </Show>
@@ -81,8 +85,8 @@ pub(super) fn SuggestedSection(console: Console) -> impl IntoView {
     }
 }
 
-/// This operator's switch: one `ui-toggle` whose look is its state. It moves
-/// when the server says so; a refusal toasts and the switch stays.
+/// This operator's switch. It moves when the server says so; a refusal toasts
+/// and the switch stays.
 #[component]
 fn TipsSwitch(tips_on: Memo<bool>, me: StoredValue<String>) -> impl IntoView {
     let ctx = use_ctx!(AppContext);
@@ -106,14 +110,15 @@ fn TipsSwitch(tips_on: Memo<bool>, me: StoredValue<String>) -> impl IntoView {
     view! {
         <button
             type="button"
-            class="ui-toggle console-suggested__switch"
+            class="verse-tips"
             data-role="console-ai-tips"
             data-state=move || if tips_on.get() { "on" } else { "off" }
-            aria-pressed=move || if tips_on.get() { "true" } else { "false" }
-            aria-busy=move || if saving.get() { "true" } else { "false" }
+            aria-pressed=move || bool_attr(tips_on.get())
+            aria-busy=move || bool_attr(saving.get())
+            title=SWITCH_COST
             on:click=on_click
         >
-            {move || if tips_on.get() { "AI tipy: zapnuté" } else { "AI tipy: vypnuté" }}
+            "AI tipy"
         </button>
     }
 }
@@ -131,111 +136,53 @@ fn run_clock(clock: RwSignal<f64>) {
     });
 }
 
-fn suggestion_card(c: Console, item: SuggestionDto, now_ms: RwSignal<f64>) -> impl IntoView {
+/// Which verse, when it was heard, its text to check it by (the owner, #1043),
+/// who said it and in what words. A tap only makes it ready.
+fn suggestion_row(c: Console, item: SuggestionDto, now_ms: RwSignal<f64>) -> impl IntoView {
+    let ctx = use_ctx!(AppContext);
     let target = suggestion_target(&item);
-    let code = target.book.code.clone();
-    let segment = target.segment;
-    let selected = Memo::new(move |_| {
-        c.prepared.with(Option::is_none)
-            && c.target.with(|now| {
-                now.as_ref()
-                    .is_some_and(|now| now.book.code == code && now.segment == segment)
-            })
-    });
-    let on_tap = tap_previews(c, &item);
+    let selected = c.is_target(&target);
+    let translation = item.translation_code.clone();
     let confidence = format!("{:?}", item.confidence).to_lowercase();
-    let shown = item.already_shown;
-    let numbering = item.numbering_may_differ;
-    let (chip, source) = source_chip(&item);
+    let (who, source) = source_chip(&item);
     let detected_ms = item.detected_at.timestamp_millis() as f64;
     let ago = move || ago_label(detected_ms, now_ms.get());
-    let text = item.text.clone();
-    let has_text = !text.is_empty();
+    let text = Some(item.text.clone()).filter(|text| !text.is_empty());
+    let text = text.map(|text| {
+        view! { <span class="heard-text" data-role="console-suggestion-text">{text}</span> }
+    });
+    let was_shown = item.already_shown.then(|| {
+        view! { <span class="was-shown">"už bolo na stene"</span> }
+    });
+    let numbering = item.numbering_may_differ.then(|| {
+        view! {
+            <span class="why" data-role="console-suggestion-numbering">{NUMBERING_NOTE}</span>
+        }
+    });
     view! {
         <button
             type="button"
-            class="console-row console-suggestion"
-            class:console-suggestion--shown=shown
+            class="ws-row two heard"
             data-role="console-suggestion"
             data-book-code=item.book_code.clone()
             data-chapter=item.chapter.to_string()
             data-confidence=confidence
-            data-already-shown=if shown { "true" } else { "false" }
-            aria-pressed=move || if selected.get() { "true" } else { "false" }
-            on:click=on_tap
+            data-already-shown=bool_attr(item.already_shown)
+            aria-pressed=move || bool_attr(selected.get())
+            on:click=move |_| aim_from(c, ctx, target.clone(), &translation)
         >
-            <span class="console-suggestion__top">
-                <span class="console-row__label">{item.label.clone()}</span>
-                <span
-                    class="console-suggestion__source"
-                    data-role="console-suggestion-source"
-                    data-source=source
-                >
-                    {chip}
+            <span>
+                <b data-role="console-row-label">{item.label.clone()}</b>
+                {was_shown}
+                {text}
+                <span class="why">
+                    <span data-role="console-suggestion-source" data-source=source>{who}</span>
+                    ": "
+                    <em data-role="console-suggestion-heard">{format!("„{}“", item.heard)}</em>
                 </span>
-                <span class="console-suggestion__when" data-role="console-suggestion-when">
-                    {ago}
-                </span>
-                <Show when=move || shown>
-                    <span class="console-suggestion__mark">"už bolo na stene"</span>
-                </Show>
+                {numbering}
             </span>
-            <Show when=move || has_text>
-                <span class="console-suggestion__text" data-role="console-suggestion-text">
-                    {text.clone()}
-                </span>
-            </Show>
-            <small class="console-row__detail" data-role="console-suggestion-heard">
-                {heard_text(&item)}
-            </small>
-            <Show when=move || numbering>
-                <small class="console-suggestion__note" data-role="console-suggestion-numbering">
-                    {NUMBERING_NOTE}
-                </small>
-            </Show>
+            <i data-role="console-suggestion-when">{ago}</i>
         </button>
-    }
-}
-
-/// A tap PREVIEWS the card's passage (a `Picked` for the current input, in
-/// the card's translation); nothing is ever sent from a card.
-fn tap_previews(c: Console, item: &SuggestionDto) -> impl Fn(leptos::ev::MouseEvent) + 'static {
-    let target = suggestion_target(item);
-    let translation = item.translation_code.clone();
-    let label = item.label.clone();
-    let ctx = use_ctx!(AppContext);
-    move |_| {
-        // A show on its way moves on from the preview when it lands (as ◀ / ▶).
-        if c.showing.get_untracked() {
-            return;
-        }
-        // The browser's main translation lacks this verse: say why, keep the
-        // preview. In the label's own translation, or while books load, it stands.
-        let foreign = c
-            .main
-            .with_untracked(|main| main.as_ref().is_some_and(|main| *main != translation));
-        if foreign && c.structure.with_untracked(|s| rebase(&target, s)).is_none() {
-            ctx.show_toast(&format!("Tento preklad verš {label} nemá"), "error");
-            return;
-        }
-        c.prepared.set(None);
-        c.after_show.set(false);
-        c.at_end.set(false);
-        c.picked.set(Some(Picked {
-            input: c.input.get_untracked(),
-            main: Some(translation.clone()),
-            target: target.clone(),
-        }));
-        let key = c.target_key.get_untracked();
-        c.preview.update(|p| {
-            if let Preview::Ready {
-                key: loaded, index, ..
-            } = p
-            {
-                if key.as_deref() == Some(loaded.as_str()) {
-                    *index = 0;
-                }
-            }
-        });
     }
 }

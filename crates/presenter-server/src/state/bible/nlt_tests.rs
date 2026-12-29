@@ -128,7 +128,7 @@ fn page(body: &str) -> ResponseTemplate {
 #[tokio::test]
 async fn legacy_trigger_reads_the_nlt_as_main_translation() {
     let mut state = seb_and_kjv().await;
-    let server = mock_nlt(&mut state, "1Jn.1.1-3", page(FIXTURE_1JN), 1).await;
+    let server = mock_nlt(&mut state, "1Jn.1.1-50", page(FIXTURE_1JN), 1).await;
     let reference = BibleReference::new_with_code("1 John", "1JN", 62, 1, 1, 3).expect("reference");
 
     let broadcast = state
@@ -160,7 +160,7 @@ async fn legacy_trigger_reads_the_nlt_as_main_translation() {
 #[tokio::test]
 async fn legacy_trigger_goes_on_air_without_an_unreachable_nlt_secondary() {
     let mut state = seb_and_kjv().await;
-    let server = mock_nlt(&mut state, "1Jn.1.1-3", ResponseTemplate::new(503), 1).await;
+    let server = mock_nlt(&mut state, "1Jn.1.1-50", ResponseTemplate::new(503), 1).await;
     state
         .preparation()
         .change_preferences(BiblePreferencesDraft {

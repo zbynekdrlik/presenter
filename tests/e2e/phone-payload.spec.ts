@@ -56,8 +56,8 @@ test("a cold load fetches one stylesheet, with every source file in order", asyn
       const sheet = [...document.styleSheets].find((s) => s.href?.includes("/ui-pkg/"));
       const selectors = [...(sheet?.cssRules ?? [])].map((r) => (r as CSSStyleRule).selectorText ?? "");
       const at = (needle: string) => selectors.findIndex((s) => s.includes(needle));
-      // operator.css is the first source file, bible_console.css a late one.
-      return { operator: at(".operator__main"), later: at(".console-translations") };
+      // operator.css is an early source file, verses.css a late one.
+      return { operator: at(".operator__main"), later: at(".verse-tr") };
     });
     expect(order.operator).toBeGreaterThanOrEqual(0);
     expect(order.later).toBeGreaterThan(order.operator);

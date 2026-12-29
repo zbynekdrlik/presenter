@@ -17,6 +17,8 @@ use presenter_core::bible::sermon::translation_short_code;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
 
+use super::Console;
+use crate::components::icon::{icon, CARET};
 use crate::components::translation_list::TranslationList;
 use crate::state::app_context::AppContext;
 use crate::state::bible::BibleState;
@@ -24,28 +26,12 @@ use crate::state::bible_translations::{
     console_chip_cap, offered_as_main, popover_place, row_chips, translation_groups,
     translation_name, PopoverPlace, TranslationRow as Row,
 };
+use crate::utils::dom_attr::bool_attr;
 
 #[component]
 pub(super) fn TranslationBar() -> impl IntoView {
     let bs = use_ctx!(BibleState);
     let ctx = use_ctx!(AppContext);
-    let phone = ctx.phone_shell;
-    // A desktop names the rows like the mockup v3 Biblia panel (a heading
-    // over each row); a phone keeps the short inline labels of mockup v2.
-    let main_label = move || {
-        if phone.get() {
-            "Preklad"
-        } else {
-            "Hlavný preklad"
-        }
-    };
-    let secondary_label = move || {
-        if phone.get() {
-            "Pod ním"
-        } else {
-            "Druhý preklad"
-        }
-    };
     let open = RwSignal::new(None::<Row>);
     let secondary = bs.secondary_translation;
     // Leaving Biblia's Live tab closes an open list: a list kept in a hidden
@@ -60,32 +46,25 @@ pub(super) fn TranslationBar() -> impl IntoView {
     });
 
     view! {
-        <div class="console-translations" data-role="console-translations">
-            <div class="console-translations__row" data-row="main">
-                <span class="console-translations__label">{main_label}</span>
-                <div class="console-translations__chips">
-                    <RowChips row=Row::Main open=open />
-                </div>
+        <div class="verse-trs" data-role="console-translations">
+            <div class="verse-tr" data-row="main" role="group" aria-label="Preklad">
+                <b>"Preklad"</b>
+                <RowChips row=Row::Main open=open />
             </div>
-            <div class="console-translations__row" data-row="secondary">
-                <span class="console-translations__label">{secondary_label}</span>
-                <div class="console-translations__chips">
-                    <button
-                        type="button"
-                        class="console-translation"
-                        data-role="console-translation"
-                        data-kind="secondary"
-                        data-translation=""
-                        title="Bez druhého prekladu"
-                        aria-pressed=move || {
-                            if secondary.with(Option::is_none) { "true" } else { "false" }
-                        }
-                        on:click=move |_| secondary.set(None)
-                    >
-                        "žiadny"
-                    </button>
-                    <RowChips row=Row::Secondary open=open />
-                </div>
+            <div class="verse-tr" data-row="secondary" role="group" aria-label="Preklad pod ním">
+                <b>"Pod ním"</b>
+                <button
+                    type="button"
+                    data-role="console-translation"
+                    data-kind="secondary"
+                    data-translation=""
+                    title="Bez druhého prekladu"
+                    aria-pressed=move || bool_attr(secondary.with(Option::is_none))
+                    on:click=move |_| secondary.set(None)
+                >
+                    "Žiadny"
+                </button>
+                <RowChips row=Row::Secondary open=open />
             </div>
             <Show when=move || open.get().is_some()>
                 <ListCloser open=open />
@@ -134,7 +113,7 @@ fn ListCloser(open: RwSignal<Option<Row>>) -> impl IntoView {
     });
     view! {
         <Portal>
-            <div class="console-translations__backdrop" on:click=move |_| open.set(None)></div>
+            <div class="verse-all-behind" data-role="console-translation-behind" on:click=move |_| open.set(None)></div>
         </Portal>
     }
 }
@@ -143,6 +122,7 @@ fn ListCloser(open: RwSignal<Option<Row>>) -> impl IntoView {
 #[component]
 fn RowChips(row: Row, open: RwSignal<Option<Row>>) -> impl IntoView {
     let bs = use_ctx!(BibleState);
+    let console = use_ctx!(Console);
     let phone = use_ctx!(AppContext).phone_shell;
     let translations = bs.translations;
     let main = bs.selected_translation;
@@ -184,29 +164,31 @@ fn RowChips(row: Row, open: RwSignal<Option<Row>>) -> impl IntoView {
         />
         <button
             type="button"
-            class="console-translation console-translation--menu"
+            class="verse-all-key"
             data-role="console-translation-menu"
             data-kind=row.kind()
             title="Všetky preklady"
             aria-label="Všetky preklady"
             aria-haspopup="dialog"
-            aria-expanded=move || if is_open() { "true" } else { "false" }
+            aria-expanded=move || bool_attr(is_open())
             on:click=move |ev| {
                 place.set(measure(&ev));
                 open.update(|o| *o = if *o == Some(row) { None } else { Some(row) });
             }
         >
-            "\u{25BE}"
+            {icon(CARET)}
         </button>
         <Show when=is_open>
-            // #1027: on <body>, so the Biblia column cannot clip it and
-            // nothing drawn after the bar covers it (styles/bible_console.css).
+            // #1027: on <body>, so the column cannot clip it and nothing drawn
+            // after the bar covers it.
             <Portal>
                 <div
-                    class="console-translations__popover"
+                    class="verse-all"
+                    data-role="console-translation-list"
                     role="dialog"
                     aria-label="Všetky preklady"
                     style=move || place.get().map(|p| p.style()).unwrap_or_default()
+                    on:mousedown=move |ev| console.keep_keyboard(&ev)
                 >
                     <TranslationList
                         groups=groups
@@ -224,11 +206,7 @@ fn RowChips(row: Row, open: RwSignal<Option<Row>>) -> impl IntoView {
 /// The list's place beside the row of the pressed ▾ (viewport pixels).
 fn measure(ev: &web_sys::MouseEvent) -> Option<PopoverPlace> {
     let button = ev.current_target()?.dyn_into::<web_sys::Element>().ok()?;
-    let row = button
-        .closest(".console-translations__row")
-        .ok()
-        .flatten()
-        .unwrap_or(button);
+    let row = button.closest(".verse-tr").ok().flatten().unwrap_or(button);
     let rect = row.get_bounding_client_rect();
     let viewport = crate::utils::window::window()
         .inner_height()
@@ -259,13 +237,12 @@ fn chip(
     view! {
         <button
             type="button"
-            class="console-translation"
             data-role="console-translation"
             data-kind=kind
             data-translation=code.clone()
             title=name
             aria-label=aria
-            aria-pressed=move || if pressed.get() { "true" } else { "false" }
+            aria-pressed=move || bool_attr(pressed.get())
             on:click=move |_| selected.set(Some(code.clone()))
         >
             {label}

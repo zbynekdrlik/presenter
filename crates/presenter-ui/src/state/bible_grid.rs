@@ -1,7 +1,6 @@
-//! The desktop Bible work area in the mockup v3 look (#875, section
-//! "3 · Biblia v rovnakom rámci"): the title row's passage name, each card's
-//! caption and which card is on the wall. Pure, host-tested; the views live in
-//! `pages/bible_slides.rs`.
+//! What a verse is called at the right of Biblia: the title's passage, each
+//! card's caption, and which card is on the wall. Pure, host-tested; the views
+//! live in `pages/bible_deck.rs`.
 
 use presenter_api::bible::console::BibleSlide;
 use presenter_core::bible::sermon::translation_short_code;
@@ -18,65 +17,26 @@ pub fn without_translation_code(reference: &str) -> &str {
     }
 }
 
-/// The title of the loaded passage: "Ján 3:16-18 · SEB + KJV". A passage's
-/// slides carry its whole reference, so the first one names it; a whole
-/// chapter's slides name their own verses (#1028), and then the title spans
-/// them from their metadata ("Ján 3:1-36"). The secondary code is named
-/// only when the slides carry its text (an unavailable NLT loads main-only,
-/// #826). `None` for an empty grid.
-pub fn passage_title(
+/// "SEB + NLT": the translations the slides hold, the second one only when they
+/// carry its text (an unavailable NLT loads without it, #826). Before the slides
+/// are there it is what was asked for.
+pub fn translation_codes(
     slides: &[BibleSlide],
     main: Option<&str>,
     secondary: Option<&str>,
-) -> Option<String> {
-    let first = slides.first()?;
-    let spanning = spanning_label(slides);
-    let reference = spanning
-        .as_deref()
-        .unwrap_or_else(|| without_translation_code(&first.bible_main_reference));
-    let main = first
-        .metadata
-        .as_ref()
-        .and_then(|m| m.bible.as_ref())
-        .map(|b| b.translation_code.as_str())
-        .or(main)
-        .filter(|code| !code.is_empty());
-    let has_secondary_text = slides
-        .iter()
-        .any(|slide| !slide.bible_translation.trim().is_empty());
-    let secondary = secondary
-        .filter(|code| !code.is_empty() && has_secondary_text)
-        .map(translation_short_code);
-    let codes = match (main.map(translation_short_code), secondary) {
-        (Some(main), Some(secondary)) => format!("{main} + {secondary}"),
-        (Some(main), None) => main,
-        (None, Some(secondary)) => secondary,
-        (None, None) => String::new(),
-    };
-    Some(match (reference.is_empty(), codes.is_empty()) {
-        (false, false) => format!("{reference} · {codes}"),
-        (false, true) => reference.to_string(),
-        (true, _) => codes,
-    })
-}
-
-/// The verses of all the slides together, when they do not share one reference
-/// (#1028: a whole chapter's slides each name their own verses).
-fn spanning_label(slides: &[BibleSlide]) -> Option<String> {
-    let first = slides.first()?;
-    if slides
-        .iter()
-        .all(|slide| slide.bible_main_reference == first.bible_main_reference)
-    {
-        return None;
-    }
-    let mut metas = slides
-        .iter()
-        .filter_map(|slide| slide.metadata.as_ref()?.bible.as_ref());
-    let mut all = metas.next()?.clone();
-    all.verses
-        .extend(metas.flat_map(|meta| meta.verses.iter().cloned()));
-    verse_label_from_meta(&all)
+) -> String {
+    let of_slides = slides.first().and_then(|slide| {
+        let place = slide.metadata.as_ref()?.bible.as_ref()?;
+        Some(place.translation_code.as_str())
+    });
+    let has_second = |slide: &BibleSlide| !slide.bible_translation.trim().is_empty();
+    let secondary = secondary.filter(|_| slides.is_empty() || slides.iter().any(has_second));
+    let codes = [of_slides.or(main), secondary].into_iter().flatten();
+    let codes: Vec<_> = codes
+        .filter(|code| !code.is_empty())
+        .map(translation_short_code)
+        .collect();
+    codes.join(" + ")
 }
 
 /// The verses one card holds: "Ján 3:16", "Ján 3:16-17", "Ján 3:16, 18",
@@ -145,25 +105,22 @@ fn merge_runs(ranges: &[(u16, u16)]) -> Vec<(u16, u16)> {
     merged
 }
 
-/// The card's caption: "1 · Ján 3:16" (the slide's number, from 1).
-/// A slide with no reference at all (an empty prepared one) shows its number.
-pub fn slide_caption(index: usize, slide: &BibleSlide) -> String {
-    let label = slide_verse_label(slide);
-    if label.is_empty() {
-        (index + 1).to_string()
-    } else {
-        format!("{} · {label}", index + 1)
-    }
-}
-
-/// Whether the wall shows this card: the same main text and reference as the
-/// output the server holds (a card's ZOBRAZIŤ sends exactly these two).
+/// Whether the wall shows this card: the same text of the same chapter. One
+/// reference may name a whole passage and the other only the verse (#1028).
 pub fn is_on_wall(output: Option<&BibleSlideOutput>, main_text: &str, main_ref: &str) -> bool {
     output.is_some_and(|output| {
         !main_text.trim().is_empty()
             && output.main_text.trim() == main_text.trim()
-            && output.main_reference.trim() == main_ref.trim()
+            && chapter_of(&output.main_reference) == chapter_of(main_ref)
     })
+}
+
+/// "Ján 3:16-18 (SEB)" → "Ján 3" and "(SEB)".
+fn chapter_of(reference: &str) -> (&str, &str) {
+    let code_at = reference.rfind(" (").unwrap_or(reference.len());
+    let (place, code) = reference.split_at(code_at);
+    let chapter = place.rsplit_once(':').map_or(place, |(chapter, _)| chapter);
+    (chapter.trim(), code.trim())
 }
 
 #[cfg(test)]
@@ -210,80 +167,48 @@ mod tests {
     }
 
     #[test]
-    fn title_names_the_passage_and_both_translations() {
+    fn codes_name_both_translations() {
         let slides = [slide(
-            "Ján 3:16-18 (SEB)",
+            "Ján 3:16 (SEB)",
             "16. For God",
-            Some(meta("slk-seb", &[(16, 17)])),
+            Some(meta("slk-seb", &[(16, 16)])),
         )];
-        assert_eq!(
-            passage_title(&slides, Some("slk-seb"), Some("eng-kjv")).as_deref(),
-            Some("Ján 3:16-18 · SEB + KJV")
-        );
+        let codes = translation_codes(&slides, Some("slk-seb"), Some("eng-kjv"));
+        assert_eq!(codes, "SEB + KJV");
     }
 
-    /// #1028: a whole chapter's slides name their own verses ("Ján 3:1",
-    /// "Ján 3:2-3"); the title still names everything the grid holds.
+    /// #826: an unavailable second translation loads without its text.
     #[test]
-    fn title_spans_the_slides_when_each_names_its_own_verses() {
-        let slides = [
-            slide("Ján 3:1 (SEB)", "", Some(meta("slk-seb", &[(1, 1)]))),
-            slide(
-                "Ján 3:2-3 (SEB)",
-                "",
-                Some(meta("slk-seb", &[(2, 2), (3, 3)])),
-            ),
-            slide("Ján 3:4a (SEB)", "", Some(meta("slk-seb", &[(4, 4)]))),
-            slide("Ján 3:4b (SEB)", "", Some(meta("slk-seb", &[(4, 4)]))),
-        ];
-        assert_eq!(
-            passage_title(&slides, Some("slk-seb"), None).as_deref(),
-            Some("Ján 3:1-4 · SEB")
-        );
-    }
-
-    #[test]
-    fn title_leaves_out_a_secondary_without_text() {
+    fn codes_leave_out_a_second_translation_without_text() {
         let slides = [slide(
-            "Ján 3:16-18 (SEB)",
+            "Ján 3:16 (SEB)",
             "",
-            Some(meta("slk-seb", &[(16, 18)])),
+            Some(meta("slk-seb", &[(16, 16)])),
         )];
-        assert_eq!(
-            passage_title(&slides, Some("slk-seb"), Some("eng-nlt")).as_deref(),
-            Some("Ján 3:16-18 · SEB")
-        );
-        assert_eq!(
-            passage_title(&slides, Some("slk-seb"), None).as_deref(),
-            Some("Ján 3:16-18 · SEB")
-        );
+        let with = |secondary| translation_codes(&slides, Some("slk-seb"), secondary);
+        assert_eq!(with(Some("eng-nlt")), "SEB");
+        assert_eq!(with(None), "SEB");
     }
 
     #[test]
-    fn title_prefers_the_slides_translation_and_is_none_when_empty() {
+    fn codes_come_from_the_slides_and_before_them_from_the_choice() {
         let slides = [slide(
             "Ján 3:16 (ROH)",
             "",
             Some(meta("slk-roh", &[(16, 16)])),
         )];
-        assert_eq!(
-            passage_title(&slides, Some("slk-seb"), None).as_deref(),
-            Some("Ján 3:16 · ROH")
-        );
-        assert_eq!(passage_title(&[], Some("slk-seb"), None), None);
-        let bare = [slide("Ján 3:16", "", None)];
-        assert_eq!(
-            passage_title(&bare, None, None).as_deref(),
-            Some("Ján 3:16")
-        );
+        assert_eq!(translation_codes(&slides, Some("slk-seb"), None), "ROH");
+        let nothing_yet = translation_codes(&[], Some("slk-seb"), Some("eng-kjv"));
+        assert_eq!(nothing_yet, "SEB + KJV");
+        assert_eq!(translation_codes(&[], None, None), "");
     }
 
     #[test]
-    fn caption_numbers_the_card_and_names_its_verses() {
+    fn a_card_names_its_verses() {
         let one = slide("Ján 3:16-18 (SEB)", "", Some(meta("slk-seb", &[(16, 16)])));
-        assert_eq!(slide_caption(0, &one), "1 · Ján 3:16");
+        assert_eq!(slide_verse_label(&one), "Ján 3:16");
         let range = slide("Ján 3:16-18 (SEB)", "", Some(meta("slk-seb", &[(16, 17)])));
-        assert_eq!(slide_caption(1, &range), "2 · Ján 3:16-17");
+        assert_eq!(slide_verse_label(&range), "Ján 3:16-17");
         let list = slide(
             "Ján 3:16-18 (SEB)",
             "",
@@ -317,8 +242,8 @@ mod tests {
         first.bible_main = "4a. Nikodém mu povedal:".into();
         let mut second = slide("Ján 3:1-8 (SEB)", "", Some(meta("slk-seb", &[(4, 4)])));
         second.bible_main = "4b. Ako sa môže človek narodiť?".into();
-        assert_eq!(slide_caption(2, &first), "3 · Ján 3:4a");
-        assert_eq!(slide_caption(3, &second), "4 · Ján 3:4b");
+        assert_eq!(slide_verse_label(&first), "Ján 3:4a");
+        assert_eq!(slide_verse_label(&second), "Ján 3:4b");
         let mut many = slide("Ján 3:4 (SEB)", "", Some(meta("slk-seb", &[(4, 4)])));
         many.bible_main = "4aa. koniec".into();
         assert_eq!(slide_verse_label(&many), "Ján 3:4aa");
@@ -333,7 +258,7 @@ mod tests {
 
     #[test]
     fn caption_of_a_slide_without_any_reference_is_its_number() {
-        assert_eq!(slide_caption(1, &slide("", "", None)), "2");
+        assert_eq!(slide_verse_label(&slide("", "", None)), "");
     }
 
     #[test]
@@ -351,10 +276,12 @@ mod tests {
     }
 
     #[test]
-    fn on_wall_needs_the_same_text_and_reference() {
+    fn on_wall_needs_the_same_text_of_the_same_chapter() {
         let output = BibleSlideOutput::new("16. Veď", "Ján 3:16 (SEB)", "", "", chrono::Utc::now());
         assert!(is_on_wall(Some(&output), "16. Veď", "Ján 3:16 (SEB)"));
+        assert!(is_on_wall(Some(&output), "16. Veď", "Ján 3:16-18 (SEB)"));
         assert!(!is_on_wall(Some(&output), "16. Veď", "Ján 3:16 (ROH)"));
+        assert!(!is_on_wall(Some(&output), "16. Veď", "Ján 4:16 (SEB)"));
         assert!(!is_on_wall(Some(&output), "17. Lebo", "Ján 3:16 (SEB)"));
         assert!(!is_on_wall(None, "16. Veď", "Ján 3:16 (SEB)"));
         let blank = BibleSlideOutput::new("", "", "", "", chrono::Utc::now());

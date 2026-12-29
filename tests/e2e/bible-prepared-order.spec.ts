@@ -203,7 +203,10 @@ test("archive instead of delete: archive, restore, delete for good", async ({ pa
 
   // The edit dialog archives; it has no delete any more.
   await card(panel, sermon).click();
-  await expect(card(panel, sermon)).toHaveClass(/is-active/);
+  await expect(card(panel, sermon).locator('[data-role="presentation-open"]')).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
   await card(panel, sermon).locator('[data-role="presentation-edit"]').click();
   const modal = page.locator('[data-role="presentation-modal"]');
   await expect(modal).toBeVisible();
