@@ -35,7 +35,9 @@ pub fn DialogBox(
     #[prop(into)] title: Signal<&'static str>,
     #[prop(optional)] title_role: Option<&'static str>,
     #[prop(optional, into)] mode: Option<Signal<&'static str>>,
-    #[prop(optional)] close_role: Option<&'static str>,
+    /// The name of its cross in the usage log.
+    #[prop(default = "dialog-close")]
+    close_role: &'static str,
     #[prop(optional)] beside_closes: bool,
     children: Children,
 ) -> impl IntoView {
