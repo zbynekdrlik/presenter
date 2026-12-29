@@ -182,6 +182,8 @@ test("a finger on a sermon's slides scrolls the page both ways and the page stil
   const id = await snvLikeData();
   const { context, page, errors } = await openSermon(browser, id);
   expect(await scrollersAround(page)).toEqual([]);
+  // It comes over the lists from the side: waits until it stands.
+  await role(page, "slide-card").first().tap({ trial: true });
   const card = await role(page, "slide-card").first().boundingBox();
   expect(card).not.toBeNull();
   const x = Math.round((card?.x ?? 0) + (card?.width ?? 0) / 2);

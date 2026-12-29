@@ -293,7 +293,7 @@ test.describe("WASM Operator Bible Tests", () => {
     const name = card.locator('[data-role="slide-caption"]');
     await expect(text).toBeVisible();
     await expect(name).toHaveText("John 1:1");
-    expect(await text.evaluate((el) => getComputedStyle(el).textAlign)).toBe("left");
+    await expect(text).toHaveCSS("text-align", "center");
     const textBox = (await text.boundingBox())!;
     const nameBox = (await name.boundingBox())!;
     expect(nameBox.y).toBeGreaterThanOrEqual(textBox.y + textBox.height);

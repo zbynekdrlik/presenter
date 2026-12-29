@@ -76,7 +76,7 @@ const DATA = [
   // own name ("New Living Translation"), data like a song title.
   '[data-role="console-translation"]:not([data-translation=""])',
   '[data-role="translation-list"]',
-  ".bible-preferred__name",
+  ".tick-row span",
   "option",
 ].join(", ");
 
