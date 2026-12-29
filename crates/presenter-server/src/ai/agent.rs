@@ -1399,6 +1399,8 @@ mod tests {
         );
         assert_eq!(actions.len(), 1);
         assert!(actions[0].result_preview.contains("nezmazalo"));
+        // The page must not show it as done.
+        assert_eq!(serde_json::to_value(&actions[0]).unwrap()["failed"], true);
 
         // 2. The SAME delete tool WITH explicit delete intent must NOT be
         //    blocked — it reaches execution (the in-memory state has no such
