@@ -1,6 +1,7 @@
 //! #1137: the spending over HTTP, with a fake AI that names its price.
 
 use super::*;
+use crate::ai::soniox_spend::tests::{fake_log, spend_of};
 use crate::config::Shared;
 use crate::router::asked::raw;
 use crate::router::study::tests::stories::{fake_ai, state, Setup};
@@ -121,16 +122,25 @@ async fn the_other_hall_and_the_development_stand_beside_this_one() {
 /// Its database is a copy of SNV's, made at every deploy.
 #[tokio::test]
 async fn the_development_tells_only_what_its_key_cost() {
-    let ai = priced_ai().await;
-    let state = state(&ai, Setup::default()).await;
+    let (ai, log) = (priced_ai().await, fake_log().await);
+    let mut state = state(&ai, Setup::default()).await;
     chat(&state, "the-operator-1").await;
     let config = SpendConfig {
-        site: Some(DEVELOPMENT.into()),
+        site: Some("DEV".into()),
         ..SpendConfig::default()
     };
     let spend = own_spend(&state, &config).await.expect("own");
     assert_eq!(spend.rows, []);
     assert_eq!(spend.key_month_usd, Some(1.25));
+
+    // Soniox's part comes from its log.
+    let soniox = spend_of(&log, "dev", state.repository().clone());
+    state.set_test_soniox(soniox.clone());
+    let spend = own_spend(&state, &config).await.expect("own");
+    assert_eq!(spend.key_month_usd, None, "not half of the sum");
+    soniox.expect("with a key").look().await;
+    let spend = own_spend(&state, &config).await.expect("own");
+    assert_eq!(spend.key_month_usd, Some(1.75));
 }
 
 #[tokio::test]

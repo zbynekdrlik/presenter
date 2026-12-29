@@ -19,7 +19,7 @@ mod refusal;
 pub use clock::{every, local_today, ticker, ticker_after};
 #[cfg(any(test, feature = "test-helpers"))]
 pub use closed_port::ClosedPort;
-pub use env::{parse_bool_flag, ApiKey, Env};
+pub use env::{parse_bool_flag, Account, ApiKey, Env};
 pub use failures::{retry_pause, worth_a_line, FailureStreak};
 pub use finish::to_the_end;
 pub use peer::{NoAnswer, Peer};

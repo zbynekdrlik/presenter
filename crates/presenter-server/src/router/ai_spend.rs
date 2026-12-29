@@ -18,9 +18,6 @@ use crate::state::AppState;
 /// Months shown, this one included.
 const MONTHS: u32 = 6;
 const ASK_TIMEOUT: Duration = Duration::from_secs(4);
-/// The site name of the development server. Its database is SNV's at every
-/// deploy, so its rows are not its own and only its key's sum is told.
-const DEVELOPMENT: &str = "DEV";
 
 #[derive(Debug, Deserialize)]
 pub(super) struct SpendQuery {
@@ -59,11 +56,11 @@ async fn ask(server: Option<&Peer>) -> Option<SiteSpend> {
 
 async fn own_spend(state: &AppState, config: &SpendConfig) -> anyhow::Result<SiteSpend> {
     let site = config.site.clone();
-    if site.as_deref() == Some(DEVELOPMENT) {
+    if config.is_development() {
         return Ok(SiteSpend {
             site,
             rows: Vec::new(),
-            key_month_usd: state.ai().await?.key_month_usd().await,
+            key_month_usd: development_month(state).await?,
         });
     }
     let today = Local::now().date_naive();
@@ -77,6 +74,16 @@ async fn own_spend(state: &AppState, config: &SpendConfig) -> anyhow::Result<Sit
         rows: rows.into_iter().map(purpose).collect(),
         key_month_usd: None,
     })
+}
+
+/// What both keys of the development cost this month. A part that is not known
+/// is not left out: half a sum would look like the whole.
+async fn development_month(state: &AppState) -> anyhow::Result<Option<f64>> {
+    let ai = state.ai().await?.key_month_usd().await;
+    let Some(soniox) = state.soniox_spend() else {
+        return Ok(ai);
+    };
+    Ok(ai.zip(soniox.month_usd()).map(|(ai, soniox)| ai + soniox))
 }
 
 fn purpose(row: AiSpend) -> PurposeSpend {

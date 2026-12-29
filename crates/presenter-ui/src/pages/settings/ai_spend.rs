@@ -15,9 +15,12 @@ fn purpose_label(purpose: &str) -> &'static str {
         "bible_place_answer" => "Otázky",
         "bible_thing_photos" => "Fotky vecí",
         "bible_place_captions" => "Popisy fotiek",
-        "talk_summary" => "Spracovanie kázní",
+        // The text of a talk without subtitles is Soniox's.
+        "talk_summary" | "talk" => "Spracovanie kázní",
+        "listening" => "Prepis mikrofónov",
+        "study-audio" => "Čítanie nahlas",
         "chat" => "AI asistent",
-        "deploy_check" => "Kontrola po nasadení",
+        "deploy_check" | "check" => "Kontrola po nasadení",
         _ => "Iné",
     }
 }
@@ -247,6 +250,8 @@ mod tests {
                     ("2026-12", "chat", 2, 0.25),
                     ("2026-12", "bible_place_article", 1, 0.5),
                     ("2026-12", "bible_thing_article", 1, 0.25),
+                    ("2026-12", "talk_summary", 1, 0.125),
+                    ("2026-12", "talk", 1, 0.0625),
                     ("2026-11", "chat", 1, 0.125),
                 ],
             ),
@@ -256,12 +261,13 @@ mod tests {
         let names: Vec<_> = months.iter().map(|month| month.name.as_str()).collect();
         assert_eq!(names, ["december 2026", "november 2026"]);
         let sum = |calls, usd| Sum { calls, usd };
-        assert_eq!(months[0].total, [sum(4, 1.0), sum(3, 1.0)]);
+        assert_eq!(months[0].total, [sum(6, 1.1875), sum(3, 1.0)]);
         assert_eq!(
             months[0].purposes,
             [
                 ("AI asistent", vec![sum(2, 0.25), sum(3, 1.0)]),
                 ("Miesta a veci", vec![sum(2, 0.75), sum(0, 0.0)]),
+                ("Spracovanie kázní", vec![sum(2, 0.1875), sum(0, 0.0)]),
             ]
         );
     }

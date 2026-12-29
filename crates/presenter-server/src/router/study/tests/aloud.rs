@@ -14,7 +14,7 @@ use crate::config::ServerConfig;
 use crate::router::asked::{bytes_of, raw, request, respond, with};
 use crate::router::build_router;
 use crate::state::AppState;
-use presenter_kit::{ApiKey, Peer};
+use presenter_kit::{Account, ApiKey, Peer};
 use presenter_study::testing::{audio_frames, silent_frames};
 
 fn answer(request: &MockRequest) -> ResponseTemplate {
@@ -75,7 +75,10 @@ async fn site_with(
         .await
         .expect("seed");
     let mut study = ServerConfig::for_tests("").study;
-    study.aloud.key = soniox.map(|_| ApiKey("test-key-not-real".to_string()));
+    study.aloud.account = soniox.map(|_| Account {
+        key: ApiKey("test-key-not-real".to_string()),
+        holder: "presenter snv".to_string(),
+    });
     study.aloud.voices = BTreeMap::from([("en".to_string(), vec!["Adrian".to_string()])]);
     study.aloud.monthly_chars = cap;
     study.aloud.dir = dir.to_path_buf();
