@@ -506,6 +506,19 @@ body.tablet {
   }
 }
 
+/* The longest line, "Kázeň 1:02:05 naposledy", fits beside the clock. */
+@media (max-width: 350px) {
+  .tablet-clock,
+  .tablet-sermon b {
+    font-size: 18px;
+  }
+
+  .tablet-time {
+    margin-right: 6px;
+    margin-left: 6px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tablet-bar,
   .tablet-open svg {
