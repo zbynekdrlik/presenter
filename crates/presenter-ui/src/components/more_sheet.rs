@@ -103,33 +103,33 @@ pub fn MoreSheet() -> impl IntoView {
                 attr:data-role="more-sheet"
                 attr:data-open=move || bool_attr(open.get())
             >
-                    <Show when=move || open.get()>
-                        <div>
-                            <StageLayoutSelect confirm=true />
-                            <StageTextModePicker />
-                        </div>
-                    </Show>
-                    <div data-role="more-sheet-status">
-                        <ResolumeStatusChips />
-                        <AiStatusChip />
-                    </div>
-                    <SurfaceNav />
+                <Show when=move || open.get()>
                     <div>
-                        <button
-                            type="button"
-                            class="ws-row"
-                            data-role="view-toggle"
-                            data-view=SETTINGS_VIEW
-                            aria-current=move || {
-                                ctx.view.with(|view| view == SETTINGS_VIEW).then_some("page")
-                            }
-                            on:click=move |_| go_to(ctx, &op, SETTINGS_VIEW)
-                        >
-                            <span>{label_of(SETTINGS_VIEW)}</span>
-                            {icon(of_section(SETTINGS_VIEW))}
-                        </button>
-                        <span class="menu-version"><VersionLabel /></span>
+                        <StageLayoutSelect confirm=true />
+                        <StageTextModePicker />
                     </div>
+                </Show>
+                <div data-role="more-sheet-status">
+                    <ResolumeStatusChips />
+                    <AiStatusChip />
+                </div>
+                <SurfaceNav />
+                <div>
+                    <button
+                        type="button"
+                        class="ws-row"
+                        data-role="view-toggle"
+                        data-view=SETTINGS_VIEW
+                        aria-current=move || {
+                            ctx.view.with(|view| view == SETTINGS_VIEW).then_some("page")
+                        }
+                        on:click=move |_| go_to(ctx, &op, SETTINGS_VIEW)
+                    >
+                        <span>{label_of(SETTINGS_VIEW)}</span>
+                        {icon(of_section(SETTINGS_VIEW))}
+                    </button>
+                    <span class="menu-version"><VersionLabel /></span>
+                </div>
             </Dialog>
         </Show>
     }

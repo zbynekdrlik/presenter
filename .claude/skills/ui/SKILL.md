@@ -183,9 +183,9 @@ lock, but keep those closures pure too.
 
 ## The toast `<div>` is ALWAYS mounted — assert visibility via `data-visible`, not DOM presence (#558 W1)
 
-`components/toast.rs` renders `<div data-role="toast" data-visible=… class:operator__toast--visible=…>`
-UNCONDITIONALLY — the element exists in the DOM at all times, with an EMPTY text node when no
-toast is active. `operator.css` fades it purely via `opacity` (no `display`/`visibility` change).
+`components/talk.rs` renders wstack's `Message` as `<div data-role="toast" data-visible=…>`
+UNCONDITIONALLY — the element exists in the DOM at all times, with no text when nothing is
+said. wstack fades it purely via `opacity` (no `display`/`visibility` change).
 Two E2E assertions that look correct both fail to detect "no toast shown":
 
 - `toHaveCount(0)` — the element always exists (count is always 1).
