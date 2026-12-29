@@ -141,14 +141,14 @@ impl ReaderView {
     }
 }
 
-/// The label of a neighbouring chapter: its book as this chapter names its
-/// own, else the book code (another book: the translation's name is not
-/// read just for a button).
-fn neighbour_label(place: &ChapterPlace, reading: &Reading, book: &str) -> String {
+/// The book of a neighbouring chapter as this chapter names its own, else the
+/// book code (another book: the translation's name is not read just for a
+/// button).
+fn neighbour_book(place: &ChapterPlace, reading: &Reading, book: &str) -> String {
     if place.book_code == reading.book_code {
-        format!("{book} {}", place.chapter)
+        book.to_string()
     } else {
-        format!("{} {}", place.book_code, place.chapter)
+        place.book_code.clone()
     }
 }
 
@@ -350,13 +350,18 @@ fn ChapterBar(model: PlacesModel, view_state: ReaderView) -> impl IntoView {
             });
         }
     };
+    // A long name of a book is cut, the number of the chapter never.
     let label = move |prev: bool| {
         let reading = model.reading.get()?;
         neighbours.with(|(before, after, book)| {
             let place = if prev { before } else { after };
-            place
-                .as_ref()
-                .map(|place| neighbour_label(place, &reading, book))
+            place.as_ref().map(|place| {
+                view! {
+                    <span class="interpreter-reader__book">{neighbour_book(place, &reading, book)}</span>
+                    " "
+                    <span>{place.chapter}</span>
+                }
+            })
         })
     };
     view! {
@@ -364,12 +369,12 @@ fn ChapterBar(model: PlacesModel, view_state: ReaderView) -> impl IntoView {
             <button type="button" class="ws-button ws-quiet interpreter-key" data-role="interpreter-reader-prev"
                 prop:disabled=move || neighbours.with(|n| n.0.is_none())
                 on:click=move |_| go(neighbours.get_untracked().0)>
-                {icon(BACK)} <span>{move || label(true).unwrap_or_default()}</span>
+                {icon(BACK)} {move || label(true)}
             </button>
             <button type="button" class="ws-button ws-quiet interpreter-key" data-role="interpreter-reader-next"
                 prop:disabled=move || neighbours.with(|n| n.1.is_none())
                 on:click=move |_| go(neighbours.get_untracked().1)>
-                <span>{move || label(false).unwrap_or_default()}</span> {icon(FORWARD)}
+                {move || label(false)} {icon(FORWARD)}
             </button>
         </footer>
     }

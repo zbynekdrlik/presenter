@@ -232,6 +232,9 @@ for (const [width, height] of [[1024, 768], [1180, 820]] as const) {
     const line = (await role(page, "interpreter-status").boundingBox())!;
     const numbers = (await role(page, "interpreter-numbers-items").boundingBox())!;
     expect(numbers.y + numbers.height).toBeLessThanOrEqual(line.y);
+    // Nothing of what is scrolled away shows under them.
+    const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("[data-role]")?.getAttribute("data-role"), [numbers.x + 5, line.y - 2]);
+    expect(under).toBe("interpreter-numbers");
     await finish();
   });
 }
@@ -326,6 +329,29 @@ for (const [width, height, turned] of [[1024, 768, [768, 1024]], [1180, 820, [82
     await page.waitForTimeout(300);
     await isAtItsEnd(list);
     await expect(role(page, "transcript-live")).toHaveCount(0);
+    await finish();
+  });
+}
+
+for (const [width, height, scale] of [[768, 1024, 1.3], [1024, 768, 1], [390, 844, 1]] as const) {
+  test(`the newest words stay in sight whatever he opens and closes (${width}×${height})`, async ({ browser }) => {
+    const { page, finish } = await open(browser, width, height, { scale });
+    const list = role(page, "transcript-list");
+    // Twice: the browser tells its own scrolling only some of the times.
+    const steps: [string, () => Promise<void>][] = [
+      ["a word", () => tapWord(page)],
+      ["its cross", () => role(page, "interpreter-words-clear").tap()],
+      ["a place", async () => void (await read(page))],
+      ["a word beside the reader", () => tapWord(page)],
+      ["its cross beside the reader", () => role(page, "interpreter-words-clear").tap()],
+      ["the way back", () => role(page, "interpreter-reader-back").tap()],
+    ];
+    for (const [what, step] of [...steps, ...steps]) {
+      await step();
+      await page.waitForTimeout(500);
+      expect(await list.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight), what).toBeLessThanOrEqual(2);
+      await expect(role(page, "transcript-live"), what).toHaveCount(0);
+    }
     await finish();
   });
 }

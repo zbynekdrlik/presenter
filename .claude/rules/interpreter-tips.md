@@ -87,9 +87,12 @@ paths:
   TV-side filter), the last 3 sentences + the open one, the guest's newest places (#1042) — and NO button (pinned).
 - **C5a (#852 lane T3):** Pauza = `TranscriptModel::frozen` (a copy of the list + tail shown while
   the model keeps applying events and counting "N nové vety"; scrolling is ignored while paused; both keys
-  "Naživo" resume and scroll after the next frame). A− / A+ = `--interpreter-scale` on the root from
+  "Naživo" resume and scroll after the next frame). One observer of the sizes keeps the newest words in sight
+  while he follows (new text, a turned screen, A+, the reader that opens). The browser moves the list too, and
+  a scroll event of it may come late: it counts as his only when no size changed since `follow` ran. A− / A+ = `--interpreter-scale` on the root from
   `interpreter_view::TEXT_SCALES`, stored per device through `state::session::*_persistent` (never
-  throws); every TEXT size reads `calc(<px> * var(--interpreter-scale, 1))`, the controls (buttons,
+  throws); every TEXT size reads `calc(<px> * var(--interpreter-scale, 1))` (or one of its two capped
+  forms, `interpreter-places.md`), the controls (buttons,
   status bar) keep theirs. The wall-driven Bible area (`bible_area.rs`, `show_detected`) is GONE (#1042: the interpreter never sees the wall); the side column's Bible part is the guest's places + his own reader (`.claude/rules/interpreter-places.md`). "Čísla a mená" = `interpreter_strip::numbers_and_names` over
   the newest 3 closed sentences (digits, English number words → digits, a lone "one" only after a
   reference word or a name, capitalised words that are not the sentence's first word). Portrait
