@@ -44,9 +44,9 @@ test("tablet timer bar shows clock and responds to preach timer", async ({
   const elapsed = page.locator('[data-role="timer-elapsed"]');
   await expect(elapsed).toHaveText("—", { timeout: 5_000 });
 
-  // State should show IDLE
+  // It does not run
   const state = page.locator('[data-role="timer-state"]');
-  await expect(state).toHaveText("IDLE", { timeout: 5_000 });
+  await expect(state).toHaveText("nebeží", { timeout: 5_000 });
 
   // Zone should be neutral
   await expect(timerBar).toHaveAttribute("data-zone", "neutral");
@@ -68,8 +68,8 @@ test("tablet timer bar shows clock and responds to preach timer", async ({
     expect(text).toMatch(/^\d+:\d{2}$/);
   }).toPass({ timeout: 10_000, intervals: [500] });
 
-  // State should show RUNNING
-  await expect(state).toHaveText("RUNNING", { timeout: 5_000 });
+  // It runs
+  await expect(state).toHaveText("beží", { timeout: 5_000 });
 
   // --- Reset, set limit, then start fresh for color zone test ---
   await request.post(
@@ -125,8 +125,8 @@ test("tablet timer bar shows clock and responds to preach timer", async ({
   );
   expect(pauseResponse.ok()).toBeTruthy();
 
-  // State should show PAUSED, zone back to neutral
-  await expect(state).toHaveText("PAUSED", { timeout: 5_000 });
+  // It is paused, the zone back to neutral
+  await expect(state).toHaveText("pauza", { timeout: 5_000 });
   await expect(timerBar).toHaveAttribute("data-zone", "neutral", {
     timeout: 5_000,
   });
@@ -142,8 +142,8 @@ test("tablet timer bar shows clock and responds to preach timer", async ({
   );
   expect(resetResponse.ok()).toBeTruthy();
 
-  // Should show IDLE and em-dash again
-  await expect(state).toHaveText("IDLE", { timeout: 5_000 });
+  // It does not run, and an em-dash is shown again
+  await expect(state).toHaveText("nebeží", { timeout: 5_000 });
   await expect(elapsed).toHaveText("—", { timeout: 5_000 });
 
   // Clean console check

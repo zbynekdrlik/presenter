@@ -509,7 +509,7 @@ test("a tap is pending at once; a hung first request is followed and dropped", a
     await expectOnWall(card(0));
     // The second one was confirmed, so nobody waits for the first any more.
     await expect.poll(() => cancelled).toEqual([held[0].request().url()]);
-    await expect(toast(tablet)).toHaveText("Slide triggered");
+    await expect(toast(tablet)).toHaveText("Na stene");
 
     // The first request gets through after all: nothing happens twice.
     const before = await (await request.get("/bible/active")).json();
@@ -555,7 +555,7 @@ test("Clear during a pending tap leaves the wall empty", async ({ browser }) => 
     await expect(card(1)).toHaveClass(/is-pending/);
     await tablet.locator('[data-role="clear-bible"]').tap();
     await expect(verse(stage)).toHaveCount(0);
-    await expect(toast(tablet)).toHaveText("Bible cleared");
+    await expect(toast(tablet)).toHaveText("Verš je zo steny preč");
 
     await deliverLate(request, held[0]);
     expect(await wallText(request)).toBeNull();
@@ -589,7 +589,7 @@ test("another device's change beats a tap that was still on its way", async ({ b
     // The tablet's own retry is refused too, and the tablet says so.
     await expect(card(1)).toHaveClass(/is-failed/);
     await expect(card(1)).not.toHaveClass(/is-active|is-pending/);
-    await expect(toast(tablet)).toContainText("Another device changed the wall");
+    await expect(toast(tablet)).toContainText("zmenilo iné zariadenie");
     expect(await wallText(request)).toBeNull();
 
     // A verse from another device takes the mark from the tablet's card.
@@ -670,7 +670,7 @@ test("a tap without any answer ends as a failure that stays visible", async ({ b
     await expect(card(0)).not.toHaveClass(/is-active|is-pending/);
     await expect(toast(tablet)).toHaveAttribute("data-visible", "true");
     await expect(toast(tablet)).toHaveAttribute("data-variant", "error");
-    await expect(toast(tablet)).toContainText("Not shown");
+    await expect(toast(tablet)).toContainText("Nie je na stene");
 
     // Longer than a normal message stays (2.5 s), and nothing more is sent.
     await tablet.waitForTimeout(4_000);
@@ -687,7 +687,7 @@ test("a tap without any answer ends as a failure that stays visible", async ({ b
     await expect(verse(stage)).toHaveText(sermon.texts[1]);
     await expectOnWall(card(1));
     await expect(card(0)).not.toHaveClass(/is-failed/);
-    await expect(toast(tablet)).toHaveText("Slide triggered");
+    await expect(toast(tablet)).toHaveText("Na stene");
   });
 });
 
@@ -751,7 +751,7 @@ test("a newer tap wins when the event of an older change arrives after it", asyn
     await card(0).tap();
     await expect(verse(stage)).toHaveText(sermon.texts[0]);
     await expectOnWall(card(0));
-    await expect(toast(tablet)).toHaveText("Slide triggered");
+    await expect(toast(tablet)).toHaveText("Na stene");
   });
 });
 
@@ -764,7 +764,7 @@ test("a newer tap wins after a missed change and a lost first attempt", async ({
     await card(0).tap();
     await expect(verse(stage)).toHaveText(sermon.texts[0]);
     await expectOnWall(card(0));
-    await expect(toast(tablet)).toHaveText("Slide triggered");
+    await expect(toast(tablet)).toHaveText("Na stene");
   });
 });
 
@@ -800,7 +800,7 @@ test("the first tap of a page that knows nothing yet wins over slow answers", as
       await card(0).tap();
       await expect(verse(stage)).toHaveText(sermon.texts[0]);
       await expectOnWall(card(0));
-      await expect(toast(tablet)).toHaveText("Slide triggered");
+      await expect(toast(tablet)).toHaveText("Na stene");
     },
     undefined,
     // The page is never told about the wall.
@@ -820,7 +820,7 @@ test("answers slightly slower than the next attempt are no failure", async ({ br
     const shown = await (await request.get("/bible/active")).json();
     await expectOnWall(card(0));
     expect(Date.now() - started).toBeLessThan(2 * ATTEMPT_PATIENCE_MS);
-    await expect(toast(tablet)).toHaveText("Slide triggered");
+    await expect(toast(tablet)).toHaveText("Na stene");
     await tablet.waitForTimeout(ATTEMPT_PATIENCE_MS);
     await expectOnWall(card(0));
     // The second attempt did not show it again.
@@ -840,11 +840,11 @@ test("a late event takes back a failure that was none", async ({ browser }) => {
     await card(0).tap();
     await expect(verse(stage)).toHaveText(sermon.texts[0]);
     await expect(card(0)).toHaveClass(/is-failed/);
-    await expect(toast(tablet)).toContainText("Not shown");
+    await expect(toast(tablet)).toContainText("Nie je na stene");
 
     flush(stalled);
     await expectOnWall(card(0));
-    await expect(toast(tablet)).toHaveText("Slide triggered");
+    await expect(toast(tablet)).toHaveText("Na stene");
     await expect(toast(tablet)).toHaveAttribute("data-variant", "success");
   });
 });
@@ -868,7 +868,7 @@ test("a tap is never sent after the tablet slept past its deadline", async ({ br
       await tablet.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
 
       await expect(card(0)).toHaveClass(/is-failed/);
-      await expect(toast(tablet)).toContainText("Not shown");
+      await expect(toast(tablet)).toContainText("Nie je na stene");
       await stage.waitForTimeout(1_000);
       expect(sent).toBe(0);
       expect(await wallText(request)).toBeNull();
@@ -930,7 +930,7 @@ test("a restarted server shows the tap and is not another device", async ({
     await expect.poll(() => wallText(request)).toBe(sermon.texts[1]);
     await expectOnWall(card(1));
     await expect(card(0)).not.toHaveClass(/is-active/);
-    await expect(toast(tablet)).toHaveText("Slide triggered");
+    await expect(toast(tablet)).toHaveText("Na stene");
     expect(taps.map((tap) => tap.serverId)).toEqual([before.serverId, after.serverId]);
   });
 });
@@ -951,7 +951,7 @@ async function expectTapWorks({ tablet, stage, sermon, card }: Rig, n: number) {
   await card(n).tap();
   await expect(verse(stage)).toHaveText(sermon.texts[n], { timeout: 1_500 });
   await expectOnWall(card(n));
-  await expect(toast(tablet)).toHaveText("Slide triggered");
+  await expect(toast(tablet)).toHaveText("Na stene");
   expect(requests).toBeLessThanOrEqual(2);
 }
 
@@ -1018,10 +1018,10 @@ test("an older server's answers are final: shown once, never sent again", async 
     await card(0).tap();
     await expect(verse(stage)).toHaveText(sermon.texts[0]);
     await expectOnWall(card(0));
-    await expect(toast(tablet)).toHaveText("Slide triggered");
+    await expect(toast(tablet)).toHaveText("Na stene");
     await tablet.locator('[data-role="clear-bible"]').tap();
     await expect.poll(() => wallText(request)).toBeNull();
-    await expect(toast(tablet)).toHaveText("Bible cleared");
+    await expect(toast(tablet)).toHaveText("Verš je zo steny preč");
     await expect(card(0)).not.toHaveClass(/is-active|is-pending|is-failed/);
     await tablet.waitForTimeout(ATTEMPT_PATIENCE_MS + 500);
     expect(sent).toHaveLength(2);

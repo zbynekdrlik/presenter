@@ -69,7 +69,7 @@ test.describe("touch device (pointer: coarse)", () => {
       body.evaluate((el) => window.getComputedStyle(el).position);
 
     // The header identifies the page and is a usability anchor for both shapes.
-    const heading = page.locator(".tablet-header h1", { hasText: "Bible Tablet" });
+    const heading = page.locator(".tablet-bar h1");
 
     await expect.poll(readTransform).toBe("none");
     await expect(heading).toBeVisible();

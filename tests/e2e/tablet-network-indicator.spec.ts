@@ -43,9 +43,9 @@ test("tablet network indicator renders LAN for direct fetch", async ({
 
   const popover = page.locator('[data-role="info-popover"]');
   await expect(popover).toBeVisible({ timeout: 5_000 });
-  await expect(popover).toContainText("Version");
-  await expect(popover).toContainText("Host");
-  await expect(popover).toContainText("Network");
+  await expect(popover).toContainText("Verzia");
+  await expect(popover).toContainText("Adresa");
+  await expect(popover).toContainText("Sieť");
   await expect(popover).toContainText("LAN");
 
   // #1121: the running server's version and channel, as on every other page.
