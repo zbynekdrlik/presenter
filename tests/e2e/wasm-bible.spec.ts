@@ -1174,6 +1174,47 @@ test.describe("WASM Operator Bible Tests", () => {
     await clearBroadcast();
   });
 
+  test("a double click on the last verse in view shows that verse only, and what comes next is in view", async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await navigateToBible(page);
+    await clearBroadcast();
+    await translationButton(page, "main", "eng-kjv").click();
+    await selectPassage(page, "jan 1:1");
+    const sent: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith("/bible/trigger-slide")) sent.push(request.postData() ?? "");
+    });
+    // The last one whose text is in view; behind it the grid moves by a row.
+    const grid = page.locator('[data-view-panel="bible"] [data-role="slides"]');
+    const id = await grid.evaluate((area) => {
+      const seen = area.getBoundingClientRect();
+      const cards = Array.from(area.querySelectorAll<HTMLElement>("[data-slide-id]"));
+      const whole = cards.filter((card) => card.getBoundingClientRect().top + 60 < seen.bottom);
+      return whole.at(-1)!.dataset.slideId!;
+    });
+    const card = grid.locator(`[data-slide-id="${id}"]`);
+    const box = (await card.boundingBox())!;
+    await page.mouse.dblclick(box.x + box.width / 2, box.y + 30);
+    await expect(card).toHaveAttribute("data-on-wall", "true");
+    await page.waitForTimeout(600);
+    await expect(card).toHaveAttribute("data-on-wall", "true");
+    expect(sent).toHaveLength(1);
+    // The next one is ready and the row after it is seen too.
+    const ready = grid.locator('[data-ready="true"]');
+    await expect(ready).toHaveCount(1);
+    const under = await grid.evaluate((area) => {
+      const seen = area.getBoundingClientRect();
+      const now = area.querySelector<HTMLElement>('[data-ready="true"]')!.getBoundingClientRect();
+      const later = Array.from(area.querySelectorAll<HTMLElement>("[data-slide-id]"))
+        .map((one) => one.getBoundingClientRect())
+        .filter((one) => one.top >= now.bottom);
+      return { over: now.top - seen.top, next: seen.bottom - Math.min(...later.map((one) => one.bottom)) };
+    });
+    expect(under.over).toBeGreaterThanOrEqual(0);
+    expect(under.next).toBeGreaterThanOrEqual(0);
+    await clearBroadcast();
+  });
+
   // Clear broadcast button was removed from Bible UI (user clears via stage preview).
   // Clear functionality is verified via API in wasm-bible-stage.spec.ts.
 

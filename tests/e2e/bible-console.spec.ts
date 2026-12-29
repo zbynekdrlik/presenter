@@ -1485,6 +1485,36 @@ test("a phone keeps the last verse, dim, while the next one loads; a tap on it s
   }
 });
 
+test("while a phone's keyboard is open a tap on a translation or on ▾ lands where the finger is", async ({ browser }) => {
+  const { context, page, errors } = await openConsole(browser, PHONE_390);
+  try {
+    const field = page.locator('[data-role="console-field"]');
+    const root = consoleRoot(page);
+    await lookUp(page, "zid 11 1", "Hebrejom 11:1 (SEB)");
+    await field.focus();
+    // Low on the screen: where the tabs come back once the field is left.
+    const chip = page.locator('[data-role="console-translation"][data-kind="main"][data-translation="slk-roh"]');
+    await chip.evaluate((el) => el.scrollIntoView({ block: "end" }));
+    await chip.tap();
+    await expect(root).toHaveAttribute("data-books-translation", "slk-roh");
+    await expect(field).toBeFocused();
+
+    const all = page.locator('[data-role="console-translation-menu"][data-kind="main"]');
+    await all.tap();
+    const option = page.locator(
+      '[data-role="translation-list"][data-kind="main"] [data-role="translation-option"][data-translation="slk-seb"]',
+    );
+    await expect(option).toBeVisible();
+    await expect(field).toBeFocused();
+    await option.tap();
+    await expect(root).toHaveAttribute("data-books-translation", "slk-seb");
+    await expect(field).toBeFocused();
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
 test("console requests say what was typed and from which device", async ({ browser }) => {
   for (const [profile, device] of [
     [PHONE_390, "touch"],
