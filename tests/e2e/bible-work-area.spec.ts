@@ -198,8 +198,13 @@ test("the phone's prepared slides name themselves; an empty one is a line that c
   await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached" });
   await page.locator('[data-role="bible-tab"][data-tab="prepared"]').tap();
   await page.locator(`[data-role="presentation-card"][data-presentation-id="${id}"]`).tap();
+  // A phone in Naživo has room for the slides only, as with a song.
+  await expect(page.locator('[data-role="add-empty-slide"]')).toBeHidden();
+  await page.locator('[data-role="mode-toggle"][data-mode="edit"]').tap();
   await page.locator('[data-role="add-empty-slide"]').tap();
   const card = page.locator('[data-view-panel="bible"] [data-role="slide-card"]').first();
+  await expect(card).toHaveAttribute("data-empty", "true");
+  await page.locator('[data-role="mode-toggle"][data-mode="live"]').tap();
   await expect(card.locator('[data-role="empty-slide"]')).toHaveText("Prázdny slajd");
   await request.post(new URL(`/bible/presentations/${id}/append`, app.baseURL).toString(), {
     data: { slides: [{ bibleMain: "Viera", bibleTranslation: "", bibleMainReference: "Hebrejom 11:1 (SEB)" }] },

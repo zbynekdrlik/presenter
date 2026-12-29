@@ -1450,6 +1450,41 @@ test("the translation bar: one tap switches the main and the line below, and is 
   }
 });
 
+test("a phone keeps the last verse, dim, while the next one loads; a tap on it shows nothing", async ({ browser }) => {
+  const { context, page, errors } = await openConsole(browser, PHONE_390);
+  try {
+    const shows = collectPosts(page, "/bible/trigger-slide");
+    await lookUp(page, "zid 11 1", "Hebrejom 11:1 (SEB)");
+    const ready = page.locator('[data-role="console-preview"]');
+    const card = ready.locator('[data-role="slide-card"]');
+    const text = await card.locator(".slide-main").innerText();
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await page.route("**/bible/resolve", async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.locator('[data-role="console-field"]').fill("zid 11 3");
+    await expect(ready).toHaveAttribute("data-state", "loading");
+    await expect(card.locator(".slide-main")).toHaveText(text);
+    await expect(card).toHaveAttribute("data-ready", "false");
+    await card.tap();
+    await page.waitForTimeout(300);
+    expect(shows).toEqual([]);
+    answer();
+    await expect(consoleRoot(page)).toHaveAttribute("data-preview-reference", "Hebrejom 11:3 (SEB)");
+    await expect(card).toHaveAttribute("data-ready", "true");
+    await expect(card.locator(".slide-main")).not.toHaveText(text);
+    await card.tap();
+    await expect.poll(() => shows.length).toBe(1);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
 test("console requests say what was typed and from which device", async ({ browser }) => {
   for (const [profile, device] of [
     [PHONE_390, "touch"],
@@ -1460,7 +1495,11 @@ test("console requests say what was typed and from which device", async ({ brows
       const previews = collectPosts(page, "/bible/resolve");
       const shows = collectPosts(page, "/bible/trigger-slide");
       await lookUp(page, "zid 11 1", "Hebrejom 11:1 (SEB)");
-      expect(previews.at(-1)).toMatchObject({ query: "zid 11 1", device, bookCode: "HEB" });
+      // A computer asks for the chapter around it too; that is nobody's typing.
+      const asks = previews as { query?: string; verseByVerse?: boolean }[];
+      const typed = asks.filter((ask) => ask.query);
+      expect(typed.at(-1)).toMatchObject({ query: "zid 11 1", device, bookCode: "HEB" });
+      expect(typed.every((ask) => !ask.verseByVerse)).toBe(true);
       await showButton(page).click();
       await expect.poll(() => shows.length).toBe(1);
       expect(shows[0]).toMatchObject({ source: "console", device });

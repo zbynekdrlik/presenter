@@ -261,7 +261,7 @@ for (const viewport of VIEWPORTS) {
     await expect(
       page.locator('[data-role="console-translation"][data-kind="secondary"][data-translation=""]'),
     ).toHaveText("Žiadny");
-    await expect(page.locator('[data-role="console-field"]')).toHaveAttribute("placeholder", "Odkaz alebo slová\u2026");
+    await expect(page.locator('[data-role="console-field"]')).toHaveAttribute("placeholder", "Odkaz alebo slová");
     // The desktop header keeps its song search on Biblia (mockup v3, #875);
     // the console is the only verse search (#850 B2c).
     await expect(page.locator('[data-role="global-search-query"]')).toHaveCount(1);

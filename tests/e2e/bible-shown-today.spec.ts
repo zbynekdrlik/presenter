@@ -129,7 +129,7 @@ test("a chip follows a translation switch: the same verse in the new translation
 }) => {
   const errors: string[] = [];
   const page = await open(browser, { viewport: { width: 1280, height: 720 } }, errors);
-  await page.locator('.console-translation[data-kind="main"][data-translation="eng-kjv"]').click();
+  await page.locator('[data-role="console-translation"][data-kind="main"][data-translation="eng-kjv"]').click();
   const root = page.locator('[data-role="bible-console"]');
   await expect(root).toHaveAttribute("data-books-translation", "eng-kjv");
   await chips(page).filter({ hasText: "Hebrejom 11:1" }).click();
@@ -149,7 +149,7 @@ test("a chip for a verse this translation lacks says so and keeps the preview", 
   const errors: string[] = [];
   const page = await open(browser, { viewport: { width: 1280, height: 720 } }, errors);
   await show(page, "mal 3 23", "Malachiáš 3:23 (SEB)");
-  await page.locator('.console-translation[data-kind="main"][data-translation="eng-kjv"]').click();
+  await page.locator('[data-role="console-translation"][data-kind="main"][data-translation="eng-kjv"]').click();
   const root = page.locator('[data-role="bible-console"]');
   await expect(root).toHaveAttribute("data-books-translation", "eng-kjv");
   await page.locator('[data-role="console-field"]').fill("heb 11 1");

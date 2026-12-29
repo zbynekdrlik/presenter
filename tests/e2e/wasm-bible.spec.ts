@@ -82,6 +82,10 @@ async function putIntoNew(page: import("@playwright/test").Page, name: string) {
   await page.locator('[data-role="presentation-add"]').click();
 }
 
+/** The card whose text is on the wall. */
+const onWall = (page: import("@playwright/test").Page) =>
+  page.locator('[data-role="slide-card"][data-on-wall="true"]');
+
 /** Clear any active Bible broadcast before tests that need clean state. */
 async function clearBroadcast() {
   try {
@@ -220,14 +224,7 @@ test.describe("WASM Operator Bible Tests", () => {
       .first();
     await firstTrigger.click();
 
-    // Should show success toast
-    await page.waitForFunction(
-      () => {
-        const toast = document.querySelector('[data-role="toast"]');
-        return toast && toast.textContent?.includes("Zobrazené na stene");
-      },
-      { timeout: 5_000 },
-    );
+    await expect(onWall(page)).toHaveCount(1);
 
     // Verify actual stage content via active-slide API (poll for propagation)
     await expect(async () => {
@@ -288,13 +285,14 @@ test.describe("WASM Operator Bible Tests", () => {
     page,
   }) => {
     await navigateToBible(page);
+    await translationButton(page, "main", "eng-kjv").click();
     await selectPassage(page, "jan 1:1");
 
     const card = page.locator('[data-role="slide-card"][data-ready="true"]').first();
     const text = card.locator('[data-role="slide-trigger-zone"] .slide-main');
     const name = card.locator('[data-role="slide-caption"]');
     await expect(text).toBeVisible();
-    await expect(name).toHaveText("Ján 1:1");
+    await expect(name).toHaveText("John 1:1");
     expect(await text.evaluate((el) => getComputedStyle(el).textAlign)).toBe("left");
     const textBox = (await text.boundingBox())!;
     const nameBox = (await name.boundingBox())!;
@@ -751,26 +749,17 @@ test.describe("WASM Operator Bible Tests", () => {
     // Switch to Prepared tab
     await page.locator('[data-role="bible-tab"][data-tab="prepared"]').click();
 
-    // Ensure at least one presentation exists
-    const presCards = bp.locator('[data-role="presentation-card"]');
-    if ((await presCards.count()) === 0) {
-      page.once("dialog", (dialog) => dialog.accept("Test Pres"));
-      await bp.locator('[data-role="presentation-create"]').click();
-      await page.waitForFunction(
-        () =>
-          document.querySelectorAll(
-            '[data-view-panel="bible"] [data-role="presentation-card"]',
-          ).length > 0,
-        { timeout: 10_000 },
-      );
-    }
+    await fetch(`${app.baseURL}/bible/presentations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Opened by a click" }),
+    });
+    const card = bp.locator('[data-role="presentation-card"]', { hasText: "Opened by a click" });
+    await card.first().click();
 
-    // Click first presentation card
-    const firstPres = presCards.first();
-    await firstPres.click();
-
-    // Should become active
-    await expect(firstPres).toHaveClass(/is-active/);
+    // Its row is the chosen one and its name stands over the slides.
+    await expect(card.first().locator('[data-role="presentation-open"]')).toHaveAttribute("aria-current", "true");
+    await expect(bp.locator('[data-role="slides-column"] h1')).toContainText("Opened by a click");
   });
 
   test("delete presentation removes it from list", async ({ page }) => {
@@ -1027,14 +1016,7 @@ test.describe("WASM Operator Bible Tests", () => {
       .first();
     await firstTrigger.click();
 
-    // Wait for success toast
-    await page.waitForFunction(
-      () => {
-        const toast = document.querySelector('[data-role="toast"]');
-        return toast && toast.textContent?.includes("Zobrazené na stene");
-      },
-      { timeout: 5_000 },
-    );
+    await expect(onWall(page)).toHaveCount(1);
 
     // Verify stage content via active-slide API (poll for propagation)
     await expect(async () => {
@@ -1094,14 +1076,7 @@ test.describe("WASM Operator Bible Tests", () => {
       .first();
     await firstTrigger.click();
 
-    // Wait for success toast.
-    await page.waitForFunction(
-      () => {
-        const toast = document.querySelector('[data-role="toast"]');
-        return toast && toast.textContent?.includes("Zobrazené na stene");
-      },
-      { timeout: 5_000 },
-    );
+    await expect(onWall(page)).toHaveCount(1);
 
     // The triggered verse text + reference appear in the header verse preview.
     const previewText = page.locator('[data-role="bible-preview-text"]');
@@ -1166,14 +1141,7 @@ test.describe("WASM Operator Bible Tests", () => {
     // A card that is written in is the ready one: Zobraziť sends it.
     await page.locator('[data-role="console-show"]').click();
 
-    // Verify success toast
-    await page.waitForFunction(
-      () => {
-        const toast = document.querySelector('[data-role="toast"]');
-        return toast && toast.textContent?.includes("Zobrazené na stene");
-      },
-      { timeout: 5_000 },
-    );
+    await expect(onWall(page)).toHaveCount(1);
 
     // Verify the active-slide has the EDITED text (poll for propagation)
     await expect(async () => {
@@ -1191,11 +1159,12 @@ test.describe("WASM Operator Bible Tests", () => {
   test("a tap on a verse shows it and makes the next one ready", async ({ page }) => {
     await navigateToBible(page);
     await clearBroadcast();
+    await translationButton(page, "main", "eng-kjv").click();
     await selectPassage(page, "jan 1:1");
     // The whole chapter is there to tap on.
     const card = (verse: string) =>
       page.locator('[data-role="slides"] [data-role="slide-card"]').filter({
-        has: page.locator('[data-role="slide-caption"]', { hasText: new RegExp(`^Ján 1:${verse}$`) }),
+        has: page.locator('[data-role="slide-caption"]', { hasText: new RegExp(`^John 1:${verse}$`) }),
       });
     await expect(card("3")).toBeVisible();
     await card("3").click();
@@ -1395,7 +1364,9 @@ test.describe("WASM Operator Bible Tests", () => {
       { timeout: 10_000 },
     );
 
-    // Verify slides have a draggable handle
+    // The order is changed in Úprava, as that of a song's slides.
+    await expect(page.locator('[data-role="slide-drag-handle"]')).toHaveCount(0);
+    await page.locator('[data-role="mode-toggle"][data-mode="edit"]').click();
     const firstDragHandle = page.locator('[data-role="slide-drag-handle"]').first();
     await expect(firstDragHandle).toBeVisible({ timeout: 5_000 });
     await expect(firstDragHandle).toHaveAttribute("draggable", "true");
@@ -1460,13 +1431,7 @@ test.describe("WASM Operator Bible Tests", () => {
       .first();
     await firstTrigger.click();
 
-    await page.waitForFunction(
-      () => {
-        const toast = document.querySelector('[data-role="toast"]');
-        return toast && toast.textContent?.includes("Zobrazené na stene");
-      },
-      { timeout: 5_000 },
-    );
+    await expect(onWall(page)).toHaveCount(1);
 
     // 3. What is ready goes into a new presentation
     await putIntoNew(page, "Full Workflow Pres");
@@ -1497,13 +1462,7 @@ test.describe("WASM Operator Bible Tests", () => {
       .first();
     await preparedTrigger.click();
 
-    await page.waitForFunction(
-      () => {
-        const toast = document.querySelector('[data-role="toast"]');
-        return toast && toast.textContent?.includes("Zobrazené na stene");
-      },
-      { timeout: 5_000 },
-    );
+    await expect(onWall(page)).toHaveCount(1);
 
     // 9. Verify stage content via active-slide API (poll for propagation)
     await expect(async () => {
@@ -1877,7 +1836,7 @@ test.describe("WASM Operator Bible Tests", () => {
     // Select a book and load verses
     await selectPassage(page, "jan 1");
 
-    // Check that slide text uses pre-wrap, not ellipsis
+    // The whole text is seen, its lines as they are written.
     const slideText = page.locator('[data-role="slide-card"] .slide-main').first();
     {
       const styles = await slideText.evaluate((el) => {
@@ -1887,7 +1846,7 @@ test.describe("WASM Operator Bible Tests", () => {
           textOverflow: cs.textOverflow,
         };
       });
-      expect(styles.whiteSpace).toBe("pre-wrap");
+      expect(styles.whiteSpace).toBe("pre-line");
       expect(styles.textOverflow).not.toBe("ellipsis");
     }
 

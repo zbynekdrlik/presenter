@@ -185,12 +185,17 @@ test("a finger on a sermon's slides scrolls the page both ways and the page stil
   const card = await role(page, "slide-card").first().boundingBox();
   expect(card).not.toBeNull();
   const x = Math.round((card?.x ?? 0) + (card?.width ?? 0) / 2);
+  // The finger starts on a card, not in the gap between two.
   const onCard = (y: number) =>
     page.evaluate(
-      ([px, py]) => document.elementFromPoint(px, py)?.closest('[data-role="slide-card"]') !== null,
+      ([px, py]) => {
+        const onIt = (at: number) => document.elementFromPoint(px, at)?.closest('[data-role="slide-card"]');
+        return [py, py - 15].find(onIt) ?? 0;
+      },
       [x, y],
     );
-  expect(await onCard(650)).toBe(true);
+  const low = await onCard(650);
+  expect(low).toBeGreaterThan(0);
 
   // No long task blocks the page while the finger works (the owner saw a
   // "frozen" page; on SNV it was the scroll trap, never a busy main thread).
@@ -205,13 +210,14 @@ test("a finger on a sermon's slides scrolls the page both ways and the page stil
   // Down through the slides…
   const cdp = await context.newCDPSession(page);
   const before = await slidesScroll(page);
-  for (let round = 0; round < 3; round += 1) await drag(cdp, x, 650, 250);
+  for (let round = 0; round < 3; round += 1) await drag(cdp, x, low, 250);
   await expect.poll(() => slidesScroll(page)).toBeGreaterThan(before + 600);
 
   // …and back up, the finger again on a slide card.
-  expect(await onCard(250)).toBe(true);
+  const high = await onCard(265);
+  expect(high).toBeGreaterThan(0);
   const down = await slidesScroll(page);
-  for (let round = 0; round < 3; round += 1) await drag(cdp, x, 250, 650);
+  for (let round = 0; round < 3; round += 1) await drag(cdp, x, high, 650);
   await expect.poll(() => slidesScroll(page)).toBeLessThan(down - 600);
 
   // The page still answers a tap.
