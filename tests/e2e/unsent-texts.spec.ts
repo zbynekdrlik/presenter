@@ -2,8 +2,8 @@
  * What somebody wrote is never lost on its way to the server (#1142, step 7):
  * not when the network drops out, not when the server is away, and not when
  * the page is closed over it. The same rules hold for every text the pages
- * save by themselves: a song's slide, a saved place, a sermon, a nameplate
- * (more about those in `operator-nameplates.spec.ts`).
+ * save by themselves: a song's slide, a slide prepared on Biblia, a saved place,
+ * a sermon, a nameplate (more about those in `operator-nameplates.spec.ts`).
  */
 import { test, expect, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 import { goDeaf, routeLive, type LiveLine } from "./live-line";
@@ -484,4 +484,184 @@ test("a sermon's text goes out as soon as the server is back, with nobody touchi
   await expect.poll(async () => (await sermons.read(id)).text).toBe("Napísané počas reštartu");
   dropDeliberate(opened, ...CUT_OFF);
   await finish(opened);
+});
+
+type Prepared = { id: string; slides: { id: string; bibleMain: string; bibleMainReference: string }[] };
+
+const PREPARED_SAVE = /\/bible\/presentations\/[^/]+\/slides\/[0-9a-f-]+$/;
+const readPrepared = (id: string) => sermons.json<Prepared>(`/bible/presentations/${id}`);
+
+/** A presentation of two slides, prepared on Biblia. */
+async function newPrepared(name: string): Promise<Prepared> {
+  const { id } = await sermons.json<Prepared>("/bible/presentations", "POST", { name });
+  return sermons.json<Prepared>(`/bible/presentations/${id}/append`, "POST", {
+    slides: [1, 2].map((verse) => ({
+      bibleMain: `Verš ${verse}`,
+      bibleTranslation: "",
+      bibleMainReference: `Test ${verse} (SEB)`,
+    })),
+  });
+}
+
+const preparedCard = (page: Page, slide: string) =>
+  page.locator(`[data-view-panel="bible"] [data-role="slide-card"][data-slide-id="${slide}"]`);
+const preparedField = (page: Page, slide: string) =>
+  preparedCard(page, slide).locator('[data-role="slide-main-edit"]');
+const preparedNote = (page: Page, slide: string) =>
+  preparedCard(page, slide).locator('[data-role="slide-save-indicator"]');
+const bibleMode = (page: Page, mode: "live" | "edit") =>
+  page.locator(`[data-role="mode-toggle"][data-mode="${mode}"]`).click();
+
+/** Biblia with the presentation open, in Úprava. */
+async function openPrepared(browser: Browser, id: string): Promise<Operator & { shown: string[] }> {
+  const page = await browser.newPage();
+  const errors: string[] = [];
+  attachConsoleErrorCollector(page, errors);
+  const shown: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/trigger")) shown.push(request.url());
+  });
+  await page.goto(new URL("/ui/operator/bible", app.baseURL).toString());
+  await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached", timeout: 30_000 });
+  await page.locator('[data-role="bible-tab"][data-tab="prepared"]').click();
+  await page
+    .locator(`[data-role="presentation-card"][data-presentation-id="${id}"] [data-role="presentation-open"]`)
+    .click();
+  await expect(page.locator('[data-view-panel="bible"] [data-role="slide-card"]').first()).toBeVisible();
+  await bibleMode(page, "edit");
+  return { page, errors, shown };
+}
+
+const onTheWall = async () => {
+  const verse = await sermons.json<{ mainText: string } | null>("/bible/active-slide");
+  return verse?.mainText ?? null;
+};
+
+test("a prepared slide's text that did not reach the server goes out again, and goes to the wall only then", async ({
+  browser,
+}) => {
+  const { id, slides } = await newPrepared("Výpadok na Biblii");
+  const operator = await openPrepared(browser, id);
+  const { page, shown } = operator;
+  let isDown = true;
+  await page.route(PREPARED_SAVE, (route) =>
+    isDown && route.request().method() === "PATCH" ? route.abort() : route.continue(),
+  );
+  await preparedField(page, slides[0].id).fill("Verš 1, opravený");
+  await preparedField(page, slides[0].id).blur();
+  await expect(preparedNote(page, slides[0].id)).toHaveAttribute("data-status", "failed");
+  await bibleMode(page, "live");
+  const card = preparedCard(page, slides[0].id);
+  await expect(card.locator(".slide-main")).toHaveText("Verš 1, opravený");
+  // The wall would get the text from before.
+  await card.click();
+  await expect(page.locator(".operator__toast")).toContainText("ešte neuložil");
+  expect(shown).toEqual([]);
+  // Another presentation, and back: the text is still there.
+  const other = await newPrepared("Iná na Biblii");
+  const open = (which: string) =>
+    page
+      .locator(`[data-role="presentation-card"][data-presentation-id="${which}"] [data-role="presentation-open"]`)
+      .click();
+  await open(other.id);
+  await expect(preparedCard(page, other.slides[0].id)).toBeVisible();
+  await open(id);
+  await expect(card.locator(".slide-main")).toHaveText("Verš 1, opravený");
+  isDown = false;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect.poll(async () => (await readPrepared(id)).slides[0].bibleMain).toBe("Verš 1, opravený");
+  await card.click();
+  await expect.poll(onTheWall).toBe("Verš 1, opravený");
+  expect(shown).toHaveLength(1);
+  await close(operator, ...CUT_OFF);
+});
+
+test("a tap on a prepared slide whose text is on its way shows it once it is stored", async ({ browser }) => {
+  const { id, slides } = await newPrepared("Pomalé ukladanie");
+  const operator = await openPrepared(browser, id);
+  const { page } = operator;
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route(PREPARED_SAVE, async (route) => {
+    if (route.request().method() === "PATCH") await released;
+    await route.continue();
+  });
+  await preparedField(page, slides[1].id).fill("Verš 2, opravený");
+  // Straight from the field: the switch takes the focus.
+  await bibleMode(page, "live");
+  await preparedCard(page, slides[1].id).click();
+  await expect(preparedCard(page, slides[1].id)).toHaveClass(/is-loading/);
+  release();
+  await expect.poll(onTheWall).toBe("Verš 2, opravený");
+  await expect(preparedCard(page, slides[1].id)).toHaveAttribute("data-on-wall", "true");
+  await close(operator);
+});
+
+test("a prepared slide's text is stored when the page is closed over it, also a sermon's", async ({ browser }) => {
+  const { id, slides } = await newPrepared("Zavretá Biblia");
+  const operator = await openPrepared(browser, id);
+  await preparedField(operator.page, slides[0].id).fill("Dopísané v poslednej chvíli");
+  await operator.page.goto(new URL("/healthz", app.baseURL).toString());
+  await expect
+    .poll(async () => (await readPrepared(id)).slides[0], { timeout: 10_000 })
+    .toMatchObject({ bibleMain: "Dopísané v poslednej chvíli", bibleMainReference: "Test 1 (SEB)" });
+  await close(operator);
+
+  const sermon = await sermons.create("Zavretá kázeň", [1, 2]);
+  const { slides: stored } = await sermons.read(sermon);
+  const second = await openPrepared(browser, sermon);
+  await preparedField(second.page, stored[0].id).fill("1. Dopísaná kázeň");
+  await second.page.goto(new URL("/healthz", app.baseURL).toString());
+  await expect.poll(async () => (await sermons.read(sermon)).slides[0].mainText).toContain("Dopísaná kázeň");
+  await close(second);
+});
+
+test("a prepared slide's text the server refuses is not shown as the slide's; it waits in its field", async ({
+  browser,
+}) => {
+  const { id, slides } = await newPrepared("Odmietnutý text");
+  const operator = await openPrepared(browser, id);
+  const { page } = operator;
+  const tooLong = "Dlhý verš. ".repeat(500);
+  await preparedField(page, slides[0].id).fill(tooLong);
+  await preparedField(page, slides[0].id).blur();
+  await expect(preparedNote(page, slides[0].id)).toHaveAttribute("data-status", "failed");
+  await bibleMode(page, "live");
+  const card = preparedCard(page, slides[0].id);
+  await expect(card.locator(".slide-main")).toHaveText("Verš 1");
+  await card.click();
+  await expect.poll(onTheWall).toBe("Verš 1");
+  await expect(card).toHaveAttribute("data-on-wall", "true");
+  await bibleMode(page, "edit");
+  await expect(preparedField(page, slides[0].id)).toHaveValue(tooLong);
+  await preparedField(page, slides[0].id).fill("Kratší verš");
+  await preparedField(page, slides[0].id).blur();
+  await expect.poll(async () => (await readPrepared(id)).slides[0].bibleMain).toBe("Kratší verš");
+  await close(operator, "422", "400");
+});
+
+test("a prepared slide somebody else rewrote meanwhile stays theirs", async ({ browser }) => {
+  const { id, slides } = await newPrepared("Dvaja na Biblii");
+  const operator = await openPrepared(browser, id);
+  const { page } = operator;
+  let refused = 0;
+  await page.route(PREPARED_SAVE, (route) => {
+    if (route.request().method() !== "PATCH" || refused > 0) return route.continue();
+    refused += 1;
+    return route.abort();
+  });
+  await preparedField(page, slides[0].id).fill("Moje slová");
+  await preparedField(page, slides[0].id).blur();
+  await expect(preparedNote(page, slides[0].id)).toHaveAttribute("data-status", "failed");
+  await sermons.json(`/bible/presentations/${id}/slides/${slides[0].id}`, "PATCH", {
+    bibleMain: "Slová kolegu",
+    bibleTranslation: "",
+    bibleMainReference: "Test 1 (SEB)",
+    bibleTranslationReference: "",
+  });
+  // Its own next try looks first.
+  await expect(page.locator(".operator__toast")).toContainText("niekto iný", { timeout: 10_000 });
+  await expect(preparedField(page, slides[0].id)).toHaveValue("Moje slová");
+  expect((await readPrepared(id)).slides[0].bibleMain).toBe("Slová kolegu");
+  await close(operator, ...CUT_OFF);
 });
