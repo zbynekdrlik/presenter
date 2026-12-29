@@ -172,6 +172,12 @@ test("the warning comes when slides run without AbleSet and goes when it answers
     expect(box.x + box.width, `${width} px`).toBeLessThanOrEqual(search.x);
     expect(box.y, `${width} px`).toBeGreaterThanOrEqual(header.y);
     expect(box.y + box.height, `${width} px`).toBeLessThanOrEqual(header.y + header.height);
+    // The mouse finds its title, which says the song and since when.
+    const isUnderMouse = await chip(page).evaluate((warning) => {
+      const { x, y, width, height } = warning.getBoundingClientRect();
+      return warning.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    });
+    expect(isUnderMouse, `${width} px`).toBe(true);
   }
   // No room in a narrower row: it hangs under it, whole.
   for (const width of [1024, 1199, 1280]) {

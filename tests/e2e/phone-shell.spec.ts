@@ -111,7 +111,7 @@ for (const [name, profile] of [
         await assertNoHorizontalOverflow(page);
         await assertMinFontSize(page.locator("input:visible, select:visible, textarea:visible"), 16);
         await assertMinTapTarget(page.locator('[data-role="phone-tab"]'), 44);
-        await assertMinTapTarget(page.locator('[data-role="mode-toggle"]:visible'), 38);
+        await assertMinTapTarget(page.locator('[data-role="mode-toggle"]:visible'), 44);
         await assertMinTapTarget(page.locator('[data-role="more-toggle"]'), 44);
         if (section.view === "worship") {
           await assertMinTapTarget(page.locator('[data-role="clear-slide"]'), 44);
