@@ -256,6 +256,11 @@ test("a small phone on its side: a song of many parts leaves + Slajd and the sli
     await page.locator('[data-role="presentation-item"]').filter({ hasText: "_E2E Dlhá pieseň" }).tap();
     await expect(page.locator('[data-role="song-map-part"]')).toHaveCount(24);
     await page.locator('[data-role="mode-toggle"][data-mode="edit"]:visible').tap();
+    // The colour of the chosen mode keeps its room in the switch.
+    await expect(page.locator('[data-role="mode-toggle"][aria-pressed="true"]:visible')).toHaveCSS(
+      "background-clip",
+      "padding-box",
+    );
     await expect(page.locator('[data-role="add-slide"]')).toBeInViewport({ ratio: 1 });
     await expect(page.locator('[data-role="slide-columns-control"]:visible')).toBeInViewport({ ratio: 1 });
     await expect(page.locator('[data-role="song-map-slide"]').last()).toBeInViewport({ ratio: 1 });
