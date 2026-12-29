@@ -195,6 +195,36 @@ mod tests {
         );
     }
 
+    /// The log is shared: what others write into it is not ours to understand.
+    #[tokio::test]
+    async fn an_odd_row_of_somebody_else_hides_nothing_of_ours() {
+        let server = MockServer::start().await;
+        let odd = [
+            json!({ "uuid": "x", "client_reference_id": null, "cost_usd": null }),
+            json!({ "client_reference_id": "camera 7", "end_time": "?" }),
+            json!("not even a row"),
+            entry("a", "presenter snv listening", "0.12"),
+        ];
+        Mock::given(method("GET"))
+            .respond_with(page(&odd, None))
+            .mount(&server)
+            .await;
+        let log = log(&server);
+        let charged = log.charged(day("2026-12-20"), day("2026-12-21")).await;
+        assert_eq!(charged.unwrap().len(), 1);
+
+        // Ours has to be understood, or its price would be missing silently.
+        let ours = json!({ "uuid": "y", "client_reference_id": "presenter snv talk" });
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(page(&[ours], None))
+            .mount(&server)
+            .await;
+        let log = self::log(&server);
+        let charged = log.charged(day("2026-12-20"), day("2026-12-21")).await;
+        assert!(charged.is_err());
+    }
+
     #[tokio::test]
     async fn a_long_time_is_asked_in_parts() {
         let server = MockServer::start().await;

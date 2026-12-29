@@ -85,6 +85,43 @@ async fn a_hall_writes_each_of_its_requests_once() {
     assert_eq!(spend.month_usd(), None);
 }
 
+/// The first look goes 90 days back in parts; what was read before a refusal
+/// stays, and the next look goes on from there.
+#[tokio::test]
+async fn a_refusal_in_the_middle_loses_nothing_that_was_read() {
+    let server = MockServer::start().await;
+    let ended = Utc::now() - TimeDelta::days(80);
+    let first = json!({ "usage_logs": [{
+        "uuid": "old", "client_reference_id": "presenter snv talk", "model": "stt-async-v5",
+        "end_time": ended.to_rfc3339(), "cost_usd": "0.5"
+    }] });
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(first))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(429))
+        .mount(&server)
+        .await;
+    let repository = Repository::connect_in_memory().await.unwrap();
+    let spend = spend_of(&server, "snv", repository.clone()).unwrap();
+    spend.look().await;
+    let oldest = ended.with_timezone(&Local).format("%Y-%m").to_string();
+    let rows = repository.ai_spend(&oldest).await.unwrap();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+
+    spend.look().await;
+    let asked = asked_from(&server).await;
+    assert_eq!(asked.len(), 3);
+    let again = Utc::now() - asked[2];
+    assert!(
+        again < TimeDelta::days(60),
+        "not from the beginning: {again}"
+    );
+}
+
 #[tokio::test]
 async fn the_development_adds_up_its_month_and_writes_nothing() {
     let server = fake_log().await;
