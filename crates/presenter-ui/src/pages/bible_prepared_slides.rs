@@ -1,71 +1,45 @@
 //! The slides of the open prepared presentation, also of a sermon (#1150): a
-//! card shows its slide, in Edit mode it is written, moved, deleted and gets an
-//! empty slide after it. An empty slide is a band over the whole row, so the
-//! groups of verses are seen at a glance; shown, it takes the verse off the
-//! wall. Of a sermon's slide only the main text is written; its whole text is
-//! behind the link of the bar.
+//! tap shows a slide, in Úprava it is written, moved, deleted and gets an empty
+//! slide after it. An empty slide is a line over the whole row, so the topics
+//! are seen at a glance; shown, it takes the verse off the wall. Of a sermon's
+//! slide only the main text is written; its whole text is behind the link.
 
 use std::future::Future;
 
 use leptos::prelude::*;
 use presenter_api::bible::prepared::{
-    AppendSlides, DeleteSlide, EditSlide, NewSlide, NewSlides, OrderSlides, Prepared, ReadPrepared,
-    SlideOrder, SlideText,
+    AppendSlides, DeleteSlide, NewSlide, NewSlides, OrderSlides, Prepared, SlideOrder, SlideText,
 };
-use presenter_api::bible::wall::{ShowPreparedSlide, TapAsk};
 use presenter_core::{BiblePresentationId, BibleSlideId};
 
+use super::bible_card::{counts, face, is_live, live_tag, shown_now, CardFields};
 use crate::api::call::call;
 use crate::api::ApiError;
-use crate::pages::bible_prepared_list::show_slides_on_phone;
-use crate::pages::bible_slides::{
-    card_editor, tell_shown, text_of, trigger_zone_content, CardFields,
-};
+use crate::components::icon::{icon, BIN, HANDLE, PLUS};
+use crate::components::save_note::save_note;
+use crate::components::slide_columns::SlideColumnsControl;
+use crate::components::slide_list_scroll::{center, find_slide, handle_wheel_event};
 use crate::state::app_context::AppContext;
 use crate::state::bible::BibleState;
-use crate::state::bible_grid::slide_caption;
-use crate::state::newest::Newest;
+use crate::state::bible_deck::{topics, Topic};
+use crate::state::bible_grid::slide_verse_label;
+use crate::state::prepared_saves::{text_of, PreparedAt, PreparedSaves};
 use crate::state::sermon_list::sermon_badge;
+use crate::utils::dom_attr::bool_attr;
+use crate::utils::tap::{is_on_control, is_repeated};
 
-/// The open presentation's slides and every change of them.
+/// The open presentation's slides and every change of them but their texts.
 #[derive(Clone, Copy)]
 pub(super) struct Cards {
     bs: BibleState,
     ctx: AppContext,
+    saves: PreparedSaves,
 }
 
 impl Cards {
     pub(super) fn new(bs: BibleState, ctx: AppContext) -> Self {
-        Self { bs, ctx }
-    }
-
-    fn is_open(self, id: BiblePresentationId) -> bool {
-        self.bs.active_presentation_id.get_untracked() == Some(id)
-    }
-
-    fn ask(self) -> u64 {
-        let answers = self.bs.active_slides_answers;
-        answers.try_update_untracked(Newest::ask).unwrap_or(0)
-    }
-
-    /// Show the answer to question `number`, unless a newer one is shown.
-    fn show(self, id: BiblePresentationId, number: u64, answer: Prepared) {
-        let answers = self.bs.active_slides_answers;
-        let newest = answers.try_update_untracked(|answers| answers.is_newest(number));
-        if self.is_open(id) && newest == Some(true) {
-            self.bs.active_presentation_slides.set(answer.slides);
-        }
-    }
-
-    /// Read the open presentation again; true = the cards are as new as this
-    /// question.
-    async fn read(self, id: BiblePresentationId) -> bool {
-        let number = self.ask();
-        let Ok(answer) = call(ReadPrepared, id, ()).await else {
-            return false;
-        };
-        self.show(id, number, answer);
-        self.is_open(id)
+        let saves = PreparedSaves { ctx, bs };
+        Self { bs, ctx, saves }
     }
 
     /// One change of the open presentation, `told` when it is made. A refused
@@ -77,18 +51,18 @@ impl Cards {
         let Some(id) = self.bs.active_presentation_id.get_untracked() else {
             return;
         };
-        let number = self.ask();
+        let number = self.saves.ask();
         leptos::task::spawn_local(async move {
             match change.await {
                 Ok(answer) => {
-                    self.show(id, number, answer);
+                    self.saves.take(number, answer);
                     if let Some(told) = told {
                         self.ctx.show_toast(told, "success");
                     }
                 }
                 Err(err) => {
                     self.ctx.show_toast(&err.user_text(what), "error");
-                    self.read(id).await;
+                    self.saves.read_again(id);
                 }
             }
         });
@@ -108,8 +82,8 @@ impl Cards {
             after,
         };
         self.change(
-            "Pridanie snímky",
-            Some("Pridaná prázdna snímka"),
+            "Pridanie slajdu",
+            Some("Pridaný prázdny slajd"),
             call(AppendSlides, id, ask),
         );
     }
@@ -122,17 +96,21 @@ impl Cards {
         let holds_text = self.held(slide, |_, slide| !slide.is_empty());
         let sure = || {
             crate::utils::window::window()
-                .confirm_with_message("Zmazať túto snímku?")
+                .confirm_with_message("Zmazať tento slajd?")
                 .unwrap_or(false)
         };
         if holds_text.unwrap_or(false) && !sure() {
             return;
         }
-        self.change(
-            "Zmazanie snímky",
-            Some("Snímka zmazaná"),
-            call(DeleteSlide, (id, slide), ()),
-        );
+        let delete = async move {
+            let rest = call(DeleteSlide, (id, slide), ()).await?;
+            self.saves.forget(PreparedAt {
+                presentation: id,
+                slide,
+            });
+            Ok(rest)
+        };
+        self.change("Zmazanie slajdu", Some("Slajd zmazaný"), delete);
     }
 
     /// `moved` goes where `onto` stands. The cards move at once.
@@ -153,7 +131,7 @@ impl Cards {
         let slide_ids = slides.iter().map(|slide| slide.id).collect();
         self.bs.active_presentation_slides.set(slides);
         self.change(
-            "Presunutie snímky",
+            "Presunutie slajdu",
             None,
             call(OrderSlides, id, SlideOrder { slide_ids }),
         );
@@ -183,57 +161,154 @@ fn open_sermon(bs: BibleState) -> Memo<Option<String>> {
     })
 }
 
+/// The right side of Pripravené: the name, the map by topics and the slides.
 #[component]
-pub(super) fn PreparedSlides() -> impl IntoView {
+pub(super) fn PreparedDeck() -> impl IntoView {
     let bs = use_ctx!(BibleState);
     let ctx = use_ctx!(AppContext);
     let cards = Cards::new(bs, ctx);
     let open = bs.active_presentation_id;
-    // Another one was opened, or something was changed: here, on another device
-    // or in the sermon's own editor.
-    Effect::new(
-        move |before: Option<Option<BiblePresentationId>>| -> Option<BiblePresentationId> {
-            bs.presentation_lists_read.track();
-            let now = open.get();
-            let is_opened = before.is_some_and(|before| before != now);
-            if is_opened {
-                // Cards of the one before must not be shown under the new id.
-                bs.active_presentation_slides.set(Vec::new());
-            }
-            if let Some(id) = now {
-                leptos::task::spawn_local(async move {
-                    if cards.read(id).await && is_opened {
-                        show_slides_on_phone(bs, ctx.phone_shell, id);
-                    }
-                });
-            }
-            now
-        },
-    );
+    // Another one was opened, also while Pripravené was not shown.
+    let come = move |id: Option<BiblePresentationId>| {
+        if ctx.prepared_shown.get_untracked() != id {
+            cards.saves.leave();
+        }
+    };
+    come(open.get_untracked());
+    // Or something was changed: here, on another device or in the sermon's own
+    // editor.
+    Effect::new(move |_| {
+        bs.presentation_lists_read.track();
+        let id = open.get();
+        come(id);
+        if let Some(id) = id {
+            cards.saves.read_again(id);
+        }
+    });
     let sermon = open_sermon(bs);
-    let is_sermon = Memo::new(move |_| sermon.with(Option::is_some));
+    let is_sermon = Memo::new(move |_| open.get().is_some_and(|id| cards.saves.is_sermon(id)));
+    let editing = Memo::new(move |_| ctx.mode.with(|mode| mode == "edit"));
     let dragged = RwSignal::new(None::<BibleSlideId>);
     let slides = bs.active_presentation_slides;
+    let is_read = Memo::new(move |_| ctx.prepared_shown.get() == open.get());
     let nothing = move || {
-        slides.with(Vec::is_empty).then(|| {
-            let text = if open.with(Option::is_none) {
-                "Vyber prezentáciu vľavo."
-            } else {
-                "Zatiaľ bez snímok."
-            };
-            view! { <p class="operator__slides-empty">{text}</p> }
-        })
+        let Some(id) = open.get() else {
+            return Some(none("Vyber prezentáciu vľavo.").into_any());
+        };
+        if is_read.get() {
+            let is_empty = slides.with(Vec::is_empty);
+            return is_empty.then(|| none("Zatiaľ bez slajdov.").into_any());
+        }
+        let Some(why) = bs.active_slides_failed.get() else {
+            return Some(none("Načítavam…").into_any());
+        };
+        let again = view! {
+            <p class="song-none">
+                {format!("Slajdy sa nenačítali: {why}")}
+                <button
+                    type="button"
+                    class="ws-button"
+                    data-role="prepared-read-again"
+                    on:click=move |_| cards.saves.read_again(id)
+                >
+                    "Skúsiť znova"
+                </button>
+            </p>
+        };
+        Some(again.into_any())
+    };
+    let ids = Memo::new(move |_| {
+        slides.with(|slides| slides.iter().map(|slide| slide.id).collect::<Vec<_>>())
+    });
+    view! {
+        <header class="song-head" hidden=move || open.with(Option::is_none)>
+            <div class="song-title" data-edit=move || bool_attr(editing.get())>
+                <h1>
+                    <span data-role="bible-worktop-title">{move || ctx.prepared_name.get()}</span>
+                </h1>
+                <SlideColumnsControl />
+                <button
+                    type="button"
+                    class="ws-button"
+                    data-role="add-empty-slide"
+                    title="Pridať prázdny slajd na koniec"
+                    on:click=move |_| cards.add_empty(None)
+                >
+                    {icon(PLUS)}
+                    <span>"Slajd"</span>
+                </button>
+            </div>
+            <TopicMap cards=cards />
+            {move || sermon.get().map(|badge| view! { <SermonBar badge=badge open=open /> })}
+        </header>
+        <div class="slides verse-slides" data-role="slides" on:wheel=handle_wheel_event>
+            {nothing}
+            <For
+                each=move || ids.get()
+                key=|id| *id
+                children=move |slide| {
+                    let presentation = open.get_untracked()?;
+                    let at = PreparedAt { presentation, slide };
+                    Some(view! {
+                        <PreparedCard cards=cards at=at sermon=is_sermon dragged=dragged />
+                    })
+                }
+            />
+        </div>
+    }
+}
+
+fn none(text: &'static str) -> impl IntoView {
+    view! { <p class="song-none">{text}</p> }
+}
+
+const SLIDES: &str = "[data-role=\"slides-column\"] [data-role=\"slides\"]";
+
+/// A piece for each slide, together by topics: an empty slide parts them. What
+/// is on the wall is red; a tap on a piece finds its slide.
+#[component]
+fn TopicMap(cards: Cards) -> impl IntoView {
+    let map = Memo::new(move |_| cards.bs.active_presentation_slides.with(|all| topics(all)));
+    let topic = move |topic: Topic| {
+        let width = format!("--slides:{};", topic.slides.len());
+        let name = topic.name;
+        let pieces = topic.slides.into_iter().map(|piece| {
+            let id = piece.id;
+            let is_live = move || cards.held(id, |_, slide| shown_now(cards.ctx, slide));
+            let what = format!("Slajd {}: {}", piece.number, piece.name);
+            view! {
+                <button
+                    type="button"
+                    class:is-own=piece.is_own
+                    class:is-live=move || is_live().unwrap_or(false)
+                    data-role="topic-slide"
+                    aria-label=what.clone()
+                    title=what
+                    on:click=move |_| {
+                        if let Some((grid, slide)) = find_slide(SLIDES, id) {
+                            center(&grid, &slide);
+                        }
+                    }
+                ></button>
+            }
+        });
+        let pieces = pieces.collect_view();
+        view! {
+            <div class="map-part" style=width data-role="topic">
+                <div>{pieces}</div>
+                <small>{name}</small>
+            </div>
+        }
     };
     view! {
-        {move || sermon.get().map(|badge| view! { <SermonBar badge=badge open=open /> })}
-        {nothing}
-        <For
-            each=move || slides.with(|slides| slides.iter().map(|slide| slide.id).collect::<Vec<_>>())
-            key=|id| *id
-            children=move |id| {
-                view! { <PreparedCard cards=cards id=id sermon=is_sermon dragged=dragged /> }
-            }
-        />
+        <nav
+            class="map"
+            data-role="topic-map"
+            aria-label="Mapa prezentácie"
+            hidden=move || map.with(Vec::is_empty)
+        >
+            {move || map.get().into_iter().map(topic).collect_view()}
+        </nav>
     }
 }
 
@@ -245,121 +320,71 @@ fn SermonBar(badge: String, open: RwSignal<Option<BiblePresentationId>>) -> impl
         Some(format!("/ui/study?view=sermon&id={id}"))
     };
     view! {
-        <div class="bible__sermon-bar" data-role="sermon-bar">
-            <span class="bible__sermon-badge" data-role="sermon-badge">{badge}</span>
-            <a class="bible__sermon-link" data-role="sermon-edit-link" href=link>
+        <p class="sermon-of" data-role="sermon-bar">
+            <span data-role="sermon-badge">{badge}</span>
+            <a data-role="sermon-edit-link" href=link>
                 "Celá kázeň ako text"
             </a>
-        </div>
+        </p>
     }
 }
 
-/// The texts of a card: they follow the stored slide until something is
-/// written here, and are stored when the field is left. A refused or lost one
-/// stays in the card.
-#[derive(Clone, Copy)]
-struct Writing {
-    cards: Cards,
-    id: BibleSlideId,
-    fields: CardFields,
-    /// The text the fields were filled with, or the last one stored from here.
-    known: StoredValue<SlideText>,
-}
-
-impl Writing {
-    fn new(cards: Cards, id: BibleSlideId, stored: Memo<SlideText>) -> Self {
-        let writing = Self {
-            cards,
-            id,
-            fields: CardFields::new(stored.get_untracked()),
-            known: StoredValue::new(stored.get_untracked()),
-        };
-        Effect::new(move |_| {
-            let stored = stored.get();
-            if writing.is_untouched() {
-                writing.fields.set(stored.clone());
-            }
-            writing.known.set_value(stored);
-        });
-        writing
-    }
-
-    fn is_untouched(self) -> bool {
-        untrack(|| self.fields.text()) == self.known.get_value()
-    }
-
-    fn store(self) {
-        let open = self.cards.bs.active_presentation_id.get_untracked();
-        let (Some(presentation), false) = (open, self.is_untouched()) else {
-            return;
-        };
-        let written = untrack(|| self.fields.text());
-        leptos::task::spawn_local(async move {
-            let at = (presentation, self.id);
-            if let Err(err) = call(EditSlide, at, written.clone()).await {
-                let ctx = self.cards.ctx;
-                ctx.show_toast(&err.user_text("Uloženie snímky"), "error");
-                return;
-            }
-            self.known.try_set_value(written);
-            // A sermon may have made more slides of it, and new references.
-            self.cards.read(presentation).await;
-            self.follow();
-        });
-    }
-
-    /// The slide as it is stored now, unless it is written on.
-    fn follow(self) {
-        let stored = untrack(|| self.cards.held(self.id, |_, slide| text_of(slide)));
-        let known = self.known.try_get_value();
-        let (Some(stored), Some(known)) = (stored, known) else {
-            return;
-        };
-        if untrack(|| self.fields.text()) == known {
-            self.known.set_value(stored.clone());
-            self.fields.set(stored);
+/// The texts in the fields of a card follow those of the slide until something
+/// is written here. One the server refused stays in them.
+fn follow(cards: Cards, at: PreparedAt, fields: CardFields, stored: Memo<SlideText>) {
+    let known = StoredValue::new(stored.get_untracked());
+    Effect::new(move |_| {
+        let stored = stored.get();
+        let is_untouched = untrack(|| fields.text()) == known.get_value();
+        if is_untouched && !cards.saves.has_failed(at.slide) {
+            fields.set(stored.clone());
         }
-    }
+        known.set_value(stored);
+    });
 }
 
 #[component]
 fn PreparedCard(
     cards: Cards,
-    id: BibleSlideId,
+    at: PreparedAt,
     sermon: Memo<bool>,
     dragged: RwSignal<Option<BibleSlideId>>,
 ) -> impl IntoView {
-    let ctx = cards.ctx;
+    let id = at.slide;
+    let (ctx, saves) = (cards.ctx, cards.saves);
     let stored = Memo::new(move |_| {
         cards
             .held(id, |_, slide| text_of(slide))
             .unwrap_or_default()
     });
-    let caption = Memo::new(move |_| cards.held(id, slide_caption).unwrap_or_default());
+    let number = Memo::new(move |_| cards.held(id, |at, _| at + 1).unwrap_or_default());
+    let label = Memo::new(move |_| {
+        let label = cards.held(id, |_, slide| slide_verse_label(slide));
+        label.unwrap_or_default()
+    });
     let is_empty = Memo::new(move |_| cards.held(id, |_, slide| slide.is_empty()).unwrap_or(false));
+    let is_own = Memo::new(move |_| label.with(String::is_empty));
     let editing = Memo::new(move |_| ctx.mode.with(|mode| mode == "edit"));
-    let writing = Writing::new(cards, id, stored);
-    let on_wall = writing.fields.on_wall(&ctx);
+    let fields = CardFields::new(stored.get_untracked());
+    follow(cards, at, fields, stored);
+    let on_wall = is_live(ctx, stored);
+    let counted = Memo::new(move |_| {
+        if editing.get() {
+            fields.text()
+        } else {
+            stored.get()
+        }
+    });
 
-    let on_show = move |_| {
-        let open = cards.bs.active_presentation_id.get_untracked();
-        let (Some(presentation), false) = (open, editing.get_untracked()) else {
-            return;
-        };
-        leptos::task::spawn_local(async move {
-            let answer = call(ShowPreparedSlide, (presentation, id), TapAsk::default()).await;
-            tell_shown(&ctx, answer.map(drop));
-        });
+    // A double click must not send the slide twice: between the two another one
+    // may have been shown.
+    let on_show = move |ev: web_sys::MouseEvent| {
+        if !editing.get_untracked() && !is_on_control(&ev) && !is_repeated(&ev) {
+            saves.show(at);
+        }
     };
 
     let over = RwSignal::new(false);
-    let on_dragstart = move |ev: web_sys::DragEvent| {
-        dragged.set(Some(id));
-        if let Some(data) = ev.data_transfer() {
-            let _ = data.set_data("text/plain", &id.to_string());
-            data.set_effect_allowed("move");
-        }
-    };
     let on_dragover = move |ev: web_sys::DragEvent| {
         ev.prevent_default();
         over.set(true);
@@ -377,94 +402,114 @@ fn PreparedCard(
         }
     };
 
-    let body = move || {
-        if editing.get() {
-            let on_blur = move |_: web_sys::FocusEvent| writing.store();
-            let main_only = sermon.get() || is_empty.get();
-            return card_editor(writing.fields, main_only, on_blur).into_any();
+    let on_blur = Callback::new(move |()| saves.commit(at, untrack(|| fields.text())));
+    let body = move || match (is_empty.get(), editing.get()) {
+        (true, false) => {
+            view! { <span class="slide-gap" data-role="empty-slide">"Prázdny slajd"</span> }
+                .into_any()
         }
-        let shown_ref = stored.with(|text| text.bible_main_reference.clone());
-        let zone = view! {
-            <div
-                class="operator__slide-trigger-zone operator__slide-trigger-zone--full"
-                data-role="slide-trigger-zone"
-                title="Kliknutím zobrazíš snímku na stene"
-            >
-                {trigger_zone_content(shown_ref, caption.get())}
-            </div>
-        };
-        if is_empty.get() {
-            return view! {
-                {zone}
-                <p class="bible__empty-slide" data-role="empty-slide">"prázdna snímka"</p>
-            }
-            .into_any();
-        }
-        view! {
-            {zone}
-            {writing.fields.body(cards.bs.character_limit)}
-        }
-        .into_any()
+        (true, true) => fields.written(true, on_blur).into_any(),
+        (false, true) => fields.written(sermon.get(), on_blur).into_any(),
+        (false, false) => face(stored).into_any(),
     };
-
+    let name = move || {
+        if editing.get() && !sermon.get() && !is_empty.get() {
+            return fields.written_reference(on_blur).into_any();
+        }
+        let name = move || {
+            let own = if is_empty.get() { "" } else { "Vlastný text" };
+            label.with(|label| if label.is_empty() { own } else { label }.to_string())
+        };
+        view! { <span class="slide-part" data-role="slide-caption">{name}</span> }.into_any()
+    };
     view! {
-        <div
-            class="operator__slide-card operator__slide-card--bible"
-            class:operator__slide-card--drag-over=move || over.get()
-            class:operator__slide-card--edit=move || editing.get()
-            class:is-on-wall=move || on_wall.get()
-            data-on-wall=move || if on_wall.get() { "true" } else { "false" }
+        <article
+            class="slide verse"
+            class:is-line=is_empty
+            class:is-own=move || is_own.get() && !is_empty.get()
+            class:is-active=on_wall
+            class:is-loading=move || saves.is_on_its_way(at)
+            class:is-edited=editing
+            class:is-over=over
             data-role="slide-card"
             data-slide-id=id.to_string()
+            data-on-wall=move || bool_attr(on_wall.get())
             data-empty=move || is_empty.get().then_some("true")
+            title=move || {
+                (is_empty.get() && !editing.get()).then_some("Ťuknutím zhasneš verš na stene")
+            }
             on:click=on_show
+            on:input=move |_| saves.typed(at, untrack(|| fields.text()))
             on:dragover=on_dragover
             on:dragleave=move |_| over.set(false)
             on:drop=on_drop
         >
-            <div
-                class="bible__slide-handle"
-                data-role="slide-drag-handle"
-                draggable="true"
-                title="Potiahnutím zmeníš poradie"
-                on:dragstart=on_dragstart
-                on:click=|ev| ev.stop_propagation()
-            >
-                "\u{2630}"
-            </div>
             {body}
-            <Show when=move || editing.get()>
-                <CardActions cards=cards id=id />
-            </Show>
-        </div>
+            <footer class="slide-foot">
+                <span class="slide-number" data-role="slide-number">{number}</span>
+                {name}
+                <Show when=move || !is_empty.get()>
+                    {counts(counted, cards.bs.character_limit)}
+                </Show>
+                {live_tag()}
+                {save_note(cards.bs.prepared_notes, id)}
+                <Show when=move || editing.get()>
+                    <CardKeys cards=cards id=id dragged=dragged />
+                </Show>
+            </footer>
+        </article>
     }
 }
 
-/// An empty slide after this one, and its end.
+/// Moving the slide, an empty one after it, and its end.
 #[component]
-fn CardActions(cards: Cards, id: BibleSlideId) -> impl IntoView {
+fn CardKeys(
+    cards: Cards,
+    id: BibleSlideId,
+    dragged: RwSignal<Option<BibleSlideId>>,
+) -> impl IntoView {
+    let on_dragstart = move |ev: web_sys::DragEvent| {
+        dragged.set(Some(id));
+        if let Some(data) = ev.data_transfer() {
+            let _ = data.set_data("text/plain", &id.to_string());
+            data.set_effect_allowed("move");
+        }
+    };
     view! {
-        <div class="operator__slide-actions">
+        <span class="slide-keys">
             <button
                 type="button"
-                class="bible__add-empty"
+                class="slide-handle"
+                data-role="slide-drag-handle"
+                draggable="true"
+                title="Potiahnutím zmeníš poradie"
+                aria-label="Presunúť slajd"
+                on:dragstart=on_dragstart
+                on:dragend=move |_| dragged.set(None)
+            >
+                {icon(HANDLE)}
+            </button>
+            <button
+                type="button"
+                class="ws-button ws-quiet ws-icon"
                 data-role="slide-add-empty"
-                title="Pridať prázdnu snímku za túto"
+                title="Pridať prázdny slajd za tento"
+                aria-label="Pridať prázdny slajd za tento"
                 on:click=move |_| cards.add_empty(Some(id))
             >
-                "+ Prázdna"
+                {icon(PLUS)}
             </button>
             <button
                 type="button"
-                class="operator__slide-delete-btn"
+                class="ws-button ws-quiet ws-icon"
                 data-action="delete"
                 data-role="slide-delete"
-                title="Zmazať snímku"
-                aria-label="Zmazať snímku"
+                title="Zmazať slajd"
+                aria-label="Zmazať slajd"
                 on:click=move |_| cards.delete(id)
             >
-                "\u{2715}"
+                {icon(BIN)}
             </button>
-        </div>
+        </span>
     }
 }

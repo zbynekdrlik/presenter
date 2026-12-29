@@ -16,13 +16,22 @@ use presenter_core::BiblePresentationId;
 use wasm_bindgen::JsCast;
 use web_sys::{KeyboardEvent, MouseEvent, PointerEvent};
 
+use super::bible_card::shown_now;
 use crate::api::call::call;
-use crate::components::nameplates::order::{
-    drop_marker, drop_slot, reorder_one_step, reorder_to_slot,
-};
+use crate::components::drag_rows::{handle_of, slot_under};
+use crate::components::icon::{icon, BIN, HANDLE, PENCIL};
+use crate::components::modal::Dialog;
+use crate::components::nameplates::order::{drop_marker, reorder_one_step, reorder_to_slot};
 use crate::state::app_context::AppContext;
 use crate::state::bible::{BibleState, PresentationDrag};
+use crate::state::operator::OperatorState;
+use crate::state::phone_over;
 use crate::state::sermon_list::sermon_badge;
+use crate::utils::dom_attr::bool_attr;
+
+const LIST: &str = "[data-role=\"presentations-list\"]";
+const CARD: &str = "[data-role=\"presentation-card\"]";
+const HANDLE_OF_CARD: &str = "[data-role=\"presentation-drag\"]";
 
 /// `MouseEvent.button` of the primary button (left mouse, a finger, a pen).
 const PRIMARY_BUTTON: i16 = 0;
@@ -60,6 +69,14 @@ pub(crate) async fn reload_presentation_lists(bs: BibleState) {
         bs.archived_presentations.set(list);
     }
     bs.presentation_lists_read.update(|read| *read += 1);
+}
+
+/// Its slides come to the right side, on a phone over the lists.
+pub(super) fn open_presentation(bs: BibleState, ctx: AppContext, id: BiblePresentationId) {
+    if bs.active_presentation_id.get_untracked() != Some(id) {
+        bs.active_presentation_id.set(Some(id));
+    }
+    phone_over::ask_for_prepared(ctx, id);
 }
 
 fn toast(ctx: &AppContext, variant: &str, message: String) {
@@ -140,35 +157,6 @@ fn current_ids(bs: BibleState) -> Vec<BiblePresentationId> {
         .with_untracked(|list| list.iter().map(|p| p.id).collect())
 }
 
-/// The drag handle a pointer event concerns.
-fn handle_of(ev: &PointerEvent) -> Option<web_sys::Element> {
-    ev.target()
-        .and_then(|target| target.dyn_into::<web_sys::Element>().ok())?
-        .closest("[data-role=\"presentation-drag\"]")
-        .ok()
-        .flatten()
-}
-
-/// The drop slot under the pointer, measured on the active list's cards.
-fn slot_under_pointer(ev: &PointerEvent) -> Option<usize> {
-    let list = handle_of(ev)?
-        .closest("[data-role=\"presentations-list\"]")
-        .ok()
-        .flatten()?;
-    let cards = list
-        .query_selector_all(":scope > [data-role=\"presentation-card\"]")
-        .ok()?;
-    let middles: Vec<f64> = (0..cards.length())
-        .filter_map(|i| cards.item(i))
-        .filter_map(|node| node.dyn_into::<web_sys::Element>().ok())
-        .map(|card| {
-            let rect = card.get_bounding_client_rect();
-            rect.top() + rect.height() / 2.0
-        })
-        .collect();
-    Some(drop_slot(&middles, f64::from(ev.client_y())))
-}
-
 /// A card's `<For>` key: the id plus every field the card shows, so a rename
 /// or a new slide count redraws it while a move only moves it.
 fn card_key(
@@ -215,9 +203,9 @@ pub(crate) fn PresentationList() -> impl IntoView {
         }
     });
     view! {
-        <div class="bible__prepared-list" data-role="presentations-list">
+        <div class="list" data-role="presentations-list">
             <Show when=move || presentations.with(Vec::is_empty)>
-                <p class="operator__slides-empty">"Zatiaľ žiadne prezentácie."</p>
+                <p class="list-none">"Zatiaľ žiadne prezentácie."</p>
             </Show>
             <For
                 each=move || presentations.get()
@@ -228,41 +216,17 @@ pub(crate) fn PresentationList() -> impl IntoView {
     }
 }
 
-/// #941: on a phone the slide column sits under the whole list, so opening a
-/// presentation changed nothing on screen. Once its slides are in the DOM, the
-/// one scrolling column moves the slide column's top (its toolbar and the
-/// sermon bar) to the top of the screen; scrolling up returns to the list.
-/// Only while this presentation is still the open one on the Pripravené tab
-/// of a phone: a tap on Naživo during the load hides the column (`display:
-/// none`, a zero rect) and must not move the console.
-pub(super) fn show_slides_on_phone(bs: BibleState, phone: RwSignal<bool>, id: BiblePresentationId) {
-    request_animation_frame(move || {
-        let still_here = phone.try_get_untracked() == Some(true)
-            && bs.bible_tab.try_get_untracked().as_deref() == Some("prepared")
-            && bs.active_presentation_id.try_get_untracked().flatten() == Some(id);
-        if !still_here {
-            return;
-        }
-        let Some(column) = crate::utils::window::document()
-            .query_selector("[data-role=\"slides-column\"]")
-            .ok()
-            .flatten()
-        else {
-            return;
-        };
-        crate::components::phone_column::bring_to_top(&column);
-    });
-}
-
 #[component]
 fn PresentationCard(presentation: PreparedRow) -> impl IntoView {
     let bs = use_ctx!(BibleState);
     let ctx = use_ctx!(AppContext);
+    let dialog = use_ctx!(OperatorState).dialog;
     let drag = bs.presentation_drag;
     let id = presentation.id;
-    let name = presentation.name.clone();
+    let name = presentation.name;
     let count = presentation.slide_count;
     let badge = presentation.sermon_date.map(sermon_badge);
+    let is_sermon = badge.is_some();
 
     // The card's place, read from the list as it is NOW (never captured).
     let position = Memo::new(move |_| {
@@ -280,27 +244,18 @@ fn PresentationCard(presentation: PreparedRow) -> impl IntoView {
         })
     };
 
-    let phone = ctx.phone_shell;
-    let on_click = move |_| {
-        let is_open = bs.active_presentation_id.get_untracked() == Some(id);
-        bs.active_presentation_id.set(Some(id));
-        if is_open {
-            show_slides_on_phone(bs, phone, id);
-        }
-    };
-    let on_edit = {
-        let name = name.clone();
-        move |ev: MouseEvent| {
-            ev.stop_propagation();
-            bs.modal_presentation_id.set(Some(id));
-            bs.modal_presentation_name.set(name.clone());
-        }
-    };
+    // The verse on the wall is one of the open presentation's.
+    let is_live = Memo::new(move |_| {
+        let slides = bs.active_presentation_slides;
+        is_active() && slides.with(|all| all.iter().any(|slide| shown_now(ctx, slide)))
+    });
+    let on_open = move |_| open_presentation(bs, ctx, id);
+    let on_edit = move |_| dialog.set(Some(Dialog::Prepared(id)));
     let on_down = move |ev: PointerEvent| {
         if ev.button() != PRIMARY_BUTTON {
             return;
         }
-        let Some(handle) = handle_of(&ev) else {
+        let Some(handle) = handle_of(&ev, HANDLE_OF_CARD) else {
             return;
         };
         let _ = handle.set_pointer_capture(ev.pointer_id());
@@ -318,7 +273,7 @@ fn PresentationCard(presentation: PreparedRow) -> impl IntoView {
             drag.set(None);
             return;
         }
-        if let Some(slot) = slot_under_pointer(&ev) {
+        if let Some(slot) = slot_under(&ev, HANDLE_OF_CARD, LIST, CARD) {
             if slot != current.slot {
                 drag.set(Some(PresentationDrag { slot, ..current }));
             }
@@ -330,7 +285,7 @@ fn PresentationCard(presentation: PreparedRow) -> impl IntoView {
                 return;
             };
             drag.set(None);
-            let slot = slot_under_pointer(&ev).unwrap_or(current.slot);
+            let slot = slot_under(&ev, HANDLE_OF_CARD, LIST, CARD).unwrap_or(current.slot);
             if let Some(ids) = reorder_to_slot(&current_ids(bs), &id, slot) {
                 save_order(bs, ctx, id, ids);
             }
@@ -355,52 +310,59 @@ fn PresentationCard(presentation: PreparedRow) -> impl IntoView {
 
     view! {
         <div
-            class="operator__presentation-card"
-            class:is-active=is_active
+            class="list-row"
             data-presentation-id=id.to_string()
             data-role="presentation-card"
-            data-dragging=move || if dragging() { "true" } else { "false" }
+            data-dragging=move || bool_attr(dragging())
             data-drop=marker
-            on:click=on_click
         >
-            <div class="bible__presentation-head">
-                <button
-                    type="button"
-                    class="operator__presentation-action bible__presentation-handle"
-                    data-role="presentation-drag"
-                    title="Ťahaním presuniete prezentáciu (alebo šípkami hore / dole)"
-                    aria-label="Presunúť prezentáciu"
-                    on:click=|ev: MouseEvent| ev.stop_propagation()
-                    on:pointerdown=on_down
-                    on:pointermove=on_move
-                    on:pointerup=on_up
-                    on:pointercancel=on_cancel
-                    on:lostpointercapture=on_cancel
-                    on:keydown=on_key
-                >"⠿"</button>
-                <strong class="bible__presentation-name">{name.clone()}</strong>
-                <button
-                    type="button"
-                    class="operator__presentation-action"
-                    data-role="presentation-edit"
-                    on:click=on_edit
-                    title="Upraviť prezentáciu"
-                >"\u{270F}\u{FE0F}"</button>
-            </div>
-            {badge.map(|badge| view! { <p data-role="presentation-sermon-badge">{badge}</p> })}
-            <p>{slide_count_label(count)}</p>
+            <button
+                type="button"
+                class="ws-row"
+                class:two=is_sermon
+                class:ws-live=is_live
+                data-role="presentation-open"
+                aria-current=move || bool_attr(is_active())
+                on:click=on_open
+            >
+                <span>
+                    {name}
+                    {badge
+                        .map(|badge| {
+                            view! {
+                                <span class="why" data-role="presentation-sermon-badge">{badge}</span>
+                            }
+                        })}
+                </span>
+                <i data-role="presentation-count">{count}</i>
+            </button>
+            <button
+                type="button"
+                class="ws-button ws-quiet ws-icon list-handle"
+                data-role="presentation-drag"
+                title="Ťahaním presunieš prezentáciu (alebo šípkami hore a dole)"
+                aria-label="Presunúť prezentáciu"
+                on:pointerdown=on_down
+                on:pointermove=on_move
+                on:pointerup=on_up
+                on:pointercancel=on_cancel
+                on:lostpointercapture=on_cancel
+                on:keydown=on_key
+            >
+                {icon(HANDLE)}
+            </button>
+            <button
+                type="button"
+                class="ws-button ws-quiet ws-icon"
+                data-role="presentation-edit"
+                aria-label="Premenovať alebo archivovať"
+                title="Premenovať alebo archivovať"
+                on:click=on_edit
+            >
+                {icon(PENCIL)}
+            </button>
         </div>
     }
-}
-
-/// "1 snímka", "3 snímky", "5 snímok".
-fn slide_count_label(count: usize) -> String {
-    let word = match count {
-        1 => "snímka",
-        2..=4 => "snímky",
-        _ => "snímok",
-    };
-    format!("{count} {word}")
 }
 
 /// The archive under the active list, collapsed until opened.
@@ -409,22 +371,17 @@ pub(crate) fn PresentationArchive() -> impl IntoView {
     let bs = use_ctx!(BibleState);
     let archived = bs.archived_presentations;
     view! {
-        <details class="bible__prepared-archive" data-role="presentations-archive">
+        <details class="list-more" data-role="presentations-archive">
             <summary data-role="presentations-archive-toggle">
                 {move || format!("Archív ({})", archived.with(Vec::len))}
             </summary>
-            <div class="bible__prepared-archive-list" data-role="presentations-archive-list">
+            <div class="list" data-role="presentations-archive-list">
+                <Show when=move || archived.with(Vec::is_empty)>
+                    <p class="list-none">"Archív je prázdny."</p>
+                </Show>
                 {move || {
-                    let list = archived.get();
-                    if list.is_empty() {
-                        view! { <p class="operator__slides-empty">"Archív je prázdny."</p> }
-                            .into_any()
-                    } else {
-                        list.into_iter()
-                            .map(|p| view! { <ArchivedCard presentation=p /> })
-                            .collect_view()
-                            .into_any()
-                    }
+                    let rows = archived.get().into_iter();
+                    rows.map(|p| view! { <ArchivedCard presentation=p /> }).collect_view()
                 }}
             </div>
         </details>
@@ -438,6 +395,7 @@ fn ArchivedCard(presentation: PreparedRow) -> impl IntoView {
     let id = presentation.id;
     let name = presentation.name.clone();
     let badge = presentation.sermon_date.map(sermon_badge);
+    let is_sermon = badge.is_some();
 
     let on_restore = {
         let name = name.clone();
@@ -480,38 +438,36 @@ fn ArchivedCard(presentation: PreparedRow) -> impl IntoView {
     };
 
     view! {
-        <div class="bible__archived-card" data-role="archived-presentation" data-presentation-id=id.to_string()>
-            <div class="bible__presentation-head">
-                <strong class="bible__presentation-name">{name}</strong>
+        <div class="list-row" data-role="archived-presentation" data-presentation-id=id.to_string()>
+            <div class="ws-row" class:two=is_sermon>
+                <span>
+                    {name}
+                    {badge
+                        .map(|badge| {
+                            view! {
+                                <span class="why" data-role="presentation-sermon-badge">{badge}</span>
+                            }
+                        })}
+                </span>
             </div>
-            {badge.map(|badge| view! { <p data-role="presentation-sermon-badge">{badge}</p> })}
-            <div class="bible__archived-actions">
-                <button
-                    type="button"
-                    class="bible__modal-btn"
-                    data-role="archived-restore"
-                    on:click=on_restore
-                >"Obnoviť"</button>
-                <button
-                    type="button"
-                    class="bible__modal-btn bible__modal-btn--danger"
-                    data-role="archived-delete"
-                    on:click=on_delete
-                >"Zmazať natrvalo"</button>
-            </div>
+            <button
+                type="button"
+                class="ws-button ws-quiet"
+                data-role="archived-restore"
+                on:click=on_restore
+            >
+                "Obnoviť"
+            </button>
+            <button
+                type="button"
+                class="ws-button ws-quiet ws-icon"
+                data-role="archived-delete"
+                title="Zmazať natrvalo"
+                aria-label="Zmazať natrvalo"
+                on:click=on_delete
+            >
+                {icon(BIN)}
+            </button>
         </div>
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::slide_count_label;
-
-    #[test]
-    fn the_slide_count_uses_the_slovak_plural() {
-        assert_eq!(slide_count_label(0), "0 snímok");
-        assert_eq!(slide_count_label(1), "1 snímka");
-        assert_eq!(slide_count_label(3), "3 snímky");
-        assert_eq!(slide_count_label(5), "5 snímok");
     }
 }

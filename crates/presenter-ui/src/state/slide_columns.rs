@@ -1,7 +1,7 @@
 //! #832: the per-browser "slides per row" setting of the operator slide grids.
 //!
 //! The choice lives in localStorage (each operator's browser keeps its own,
-//! nothing goes to the server) and drives every `.operator__slides` grid
+//! nothing goes to the server) and drives every `.slides` grid
 //! through the inherited `--operator-slide-columns-choice` custom property
 //! on `body` (`pages/operator.rs`). Without a choice the CSS default applies:
 //! 3 per row, 2 on a phone.

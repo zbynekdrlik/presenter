@@ -11,6 +11,8 @@ use presenter_core::bible::sermon::translation_short_code;
 use presenter_core::slide::BibleSlideMetadata;
 use presenter_core::BibleSlideOutput;
 
+use crate::api::ApiError;
+
 /// Chapters beyond this in a `/bible/books` row are malformed and skipped.
 const MAX_CHAPTER: u16 = 200;
 
@@ -22,6 +24,15 @@ pub struct PreviewTarget {
     pub segment: Segment,
     /// `Hebrejom 11:1`.
     pub label: String,
+}
+
+impl PreviewTarget {
+    /// Its verse, when it is one.
+    pub fn verse(&self) -> Option<u16> {
+        let start = self.segment.verse_start?;
+        let is_one = self.segment.verse_end.is_none_or(|end| end == start);
+        is_one.then_some(start)
+    }
 }
 
 /// What a tap on a row or a chip does.
@@ -288,6 +299,18 @@ pub fn preview_key(
     )
 }
 
+/// A server that did not answer within this gives the keys back: the operator
+/// must be able to show another verse.
+pub const SHOW_WITHIN_MS: u32 = 5_000;
+
+/// What the page says of a slide that did not get to the wall.
+pub fn not_shown(error: &ApiError) -> String {
+    if error.is_cut_off() {
+        return "Verš sa nezobrazil: server neodpovedal".to_string();
+    }
+    format!("Verš sa nezobrazil: {error}")
+}
+
 /// What the wall is asked for one slide: exactly the text and labels its card
 /// shows. `main` is the translation of a slide that does not say its own.
 pub fn trigger_request(slide: &BibleSlide, main: &str) -> SlideAsk {
@@ -373,6 +396,17 @@ mod tests {
         assert_eq!(target.book.code, "HEB");
         assert_eq!(target.segment, Segment::verses(11, 1, 1));
         assert!(view.chips.is_empty() && view.hint.is_none());
+    }
+
+    #[test]
+    fn only_one_whole_verse_is_the_target_s_verse() {
+        let verse = |input: &str| {
+            let view = view(input);
+            view.default_target().and_then(PreviewTarget::verse)
+        };
+        assert_eq!(verse("jan 3 16"), Some(16));
+        assert_eq!(verse("jan 3 16-18"), None);
+        assert_eq!(verse("jan 3"), None);
     }
 
     #[test]

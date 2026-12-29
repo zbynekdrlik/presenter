@@ -208,6 +208,73 @@
 }
 
 == POST /bible/resolve
+{"book":"1 Kings","chapter":7,"mainTranslation":"eng-kjv","verseByVerse":true,"verseStart":12}
+< 200
+{
+  "mainTranslation": {"code":"eng-kjv","language":"en","name":"King James Version","showInDashboard":true},
+  "slides": [
+    {
+      "bibleMain": "12a. And the gr",
+      "bibleMainReference": "1 Kings 7:12 (KJV)",
+      "bibleTranslation": "",
+      "bibleTranslationReference": "",
+      "id": "<id 17>",
+      "metadata": {
+        "bible": {
+          "book": "1 Kings",
+          "bookCode": "1KI",
+          "bookNumber": 11,
+          "chapter": 7,
+          "mainReferenceLabel": "1 Kings 7:12 (KJV)",
+          "translationCode": "eng-kjv",
+          "verses": [{"end":12,"start":12}]
+        }
+      },
+      "order": 0
+    },
+    {
+      "bibleMain": "12b. eat court r",
+      "bibleMainReference": "1 Kings 7:12 (KJV)",
+      "bibleTranslation": "",
+      "bibleTranslationReference": "",
+      "id": "<id 18>",
+      "metadata": {
+        "bible": {
+          "book": "1 Kings",
+          "bookCode": "1KI",
+          "bookNumber": 11,
+          "chapter": 7,
+          "mainReferenceLabel": "1 Kings 7:12 (KJV)",
+          "translationCode": "eng-kjv",
+          "verses": [{"end":12,"start":12}]
+        }
+      },
+      "order": 1
+    },
+    {
+      "bibleMain": "12c. ound abou",
+      "bibleMainReference": "1 Kings 7:12 (KJV)",
+      "bibleTranslation": "",
+      "bibleTranslationReference": "",
+      "id": "<id 19>",
+      "metadata": {
+        "bible": {
+          "book": "1 Kings",
+          "bookCode": "1KI",
+          "bookNumber": 11,
+          "chapter": 7,
+          "mainReferenceLabel": "1 Kings 7:12 (KJV)",
+          "translationCode": "eng-kjv",
+          "verses": [{"end":12,"start":12}]
+        }
+      },
+      "order": 2
+    },
+    … 12 more
+  ]
+}
+
+== POST /bible/resolve
 {"book":"1 Kings","chapter":7,"mainTranslation":"nobody","verseStart":13}
 < 404
 {"message":"bible translation not found"}

@@ -50,7 +50,7 @@ async fn first_john() -> Site {
 async fn with_nlt(site: Site, response: ResponseTemplate, times: u64) -> (Site, MockServer) {
     let server = MockServer::start().await;
     Mock::given(path("/api/passages"))
-        .and(query_param("ref", "1Jn.1.1-3"))
+        .and(query_param("ref", "1Jn.1.1-50"))
         .respond_with(response)
         .expect(times)
         .mount(&server)
@@ -194,4 +194,53 @@ async fn a_whole_chapter_names_the_verses_on_each_slide() {
     let found = found.expect("slides").slides;
     let named: Vec<&str> = found.iter().map(|slide| references(slide)[0]).collect();
     assert_eq!(named, ["Hebrejom 11:1 (SEB)", "Hebrejom 11:2-3 (SEB)"]);
+}
+
+/// The Bible page shows the whole chapter; a card of it goes to the wall as the
+/// verse asked for alone would (#1142).
+#[tokio::test]
+async fn a_chapter_verse_by_verse_is_each_verse_as_it_is_alone() {
+    let site = Site::hebrews().await;
+    let ask = PassageAsk {
+        main_translation: "slk-seb".to_string(),
+        secondary_translation: Some("eng-kjv".to_string()),
+        book: "Hebrejom".to_string(),
+        chapter: 11,
+        verse_start: 1,
+        character_limit: Some(60),
+        ..PassageAsk::default()
+    };
+    let resolve = async |ask: PassageAsk| {
+        let found = site.preparation.passages.resolve(&ask).await;
+        found.expect("slides").slides
+    };
+    let said = |slide: &BibleSlide| {
+        (
+            slide.bible_main.clone(),
+            slide.bible_translation.clone(),
+            references(slide).map(str::to_string),
+            slide.metadata.clone(),
+        )
+    };
+
+    let chapter = resolve(PassageAsk {
+        verse_by_verse: true,
+        ..ask.clone()
+    })
+    .await;
+
+    let mut alone = Vec::new();
+    for verse in 1..=3 {
+        let verse = PassageAsk {
+            verse_start: verse,
+            verse_end: Some(verse),
+            ..ask.clone()
+        };
+        alone.extend(resolve(verse).await);
+    }
+    assert!(alone.len() > 3, "a verse has to be over the limit");
+    let expected: Vec<_> = alone.iter().map(said).collect();
+    assert_eq!(chapter.iter().map(said).collect::<Vec<_>>(), expected);
+    let orders: Vec<u32> = chapter.iter().map(|slide| slide.order).collect();
+    assert_eq!(orders, (0..).take(alone.len()).collect::<Vec<u32>>());
 }

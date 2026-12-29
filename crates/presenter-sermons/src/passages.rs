@@ -7,7 +7,7 @@ use presenter_api::bible::console::{PassageAsk, PassageSlides};
 use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
 use presenter_scripture::{RemoteBibleError, Scripture};
 
-use crate::compose::{compose_passage, Named, Verses};
+use crate::compose::{compose_each_verse, compose_passage, Named, Verses};
 use crate::slide::answered;
 
 /// By the verse number.
@@ -73,7 +73,11 @@ impl Passages {
             second: second.as_ref(),
             second_verses: &second_verses,
         };
-        let slides = compose_passage(&of, named, character_limit)?;
+        let slides = if ask.verse_by_verse {
+            compose_each_verse(&of, character_limit)?
+        } else {
+            compose_passage(&of, named, character_limit)?
+        };
         Ok(PassageSlides {
             slides: slides.into_iter().map(answered).collect(),
             main_translation: main,

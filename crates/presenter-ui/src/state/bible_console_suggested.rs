@@ -25,11 +25,6 @@ pub fn suggestion_target(item: &SuggestionDto) -> PreviewTarget {
     }
 }
 
-/// `počul som: „…turn with me to John 3:16…“ (mic 1)`.
-pub fn heard_line(item: &SuggestionDto) -> String {
-    format!("počul som: „{}“ ({})", item.heard, item.mic_label)
-}
-
 /// The card's key: a refreshed card (new words heard, now shown, fused, a
 /// new text, speaker or hearing time, #1043) renders again.
 pub fn suggestion_key(item: &SuggestionDto) -> String {
@@ -99,14 +94,6 @@ mod tests {
         let target = suggestion_target(&item(None));
         assert_eq!(target.segment, Segment::whole(3));
         assert_eq!(target.label, "Ján 3");
-    }
-
-    #[test]
-    fn the_heard_line_quotes_the_words_and_names_the_mic() {
-        assert_eq!(
-            heard_line(&item(Some((16, 16)))),
-            "počul som: „…turn with me to John three sixteen…“ (mic 1)"
-        );
     }
 
     #[test]

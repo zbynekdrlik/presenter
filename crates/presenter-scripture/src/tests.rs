@@ -187,7 +187,7 @@ async fn only_a_name_the_translation_does_not_use_is_logged() {
 
 #[tokio::test]
 async fn the_nlt_is_read_over_the_internet_and_names_its_books_like_the_kjv() {
-    let church = Church::with_nlt("Ps.3.1-3", page(THIRD_PSALM)).await;
+    let church = Church::with_nlt("Ps.3.1-50", page(THIRD_PSALM)).await;
     for _ in 0..2 {
         let found = church.scripture.verses(NLT, &verses("Žalm", 3, 1, 3)).await;
         let found = found.unwrap();
@@ -204,7 +204,7 @@ async fn the_nlt_is_read_over_the_internet_and_names_its_books_like_the_kjv() {
 
 #[tokio::test]
 async fn one_verse_of_the_nlt_is_a_passage_and_several_are_none() {
-    let church = Church::with_nlt("1Jn.1.2", page(FIRST_JOHN)).await;
+    let church = Church::with_nlt("1Jn.1.1-50", page(FIRST_JOHN)).await;
     let several = church
         .scripture
         .passage(NLT, &verses("1 John", 1, 1, 3))
@@ -225,7 +225,7 @@ async fn one_verse_of_the_nlt_is_a_passage_and_several_are_none() {
 #[tokio::test]
 async fn an_nlt_that_does_not_answer_is_said_as_such() {
     let log = Capture::install();
-    let church = Church::with_nlt("1Jn.1.1-3", ResponseTemplate::new(500)).await;
+    let church = Church::with_nlt("1Jn.1.1-50", ResponseTemplate::new(500)).await;
     let err = church
         .scripture
         .verses(NLT, &verses("1 John", 1, 1, 3))

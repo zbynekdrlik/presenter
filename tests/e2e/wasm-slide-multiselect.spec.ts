@@ -122,7 +122,7 @@ async function switchToPresentation(
   // F7: scoped to the worship panel — the operator shell mounts the Bible
   // grid (`[data-view-panel="bible"]`) ALWAYS, even when it's not the
   // active view, and it renders its own `[data-slide-id]` cards
-  // (pages/bible_slides.rs). An unscoped document-wide query can match a
+  // (pages/bible_deck.rs). An unscoped document-wide query can match a
   // slide id that ALSO happens to exist in the (hidden) Bible grid — these
   // specs pass today only because they never prepare a Bible passage.
   await page.waitForFunction(

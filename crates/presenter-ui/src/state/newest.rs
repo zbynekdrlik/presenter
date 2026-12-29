@@ -23,6 +23,11 @@ impl Newest {
         }
         newest
     }
+
+    /// What was asked before now is no news any more, whenever it is answered.
+    pub fn outdate(&mut self) {
+        self.shown = self.asked;
+    }
 }
 
 #[cfg(test)]
@@ -45,5 +50,15 @@ mod tests {
         let next = answers.ask();
         assert!(answers.is_newest(next));
         assert!(!answers.is_newest(lost));
+    }
+
+    #[test]
+    fn what_was_asked_before_a_change_is_not_shown_after_it() {
+        let mut answers = Newest::default();
+        let before = answers.ask();
+        answers.outdate();
+        assert!(!answers.is_newest(before));
+        let after = answers.ask();
+        assert!(answers.is_newest(after));
     }
 }

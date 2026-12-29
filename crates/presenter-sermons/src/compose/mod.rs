@@ -8,7 +8,7 @@ mod repack;
 mod verse_split;
 
 pub use items::{compose_bible_items_into_slides, BibleItem, ComposedBibleSlide};
-pub(crate) use passage::{compose_passage, Labels, Named, Verses};
+pub(crate) use passage::{compose_each_verse, compose_passage, Labels, Named, Verses};
 pub(crate) use repack::repack_bible_slides;
 
 #[cfg(test)]

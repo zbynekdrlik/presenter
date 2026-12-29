@@ -11,7 +11,7 @@ use presenter_core::{Presentation, PresentationId};
 
 use super::app_context::{is_still_selected, AppContext};
 use super::operator::OperatorState;
-use super::phone_song;
+use super::phone_over;
 use super::session;
 use super::slide_fields::show_song;
 use super::slide_saves::SlideSaves;
@@ -139,7 +139,7 @@ pub fn open(ctx: AppContext, op: OperatorState, id: PresentationId, entry_index:
     });
     ctx.song_to_start
         .update_value(|to_start| to_start.opened(id, on_stage));
-    phone_song::ask_for(ctx, id);
+    phone_over::ask_for(ctx, id);
     ctx.selected_entry_index.set(entry_index);
     select(ctx, id);
     load(ctx, op, id, OnFailure::SelectShown);
@@ -154,7 +154,7 @@ pub fn restore(ctx: AppContext, op: OperatorState) {
 
 /// A song that was just made is the open one; its content is here already.
 pub fn show_new(ctx: AppContext, song: Presentation) {
-    phone_song::ask_for(ctx, song.id);
+    phone_over::ask_for(ctx, song.id);
     select(ctx, song.id);
     ctx.selected_presentation.set(Some(song));
 }
@@ -165,7 +165,7 @@ pub fn close_deleted(ctx: AppContext, id: PresentationId) {
         ctx.selected_presentation_id.set(None);
         ctx.selected_presentation.set(None);
         session::remove(SONG_KEY);
-        phone_song::close(ctx);
+        phone_over::close_song(ctx);
     }
 }
 

@@ -38,6 +38,9 @@ async fn bible_console() {
     let chapter = json!({ "mainTranslation": "eng-kjv", "book": "1 Kings", "chapter": 7,
         "verseStart": 12 });
     on.post("/bible/resolve", chapter).await;
+    let verse_by_verse = json!({ "mainTranslation": "eng-kjv", "book": "1 Kings", "chapter": 7,
+        "verseStart": 12, "verseByVerse": true });
+    on.post("/bible/resolve", verse_by_verse).await;
     for (translation, book, verse) in [
         ("nobody", "1 Kings", 13),
         ("eng-kjv", "No Book", 13),

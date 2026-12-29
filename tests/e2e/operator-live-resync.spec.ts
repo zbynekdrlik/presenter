@@ -43,7 +43,7 @@ test("a show missed while the socket was down is on the strip and in the header 
   try {
     const routed = await routeLive(page);
     await openOperatorBible(page);
-    await expect(page.locator('[data-role="console-on-air"]')).toHaveText("Na stene: nič");
+    await expect(page.locator('[data-role="console-on-air"]')).toHaveText("Na stene nie je nič");
 
     const dying = routed.routes[routed.routes.length - 1];
     routed.deaf.add(dying);
@@ -51,7 +51,7 @@ test("a show missed while the socket was down is on the strip and in the header 
       data: { mainText: "Viera je podstatou toho, v čo dúfame", mainReference: "Hebrejom 11:1 (SEB)" },
     });
     expect(shown.ok()).toBeTruthy();
-    await expect(page.locator('[data-role="console-on-air"]')).toHaveText("Na stene: nič");
+    await expect(page.locator('[data-role="console-on-air"]')).toHaveText("Na stene nie je nič");
 
     const before = routed.routes.length;
     await dying.close({ code: 4000, reason: "reset" });

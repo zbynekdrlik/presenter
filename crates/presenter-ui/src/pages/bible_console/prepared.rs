@@ -1,6 +1,6 @@
 //! "Pripravené kazateľom" (#851 H1, spec §8.1): today's sermons under the
 //! field. A tap previews the row's first STORED slide, nothing goes to the
-//! wall; ZOBRAZIŤ plays it through the stored-slide trigger, ĎALŠÍ and ◀ / ▶
+//! wall; ZOBRAZIŤ plays it through the stored-slide trigger, ‹ and ›
 //! walk the sermon in the prepared order. The list comes on mount, on every
 //! `bible_presentations_version` bump (a sermon write publishes one) and when
 //! the local date changes. Hidden while the field has text.
@@ -10,12 +10,14 @@ use std::time::Duration;
 use leptos::prelude::*;
 use presenter_api::bible::sermons::ReadTodaysSermons;
 
+use super::results::two_lines;
 use super::{Console, Preview};
 use crate::api::call::call;
 use crate::state::app_context::AppContext;
 use crate::state::bible_console_prepared::{
     prepared_sermons, PreparedItem, PreparedPick, PreparedSermon,
 };
+use crate::utils::dom_attr::bool_attr;
 
 const DATE_CHECK: Duration = Duration::from_secs(60);
 
@@ -118,8 +120,10 @@ pub(super) fn PreparedSection(console: Console) -> impl IntoView {
     let visible = move || c.input.with(String::is_empty) && c.sermons.with(|s| !s.is_empty());
     view! {
         <Show when=visible>
-            <section class="console-prepared" data-role="console-prepared">
-                <h3 class="console-prepared__heading">"Pripravené kazateľom"</h3>
+            <section data-role="console-prepared">
+                <header class="list-head">
+                    <h2>"Pripravené kazateľom"</h2>
+                </header>
                 <For
                     each=move || c.sermons.get()
                     key=|sermon| sermon.preview_key()
@@ -136,7 +140,7 @@ fn PreparedGroup(console: Console, sermon: PreparedSermon) -> impl IntoView {
     let title = sermon.title.clone();
     let rows: Vec<PreparedItem> = sermon.rows.clone();
     view! {
-        <p class="console-prepared__title" data-role="console-prepared-title">{title}</p>
+        <p class="verse-of" data-role="console-prepared-title">{title}</p>
         {rows
             .into_iter()
             .map(|row| view! { <PreparedButton console=c sermon=sermon.clone() row=row /> })
@@ -167,14 +171,12 @@ fn PreparedButton(console: Console, sermon: PreparedSermon, row: PreparedItem) -
     view! {
         <button
             type="button"
-            class="console-row"
-            class:console-row--gap=row.is_gap
+            class=if row.is_gap { "ws-row gap" } else { "ws-row two" }
             data-role=if row.is_gap { "console-prepared-gap" } else { "console-prepared-row" }
-            aria-pressed=move || if selected.get() { "true" } else { "false" }
+            aria-pressed=move || bool_attr(selected.get())
             on:click=on_tap
         >
-            <span class="console-row__label">{row.label.clone()}</span>
-            <small class="console-row__detail">{row.detail.clone()}</small>
+            {two_lines(row.label.clone(), row.detail.clone())}
         </button>
     }
 }

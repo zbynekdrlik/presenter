@@ -1,11 +1,12 @@
-//! Result rows, alternative chips and the hint (spec §7.1 item 3, §5.7). A tap
-//! on a row or an alternative previews it; a fix or a book chip rewrites the
-//! field. Nothing here sends to the wall.
+//! What the field may mean: rows, "Alebo" chips and the hint (spec §7.1 item 3,
+//! §5.7). A tap on a row or an alternative makes it ready; a fix or a book chip
+//! rewrites the field. Nothing here sends to the wall.
 
 use leptos::prelude::*;
 
 use super::{Console, Picked};
 use crate::state::bible_console::{ConsoleRow, RowTarget};
+use crate::utils::dom_attr::bool_attr;
 
 #[component]
 pub(super) fn ConsoleResults(console: Console) -> impl IntoView {
@@ -16,21 +17,22 @@ pub(super) fn ConsoleResults(console: Console) -> impl IntoView {
     let hint = move || c.view.with(|v| v.hint.clone());
 
     view! {
-        <div class="console-results" data-role="console-results">
+        <header class="list-head" hidden=move || c.input.with(String::is_empty)>
+            <h2>"Nájdené"</h2>
+        </header>
+        <div data-role="console-results">
             <For
                 each=rows
                 key=|row| row.key.clone()
-                children=move |row| view! { <ResultButton console=c row=row role="console-row" /> }
+                children=move |row| result(c, row, "console-row", "ws-row two")
             />
             <Show when=has_chips>
-                <div class="console-chips" data-role="console-chips">
-                    <span class="console-chips__label">"Alebo"</span>
+                <div class="verse-or" data-role="console-chips">
+                    <span>"Alebo"</span>
                     <For
                         each=chips
                         key=|row| row.key.clone()
-                        children=move |row| {
-                            view! { <ResultButton console=c row=row role="console-alt-chip" /> }
-                        }
+                        children=move |row| result(c, row, "console-alt-chip", "ws-button")
                     />
                 </div>
             </Show>
@@ -38,41 +40,42 @@ pub(super) fn ConsoleResults(console: Console) -> impl IntoView {
                 hint()
                     .map(|text| {
                         view! {
-                            <p class="console-hint" data-role="console-hint" role="status">
+                            <p class="verse-status" data-role="console-hint" role="status">
                                 {text}
                             </p>
                         }
                     })
             }}
-
         </div>
     }
 }
 
-#[component]
-fn ResultButton(console: Console, row: ConsoleRow, role: &'static str) -> impl IntoView {
-    let c = console;
-    let (book_code, chapter, verse_start, verse_end) = match &row.target {
-        RowTarget::Preview(target) => (
-            target.book.code.clone(),
-            target.segment.chapter.to_string(),
-            target
-                .segment
-                .verse_start
-                .map(|v| v.to_string())
-                .unwrap_or_default(),
-            target
-                .segment
-                .verse_end
-                .map(|v| v.to_string())
-                .unwrap_or_default(),
-        ),
-        RowTarget::Complete(_) => Default::default(),
-    };
+/// The two lines of a row: what it is, and a quiet word about it.
+pub(super) fn two_lines(label: String, why: impl IntoView) -> impl IntoView {
+    view! {
+        <span>
+            <b data-role="console-row-label">{label}</b>
+            <span class="why">{why}</span>
+        </span>
+    }
+}
+
+fn result(c: Console, row: ConsoleRow, role: &'static str, class: &'static str) -> impl IntoView {
     let preview_of = match &row.target {
         RowTarget::Preview(target) => Some(target.clone()),
         RowTarget::Complete(_) => None,
     };
+    let number = |of: fn(&presenter_core::bible::resolver::Segment) -> Option<u16>| {
+        let target = preview_of.as_ref();
+        let number = target.and_then(|target| of(&target.segment));
+        number.map(|number| number.to_string()).unwrap_or_default()
+    };
+    let (chapter, verse_start, verse_end) = (
+        number(|segment| Some(segment.chapter)),
+        number(|segment| segment.verse_start),
+        number(|segment| segment.verse_end),
+    );
+    let book_code = preview_of.as_ref().map(|target| target.book.code.clone());
     let selected = Memo::new(move |_| {
         preview_of
             .as_ref()
@@ -92,10 +95,10 @@ fn ResultButton(console: Console, row: ConsoleRow, role: &'static str) -> impl I
             }
         }
     };
-    let class = if role == "console-row" {
-        "console-row"
+    let words = if role == "console-row" {
+        two_lines(row.label.clone(), row.detail.clone()).into_any()
     } else {
-        "console-chip"
+        view! { <span>{row.label.clone()}</span> }.into_any()
     };
 
     view! {
@@ -105,17 +108,15 @@ fn ResultButton(console: Console, row: ConsoleRow, role: &'static str) -> impl I
             data-role=role
             data-kind=row.kind
             data-key=row.key.clone()
-            data-book-code=book_code
+            data-book-code=book_code.unwrap_or_default()
             data-chapter=chapter
             data-verse-start=verse_start
             data-verse-end=verse_end
-            data-default=if row.default { "true" } else { "false" }
-            aria-pressed=move || if selected.get() { "true" } else { "false" }
+            data-default=bool_attr(row.default)
+            aria-pressed=move || bool_attr(selected.get())
             on:click=on_tap
         >
-            <span class="console-row__label">{row.label.clone()}</span>
-            {(!row.detail.is_empty())
-                .then(|| view! { <small class="console-row__detail">{row.detail.clone()}</small> })}
+            {words}
         </button>
     }
 }

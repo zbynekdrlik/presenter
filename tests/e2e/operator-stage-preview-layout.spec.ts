@@ -44,11 +44,7 @@ async function boxes(page: Page, panel: string, parts: string[]) {
         column: box(column),
         preview: box(column?.querySelector('[data-role="stage-status"]') ?? null),
         parts: Object.fromEntries(
-          // A part is a data-role, or a class selector (the Biblia tabs area has no role).
-          parts.map((part) => {
-            const selector = part.startsWith(".") ? part : `[data-role="${part}"]`;
-            return [part, box(column?.querySelector(selector) ?? null)];
-          }),
+          parts.map((part) => [part, box(column?.querySelector(`[data-role="${part}"]`) ?? null)]),
         ) as Record<string, Box | null>,
       };
     },
@@ -161,33 +157,17 @@ for (const viewport of VIEWPORTS) {
     await expect(page.locator('[data-role="stage-preview-frame"]')).toHaveCount(0);
     await expect(page.locator('[data-role="worship-preview"]')).toBeHidden();
 
-    const b = await boxes(page, "bible", [".operator__catalog-top", "bible-preview", "clear-slide", "stage-monitor"]);
+    const b = await boxes(page, "bible", ["bible-tab-nav", "bible-preview", "clear-slide", "stage-monitor"]);
     const preview = b.preview!;
     expectPinned(b.column!, preview, size);
-    // The Piesne frame (#875 mockup v3): a 360 px column + its 1 px line at
-    // x = 0, no card.
+    // The column is told by its tone, not by a frame (#1142).
     expect(Math.abs(b.column!.left), "column at x = 0").toBeLessThanOrEqual(0.5);
-    expect(Math.abs(b.column!.width - 361), "column width").toBeLessThanOrEqual(0.5);
-    expect(Math.abs(preview.width - 360), "preview width").toBeLessThanOrEqual(0.5);
-    const frame = await column.evaluate((el) => {
-      const cs = getComputedStyle(el);
-      return {
-        right: cs.borderRightWidth,
-        left: cs.borderLeftWidth,
-        top: cs.borderTopWidth,
-        radius: cs.borderTopLeftRadius,
-      };
-    });
-    expect(frame).toEqual({ right: "1px", left: "0px", top: "0px", radius: "0px" });
-    const work = await page
+    expect(Math.abs(b.column!.width - 304), "column width").toBeLessThanOrEqual(0.5);
+    const work = (await page
       .locator('[data-view-panel="bible"] [data-role="slides-column"]')
-      .evaluate((el) => {
-        const r = el.getBoundingClientRect();
-        return { left: r.left, border: getComputedStyle(el).borderLeftWidth };
-      });
-    expect(Math.abs(work.left - 361), "work area flush with the line").toBeLessThanOrEqual(0.5);
-    expect(work.border).toBe("0px");
-    expect(b.parts[".operator__catalog-top"]!.bottom, "Bible tabs").toBeLessThanOrEqual(preview.top + 1);
+      .boundingBox())!;
+    expect(Math.abs(work.x - b.column!.right), "the chapter begins where it ends").toBeLessThanOrEqual(0.5);
+    expect(b.parts["bible-tab-nav"]!.bottom, "Bible tabs").toBeLessThanOrEqual(preview.top + 1);
     for (const role of ["bible-preview", "clear-slide", "stage-monitor"]) {
       expectInside(b.parts[role]!, preview, role);
     }

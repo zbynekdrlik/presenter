@@ -9,9 +9,9 @@ use presenter_core::{PresentationId, SlideId};
 use wasm_bindgen::JsCast;
 
 use crate::state::app_context::AppContext;
-use crate::state::phone_song;
+use crate::state::phone_over;
 
-/// The grid of slides, also Biblia's (`pages/bible_slides.rs`).
+/// The grid of slides, also Biblia's (`pages/bible_deck.rs`).
 const SLIDES: &str = "[data-role=\"slides\"]";
 /// The slides of the open song.
 const SONG_SLIDES: &str = "[data-role=\"song\"] [data-role=\"slides\"]";
@@ -35,68 +35,72 @@ fn columns_per_row(container: &web_sys::HtmlElement) -> usize {
 /// rendered yet to measure.
 const DEFAULT_WHEEL_STEP_PX: f64 = 120.0;
 
-/// Lookahead-aware scroll: ensures the active slide AND the next row of
-/// slides are visible in the slide container. If the active
-/// slide is on the last row (no next-row anchor), falls back to "ensure
-/// active is visible". If the active slide is above the viewport (backward
-/// navigation), top-aligns it.
-///
-/// Issue #271 concern 1.
-pub(super) fn scroll_slide_into_view(slide_id: SlideId) {
-    let Some(document) = web_sys::window().and_then(|w| w.document()) else {
-        return;
-    };
-    let active_selector = format!("{SONG_SLIDES} [data-slide-id=\"{slide_id}\"]");
-    let Ok(Some(active_el)) = document.query_selector(&active_selector) else {
-        return;
-    };
-    let Ok(Some(container_el)) = active_el.closest(SLIDES) else {
-        return;
-    };
-    let Ok(container) = container_el.dyn_into::<web_sys::HtmlElement>() else {
-        return;
-    };
-    let Ok(active_html) = active_el.dyn_into::<web_sys::HtmlElement>() else {
-        return;
-    };
+/// Room between a slide and the edge of the grid; the ring of the live one is
+/// drawn outside it.
+const ROOM: f64 = 10.0;
 
-    let container_rect = container.get_bounding_client_rect();
-    let active_rect = active_html.get_bounding_client_rect();
-    let scroll_top = container.scroll_top() as f64;
-
-    // Backward navigation: top-align the active slide if it's above the viewport.
-    if active_rect.top() < container_rect.top() {
-        let delta = container_rect.top() - active_rect.top();
-        container.set_scroll_top((scroll_top - delta) as i32);
+/// Shows the slide and the next row of slides (#271 concern 1). One that is
+/// above goes to the top of the grid; one on the last row is just shown.
+pub(crate) fn show_with_next_row(grid: &web_sys::HtmlElement, slide: &web_sys::HtmlElement) {
+    let (seen, at) = (
+        grid.get_bounding_client_rect(),
+        slide.get_bounding_client_rect(),
+    );
+    // How far it can go up and still be seen whole; less than nothing: it has
+    // to come down, as far as the grid goes.
+    let above = (at.top() - ROOM - seen.top()).max(-f64::from(grid.scroll_top()));
+    if above < 0.0 {
+        scroll_by(grid, above);
         return;
     }
+    let last =
+        next_row(grid, slide).map_or(at.bottom(), |next| next.get_bounding_client_rect().bottom());
+    let below = last + ROOM - seen.bottom();
+    if below > 0.0 {
+        scroll_by(grid, below.min(above));
+    }
+}
 
-    // Find the next-row anchor: the slide at active_index + the column count
-    // in DOM order within the same container.
-    let columns = columns_per_row(&container);
-    let cards = container.query_selector_all("[data-slide-id]").ok();
-    let next_row_el: Option<web_sys::HtmlElement> = cards.and_then(|nodes| {
-        let active_index = (0..nodes.length()).find(|index| {
-            let card = nodes.item(*index);
-            card.is_some_and(|card| card.is_same_node(Some(&active_html)))
-        });
-        let target_index = active_index? as usize + columns;
-        nodes
-            .item(target_index as u32)
-            .and_then(|n| n.dyn_into::<web_sys::HtmlElement>().ok())
-    });
+/// The slide under this one: as many further on as there are in a row.
+fn next_row(grid: &web_sys::HtmlElement, slide: &web_sys::HtmlElement) -> Option<web_sys::Element> {
+    let all = grid.query_selector_all("[data-slide-id]").ok()?;
+    let at = (0..all.length()).find(|at| {
+        let one = all.item(*at);
+        one.is_some_and(|one| one.is_same_node(Some(slide)))
+    })?;
+    let next = all.item(at + columns_per_row(grid) as u32)?;
+    next.dyn_into().ok()
+}
 
-    if let Some(anchor) = next_row_el {
-        // Scroll so the next-row anchor's bottom is at the container's bottom.
-        let anchor_rect = anchor.get_bounding_client_rect();
-        if anchor_rect.bottom() > container_rect.bottom() {
-            let delta = anchor_rect.bottom() - container_rect.bottom();
-            container.set_scroll_top((scroll_top + delta) as i32);
-        }
-    } else if active_rect.bottom() > container_rect.bottom() {
-        // No next-row anchor (last row) — fall back to bottom-aligning active.
-        let delta = active_rect.bottom() - container_rect.bottom();
-        container.set_scroll_top((scroll_top + delta) as i32);
+/// Puts the slide in the middle of the grid.
+pub(crate) fn center(grid: &web_sys::HtmlElement, slide: &web_sys::HtmlElement) {
+    let (seen, at) = (
+        grid.get_bounding_client_rect(),
+        slide.get_bounding_client_rect(),
+    );
+    let above = (seen.height() - at.height()).max(0.0) / 2.0;
+    scroll_by(grid, at.top() - seen.top() - above);
+}
+
+fn scroll_by(grid: &web_sys::HtmlElement, by: f64) {
+    grid.set_scroll_top((f64::from(grid.scroll_top()) + by).round() as i32);
+}
+
+/// A slide on the page, in the grid that `grid` selects.
+pub(crate) fn find_slide(
+    grid: &str,
+    slide: impl std::fmt::Display,
+) -> Option<(web_sys::HtmlElement, web_sys::HtmlElement)> {
+    let grid = crate::utils::window::document().query_selector(grid);
+    let grid: web_sys::HtmlElement = grid.ok().flatten()?.dyn_into().ok()?;
+    let slide = grid.query_selector(&format!("[data-slide-id=\"{slide}\"]"));
+    let slide = slide.ok().flatten()?.dyn_into().ok()?;
+    Some((grid, slide))
+}
+
+fn scroll_slide_into_view(slide: SlideId) {
+    if let Some((grid, slide)) = find_slide(SONG_SLIDES, slide) {
+        show_with_next_row(&grid, &slide);
     }
 }
 
@@ -167,7 +171,7 @@ fn cap_wheel_delta(delta_y: f64, step: f64) -> f64 {
 /// neutralises macOS scroll acceleration. Issue #301: per-event delta is
 /// capped at one row so high-frequency trackpad/mouse events can't blast
 /// through the list.
-pub(super) fn handle_wheel_event(ev: web_sys::WheelEvent) {
+pub(crate) fn handle_wheel_event(ev: web_sys::WheelEvent) {
     ev.prevent_default();
     let delta_y = ev.delta_y();
     if delta_y == 0.0 {
@@ -193,23 +197,11 @@ pub(super) fn show_slide_soon(slide: SlideId) {
     gloo_timers::callback::Timeout::new(0, move || scroll_slide_into_view(slide)).forget();
 }
 
-/// Scroll so that the slide is in the middle of the list.
+/// Scroll so that the slide of the song is in the middle of the list.
 pub(super) fn center_slide(slide: SlideId) {
-    let slide = crate::utils::window::document()
-        .query_selector(&format!("{SONG_SLIDES} [data-slide-id=\"{slide}\"]"));
-    let Some(slide) = slide.ok().flatten() else {
-        return;
-    };
-    let Some(list) = slide.closest(SLIDES).ok().flatten() else {
-        return;
-    };
-    let (slide, seen) = (
-        slide.get_bounding_client_rect(),
-        list.get_bounding_client_rect(),
-    );
-    let above = (seen.height() - slide.height()).max(0.0) / 2.0;
-    let by = slide.top() - seen.top() - above;
-    list.set_scroll_top(list.scroll_top() + by.round() as i32);
+    if let Some((grid, slide)) = find_slide(SONG_SLIDES, slide) {
+        center(&grid, &slide);
+    }
 }
 
 /// The slide that comes on the wall is in view, in Naživo only: in Úprava the
@@ -234,7 +226,7 @@ pub(super) fn setup_scroll_on_stage_move(ctx: AppContext) {
 /// that song (#853).
 /// Opening a song by hand, from search, a playlist or a reload always starts
 /// at the top, Follow on or off. On a phone the song somebody asked for then
-/// lies over the lists (`state::phone_song`).
+/// lies over the lists (`state::phone_over`).
 pub(super) fn setup_scroll_on_song_shown(ctx: AppContext) {
     let selected_presentation = ctx.selected_presentation;
     let stage = ctx.on_now.song;
@@ -246,7 +238,7 @@ pub(super) fn setup_scroll_on_song_shown(ctx: AppContext) {
             current_id.is_some() && follow_landing.with_value(|id| *id == current_id);
         follow_landing.set_value(None);
         if let Some(song) = current_id.filter(|_| current_id != prev_id.flatten()) {
-            phone_song::song_shown(ctx, song);
+            phone_over::song_shown(ctx, song);
             let stage_slide = if follow_opened {
                 stage.with_untracked(|snapshot| {
                     snapshot

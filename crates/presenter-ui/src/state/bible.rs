@@ -1,10 +1,15 @@
+use std::collections::HashMap;
+
+use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
 use presenter_api::bible::console::{BibleSlide, Book};
-use presenter_api::bible::prepared::PreparedRow;
+use presenter_api::bible::prepared::{PreparedRow, SlideText};
 use presenter_core::{BiblePresentationId, BibleSlideId, BibleTranslation};
-use std::collections::HashSet;
 
 use crate::state::newest::Newest;
+use crate::state::prepared_saves::{PreparedAt, Unsent};
+use crate::state::save_note::Notes;
+use crate::state::saves::Saves;
 
 /// Bible page specific state.
 #[derive(Clone, Copy)]
@@ -28,10 +33,6 @@ pub struct BibleState {
     /// The main translation's books: the console's versification.
     pub books: RwSignal<Vec<Book>>,
 
-    // -- Slides: the console's current target only (#850 B2c) --
-    pub slides: RwSignal<Vec<BibleSlide>>,
-    pub selected_slide_ids: RwSignal<HashSet<BibleSlideId>>,
-
     // -- Tabs --
     pub bible_tab: RwSignal<String>,
 
@@ -53,13 +54,24 @@ pub struct BibleState {
     pub active_presentation_id: RwSignal<Option<BiblePresentationId>>,
     pub active_presentation_slides: RwSignal<Vec<BibleSlide>>,
     pub active_slides_answers: RwSignal<Newest>,
+    /// Why the slides of the open presentation could not be read, while the
+    /// page has none of it.
+    pub active_slides_failed: RwSignal<Option<String>>,
+
+    // -- What is written on the prepared slides (`prepared_saves.rs`) --
+    pub prepared_saves: Unsent,
+    pub prepared_notes: Notes<BibleSlideId>,
+    /// The slide whose field has the caret, and its texts as they stand there.
+    pub prepared_typed: StoredValue<Option<(PreparedAt, SlideText)>>,
+    /// The slide on its way to the wall.
+    pub prepared_showing: RwSignal<Option<PreparedAt>>,
+    /// The slide that goes to the wall once the server has its text, and the
+    /// timer that ends the waiting.
+    pub prepared_waits: RwSignal<Option<PreparedAt>>,
+    pub prepared_waits_until: StoredValue<Option<Timeout>, LocalStorage>,
 
     // -- Preferences --
     pub character_limit: RwSignal<u32>,
-
-    // -- Presentation edit modal --
-    pub modal_presentation_id: RwSignal<Option<BiblePresentationId>>,
-    pub modal_presentation_name: RwSignal<String>,
 }
 
 /// One presentation-card drag in progress (#874): the dragged card and the
@@ -86,9 +98,6 @@ impl BibleState {
 
             books: RwSignal::new(Vec::new()),
 
-            slides: RwSignal::new(Vec::new()),
-            selected_slide_ids: RwSignal::new(HashSet::new()),
-
             bible_tab: RwSignal::new("live".to_string()),
 
             presentations: RwSignal::new(Vec::new()),
@@ -101,10 +110,16 @@ impl BibleState {
             active_presentation_id: RwSignal::new(None),
             active_presentation_slides: RwSignal::new(Vec::new()),
             active_slides_answers: RwSignal::new(Newest::default()),
+            active_slides_failed: RwSignal::new(None),
+
+            prepared_saves: StoredValue::new(Saves::default()),
+            prepared_notes: RwSignal::new(HashMap::new()),
+            prepared_typed: StoredValue::new(None),
+            prepared_showing: RwSignal::new(None),
+            prepared_waits: RwSignal::new(None),
+            prepared_waits_until: StoredValue::new_local(None),
 
             character_limit: RwSignal::new(320),
-            modal_presentation_id: RwSignal::new(None),
-            modal_presentation_name: RwSignal::new(String::new()),
         }
     }
 }

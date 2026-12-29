@@ -19,13 +19,15 @@ use crate::components::icon::{icon, SCREEN};
 use crate::components::slide_list_scroll::show_slide_soon;
 use crate::components::stage_follow::{follow_enabled, sync_to_stage};
 use crate::state::app_context::{save_baseline_to_storage, AppContext};
+use crate::state::bible_console::on_air_parts;
 use crate::state::operator::OperatorState;
-use crate::state::phone_song;
+use crate::state::phone_over;
 use crate::state::song_load;
 use crate::utils::clock::time_of_day;
 use crate::utils::dom_attr::bool_attr;
 
 const NOTHING: &str = "Na stene nie je nič";
+const OWN_TEXT: &str = "Vlastný text";
 
 /// "Ranné svetlo, 3 z 11"
 fn place_in_song(stage: &StageDisplaySnapshot) -> Option<String> {
@@ -74,15 +76,20 @@ fn song_is_on(ctx: AppContext) -> bool {
 #[component]
 fn Tally() -> impl IntoView {
     let is_on = what_is_on(use_ctx!(AppContext));
-    let time = RwSignal::new(time_of_day());
-    let clock = gloo_timers::callback::Interval::new(1_000, move || time.set(time_of_day()));
-    StoredValue::new_local(clock);
     view! {
         <div class="tally" data-role="tally" data-live=move || bool_attr(is_on.get().is_some())>
             <span>{move || is_on.get().unwrap_or_else(|| NOTHING.to_string())}</span>
-            <time data-role="tally-time">{time}</time>
+            <Clock />
         </div>
     }
+}
+
+#[component]
+fn Clock() -> impl IntoView {
+    let time = RwSignal::new(time_of_day());
+    let clock = gloo_timers::callback::Interval::new(1_000, move || time.set(time_of_day()));
+    StoredValue::new_local(clock);
+    view! { <time data-role="tally-time">{time}</time> }
 }
 
 /// Piesne: the displays as they are. The page they show is drawn at their full
@@ -114,40 +121,154 @@ pub fn SongNow() -> impl IntoView {
     }
 }
 
-/// Biblia: the verse on the wall (#700).
+/// The verse on the wall as its words name it: "Žalm 121:4" and "SEB + NLT". A
+/// slide of the preacher's own text has no reference.
+fn verse_on(ctx: AppContext) -> Memo<Option<(String, String)>> {
+    let verse = ctx.on_now.verse;
+    Memo::new(move |_| {
+        verse.with(|output| {
+            let (reference, codes) = on_air_parts(output.as_ref()?);
+            let is_own = reference.trim().is_empty();
+            let name = if is_own { OWN_TEXT.into() } else { reference };
+            Some((name, codes))
+        })
+    })
+}
+
+/// Biblia: the verse on the wall as it is there, with both its texts (#700).
 #[component]
 pub fn VerseNow() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
-    let passage = ctx.on_now.passage;
-    let verse = move || {
-        let on = passage.with(|on| {
-            on.as_ref()
-                .map(|on| (on.passage.text.clone(), place_in_bible(on)))
-        });
-        match on {
-            Some((text, reference)) => view! {
-                <p data-role="bible-preview-text">{text}</p>
-                <small data-role="bible-preview-ref">{reference}</small>
+    let verse = ctx.on_now.verse;
+    let small = |role: &'static str, text: &str| {
+        let text = text.trim().to_string();
+        (!text.is_empty()).then(|| view! { <small data-role=role>{text}</small> })
+    };
+    let picture = move || {
+        verse.with(|on| match on {
+            Some(on) => {
+                let second = on.secondary_text.trim().to_string();
+                let second = (!second.is_empty()).then(|| {
+                    view! { <p class="other" data-role="bible-preview-second">{second}</p> }
+                });
+                view! {
+                    <p data-role="bible-preview-text">{on.main_text.clone()}</p>
+                    {small("bible-preview-ref", &on.main_reference)}
+                    {second}
+                }
+                .into_any()
             }
-            .into_any(),
             None => view! { <small>"Na stene nie je verš"</small> }.into_any(),
-        }
+        })
     };
     view! {
         <section class="now" data-role="stage-status" data-active=move || bool_attr(song_is_on(ctx))>
-            <Tally />
+            <VerseTally />
             <div
                 class="now-screen"
                 data-role="bible-preview"
-                data-active=move || bool_attr(passage.with(Option::is_some))
+                data-active=move || bool_attr(verse.with(Option::is_some))
             >
-                {verse}
+                {picture}
                 <DisplayCount />
             </div>
             <div class="now-keys">
+                <VerseKey />
                 <ClearKey />
             </div>
         </section>
+    }
+}
+
+/// Biblia names the verse that is on; the song only when there is no verse.
+#[component]
+fn VerseTally() -> impl IntoView {
+    let ctx = use_ctx!(AppContext);
+    let verse = verse_on(ctx);
+    let song = what_is_on(ctx);
+    let is_live = move || verse.with(Option::is_some) || song_is_on(ctx);
+    let name = move || {
+        let verse = verse.get().map(|(name, _)| name);
+        let song = || song.get().filter(|_| song_is_on(ctx));
+        verse.or_else(song).unwrap_or_else(|| NOTHING.to_string())
+    };
+    let codes = move || verse.get().map(|(_, codes)| codes);
+    view! {
+        <div class="tally" data-role="tally" data-live=move || bool_attr(is_live())>
+            <span data-role="console-on-air" data-active=move || bool_attr(verse.with(Option::is_some))>
+                <span data-role="console-on-air-reference">{name}</span>
+                " "
+                <i data-role="console-on-air-codes">{codes}</i>
+            </span>
+            <Clock />
+        </div>
+    }
+}
+
+/// Only while a song is on beside the verse: the verse goes, the song stays.
+#[component]
+fn VerseKey() -> impl IntoView {
+    let ctx = use_ctx!(AppContext);
+    let both = Memo::new(move |_| ctx.on_now.verse.with(Option::is_some) && song_is_on(ctx));
+    let on_clear = move |_| {
+        leptos::task::spawn_local(async move {
+            if let Err(err) = call(ClearWall, (), TapAsk::default()).await {
+                ctx.show_toast(&format!("Verš sa nezhasol: {err}"), "error");
+            }
+        });
+    };
+    view! {
+        <Show when=move || both.get()>
+            <button
+                type="button"
+                class="ws-button key-verse"
+                data-role="console-clear-live"
+                title="Zhasnúť verš, pieseň ostane"
+                on:click=on_clear
+            >
+                "Len verš"
+            </button>
+        </Show>
+    }
+}
+
+/// A phone on Biblia.
+#[component]
+pub fn VerseStrip() -> impl IntoView {
+    let ctx = use_ctx!(AppContext);
+    let verse = verse_on(ctx);
+    let song = what_is_on(ctx);
+    let is_on = move || verse.with(Option::is_some);
+    let words = move || {
+        let text = ctx.on_now.verse.with(|on| {
+            let text = on.as_ref()?.main_text.split_whitespace();
+            Some(text.collect::<Vec<_>>().join(" "))
+        });
+        let song = || song.get().filter(|_| song_is_on(ctx));
+        text.or_else(song).unwrap_or_else(|| NOTHING.to_string())
+    };
+    let place = move || match verse.get() {
+        Some((name, _)) => name,
+        None if song_is_on(ctx) => "Pieseň".to_string(),
+        None => "Vyber verš a daj ho zobraziť".to_string(),
+    };
+    let codes = move || verse.get().map(|(_, codes)| codes);
+    view! {
+        <div class="strip" data-role="stage-status" data-active=move || bool_attr(song_is_on(ctx))>
+            <div class="strip-now" data-live=move || bool_attr(is_on() || song_is_on(ctx))>
+                <div class="strip-song" data-role="console-on-air" data-active=move || bool_attr(is_on())>
+                    <b data-role="bible-preview-text">{words}</b>
+                    <small>
+                        <span data-role="console-on-air-reference">{place}</span>
+                        " "
+                        <span data-role="console-on-air-codes">{codes}</span>
+                    </small>
+                </div>
+                <DisplayCount />
+            </div>
+            <VerseKey />
+            <ClearKey />
+        </div>
     }
 }
 
@@ -206,7 +327,7 @@ fn open_song_on_stage(ctx: AppContext, op: OperatorState) {
     };
     if follow_enabled(ctx.ableset_status) {
         sync_to_stage(ctx, op, &stage, true);
-        phone_song::ask_for(ctx, song);
+        phone_over::ask_for(ctx, song);
     } else {
         ctx.follow_landing.set_value(Some(song));
         song_load::open(ctx, op, song, stage.active_entry_index);

@@ -5,7 +5,7 @@
 use super::books::nlt_book_abbreviation;
 use super::cache::{ChunkCache, ChunkKey};
 use super::client::{
-    api_reference, chunk_ranges, NltConfig, MAX_VERSES_PER_FETCH, MAX_VERSES_PER_REQUEST,
+    api_reference, whole_fifties, NltConfig, MAX_VERSES_PER_FETCH, MAX_VERSES_PER_REQUEST,
 };
 use super::parse::{decode_entities, parse_verses, verse_text};
 use super::*;
@@ -138,28 +138,14 @@ fn every_canonical_book_has_a_distinct_api_abbreviation() {
 }
 
 #[test]
-fn ranges_split_into_chunks_of_at_most_fifty_verses() {
-    assert_eq!(
-        chunk_ranges(1, 60, MAX_VERSES_PER_REQUEST),
-        vec![(1, 50), (51, 60)]
-    );
-    assert_eq!(chunk_ranges(1, 50, MAX_VERSES_PER_REQUEST), vec![(1, 50)]);
-    assert_eq!(chunk_ranges(3, 3, MAX_VERSES_PER_REQUEST), vec![(3, 3)]);
-    assert_eq!(
-        chunk_ranges(1, 176, MAX_VERSES_PER_REQUEST),
-        vec![(1, 50), (51, 100), (101, 150), (151, 176)]
-    );
-    assert!(chunk_ranges(5, 4, MAX_VERSES_PER_REQUEST).is_empty());
-    assert_eq!(
-        chunk_ranges(u16::MAX - 1, u16::MAX, MAX_VERSES_PER_REQUEST),
-        vec![(u16::MAX - 1, u16::MAX)]
-    );
-}
-
-#[test]
-fn api_reference_uses_the_single_verse_form_for_one_verse() {
-    assert_eq!(api_reference("1Jn", 1, 1, 3), "1Jn.1.1-3");
-    assert_eq!(api_reference("Ps", 23, 4, 4), "Ps.23.4");
+fn a_chapter_is_asked_for_in_whole_fifties() {
+    assert_eq!(whole_fifties(3, 3), [(1, 50)]);
+    assert_eq!(whole_fifties(1, 50), [(1, 50)]);
+    assert_eq!(whole_fifties(50, 51), [(1, 50), (51, 100)]);
+    assert_eq!(whole_fifties(101, 176), [(101, 150), (151, 200)]);
+    assert!(whole_fifties(5, 4).is_empty());
+    assert_eq!(whole_fifties(u16::MAX, u16::MAX), [(65501, 65535)]);
+    assert_eq!(api_reference("1Jn", 1, 1, 50), "1Jn.1.1-50");
 }
 
 fn cache_key(verse: u16) -> ChunkKey {
@@ -312,7 +298,7 @@ fn mock_client(server: &MockServer) -> NltClient {
 async fn a_long_range_is_requested_in_fifty_verse_chunks() {
     let server = MockServer::start().await;
     mount_page(&server, "Ps.119.1-50", synthetic_page(119, 1, 50)).await;
-    mount_page(&server, "Ps.119.51-60", synthetic_page(119, 51, 60)).await;
+    mount_page(&server, "Ps.119.51-100", synthetic_page(119, 51, 100)).await;
 
     let verses = mock_client(&server)
         .fetch_verses("PSA", &verses_of(119, 1, 60))
@@ -325,32 +311,28 @@ async fn a_long_range_is_requested_in_fifty_verse_chunks() {
     server.verify().await;
 }
 
+/// The Bible page reads a chapter and then steps through it (#1142).
 #[tokio::test]
-async fn a_cached_range_is_not_requested_again() {
+async fn a_chapter_and_every_verse_of_it_are_one_request() {
     let server = MockServer::start().await;
-    mount_page(&server, "1Jn.1.1-3", FIXTURE_1JN.to_string()).await;
+    mount_page(&server, "1Jn.1.1-50", FIXTURE_1JN.to_string()).await;
     let client = mock_client(&server);
+    let numbers = |verses: Vec<NltVerse>| verses.iter().map(|v| v.verse).collect::<Vec<_>>();
 
-    let first = client
-        .fetch_verses("1JN", &verses_of(1, 1, 3))
-        .await
-        .expect("first");
-    let second = client
-        .fetch_verses("1jn", &verses_of(1, 1, 3))
-        .await
-        .expect("second");
+    let chapter = client.fetch_verses("1JN", &verses_of(1, 1, 10)).await;
+    let two = client.fetch_verses("1jn", &verses_of(1, 2, 3)).await;
+    let one = client.fetch_verses("1JN", &verses_of(1, 2, 2)).await;
 
-    assert_eq!(first.len(), 3);
-    assert_eq!(first, second);
-    // `expect(1)`: the second fetch was served from the cache.
+    assert_eq!(numbers(chapter.expect("chapter")), [1, 2, 3]);
+    assert_eq!(numbers(two.expect("two")), [2, 3]);
+    assert_eq!(numbers(one.expect("one")), [2]);
     server.verify().await;
 }
 
 #[tokio::test]
 async fn verses_past_the_end_of_the_chapter_are_empty_not_an_error() {
-    // The live API clamps `1Jn.1.12-15` to verse 10, the chapter's last.
     let server = MockServer::start().await;
-    mount_page(&server, "1Jn.1.12-15", synthetic_page(1, 10, 10)).await;
+    mount_page(&server, "1Jn.1.1-50", synthetic_page(1, 1, 10)).await;
 
     let verses = mock_client(&server)
         .fetch_verses("1JN", &verses_of(1, 12, 15))
@@ -364,11 +346,11 @@ async fn verses_past_the_end_of_the_chapter_are_empty_not_an_error() {
 #[tokio::test]
 async fn a_range_past_the_chapter_end_stops_at_the_first_empty_chunk() {
     // 1-120 of a 10-verse chapter: chunk 51-100 comes back clamped to verse
-    // 10, so chunk 101-120 is never requested.
+    // 10, so chunk 101-150 is never requested.
     let server = MockServer::start().await;
     mount_page(&server, "1Jn.1.1-50", synthetic_page(1, 1, 10)).await;
     mount_page(&server, "1Jn.1.51-100", synthetic_page(1, 10, 10)).await;
-    Mock::given(query_param("ref", "1Jn.1.101-120"))
+    Mock::given(query_param("ref", "1Jn.1.101-150"))
         .respond_with(ResponseTemplate::new(200))
         .expect(0)
         .mount(&server)
@@ -547,7 +529,7 @@ async fn the_fail_fast_pause_ends_and_the_api_is_asked_again() {
         .up_to_n_times(1)
         .mount(&server)
         .await;
-    mount_page(&server, "1Jn.1.1-3", FIXTURE_1JN.to_string()).await;
+    mount_page(&server, "1Jn.1.1-50", FIXTURE_1JN.to_string()).await;
     let client = client_with_backoff(
         &server,
         Duration::from_millis(200),
@@ -577,7 +559,7 @@ async fn a_failed_request_is_not_cached() {
         .up_to_n_times(1)
         .mount(&server)
         .await;
-    mount_page(&server, "1Jn.1.1-3", FIXTURE_1JN.to_string()).await;
+    mount_page(&server, "1Jn.1.1-50", FIXTURE_1JN.to_string()).await;
     let client = mock_client(&server);
 
     assert!(client

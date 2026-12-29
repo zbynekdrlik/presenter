@@ -216,13 +216,13 @@ mod tests {
         let refused =
             ApiError::Refused(422, "Do kázne sa pridávajú len verše z Biblie".to_string());
         assert_eq!(
-            refused.user_text("Pridanie snímok"),
+            refused.user_text("Pridanie slajdov"),
             "Do kázne sa pridávajú len verše z Biblie"
         );
         let status = ApiError::Status(500, "boom".to_string());
         assert_eq!(
-            status.user_text("Pridanie snímok"),
-            "Pridanie snímok zlyhalo: HTTP 500: boom"
+            status.user_text("Pridanie slajdov"),
+            "Pridanie slajdov zlyhalo: HTTP 500: boom"
         );
     }
 

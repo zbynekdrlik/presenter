@@ -2,8 +2,8 @@
   "display": ["base", "stage", "stage_ambient", "stream_output"],
   "tablet": ["base", "tablet"],
   "operator": [
-    "base", "theme", "operator", "controls", "translation_list", "operator_frame", "bible",
-    "settings", "settings_lists", "nameplates", "bible_console", "bible_suggestions", "frame", "songs", "dialogs"
+    "base", "theme", "operator", "controls", "translation_list", "operator_frame",
+    "settings", "settings_lists", "nameplates", "frame", "songs", "verses", "dialogs"
   ],
   "study": ["base", "translation_list", "study"],
   "settings": ["base", "theme", "controls", "settings", "settings_lists"],
