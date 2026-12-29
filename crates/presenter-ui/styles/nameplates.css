@@ -259,7 +259,7 @@
 }
 
 /* A finger, also on the phone's side. */
-@media (pointer: coarse) {
+@media (pointer: coarse), (max-width: 560px) {
   .plate,
   .plate-new {
     --handle: 44px;
@@ -275,10 +275,6 @@
 
 /* The keys of a row under its texts. */
 @media (max-width: 560px) {
-  .plate,
-  .plate-new {
-    --handle: 44px;
-  }
   .page-of-one {
     padding: 12px 10px 24px;
   }
