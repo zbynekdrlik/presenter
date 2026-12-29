@@ -121,8 +121,6 @@ fn next_step(said: &Entry, shown: &Entry) -> Option<Step> {
 struct Entries<P: Page> {
     page: P,
     shown: Memo<Entry>,
-    /// The entry the tab stood on before the browser moved.
-    stood: StoredValue<Entry>,
     /// The browser was told to go back and has not moved yet.
     is_going: StoredValue<bool>,
 }
@@ -145,7 +143,6 @@ pub fn follow(page: impl Page, shield: TapShield) {
             address: page.address(),
             over: page.over(),
         }),
-        stood: StoredValue::new(loaded),
         is_going: StoredValue::new(false),
     };
     Effect::new(move |_| {
@@ -210,35 +207,37 @@ impl<P: Page> Entries<P> {
                 break;
             }
         }
-        self.stood.set_value(shown);
     }
 
     /// The tab is on another entry of its history. When nobody here sent it
     /// there, the operator pressed Back or Forward.
     fn moved(self) {
-        let now = Entry::here();
-        let stood = self
-            .stood
-            .try_update_value(|stood| std::mem::replace(stood, now.clone()))
-            .unwrap_or_default();
         let was_sent = self.is_going.get_value();
         self.is_going.set_value(false);
         if !was_sent {
-            let common = if now.address == stood.address {
-                let common = now.common(&stood);
-                for thing in stood.over[common..].iter().rev() {
-                    self.page.close(*thing);
-                }
-                common
-            } else {
-                self.page.go_to(&now.address);
-                0
-            };
-            for thing in &now.over[common..] {
-                self.page.open(*thing);
-            }
+            let now = Entry::here();
+            untrack(|| self.show(&now));
         }
         self.settle();
+    }
+
+    /// The page shows what the entry says: its section, and over it what lies
+    /// there on the entry.
+    fn show(self, entry: &Entry) {
+        if entry.address != self.page.address() {
+            self.page.go_to(&entry.address);
+        }
+        let there = Entry {
+            address: self.page.address(),
+            over: self.page.over(),
+        };
+        let common = entry.common(&there);
+        for thing in there.over[common..].iter().rev() {
+            self.page.close(*thing);
+        }
+        for thing in &entry.over[common..] {
+            self.page.open(*thing);
+        }
     }
 }
 
