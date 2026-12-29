@@ -5,6 +5,7 @@ use leptos::prelude::*;
 use presenter_ui::pages::guest::{GuestPage, GuestQrPage};
 use presenter_ui::pages::interpreter::InterpreterPage;
 use presenter_ui::pages::sepkar::SepkarPage;
+use presenter_ui::state::theme;
 use presenter_ui::utils::window::current_pathname;
 use presenter_ui::{not_found, start};
 
@@ -12,6 +13,7 @@ use presenter_ui::{not_found, start};
 const GUESTS: &str = "/";
 
 fn main() {
+    theme::put_on();
     let address = current_pathname();
     // The guests' page is public and counts nothing.
     let name = (address != GUESTS).then_some(current_pathname as fn() -> String);

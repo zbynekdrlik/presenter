@@ -15,8 +15,10 @@
 //! only the newest read lands.
 
 use super::places::PlacesModel;
+use super::show;
 use crate::api;
 use crate::api::call::call;
+use crate::components::icon::{icon, BACK, FORWARD};
 use crate::state::interpreter_places::{
     main_first, new_place_banner, newest_key, reader_subtitle, translation_chip, verse_at_top,
     Reading,
@@ -180,17 +182,19 @@ pub fn PlaceReader(model: PlacesModel) -> impl IntoView {
         }
         target
     });
+    let reader = NodeRef::new();
+    show(reader);
     let back = move |_| model.close(view_state.verse_in_view());
     view! {
-        <section class="interpreter-reader" data-role="interpreter-reader">
+        <section class="interpreter-reader" data-role="interpreter-reader" node_ref=reader>
             <p class="interpreter-reader__own" data-role="interpreter-reader-own">
                 <span>"Len pre teba · na stene sa nič nemení"</span>
                 <small>"operátor ťa neprepne"</small>
             </p>
             <NewPlaceBar model=model />
             <header class="interpreter-reader__head">
-                <button type="button" class="interpreter-reader__back" data-role="interpreter-reader-back"
-                    on:click=back>"‹ Miesta"</button>
+                <button type="button" class="ws-button interpreter-key" data-role="interpreter-reader-back"
+                    on:click=back>{icon(BACK)} <span>"Miesta"</span></button>
                 <ReaderTitle model=model view_state=view_state />
             </header>
             <TranslationChips model=model view_state=view_state />
@@ -214,7 +218,7 @@ fn NewPlaceBar(model: PlacesModel) -> impl IntoView {
         <Show when=move || banner.with(Option::is_some)>
             <p class="interpreter-reader__new" data-role="interpreter-reader-new">
                 <span>"Nové miesto: "<b>{move || banner.with(|p| p.as_ref().map(|p| p.label.clone()))}</b></span>
-                <button type="button" class="interpreter-reader__new-open" data-role="interpreter-reader-new-open"
+                <button type="button" class="ws-button interpreter-key interpreter-reader__new-open" data-role="interpreter-reader-new-open"
                     on:click=move |_| {
                         if let Some(place) = banner.get_untracked() {
                             model.open_place(&place);
@@ -279,7 +283,7 @@ fn TranslationChips(model: PlacesModel, view_state: ReaderView) -> impl IntoView
                     let code = t.code.clone();
                     let on = code == current;
                     view! {
-                        <button type="button" class="interpreter-reader__translation"
+                        <button type="button" class="ws-button interpreter-key"
                             data-role="interpreter-reader-translation" data-code=code.clone()
                             aria-pressed=on.to_string() title=t.name.clone()
                             on:click=move |_| switch(code.clone())>{translation_chip(&t.code)}</button>
@@ -357,15 +361,15 @@ fn ChapterBar(model: PlacesModel, view_state: ReaderView) -> impl IntoView {
     };
     view! {
         <footer class="interpreter-reader__bar">
-            <button type="button" class="interpreter-reader__step" data-role="interpreter-reader-prev"
+            <button type="button" class="ws-button ws-quiet interpreter-key" data-role="interpreter-reader-prev"
                 prop:disabled=move || neighbours.with(|n| n.0.is_none())
                 on:click=move |_| go(neighbours.get_untracked().0)>
-                {move || format!("◀ {}", label(true).unwrap_or_default())}
+                {icon(BACK)} <span>{move || label(true).unwrap_or_default()}</span>
             </button>
-            <button type="button" class="interpreter-reader__step" data-role="interpreter-reader-next"
+            <button type="button" class="ws-button ws-quiet interpreter-key" data-role="interpreter-reader-next"
                 prop:disabled=move || neighbours.with(|n| n.1.is_none())
                 on:click=move |_| go(neighbours.get_untracked().1)>
-                {move || format!("{} ▶", label(false).unwrap_or_default())}
+                <span>{move || label(false).unwrap_or_default()}</span> {icon(FORWARD)}
             </button>
         </footer>
     }

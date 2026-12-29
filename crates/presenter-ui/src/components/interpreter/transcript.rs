@@ -37,6 +37,7 @@
 //! Slovak translation (`components/interpreter/words.rs`). The column itself
 //! stays English only.
 
+use crate::components::icon::{icon, DOWN, PAUSE, PLAY};
 use crate::live::line::LineState;
 use crate::state::interpreter_places::{mark_runs, PlaceWords};
 use crate::state::interpreter_words::{resolve, word_at, word_runs, TapView, TappedWord};
@@ -45,6 +46,7 @@ use presenter_core::listen::transcription::{MicTranscription, OffReason, Transcr
 use presenter_core::listen::ws::{
     ListenWsMessage, TranscriptSentence, TranscriptSnapshot, TranscriptTail,
 };
+use presenter_core::words::counted;
 use wasm_bindgen::JsCast;
 
 /// Sentences kept (and in the DOM).
@@ -227,18 +229,19 @@ fn shown_banner(session: Option<&MicTranscription>, ws: LineState) -> Option<&'s
 /// The "▼ Naživo" button's text.
 fn live_button_text(unseen: usize) -> String {
     if unseen == 0 {
-        "▼ Naživo".to_string()
+        "Naživo".to_string()
     } else {
-        format!("▼ Naživo · {unseen} nové")
+        let new = counted(unseen, "nová veta", "nové vety", "nových viet");
+        format!("Naživo · {new}")
     }
 }
 
-/// The pause button's text: ⏸ to freeze, ▶ to go back to the live end.
-fn pause_button_text(paused: bool) -> &'static str {
+/// The pause key freezes the column, and pressed goes back to its live end.
+fn pause_key(paused: bool) -> (&'static str, &'static str) {
     if paused {
-        "▶ Naživo"
+        (PLAY, "Naživo")
     } else {
-        "⏸ Pauza"
+        (PAUSE, "Pauza")
     }
 }
 
@@ -531,14 +534,19 @@ pub fn TranscriptColumn(
         <section class="interpreter-transcript" data-role="transcript"
             data-ws=move || ws.get().as_str()
             data-state=move || session.with(|s| s.as_ref().and_then(|s| state_token(s.state)))>
-            <header class="interpreter-transcript__header">
-                <h2 class="interpreter-transcript__title">"PREPIS"</h2>
-                <button type="button" class="interpreter-transcript__pause" data-role="transcript-pause"
+            <header class="interpreter-head">
+                <h2>"Prepis"</h2>
+                <button type="button" class="ws-button interpreter-key interpreter-pause" data-role="transcript-pause"
                     aria-pressed=move || if model.paused() { "true" } else { "false" }
-                    on:click=toggle_pause>{move || pause_button_text(model.paused())}</button>
+                    on:click=toggle_pause>
+                    {move || {
+                        let (line, words) = pause_key(model.paused());
+                        view! { {icon(line)} <span>{words}</span> }
+                    }}
+                </button>
             </header>
             <Show when=move || banner.with(Option::is_some)>
-                <p class="interpreter-transcript__banner" data-role="transcript-banner" role="status">
+                <p class="interpreter-banner" data-role="transcript-banner" role="status">
                     {move || banner.get().unwrap_or_default()}
                 </p>
             </Show>
@@ -569,8 +577,8 @@ pub fn TranscriptColumn(
                 </Show>
             </div>
             <Show when=move || !model.following.get()>
-                <button type="button" class="interpreter-transcript__live" data-role="transcript-live"
-                    on:click=move |_| jump()>{move || live_button_text(model.unseen.get())}</button>
+                <button type="button" class="ws-button ws-main interpreter-to-live" data-role="transcript-live"
+                    on:click=move |_| jump()>{icon(DOWN)} <span>{move || live_button_text(model.unseen.get())}</span></button>
             </Show>
         </section>
     }
@@ -730,14 +738,15 @@ mod tests {
             "following: nothing to count"
         );
         assert_eq!(unseen_after(2, false, &guest, &sentence(1)), 3);
-        assert_eq!(live_button_text(0), "▼ Naživo");
-        assert_eq!(live_button_text(3), "▼ Naživo · 3 nové");
+        assert_eq!(live_button_text(0), "Naživo");
+        assert_eq!(live_button_text(3), "Naživo · 3 nové vety");
+        assert_eq!(live_button_text(5), "Naživo · 5 nových viet");
     }
 
     #[test]
     fn the_pause_button_names_what_a_tap_does_and_the_strip_reads_the_newest() {
-        assert_eq!(pause_button_text(false), "⏸ Pauza");
-        assert_eq!(pause_button_text(true), "▶ Naživo");
+        assert_eq!(pause_key(false).1, "Pauza");
+        assert_eq!(pause_key(true).1, "Naživo");
         let held: Vec<TranscriptSentence> = (1..=5).map(sentence).collect();
         let guest = [speaking("guest", Some(SpokenLanguage::Foreign))];
         assert_eq!(

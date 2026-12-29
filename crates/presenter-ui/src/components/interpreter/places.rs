@@ -112,9 +112,9 @@ pub fn PlacesList(model: PlacesModel) -> impl IntoView {
     view! {
         <Show when=move || model.items.with(|items| !items.is_empty())>
             <section class="interpreter-places" data-role="interpreter-places">
-                <header class="interpreter-places__head">
-                    <h2 class="interpreter-places__title">"Miesta od hosťa"</h2>
-                    <small class="interpreter-places__hint">"najnovšie hore"</small>
+                <header class="interpreter-head">
+                    <h2>"Miesta od hosťa"</h2>
+                    <small>"najnovšie hore"</small>
                 </header>
                 <ol class="interpreter-places__list" data-role="interpreter-places-list">
                     <For each=move || model.items.get() key=row_key let:place>
@@ -204,7 +204,7 @@ fn PlaceRow(model: PlacesModel, place: PlaceDto) -> impl IntoView {
             <span class="interpreter-place__when" data-role="interpreter-place-when">
                 {move || heard_ago(heard_at, model.now_ms.get())}
             </span>
-            <button type="button" class="interpreter-place__read" data-role="interpreter-place-read"
+            <button type="button" class="ws-button interpreter-key interpreter-place__read" data-role="interpreter-place-read"
                 on:click=move |_| place.with_value(|p| model.open_place(p))>
                 {move || if state.get() == "reading" { "Späť" } else { "Čítať" }}
             </button>
@@ -224,7 +224,7 @@ pub fn TvPlaces(model: PlacesModel) -> impl IntoView {
     view! {
         <Show when=move || model.items.with(|items| !items.is_empty())>
             <section class="interpreter-places interpreter-places--tv" data-role="interpreter-places">
-                <h2 class="interpreter-places__title">"Miesta od hosťa"</h2>
+                <header class="interpreter-head"><h2>"Miesta od hosťa"</h2></header>
                 <ol class="interpreter-places__list">
                     {move || model.items.get().into_iter().take(PLACES_IN_VIEW).map(|place| {
                         let translation = named_translation(&place).map(|name| view! {

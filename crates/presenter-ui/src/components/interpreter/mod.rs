@@ -19,3 +19,16 @@ pub use tips::{TipsArea, TipsModel};
 pub use transcript::{TranscriptColumn, TranscriptModel};
 pub use tv::TvLayout;
 pub use words::{WordCard, WordsModel};
+
+use leptos::html::Section;
+use leptos::prelude::*;
+
+/// On a phone the side column scrolls: what he has just opened comes to its
+/// top once it is drawn. Elsewhere it is in sight already and nothing moves.
+fn show(part: NodeRef<Section>) {
+    request_animation_frame(move || {
+        if let Some(part) = part.try_get_untracked().flatten() {
+            part.scroll_into_view();
+        }
+    });
+}

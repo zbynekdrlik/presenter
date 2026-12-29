@@ -27,6 +27,7 @@ use crate::components::interpreter::{
     NumbersStrip, PlaceReader, PlacesList, PlacesModel, TipsArea, TipsModel, TranscriptColumn,
     TranscriptModel, TvLayout, WordCard, WordsModel,
 };
+use crate::components::talk::{Talk, TalkParts};
 use crate::components::version_label::VersionLabel;
 use crate::live;
 use crate::live::line::LineState;
@@ -46,6 +47,7 @@ pub fn InterpreterPage() -> impl IntoView {
         InterpreterLayout::from_param(crate::utils::window::url_param("layout").as_deref());
     let model = TipsModel::new();
     let places = PlacesModel::new();
+    provide_context(Talk::default());
     let line = live::events("interpreter", move |event| match event {
         LiveEvent::InterpreterTips { tips, .. } => model.take(tips),
         LiveEvent::InterpreterPlaces { items } => places.take(items),
@@ -64,6 +66,7 @@ pub fn InterpreterPage() -> impl IntoView {
             }}
             <StatusBar line=line.state() scale=scale controls=layout == InterpreterLayout::Tablet />
         </div>
+        {(layout == InterpreterLayout::Tablet).then(|| view! { <TalkParts /> })}
     }
 }
 
@@ -130,10 +133,10 @@ fn StatusBar(line: ReadSignal<LineState>, scale: RwSignal<f64>, controls: bool) 
             <span>{label}</span>
             <Show when=move || controls>
                 <span class="interpreter__scale">
-                    <button type="button" class="interpreter__scale-button" data-role="interpreter-text-smaller"
+                    <button type="button" class="ws-button interpreter-key" data-role="interpreter-text-smaller"
                         aria-label="Menšie písmo" prop:disabled=move || !can_step(scale.get(), false)
                         on:click=move |_| change_scale(scale, false)>"A−"</button>
-                    <button type="button" class="interpreter__scale-button" data-role="interpreter-text-larger"
+                    <button type="button" class="ws-button interpreter-key" data-role="interpreter-text-larger"
                         aria-label="Väčšie písmo" prop:disabled=move || !can_step(scale.get(), true)
                         on:click=move |_| change_scale(scale, true)>"A+"</button>
                 </span>

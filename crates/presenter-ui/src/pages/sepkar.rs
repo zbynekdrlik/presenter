@@ -256,10 +256,10 @@ fn TipForm(
 
     view! {
         <section class="sepkar__form" data-role="sepkar-form">
-            <label class="sepkar__field">
-                <span class="sepkar__label">"Tvoje meno"</span>
+            <label class="ws-named">
+                <span>"Tvoje meno"</span>
                 <input
-                    class="sepkar__input"
+                    class="ws-field sepkar__input"
                     data-role="sepkar-name"
                     type="text"
                     autocomplete="name"
@@ -273,10 +273,10 @@ fn TipForm(
                     on:keydown=on_name_key
                 />
             </label>
-            <label class="sepkar__field">
-                <span class="sepkar__label">"Slovo (EN)"</span>
+            <label class="ws-named">
+                <span>"Slovo (EN)"</span>
                 <input
-                    class="sepkar__input"
+                    class="ws-field sepkar__input"
                     data-role="sepkar-source"
                     type="text"
                     autocomplete="off"
@@ -289,10 +289,10 @@ fn TipForm(
                     on:keydown=on_source_key
                 />
             </label>
-            <label class="sepkar__field">
-                <span class="sepkar__label">"Preklad"</span>
+            <label class="ws-named">
+                <span>"Preklad"</span>
                 <input
-                    class="sepkar__input"
+                    class="ws-field sepkar__input"
                     data-role="sepkar-target"
                     type="text"
                     autocomplete="off"
@@ -303,10 +303,10 @@ fn TipForm(
                     on:keydown=on_send_key
                 />
             </label>
-            <label class="sepkar__field">
-                <span class="sepkar__label">"Poznámka"</span>
+            <label class="ws-named">
+                <span>"Poznámka"</span>
                 <input
-                    class="sepkar__input"
+                    class="ws-field sepkar__input"
                     data-role="sepkar-note"
                     type="text"
                     autocomplete="off"
@@ -325,12 +325,12 @@ fn TipForm(
             </span>
             <button
                 type="button"
-                class="sepkar__send"
+                class="ws-button ws-main sepkar__send"
                 data-role="sepkar-send"
                 prop:disabled=move || form.sending.get()
                 on:click=move |_| form.send(source_input)
             >
-                "POSLAŤ TLMOČNÍKOVI"
+                "Poslať tlmočníkovi"
             </button>
             <Show when=move || form.error.with(Option::is_some)>
                 <p class="sepkar__error" data-role="sepkar-error" role="alert">

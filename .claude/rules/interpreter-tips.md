@@ -85,8 +85,8 @@ paths:
   `TabletLayout`, never a second page. `?layout=tv` (`components/interpreter/tv.rs`, spec §8.3) shares
   the page's models and sockets: newest 2 tips younger than 5 min (`interpreter_view::tv_tips`, a
   TV-side filter), the last 3 sentences + the open one, the guest's newest places (#1042) — and NO button (pinned).
-- **C5a (#852 lane T3):** ⏸ Pauza = `TranscriptModel::frozen` (a copy of the list + tail shown while
-  the model keeps applying events and counting "N nové"; scrolling is ignored while paused; ▶ /
+- **C5a (#852 lane T3):** Pauza = `TranscriptModel::frozen` (a copy of the list + tail shown while
+  the model keeps applying events and counting "N nové vety"; scrolling is ignored while paused; both keys
   "Naživo" resume and scroll after the next frame). A− / A+ = `--interpreter-scale` on the root from
   `interpreter_view::TEXT_SCALES`, stored per device through `state::session::*_persistent` (never
   throws); every TEXT size reads `calc(<px> * var(--interpreter-scale, 1))`, the controls (buttons,
@@ -99,7 +99,7 @@ paths:
   (spec §22.10).
 - **Tips area:** keyed `<For>` by id (tips are immutable). Highlight = `data-new` fixed at mount + a
   CSS animation (no timer). Swipe = pointer events with `touch-action: pan-y`; the card captures the
-  pointer so a mouse drag that leaves it still ends, but NEVER on a press that starts on ✕ (capture
+  pointer so a mouse drag that leaves it still ends, but NEVER on a press that starts on its cross (capture
   would retarget that click). A hide is optimistic: `pending_dismiss` keeps the tip out of every list
   until its POST answered, and a Späť pressed meanwhile waits for it (`restore_after`). The undo
   offer is a ticketed 5 s `Timeout` (`try_` signal calls inside timers).
