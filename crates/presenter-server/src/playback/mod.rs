@@ -148,6 +148,12 @@ impl Budget {
     pub(crate) fn remaining(self) -> u64 {
         self.limit.saturating_sub(self.used)
     }
+
+    /// A copy (#1188) may only use the first half: it must never be the reason
+    /// why an original is refused.
+    pub(crate) fn has_room_for_a_copy(self, size: u64) -> bool {
+        self.used.saturating_add(size) <= self.limit / 2
+    }
 }
 
 /// Shared sync state, cheap to clone (one `Arc`).
@@ -176,6 +182,8 @@ struct Inner {
     failures: Mutex<HashMap<String, u32>>,
     /// One pass at a time (the worker and a test can never overlap).
     pass_lock: tokio::sync::Mutex<()>,
+    /// Told after every pass: the files may be others now.
+    passes: tokio::sync::Notify,
     /// Makes the copies (#1188), one at a time.
     converter: OnceLock<Converter>,
     copies_lock: tokio::sync::Mutex<()>,
@@ -195,6 +203,7 @@ impl PlaybackSync {
                 extra: Mutex::new(HashMap::new()),
                 failures: Mutex::new(HashMap::new()),
                 pass_lock: tokio::sync::Mutex::new(()),
+                passes: tokio::sync::Notify::new(),
                 converter: OnceLock::new(),
                 copies_lock: tokio::sync::Mutex::new(()),
             }),
@@ -260,6 +269,15 @@ impl PlaybackSync {
     /// Hold while running a pass.
     pub(crate) async fn lock_pass(&self) -> tokio::sync::MutexGuard<'_, ()> {
         self.inner.pass_lock.lock().await
+    }
+
+    pub(crate) fn tell_pass(&self) {
+        self.inner.passes.notify_waiters();
+    }
+
+    /// Resolves after the next pass that ends from now on.
+    pub(crate) fn next_pass(&self) -> tokio::sync::futures::Notified<'_> {
+        self.inner.passes.notified()
     }
 
     pub(crate) fn mark_pending<I: IntoIterator<Item = String>>(&self, folder_ids: I) {

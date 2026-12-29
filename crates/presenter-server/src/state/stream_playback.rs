@@ -161,6 +161,7 @@ impl AppState {
             let keep: HashSet<String> = folders.iter().map(|f| f.id.clone()).collect();
             prune_unreferenced(&root, &keep).await;
         }
+        self.playback.tell_pass();
         let elapsed_ms = started.elapsed().as_millis() as u64;
         if due.is_empty() {
             tracing::debug!(

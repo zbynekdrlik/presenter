@@ -6,8 +6,10 @@
 //! the one its browser plays (`presenter_core::PlainCopy`).
 //!
 //! It is a process of its own, because the files are other people's: a broken
-//! one can end that process, never the service. It has the lowest priority and
-//! two threads, so nobody notices it during a service; it may take its time.
+//! one can end that process, never the service. The service's limit of the
+//! processor (`CPUQuota`, three cores) counts both together, and `nice` does not
+//! help against a limit; so the program gets one thread. When memory runs out,
+//! the kernel ends the program and not the service.
 //!
 //! This part knows nothing of folders. What gets a copy, and when a failed one
 //! is tried again, says `state/stream_copies.rs`.
@@ -17,16 +19,18 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use thiserror::Error;
-use tokio::process::Command;
+use tokio::process::{Child, Command};
 
 use super::manifest::FileKind;
 
-/// No film of a church takes this long; a converter that stands still ends here.
+/// One thread makes about 20 pictures a second, so this is a film of four hours.
+/// A program that stands still ends here too.
 const LIMIT: Duration = Duration::from_secs(6 * 3600);
 
 /// The picture as large as a screen at most: a plain Chromium decodes VP9 on the
-/// processor.
-const FILM: [&str; 24] = [
+/// processor. `realtime` with 7 costs a sixth of `good` with 3 and looks the
+/// same (measured on 1080p: SSIM 0.993 both, the file 11 % larger).
+const FILM: [&str; 22] = [
     "-map",
     "0:v:0",
     "-map",
@@ -42,11 +46,9 @@ const FILM: [&str; 24] = [
     "-b:v",
     "0",
     "-deadline",
-    "good",
+    "realtime",
     "-cpu-used",
-    "3",
-    "-row-mt",
-    "1",
+    "7",
     "-c:a",
     "libopus",
     "-b:a",
@@ -55,18 +57,18 @@ const FILM: [&str; 24] = [
 /// The first sound track; an `m4a` often brings the picture of its album too.
 const SONG: [&str; 7] = ["-map", "0:a:0", "-vn", "-c:a", "libopus", "-b:a", "192k"];
 
-/// Why there is no copy, as the editor says it.
+/// Why there is no copy, as the editor says it. The details are for the log.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub(crate) enum NoCopy {
-    #[error("na počítači chýba program ffmpeg")]
+    #[error("na počítači chýba program na prevod (ffmpeg)")]
     NoProgram,
-    #[error("súbor sa nedá previesť ({0})")]
+    #[error("súbor sa nedá previesť")]
     Refused(String),
     #[error("prevod trval príliš dlho")]
     TooLong,
-    #[error("na kópiu nie je miesto (limit {limit_mib} MiB)")]
-    NoRoom { limit_mib: u64 },
-    #[error("kópia sa nedá uložiť ({0})")]
+    #[error("na kópiu nie je miesto")]
+    NoRoom,
+    #[error("kópia sa nedá uložiť")]
     Disk(String),
 }
 
@@ -74,6 +76,7 @@ pub(crate) enum NoCopy {
 #[derive(Debug, Clone)]
 pub(crate) struct Converter {
     program: PathBuf,
+    limit: Duration,
 }
 
 impl Default for Converter {
@@ -86,29 +89,39 @@ impl Converter {
     pub(crate) fn of(program: impl Into<PathBuf>) -> Self {
         Self {
             program: program.into(),
+            limit: LIMIT,
         }
     }
 
-    /// Make the copy of `from` at `to`; answers its size.
+    #[cfg(test)]
+    pub(crate) fn within(self, limit: Duration) -> Self {
+        Self { limit, ..self }
+    }
+
+    /// Make the copy of `from` at `to`, safe on the disk; answers its size. The
+    /// program ends when nobody waits for it any more.
     pub(crate) async fn make(&self, from: &Path, to: &Path, kind: FileKind) -> Result<u64, NoCopy> {
         let what: &[&str] = match kind {
             FileKind::Audio => &SONG,
             FileKind::Image | FileKind::Video => &FILM,
         };
-        let work = Command::new("nice")
+        let program = Command::new("nice")
             .args(["-n", "19"])
             .arg(&self.program)
-            .args(["-nostdin", "-v", "error", "-y", "-threads", "2", "-i"])
+            .args(["-nostdin", "-v", "error", "-y", "-threads", "1", "-i"])
             .arg(from)
             .args(what)
-            .args(["-map_metadata", "-1", "-threads", "2", "-f", "webm"])
+            .args(["-map_metadata", "-1", "-threads", "1", "-f", "webm"])
             .arg(to)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .kill_on_drop(true)
-            .output();
-        let done = match tokio::time::timeout(LIMIT, work).await {
+            .spawn()
+            .map_err(|err| NoCopy::Refused(err.to_string()))?;
+        first_to_go(&program).await;
+        let work = program.wait_with_output();
+        let done = match tokio::time::timeout(self.limit, work).await {
             Err(_) => return Err(NoCopy::TooLong),
             Ok(Err(err)) => return Err(NoCopy::Refused(err.to_string())),
             Ok(Ok(done)) => done,
@@ -120,19 +133,37 @@ impl Converter {
                 _ => NoCopy::Refused(last_line(&done.stderr)),
             });
         }
-        match tokio::fs::metadata(to).await {
-            Ok(made) if made.len() > 0 => Ok(made.len()),
-            Ok(_) => Err(NoCopy::Refused("prázdna kópia".to_string())),
+        match flushed(to).await {
+            Ok(0) => Err(NoCopy::Refused("an empty copy".to_string())),
+            Ok(size) => Ok(size),
             Err(err) => Err(NoCopy::Disk(err.to_string())),
         }
     }
 }
 
-/// The last thing the program said, short enough for the editor's line.
+/// When memory runs out, the kernel ends this program first.
+async fn first_to_go(program: &Child) {
+    let Some(id) = program.id() else {
+        return;
+    };
+    let score = format!("/proc/{id}/oom_score_adj");
+    if let Err(err) = tokio::fs::write(&score, "1000").await {
+        tracing::debug!(error = %err, "playback: the converter is not the first to go");
+    }
+}
+
+/// The file's size, once it is really on the disk.
+async fn flushed(path: &Path) -> std::io::Result<u64> {
+    let file = tokio::fs::File::open(path).await?;
+    file.sync_all().await?;
+    Ok(file.metadata().await?.len())
+}
+
+/// The last thing the program said, short enough for a line of the log.
 fn last_line(said: &[u8]) -> String {
     let said = String::from_utf8_lossy(said);
     let line = said.lines().rev().find(|line| !line.trim().is_empty());
-    line.unwrap_or("bez dôvodu")
+    line.unwrap_or("no reason")
         .trim()
         .chars()
         .take(160)

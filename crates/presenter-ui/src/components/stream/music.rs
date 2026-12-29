@@ -9,13 +9,14 @@
 //!
 //! A song plays to its end, then the next one in Drive's order. The list is
 //! read again every 60 s and interrupts nothing. A song that will not play is
-//! passed over after a second. While nobody shows the page (OBS hides it, #868)
+//! passed over after a second, one that stands still without a word after ten to
+//! twenty. While nobody shows the page (OBS hides it, #868)
 //! the music rests and goes on from there. A browser that refuses sound before
 //! the first click plays from that click on; OBS plays at once.
 //!
 //! The preview in the editor has no music: the page does not mount this there.
 
-use gloo_timers::callback::Timeout;
+use gloo_timers::callback::{Interval, Timeout};
 use leptos::html::Audio;
 use leptos::prelude::*;
 use presenter_api::stream::files::{Folder, ReadPlayback};
@@ -32,6 +33,9 @@ use crate::api::call::call;
 /// A song that will not play is passed over after this long: a pause instead of
 /// a tight loop when no file of the folder is any good.
 const SKIP_MS: u32 = 1_000;
+/// A song that is at the same place at two looks stands still: its bytes do not
+/// come, and the browser tells neither `ended` nor `error`.
+const LOOK_MS: u32 = 10_000;
 
 /// A folder of songs and how loud they are.
 #[derive(Debug, Clone, PartialEq)]
@@ -117,6 +121,14 @@ impl Player {
         .forget();
     }
 
+    /// Which playing it is and how far, while the song should be heard.
+    fn place(self) -> Option<(u64, f64)> {
+        let now = self.now.try_get_untracked().flatten()?;
+        let audio = self.audio.try_get_untracked().flatten()?;
+        let is_heard = !audio.paused() && !page_hidden();
+        is_heard.then(|| (now.turn, audio.current_time()))
+    }
+
     /// Play on, unless nobody shows the page.
     fn play(self) {
         let audio = self.audio.try_get_untracked().flatten();
@@ -188,6 +200,16 @@ fn FolderMusic(source_url: String, volume: Memo<f32>) -> impl IntoView {
             None => release(&audio),
         }
     });
+    let mut last = None;
+    let looks = Interval::new(LOOK_MS, move || {
+        let place = player.place();
+        if place.is_some() && place == last {
+            leptos::logging::log!("stream music: a song stands still, the next one plays");
+            player.advance();
+        }
+        last = place;
+    });
+    let looks = StoredValue::new_local(Some(looks));
     let shown = window_event_listener_untyped("visibilitychange", move |_| {
         if page_hidden() {
             player.pause();
@@ -204,6 +226,7 @@ fn FolderMusic(source_url: String, volume: Memo<f32>) -> impl IntoView {
     on_cleanup(move || {
         shown.remove();
         clicked.remove();
+        let _ = looks.try_update_value(Option::take);
         if let Some(audio) = player.audio.try_get_untracked().flatten() {
             release(&audio);
         }

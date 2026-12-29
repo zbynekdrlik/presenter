@@ -173,7 +173,8 @@ keeps playing. A file that keeps failing is retried with a growing pause
 The whole mirror stops at a byte budget (all folders together,
 `PRESENTER_PLAYBACK_MAX_GB`); a single file is capped at 2 GiB. There is no
 free-space check. Films (`mp4`) and songs (`m4a`) get a second copy, made by `ffmpeg`, for browsers without the
-licensed codecs; the copies count to the budget too. Set the budget well below the free disk space next to
+licensed codecs. A copy is made only while the mirror stays under half of the budget, so it never takes the room of
+an original. Set the budget well below the free disk space next to
 `presenter.db` (the dev unit uses 2 GiB; the dev box is the CI runner host).
 Needs internet only to sync.
 

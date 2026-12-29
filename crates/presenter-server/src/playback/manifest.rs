@@ -74,10 +74,11 @@ pub(crate) enum ItemCopy {
     Ready {
         size: u64,
     },
-    /// Tried again after `retry_at`, or at „Obnoviť".
+    /// Tried again after `retry_at`, or at „Obnoviť". Without a time it would
+    /// fail the same way again: only at „Obnoviť" or with a new file.
     Failed {
         streak: u32,
-        retry_at: DateTime<Utc>,
+        retry_at: Option<DateTime<Utc>>,
         reason: String,
     },
 }
@@ -94,7 +95,9 @@ impl ManifestItem {
             && match &self.copy {
                 None => true,
                 Some(ItemCopy::Ready { .. }) => false,
-                Some(ItemCopy::Failed { retry_at, .. }) => *retry_at <= now,
+                Some(ItemCopy::Failed { retry_at, .. }) => {
+                    retry_at.is_some_and(|retry_at| retry_at <= now)
+                }
             }
     }
 
@@ -142,6 +145,12 @@ impl ManifestItem {
             FileKind::Image | FileKind::Video => "video/webm",
         }
     }
+
+    /// The same file with the same bytes.
+    pub(crate) fn is_same(&self, other: &Self) -> bool {
+        self.file_id == other.file_id && version_token(self) == version_token(other)
+    }
+
     /// The cached file's name: `<file_id>.<ext>`. Both parts are validated
     /// (`is_valid_drive_file_id` + the [`playable`] whitelist), so the name can
     /// never carry `/` or `..`.

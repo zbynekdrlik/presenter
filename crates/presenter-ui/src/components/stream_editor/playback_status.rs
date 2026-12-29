@@ -140,13 +140,13 @@ fn with_copies(synced: String, copies: &[(&str, &PlainCopy)]) -> StatusLine {
     if making > 0 {
         let files = counted(
             making,
-            "súbor sa ešte prevádza",
-            "súbory sa ešte prevádzajú",
-            "súborov sa ešte prevádza",
+            "súbor sa ešte pripravuje",
+            "súbory sa ešte pripravujú",
+            "súborov sa ešte pripravuje",
         );
         return StatusLine {
             state: "copying",
-            text: format!("{synced}. {files} pre programy bez kodekov H.264 a AAC."),
+            text: format!("{synced}. {files} pre iné programy než OBS, v OBS už hrá všetko."),
         };
     }
     let failed = copies.iter().find_map(|(name, copy)| match copy {
@@ -157,7 +157,7 @@ fn with_copies(synced: String, copies: &[(&str, &PlainCopy)]) -> StatusLine {
         Some((name, reason)) => StatusLine {
             state: "copy-failed",
             text: format!(
-                "{synced}. V programoch bez kodekov H.264 a AAC nebude hrať {name}: {reason}."
+                "{synced}. V OBS hrá všetko, v iných programoch nebude hrať {name}: {reason}."
             ),
         },
         None => StatusLine {
@@ -322,7 +322,7 @@ mod tests {
         list.items[1].copy = PlainCopy::Making;
         list.items[2].name = "film.mp4".to_string();
         list.items[2].copy = PlainCopy::Failed {
-            reason: "na počítači chýba program ffmpeg".to_string(),
+            reason: "na počítači chýba program na prevod (ffmpeg)".to_string(),
         };
         let line = |list: &PlaybackPlaylist| status_line(Wants::Pictures, Some(list), fixed);
         let copying = line(&list);
