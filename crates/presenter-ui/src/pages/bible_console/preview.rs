@@ -21,12 +21,15 @@ pub(in crate::pages) fn ConsolePreview() -> impl IntoView {
             .unwrap_or_default()
     };
     let part = move || c.part().unwrap_or_default();
-    let card = Memo::new(move |_| {
+    // While the next one loads, the last one stays, dim: on a phone everything
+    // below it would jump twice otherwise.
+    let card = Memo::new(move |last: Option<&Option<Card>>| {
         c.preview.with(|p| match p {
             Preview::Ready { slides, index, .. } => Some(Card {
                 slide: slides.get(*index)?.clone(),
                 ready: Some(*index),
             }),
+            Preview::Loading { .. } => last.cloned().flatten(),
             _ => None,
         })
     });
@@ -44,7 +47,7 @@ pub(in crate::pages) fn ConsolePreview() -> impl IntoView {
                 });
                 said.into_any()
             }
-            Preview::Loading { .. } => {
+            Preview::Loading { .. } if key.with(Option::is_none) => {
                 view! { <p class="verse-status">"Načítavam\u{2026}"</p> }.into_any()
             }
             Preview::Failed { message, .. } => view! {
@@ -53,7 +56,7 @@ pub(in crate::pages) fn ConsolePreview() -> impl IntoView {
                 </p>
             }
             .into_any(),
-            Preview::Empty => ().into_any(),
+            Preview::Loading { .. } | Preview::Empty => ().into_any(),
         })
     };
 

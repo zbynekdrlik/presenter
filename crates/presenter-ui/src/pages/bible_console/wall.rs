@@ -83,12 +83,16 @@ async fn send_to_wall(
 }
 
 /// Makes the card's slide the ready one; nothing goes to the wall. False when
-/// it cannot be (a show is on its way and moves on from what is ready now).
+/// it cannot be: a show is on its way and moves on from what is ready now, or
+/// the card is the last one and the next is being read.
 pub(in crate::pages) fn aim(c: Console, card: &Card) -> bool {
     if c.showing.get_untracked() {
         return false;
     }
     if let Some(at) = card.ready {
+        if !c.ready.get_untracked() {
+            return false;
+        }
         c.preview.update(|p| {
             if let Preview::Ready { index, .. } = p {
                 *index = at;

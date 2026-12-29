@@ -444,9 +444,9 @@ fn PreparedCard(
         leptos::task::spawn_local(async move {
             let answer = call(ShowPreparedSlide, (presentation, id), TapAsk::default()).await;
             let _ = sending.try_set(false);
-            match answer {
-                Ok(_) => ctx.show_toast("Zobrazené na stene", "success"),
-                Err(err) => ctx.show_toast(&format!("Zobrazenie zlyhalo: {err}"), "error"),
+            // What is on the wall the card says itself.
+            if let Err(err) = answer {
+                ctx.show_toast(&format!("Verš sa nezobrazil: {err}"), "error");
             }
         });
     };

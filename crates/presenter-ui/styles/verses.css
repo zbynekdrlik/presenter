@@ -189,7 +189,7 @@
 
 .verse-tr b {
   flex: none;
-  width: 58px;
+  width: 54px;
   font-weight: 500;
   white-space: nowrap;
 }
@@ -198,7 +198,7 @@
   flex: none;
   height: 30px;
   margin: 0;
-  padding: 0 9px;
+  padding: 0 8px;
   border: 0;
   border-radius: 7px;
   background: none;
@@ -782,6 +782,17 @@
   flex: none;
 }
 
+.verse-ready .slide-face,
+.verse-ready .slide-foot {
+  transition: opacity 0.12s;
+}
+
+.verse-ready[data-state="loading"] .slide-face,
+.verse-ready[data-state="loading"] .slide-foot {
+  opacity: 0.5;
+  transition-delay: 0.2s;
+}
+
 .verse-ready > p {
   padding: 2px 24px 8px;
 }
@@ -1062,9 +1073,10 @@
     padding-left: 8px;
   }
   body:not([data-shell="phone"]) .verse-tr b {
-    width: 47px;
+    width: 45px;
   }
   body:not([data-shell="phone"]) .verse-tr button {
+    min-width: 30px;
     padding: 0 6px;
     font-size: 13px;
   }
@@ -1539,6 +1551,16 @@
   }
   [data-shell="phone"] .verse-tabs button {
     font-size: 13px;
+  }
+  [data-shell="phone"] .verse-tr {
+    padding-left: 0;
+  }
+  [data-shell="phone"] .verse-tr b {
+    width: 56px;
+  }
+  [data-shell="phone"] .verse-tr button {
+    padding: 0 8px;
+    font-size: 14px;
   }
   /* Two in a row are too narrow for the name beside the text. */
   [data-shell="phone"] .slides .slide.verse:not(.is-edited) {
