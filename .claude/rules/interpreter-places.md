@@ -55,8 +55,15 @@ right column. He never sees the wall.
 - **No wall:** the page reads no `BibleSlide` / `BibleCleared` / `/bible/active-slide`; the E2E
   asserts no wall request from the tablet and that a wall show never appears on it.
 - **While he reads, the tips and numbers are hidden too** (mockup v1 screen 2: the reader is the
-  whole side column); they stay mounted, so nothing is lost and they are back on "Miesta". On a phone the column scrolls and the
-  reader fills it (`components/interpreter/mod.rs::show` brings what he opened to its top).
+  whole side column); they stay mounted, so nothing is lost and they are back on "Miesta". The column scrolls when its
+  parts need more room than it has, on a phone always, and there the reader fills it;
+  `components/interpreter/mod.rs::show` brings what he opened to its top and moves nothing but the
+  column (`scroll_into_view` moved the page too). The transcript follows its newest words also when the
+  column changes its height (`utils/resized.rs`).
+- **Room is tested** (`interpreter-room.spec.ts`): the names of the places stand whole and break only
+  before the verses, at least three places are seen in full, text on `--chosen` is `--soft` or
+  stronger (`--muted` is 4.1:1 there), small and low phones keep a readable line of the chapter under
+  the yellow bar. What opens or closes under a finger raises the `TapShield`.
 - **Translation names that are everyday words** ("the message", "amplified", "amp",
   `tokens::EVERYDAY_NAMES`) stay a barrier but carry a label only with "in / from / per / using
   (the) …" before or "translation / version / Bible / paraphrase / classic" after — "the message of

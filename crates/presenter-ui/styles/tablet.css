@@ -34,13 +34,14 @@ body.tablet {
   transition: background-color 0.6s;
 }
 
+/* The name gives its room up, the keys do not. */
 .tablet-open,
 .tablet-keys {
   flex: 1 1 0;
-  min-width: 0;
 }
 
 .tablet-open {
+  min-width: 0;
   margin: 0;
   font: inherit;
 }
@@ -147,7 +148,19 @@ body.tablet {
 }
 
 /* While "Viac" is open, its key lies over the page: a tap beside the menu closes
-   it and is not one on the verse that is there. */
+   it and is not one on the verse that is there. The bar's other keys stay above.
+   A pressed key must not shrink (wstack's `:active`): with a `transform` it would
+   be the measure of `fixed`, and the cover would be gone under the finger. */
+.tablet-open .ws-button,
+.tablet-keys .tablet-clear {
+  position: relative;
+  z-index: 1;
+}
+
+.tablet-keys .ws-menu > .ws-button[aria-expanded="true"]:active:not(:disabled) {
+  transform: none;
+}
+
 .tablet-keys .ws-menu > .ws-button[aria-expanded="true"]::before {
   content: "";
   position: fixed;
@@ -457,6 +470,11 @@ body.tablet {
 
 
 /* ── A narrow page: the list and the verses take turns, the time has a row ── */
+
+/* A tap on the message about a failure puts it away, and is not one on the verse. */
+body.tablet .ws-message.ws-bad.ws-seen {
+  pointer-events: auto;
+}
 
 @media (max-width: 720px) {
   .tablet-bar {

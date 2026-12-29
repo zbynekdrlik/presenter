@@ -45,9 +45,10 @@ pub fn InterpreterPage() -> impl IntoView {
     }
     let layout =
         InterpreterLayout::from_param(crate::utils::window::url_param("layout").as_deref());
+    let talk = Talk::default();
+    provide_context(talk);
     let model = TipsModel::new();
-    let places = PlacesModel::new();
-    provide_context(Talk::default());
+    let places = PlacesModel::new(talk.shield);
     let line = live::events("interpreter", move |event| match event {
         LiveEvent::InterpreterTips { tips, .. } => model.take(tips),
         LiveEvent::InterpreterPlaces { items } => places.take(items),

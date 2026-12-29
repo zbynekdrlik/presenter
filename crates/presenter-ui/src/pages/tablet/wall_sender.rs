@@ -12,7 +12,7 @@ use web_sys::AbortController;
 use crate::api::call::{call_within, outgoing};
 use crate::api::limited::send_limited;
 use crate::state::server_clock::PageTime;
-use crate::state::tablet::TabletContext;
+use crate::state::tablet::{OwnSlide, TabletContext};
 use crate::state::wall_tap::{
     Attempt, AttemptEnd, Confirms, Step, TapAction, TapFailure, WallNews, WallTaps,
     ATTEMPT_PATIENCE_MS,
@@ -92,7 +92,7 @@ impl WallSender {
                 }
             }
             // The verse itself comes with the `Bible` event.
-            Some(WallNews::OtherDevice) => ctx.active_slide_id.set(None),
+            Some(WallNews::OtherDevice) => ctx.own_slide.set(None),
             Some(WallNews::Old) | None => {}
         }
         self.check(ctx);
@@ -241,6 +241,13 @@ impl WallSender {
             Step::Failed { action, failure } => {
                 self.cancel_requests();
                 self.show_pending(ctx);
+                if let TapFailure::OtherDevice { is_told } = failure {
+                    ctx.own_slide.set(None);
+                    // What the line told last is older than the change.
+                    if !is_told {
+                        ctx.active_broadcast.set(None);
+                    }
+                }
                 show_failure(ctx, action, &failure);
             }
         }
@@ -262,10 +269,23 @@ impl WallSender {
 
 /// The server confirmed that this is on the wall.
 fn mark_on_wall(ctx: &TabletContext, action: &TapAction) {
-    if *action == TapAction::Clear {
-        ctx.active_broadcast.set(None);
-    }
-    ctx.active_slide_id.set(action.slide_id());
+    let own = match *action {
+        TapAction::Clear => {
+            ctx.active_broadcast.set(None);
+            None
+        }
+        TapAction::Show {
+            presentation_id,
+            slide_id: id,
+        } => Some(OwnSlide {
+            id,
+            is_empty: ctx.slides_cache.with_untracked(|cache| {
+                let slides = cache.get(&presentation_id).into_iter().flatten();
+                slides.into_iter().any(|one| one.id == id && one.is_empty())
+            }),
+        }),
+    };
+    ctx.own_slide.set(own);
 }
 
 fn show_confirmation(ctx: &TabletContext, action: &TapAction) {
@@ -289,7 +309,7 @@ fn show_failure(ctx: &TabletContext, action: TapAction, failure: &TapFailure) {
     };
     let why: &str = match failure {
         TapFailure::NoAnswer => "server neodpovedá, ťukni znova",
-        TapFailure::OtherDevice => "medzitým ju zmenilo iné zariadenie",
+        TapFailure::OtherDevice { .. } => "medzitým ju zmenilo iné zariadenie",
         TapFailure::Rejected(message) => message,
     };
     ctx.failed_tap.set(Some(action));

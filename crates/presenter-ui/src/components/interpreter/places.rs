@@ -15,6 +15,8 @@ use gloo_timers::callback::Interval;
 use leptos::prelude::*;
 use presenter_core::listen::places::PlaceDto;
 
+use crate::state::tap_shield::TapShield;
+
 const TICK_MS: u32 = 10_000;
 /// The newest place keeps its yellow edge this long.
 const NEW_MS: f64 = 60_000.0;
@@ -44,11 +46,14 @@ pub struct PlacesModel {
     /// The newest place when the reader was opened: a newer one is a banner.
     pub(super) seen: RwSignal<Option<(u64, i64)>>,
     pub(super) now_ms: RwSignal<f64>,
+    /// The list and the reader take each other's place under the finger.
+    shield: TapShield,
 }
 
 impl PlacesModel {
-    pub fn new() -> Self {
+    pub fn new(shield: TapShield) -> Self {
         Self {
+            shield,
             items: RwSignal::new(Vec::new()),
             reading: RwSignal::new(None),
             open: RwSignal::new(false),
@@ -83,6 +88,7 @@ impl PlacesModel {
         self.reading.set(Some(reading));
         self.seen
             .set(self.items.with_untracked(|items| newest_key(items)));
+        self.shield.raise();
         self.open.set(true);
     }
 
@@ -93,13 +99,8 @@ impl PlacesModel {
                 held.left_at = left_at;
             }
         });
+        self.shield.raise();
         self.open.set(false);
-    }
-}
-
-impl Default for PlacesModel {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -142,6 +143,18 @@ fn row_key(place: &PlaceDto) -> RowKey {
     )
 }
 
+/// `Rimanom 8:28-30`; a line may end only between the book and its verses, not
+/// after the number of the book.
+pub(super) fn place_name(label: &str) -> AnyView {
+    match label.rsplit_once(' ') {
+        Some((book, verses)) => view! {
+            {format!("{} ", book.replace(' ', "\u{a0}"))}<span class="interpreter-place__verses">{verses.to_string()}</span>
+        }
+        .into_any(),
+        None => label.to_string().into_any(),
+    }
+}
+
 fn row_state(index: usize, place: &PlaceDto, now: f64, reading: Option<&Reading>) -> &'static str {
     if reading.is_some_and(|r| r.place_id == place.id) {
         "reading"
@@ -154,18 +167,18 @@ fn row_state(index: usize, place: &PlaceDto, now: f64, reading: Option<&Reading>
     }
 }
 
-fn heard_line(place: &PlaceDto, reading: Option<&Reading>) -> String {
-    let mut line = format!("„{}“", place.heard.trim_matches('…').trim());
-    if place.numbering_may_differ {
-        line.push_str(" · číslovanie sa môže líšiť");
-    }
-    if let Some(verse) = reading
+/// What he has to know about the place. On a line of its own, because the words
+/// that were heard are cut where the row ends.
+fn note(place: &PlaceDto, reading: Option<&Reading>) -> Option<String> {
+    let numbering = place
+        .numbering_may_differ
+        .then(|| "číslovanie sa môže líšiť".to_string());
+    let left = reading
         .filter(|r| r.place_id == place.id)
         .and_then(|r| r.left_at)
-    {
-        line.push_str(&format!(" · čítal si pri verši {verse}"));
-    }
-    line
+        .map(|verse| format!("čítal si pri verši {verse}"));
+    let parts: Vec<String> = numbering.into_iter().chain(left).collect();
+    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 #[component]
@@ -185,8 +198,13 @@ fn PlaceRow(model: PlacesModel, place: PlaceDto) -> impl IntoView {
         place.with_value(|p| row_state(index.get(), p, now, reading.as_ref()))
     });
     let translation = place.with_value(named_translation);
-    let label = place.with_value(|p| p.label.clone());
+    let label = place.with_value(|p| place_name(&p.label));
     let is_open = place.with_value(|p| p.open.to_string());
+    let heard = place.with_value(|p| format!("„{}“", p.heard.trim_matches('…').trim()));
+    let note = Memo::new(move |_| {
+        let reading = model.reading.get();
+        place.with_value(|p| note(p, reading.as_ref()))
+    });
     view! {
         <li class="interpreter-place" data-role="interpreter-place" data-place-id=id.to_string()
             data-state=move || state.get() data-open=is_open>
@@ -204,16 +222,14 @@ fn PlaceRow(model: PlacesModel, place: PlaceDto) -> impl IntoView {
             <span class="interpreter-place__when" data-role="interpreter-place-when">
                 {move || heard_ago(heard_at, model.now_ms.get())}
             </span>
+            <p class="interpreter-place__heard" data-role="interpreter-place-heard">{heard}</p>
+            {move || note.get().map(|words| view! {
+                <p class="interpreter-place__note" data-role="interpreter-place-note">{words}</p>
+            })}
             <button type="button" class="ws-button interpreter-key interpreter-place__read" data-role="interpreter-place-read"
                 on:click=move |_| place.with_value(|p| model.open_place(p))>
                 {move || if state.get() == "reading" { "Späť" } else { "Čítať" }}
             </button>
-            <p class="interpreter-place__heard" data-role="interpreter-place-heard">
-                {move || {
-                    let reading = model.reading.get();
-                    place.with_value(|p| heard_line(p, reading.as_ref()))
-                }}
-            </p>
         </li>
     }
 }
@@ -233,7 +249,7 @@ pub fn TvPlaces(model: PlacesModel) -> impl IntoView {
                         view! {
                             <li class="interpreter-place" data-role="interpreter-place">
                                 <p class="interpreter-place__ref">
-                                    <span data-role="interpreter-place-label">{place.label.clone()}</span>
+                                    <span data-role="interpreter-place-label">{place_name(&place.label)}</span>
                                     {translation}
                                 </p>
                             </li>

@@ -36,6 +36,7 @@ body.interpreter {
   min-height: 0;
   padding: 10px 14px 14px;
   background: var(--section);
+  overflow-y: auto;
 }
 
 /* The name of an area, with its keys at the right. */
@@ -64,6 +65,11 @@ body.interpreter {
 
 .ws-button.ws-icon.interpreter-key {
   width: 44px;
+}
+
+body.interpreter .ws-dialog .ws-button {
+  min-width: 44px;
+  min-height: 44px;
 }
 
 /* ── What the guest says ── */
@@ -232,7 +238,7 @@ body.interpreter {
   display: flex;
   flex: none;
   flex-direction: column;
-  max-height: 55%;
+  max-height: 60%;
   min-height: 0;
 }
 
@@ -255,8 +261,8 @@ body.interpreter {
 
 .interpreter-place {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: 0 12px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0 8px;
   align-items: center;
   padding: 9px 10px 9px 16px;
   border-radius: 10px;
@@ -273,11 +279,16 @@ body.interpreter {
 }
 
 .interpreter-place__ref {
+  grid-column: 1 / span 2;
   margin: 0;
   font-size: calc(21px * var(--interpreter-scale, 1));
   font-weight: 600;
   line-height: 1.2;
   overflow-wrap: anywhere;
+}
+
+.interpreter-place__verses {
+  white-space: nowrap;
 }
 
 .interpreter-place[data-state="dim"] .interpreter-place__ref {
@@ -304,28 +315,41 @@ body.interpreter {
   font-weight: 400;
 }
 
-.interpreter-place__heard {
-  grid-row: 2;
+.interpreter-place__when,
+.interpreter-place__heard,
+.interpreter-place__note {
   margin: 2px 0 0;
   color: var(--muted);
   font-size: calc(13.5px * var(--interpreter-scale, 1));
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.interpreter-place__when {
-  grid-row: 1 / span 2;
-  grid-column: 2;
-  color: var(--muted);
-  font-size: 13px;
-  white-space: nowrap;
+.interpreter-place__heard {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.interpreter-place__note {
+  grid-column: 1 / span 2;
+  color: var(--soft);
+  white-space: normal;
 }
 
 .ws-button.interpreter-place__read {
-  grid-row: 1 / span 2;
+  grid-row: 1 / span 3;
   grid-column: 3;
   min-width: 76px;
+}
+
+/* `--muted` is too weak on the ground of the chosen row. */
+.interpreter-place[data-state="reading"] p,
+.interpreter-place[data-state="reading"] .interpreter-place__when,
+.interpreter-place[data-state="reading"] .interpreter-place__tr-none {
+  color: var(--soft);
+}
+
+.interpreter-place[data-state="reading"] .interpreter-place__ref {
+  color: var(--text);
 }
 
 .interpreter-place[data-state="reading"] .ws-button.interpreter-place__read {
@@ -357,13 +381,17 @@ body.interpreter {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 2px 10px;
   margin: 0;
   padding: 8px 16px;
   background: var(--chosen);
   color: var(--link);
   font-size: 14px;
   font-weight: 600;
+}
+
+.interpreter-reader__own {
+  flex-wrap: wrap;
 }
 
 .interpreter-reader__own small {
@@ -397,6 +425,7 @@ body.interpreter {
   font-size: calc(21px * var(--interpreter-scale, 1));
   font-weight: 600;
   line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 
 .interpreter-reader__title small {
@@ -458,13 +487,25 @@ body.interpreter {
   padding: 8px 12px 12px;
 }
 
+/* A long name of a book is cut, and never runs into its neighbour. */
+.interpreter-reader__bar .ws-button {
+  flex: 0 1 auto;
+  min-width: 44px;
+}
+
+.interpreter-reader__bar span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* ── Tips of the prompter ── */
 
+/* At least one tip is seen; the column scrolls when that is too much for it. */
 .interpreter-tips {
   display: flex;
   flex: 1;
   flex-direction: column;
-  min-height: 0;
+  min-height: calc(44px + 90px * var(--interpreter-scale, 1));
 }
 
 .interpreter-tips__list {
@@ -497,7 +538,7 @@ body.interpreter {
 
 @keyframes interpreter-tip-new {
   from {
-    background: var(--field);
+    background: var(--chosen);
   }
   to {
     background: var(--panel);
@@ -523,6 +564,10 @@ body.interpreter {
 .interpreter-tip__meta {
   color: var(--muted);
   font-size: calc(14px * var(--interpreter-scale, 1));
+}
+
+.interpreter-tip[data-new="true"] .interpreter-tip__meta {
+  color: var(--soft);
 }
 
 .interpreter-tip .interpreter-key {
@@ -631,6 +676,64 @@ body.interpreter {
   margin-left: 12px;
 }
 
+/* ── Little height: the parts keep theirs and the column scrolls, and what he
+   opened fills it (`components/interpreter/mod.rs::show`) ── */
+
+@media (max-width: 700px), (max-height: 500px) {
+  .interpreter__grid[data-transcript="present"] .interpreter__side > section {
+    flex: none;
+    max-height: none;
+  }
+
+  .interpreter__grid[data-transcript="present"] .interpreter__side > .interpreter-reader {
+    flex: 0 0 100%;
+  }
+}
+
+/* What stands around his chapter gives the lines to it. */
+@media (max-height: 500px), (max-width: 700px) and (max-height: 700px) {
+  .interpreter-reader__own small {
+    display: none;
+  }
+
+  .interpreter-reader__own {
+    padding: 3px 16px;
+  }
+
+  .interpreter-reader__new {
+    padding: 2px 8px 2px 16px;
+    line-height: 1.25;
+  }
+
+  .interpreter-reader__head {
+    padding: 4px 12px 0;
+  }
+
+  .interpreter-reader__translations {
+    padding: 4px 12px;
+  }
+
+  .interpreter-reader__text {
+    padding-top: 2px;
+    line-height: 1.4;
+  }
+
+  .interpreter-reader__bar {
+    padding: 4px 12px 6px;
+  }
+}
+
+/* The way back keeps its arrow; its word is for a screen reader only. */
+@media (max-height: 500px), (max-width: 360px) {
+  .interpreter-reader__head .ws-button span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
 /* ── A phone: the words above, the rest under them ── */
 
 @media (max-width: 700px) {
@@ -643,24 +746,11 @@ body.interpreter {
   .interpreter__grid[data-transcript="present"]:has(> [data-reading="true"]) {
     grid-template-rows: minmax(0, 2fr) minmax(0, 3fr);
   }
+}
 
-  /* Too little height to share: the parts keep theirs and the column scrolls,
-     and what he opened fills it (`components/interpreter/mod.rs::show`). */
-  .interpreter__grid[data-transcript="present"] .interpreter__side {
-    overflow-y: auto;
-  }
-
-  .interpreter__grid[data-transcript="present"] .interpreter__side > section {
-    flex: none;
-    max-height: none;
-  }
-
-  .interpreter__grid[data-transcript="present"] .interpreter__side > .interpreter-reader {
-    flex: 0 0 100%;
-  }
-
-  .interpreter-reader__own small {
-    display: none;
+@media (max-width: 700px) and (max-height: 700px) {
+  .interpreter__grid[data-transcript="present"]:has(> [data-reading="true"]) {
+    grid-template-rows: minmax(0, 1fr) minmax(0, 3fr);
   }
 }
 
@@ -680,6 +770,7 @@ body.interpreter {
 
   .interpreter__grid[data-transcript="present"] .interpreter-tips {
     grid-area: tips;
+    min-height: 0;
     max-height: 26vh;
     padding: 6px 14px 10px;
   }
@@ -700,6 +791,19 @@ body.interpreter {
   .interpreter__grid[data-transcript="present"] .interpreter-numbers {
     grid-area: numbers;
     margin: 0 14px 10px;
+  }
+
+  /* With the sentence of a word there are five parts: the words stay seen. */
+  .interpreter__grid[data-transcript="present"]:has(.interpreter-words) .interpreter-tips {
+    max-height: 18vh;
+  }
+
+  .interpreter__grid[data-transcript="present"]:has(.interpreter-words) .interpreter-words {
+    max-height: 20vh;
+  }
+
+  .interpreter__grid[data-transcript="present"]:has(.interpreter-words) .interpreter-places {
+    max-height: 26vh;
   }
 
   .interpreter__grid[data-transcript="present"] .ws-button.interpreter-fold {
@@ -802,7 +906,7 @@ body.interpreter {
 }
 
 .interpreter-places--tv .interpreter-head h2 {
-  font-size: 24px;
+  font-size: calc(24px * var(--interpreter-scale, 1));
 }
 
 .interpreter-places--tv .interpreter-place {

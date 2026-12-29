@@ -59,9 +59,12 @@ pub fn TabletPage() -> impl IntoView {
                 ctx.active_broadcast.set(None);
                 // Said again to every new line. An empty slide is what "no verse"
                 // looks like; if somebody else cleared, `BibleWall` tells.
-                let is_empty = |id| untrack(|| ctx.is_empty_slide(id));
-                if !ctx.active_slide_id.get_untracked().is_some_and(is_empty) {
-                    ctx.active_slide_id.set(None);
+                if !ctx
+                    .own_slide
+                    .get_untracked()
+                    .is_some_and(|own| own.is_empty)
+                {
+                    ctx.own_slide.set(None);
                 }
             }
             LiveEvent::BibleWall { wall: changed } => wall.wall_changed(&ctx, &changed),
@@ -135,8 +138,7 @@ pub fn TabletPage() -> impl IntoView {
                 // unless a tap chose while the read was on its way.
                 let untouched = ctx.current_presentation_id.get_untracked().is_none();
                 if let Some(pres) = first.filter(|_| untouched) {
-                    ctx.current_presentation_id.set(Some(pres.id));
-                    ctx.current_presentation_name.set(pres.name);
+                    ctx.open(pres.id, pres.name);
                     load_presentation_slides(&ctx, pres.id).await;
                 }
             }
@@ -200,6 +202,11 @@ fn TabletToast() -> impl IntoView {
     let (message, variant) = (ctx.toast_message, ctx.toast_variant);
     let is_seen = move || message.with(Option::is_some);
     let is_bad = move || variant.with(|variant| variant == "error");
+    // It stays until the next tap and says "ťukni znova", so somebody taps it.
+    let put_away = move |_| {
+        ctx.shield.raise();
+        ctx.hide_toast();
+    };
     view! {
         <div
             class="ws-message"
@@ -210,6 +217,7 @@ fn TabletToast() -> impl IntoView {
             data-role="toast"
             data-visible=move || bool_attr(is_seen())
             data-variant=move || variant.get()
+            on:click=put_away
         >
             {move || message.get().unwrap_or_default()}
         </div>

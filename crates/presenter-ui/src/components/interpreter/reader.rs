@@ -14,7 +14,7 @@
 //! `data-state=loading|ready|missing|error` on `interpreter-reader-text`;
 //! only the newest read lands.
 
-use super::places::PlacesModel;
+use super::places::{place_name, PlacesModel};
 use super::show;
 use crate::api;
 use crate::api::call::call;
@@ -217,7 +217,7 @@ fn NewPlaceBar(model: PlacesModel) -> impl IntoView {
     view! {
         <Show when=move || banner.with(Option::is_some)>
             <p class="interpreter-reader__new" data-role="interpreter-reader-new">
-                <span>"Nové miesto: "<b>{move || banner.with(|p| p.as_ref().map(|p| p.label.clone()))}</b></span>
+                <span>"Nové miesto: "<b>{move || banner.with(|p| p.as_ref().map(|p| place_name(&p.label)))}</b></span>
                 <button type="button" class="ws-button interpreter-key interpreter-reader__new-open" data-role="interpreter-reader-new-open"
                     on:click=move |_| {
                         if let Some(place) = banner.get_untracked() {

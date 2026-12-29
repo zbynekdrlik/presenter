@@ -10,6 +10,7 @@
 
 use crate::components::icon::{icon, CROSS};
 use crate::components::interpreter::{show, TranscriptModel};
+use crate::components::talk::Talk;
 use crate::state::interpreter_words::{
     mark_tapped, missing_translation_text, remember, TapView, TappedWord,
 };
@@ -47,13 +48,18 @@ impl Default for WordsModel {
 #[component]
 pub fn WordCard(model: WordsModel, transcript: TranscriptModel) -> impl IntoView {
     let taps = model.taps;
+    let shield = use_ctx!(Talk).shield;
+    let close = move |_| {
+        shield.raise();
+        taps.set(Vec::new());
+    };
     view! {
         <Show when=move || taps.with(|t| !t.is_empty())>
             <section class="interpreter-words" data-role="interpreter-words" node_ref=model.card>
                 <header class="interpreter-head">
                     <h2>"Preklad vety"</h2>
                     <button type="button" class="ws-button ws-icon interpreter-key" data-role="interpreter-words-clear"
-                        aria-label="Zavrieť preklad" on:click=move |_| taps.set(Vec::new())>{icon(CROSS)}</button>
+                        aria-label="Zavrieť preklad" on:click=close>{icon(CROSS)}</button>
                 </header>
                 <ol class="interpreter-words__list">
                     <For each=move || taps.get() key=|tap| tap.key let:tap>

@@ -41,6 +41,7 @@ use crate::components::icon::{icon, DOWN, PAUSE, PLAY};
 use crate::live::line::LineState;
 use crate::state::interpreter_places::{mark_runs, PlaceWords};
 use crate::state::interpreter_words::{resolve, word_at, word_runs, TapView, TappedWord};
+use crate::utils::resized::on_resize;
 use leptos::prelude::*;
 use presenter_core::listen::transcription::{MicTranscription, OffReason, TranscriptionState};
 use presenter_core::listen::ws::{
@@ -484,6 +485,19 @@ pub fn TranscriptColumn(
                 }
                 if let Some(el) = list.try_get_untracked().flatten() {
                     scroll_to_bottom(&el);
+                }
+            });
+        }
+    });
+    // The column gets lower when his reader opens on a phone: the newest words
+    // stay in sight.
+    Effect::new(move |_| {
+        if let Some(el) = list.get() {
+            on_resize(&el, move || {
+                if let Some(el) = list.try_get_untracked().flatten() {
+                    if model.following.try_get_untracked() == Some(true) {
+                        scroll_to_bottom(&el);
+                    }
                 }
             });
         }
