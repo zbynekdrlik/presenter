@@ -330,6 +330,9 @@
 }
 
 .now-screen p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
   margin: 0;
   padding: 0 16px;
   overflow: hidden;
@@ -1041,45 +1044,54 @@ select.slide-layout option {
   }
 }
 
-/* A low window: the keys stand beside the mirror and leave the lists room. */
+/* A low window: the keys stand beside the picture and leave the lists room. */
 @media (max-height: 740px) {
-  body:not([data-shell="phone"]) .lists > .now {
+  body:not([data-shell="phone"]) .now {
     display: grid;
     grid-template-columns: 192px minmax(0, 1fr);
     grid-gap: 4px 8px;
     padding: 6px 12px 12px;
   }
-  body:not([data-shell="phone"]) .lists > .now > .tally {
+  body:not([data-shell="phone"]) .now > .tally {
     grid-column: 1 / -1;
     margin: 0;
   }
-  body:not([data-shell="phone"]) .lists > .now > .now-screen {
+  body:not([data-shell="phone"]) .now > .now-screen {
     --mirror: 0.1;
     height: 108px;
   }
-  body:not([data-shell="phone"]) .lists > .now > .now-keys,
-  body:not([data-shell="phone"]) .lists > .now .ableton {
+  body:not([data-shell="phone"]) .now > .now-keys,
+  body:not([data-shell="phone"]) .now .ableton {
     flex-direction: column;
     margin: 0;
   }
-  body:not([data-shell="phone"]) .lists > .now .ws-button {
+  body:not([data-shell="phone"]) .now .ws-button {
     height: 32px;
     margin: 0;
     padding: 0 4px;
   }
-  body:not([data-shell="phone"]) .lists > .now .ableton > .ws-button + .ws-button {
+  body:not([data-shell="phone"]) .now .ableton > .ws-button + .ws-button {
     margin: 6px 0 0;
   }
-  body:not([data-shell="phone"]) .lists > .now .key-clear {
+  body:not([data-shell="phone"]) .now .key-clear {
     margin-top: auto;
+  }
+  body:not([data-shell="phone"]) .now-screen p {
+    -webkit-line-clamp: 4;
+    padding: 0 8px;
+    font-size: 12.5px;
+  }
+  body:not([data-shell="phone"]) .now-screen small {
+    align-self: flex-start;
+    padding: 4px 8px 0;
   }
 }
 
 @media (max-height: 740px) and (max-width: 1180px) {
-  body:not([data-shell="phone"]) .lists > .now {
+  body:not([data-shell="phone"]) .now {
     grid-template-columns: 160px minmax(0, 1fr);
   }
-  body:not([data-shell="phone"]) .lists > .now > .now-screen {
+  body:not([data-shell="phone"]) .now > .now-screen {
     --mirror: 0.0833334;
   }
 }

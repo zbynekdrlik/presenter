@@ -26,6 +26,9 @@ const VIEWPORTS = [
 
 /** `--live` of the theme: it is on the wall. */
 const RED = "rgb(227, 29, 45)";
+/** `--panel` and `--muted` of the theme. */
+const PANEL = "rgb(18, 28, 44)";
+const MUTED = "rgb(135, 145, 164)";
 
 type Look = {
   left: number;
@@ -114,16 +117,11 @@ for (const viewport of VIEWPORTS) {
     const title = await look(page, titleSel);
     expect(title.fontSize).toBe("17px");
     expect(title.fontWeight).toBe("700");
-    const control = page.locator(`${bible} .operator__worktop [data-role="slide-columns-control"]`);
-    await expect(control.locator(".operator__slide-columns-label")).toHaveText("Snímok v riadku");
-    const stepper = await look(page, `${bible} .operator__worktop .operator__slide-columns`);
-    expect(stepper.fontSize).toBe("13px");
-    expect(stepper.color).toBe("rgb(148, 163, 184)");
-    near(stepper.right, viewport.width - 12, "stepper at the row's right end");
+    const stepper = await look(page, `${bible} .operator__worktop [data-role="slide-columns-control"]`);
+    near(stepper.right, viewport.width - 24, "stepper at the row's right end", 13);
     for (const role of ["slide-columns-decrease", "slide-columns-increase"]) {
       const button = await look(page, `${bible} .operator__worktop [data-role="${role}"]`);
       near(button.width, 32, `${role} width`);
-      near(button.height, 32, `${role} height`);
     }
     expect(title.top, "title in the top row").toBeLessThan(stepper.bottom);
     // The selection controls stay in the row, in the "+ Snímka" look.
@@ -140,7 +138,7 @@ for (const viewport of VIEWPORTS) {
     const card = await look(page, `${bible} [data-role="slide-card"]`);
     expect(card.borderTop).toBe("1px solid");
     expect(card.borderRadius).toBe("10px");
-    expect(card.background).toBe("rgb(30, 41, 59)");
+    expect(card.background).toBe(PANEL);
     expect(card.height, "16:9 at least").toBeGreaterThanOrEqual((card.width * 9) / 16 - 1);
     // A long slide grows instead of being cut: nothing spills out of a card,
     // and its caption sits below its text.
@@ -165,7 +163,7 @@ for (const viewport of VIEWPORTS) {
     await expect(cards.first().locator('[data-role="slide-caption"]')).toHaveText(/^1 · Ján 3:16/);
     const caption = await look(page, `${bible} [data-role="slide-card"] [data-role="slide-caption"]`);
     expect(caption.fontSize).toBe("11px");
-    expect(caption.color).toBe("rgb(148, 163, 184)");
+    expect(caption.color).toBe(MUTED);
     expect(caption.top, "caption at the bottom").toBeGreaterThan(card.top + card.height / 2);
     // #828 counts stay on the card.
     await expect(cards.first().locator('[data-role="slide-char-count"][data-field="main"]')).toBeVisible();

@@ -15,6 +15,7 @@ import { test, expect, type Page } from "@playwright/test";
 import {
   attachConsoleErrorCollector,
   openView,
+  selectPassage,
   useTestServer,
 } from "./support";
 
@@ -198,6 +199,30 @@ for (const viewport of VIEWPORTS) {
     expect(errors).toEqual([]);
   });
 }
+
+test("Biblia: in a low window what is on the wall leaves the key Zobraziť whole", async ({ page }) => {
+  const errors: string[] = [];
+  attachConsoleErrorCollector(page, errors);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await open(page, "/ui/operator/bible");
+  await selectPassage(page, "jn 3:16");
+  for (const viewport of [
+    { width: 1024, height: 768 },
+    { width: 1280, height: 720 },
+    { width: 1366, height: 650 },
+  ]) {
+    await page.setViewportSize(viewport);
+    const key = (await page.locator('[data-role="console-show"]').boundingBox())!;
+    const now = (await page.locator('[data-role="stage-status"]').boundingBox())!;
+    const size = `${viewport.width}×${viewport.height}`;
+    expect(key.y + key.height, size).toBeLessThanOrEqual(now.y);
+    expect(await hitTargets(page, ["console-show", "clear-slide"]), size).toEqual({
+      "console-show": true,
+      "clear-slide": true,
+    });
+  }
+  expect(errors).toEqual([]);
+});
 
 test("other sections keep the counter and the broom in the header; one copy across view switches", async ({
   page,

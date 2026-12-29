@@ -163,7 +163,7 @@ test("the warning comes when slides run without AbleSet and goes when it answers
 
   // In the top row, next to Pripojenia, readable without opening a menu, and
   // nowhere near Stage Output.
-  for (const width of [1200, 1280, 1920]) {
+  for (const width of [1366, 1440, 1920]) {
     await page.setViewportSize({ width, height: 800 });
     const { header, box } = await headerRow(page, width);
     const connections = (await headerMenu(page, "connections").toggle.boundingBox())!;
@@ -173,8 +173,8 @@ test("the warning comes when slides run without AbleSet and goes when it answers
     expect(box.y, `${width} px`).toBeGreaterThanOrEqual(header.y);
     expect(box.y + box.height, `${width} px`).toBeLessThanOrEqual(header.y + header.height);
   }
-  // No room in the row of a small tablet: it hangs under it, whole.
-  for (const width of [1024, 1199]) {
+  // No room in a narrower row: it hangs under it, whole.
+  for (const width of [1024, 1199, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     const { header, box } = await headerRow(page, width);
     expect(box.y, `${width} px`).toBeGreaterThanOrEqual(header.y + header.height);
