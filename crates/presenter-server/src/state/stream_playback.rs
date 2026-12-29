@@ -230,8 +230,12 @@ impl AppState {
         };
         let mut folders: Vec<DriveFolder> = Vec::new();
         for props in &elements {
-            if let StreamElementProps::Playback { source_url, .. } = props {
+            if let StreamElementProps::Playback {
+                source_url, music, ..
+            } = props
+            {
                 add_folder(&mut folders, source_url);
+                add_folder(&mut folders, &music.source_url);
             }
         }
         (folders, true)

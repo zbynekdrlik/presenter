@@ -5,13 +5,13 @@
 use std::path::Path;
 
 use chrono::{Duration as ChronoDuration, Utc};
-use presenter_core::{DriveFolder, PlaybackItemKind};
+use presenter_core::DriveFolder;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::manifest::{
     failure_summary, needs_download, playable, read_manifest, to_playlist, version_token,
-    write_manifest, FileFailure, Manifest, ManifestItem,
+    write_manifest, FileFailure, FileKind, Manifest, ManifestItem,
 };
 use super::sync::{sync_folder, SyncReport};
 use super::{
@@ -179,15 +179,8 @@ async fn a_sync_mirrors_the_playable_files_in_listing_order() {
         .expect("sync");
 
     assert_eq!(ids(&manifest), [PHOTO, CLIP, LOGO]);
-    let kinds: Vec<PlaybackItemKind> = manifest.items.iter().map(|i| i.kind).collect();
-    assert_eq!(
-        kinds,
-        [
-            PlaybackItemKind::Image,
-            PlaybackItemKind::Video,
-            PlaybackItemKind::Image
-        ]
-    );
+    let kinds: Vec<FileKind> = manifest.items.iter().map(|i| i.kind).collect();
+    assert_eq!(kinds, [FileKind::Image, FileKind::Video, FileKind::Image]);
     assert_eq!(manifest.items[1].ext, "mp4");
     assert_eq!(manifest.items[1].size, Some(21));
     assert_eq!(manifest.items[1].last_modified.as_deref(), Some(DAY_1));
@@ -711,7 +704,7 @@ fn item(size: Option<u64>, last_modified: Option<&str>) -> ManifestItem {
         file_id: PHOTO.to_string(),
         name: "leto.jpg".to_string(),
         mime: "image/jpeg".to_string(),
-        kind: PlaybackItemKind::Image,
+        kind: FileKind::Image,
         ext: "jpg".to_string(),
         size,
         last_modified: last_modified.map(str::to_string),
@@ -755,32 +748,26 @@ fn a_download_is_needed_only_for_a_missing_or_changed_file() {
 
 #[test]
 fn only_browser_playable_types_are_kept() {
-    assert_eq!(
-        playable("image/jpeg"),
-        Some((PlaybackItemKind::Image, "jpg"))
-    );
-    assert_eq!(
-        playable("image/png"),
-        Some((PlaybackItemKind::Image, "png"))
-    );
-    assert_eq!(
-        playable("image/webp"),
-        Some((PlaybackItemKind::Image, "webp"))
-    );
-    assert_eq!(
-        playable("video/mp4"),
-        Some((PlaybackItemKind::Video, "mp4"))
-    );
-    assert_eq!(
-        playable("video/webm"),
-        Some((PlaybackItemKind::Video, "webm"))
-    );
+    assert_eq!(playable("image/jpeg"), Some((FileKind::Image, "jpg")));
+    assert_eq!(playable("image/png"), Some((FileKind::Image, "png")));
+    assert_eq!(playable("image/webp"), Some((FileKind::Image, "webp")));
+    assert_eq!(playable("video/mp4"), Some((FileKind::Video, "mp4")));
+    assert_eq!(playable("video/webm"), Some((FileKind::Video, "webm")));
+    for (mime, ext) in [
+        ("audio/mpeg", "mp3"),
+        ("audio/x-m4a", "m4a"),
+        ("audio/ogg", "ogg"),
+        ("audio/x-wav", "wav"),
+        ("audio/flac", "flac"),
+    ] {
+        assert_eq!(playable(mime), Some((FileKind::Audio, ext)), "{mime}");
+    }
     for refused in [
         "video/quicktime",
         "image/heic",
         "image/svg+xml",
         "application/pdf",
-        "audio/mpeg",
+        "audio/midi",
         "",
     ] {
         assert_eq!(playable(refused), None, "{refused}");

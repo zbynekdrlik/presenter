@@ -17,6 +17,7 @@ pub mod element_lyrics;
 pub mod element_playback;
 pub mod element_verse;
 pub mod fonts;
+pub mod music;
 pub mod nameplate_preview;
 mod playback_model;
 pub mod scene_render;

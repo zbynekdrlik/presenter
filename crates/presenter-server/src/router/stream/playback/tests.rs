@@ -8,7 +8,9 @@ use crate::router::asked::{asked, bytes_of, raw, request, respond};
 use crate::state::AppState;
 use axum::http::{header, Method, StatusCode};
 use presenter_api::stream::files::{Folder, ReadPlayback};
-use presenter_core::stream::{ContentTransition, Frame, ImageFit, SceneKind, StreamElementProps};
+use presenter_core::stream::{
+    ContentTransition, Frame, ImageFit, PlaybackMusic, SceneKind, StreamElementProps,
+};
 use presenter_core::PlaybackPlaylist;
 use serde_json::json;
 use wiremock::matchers::{method, path, query_param};
@@ -19,6 +21,7 @@ const FOLDER_ID: &str = "1SynthRootFolderZZZZZZZZZZZZZZZZ9";
 const PHOTO: &str = "1SynthPhotoAAAAAAAAAAAAAAAAAAAA1";
 const CLIP: &str = "1SynthClipCCCCCCCCCCCCCCCCCCCCCC3";
 const CLIP_BYTES: &[u8] = b"0123456789abcdefghij";
+const SONG: &str = "1SynthSongDDDDDDDDDDDDDDDDDDDDDD4";
 const LAST_MODIFIED: &str = "Mon, 14 Sep 2026 10:09:42 GMT";
 
 fn folder_link() -> String {
@@ -34,7 +37,7 @@ async fn test_state(drive: &MockServer) -> (AppState, tempfile::TempDir) {
     (state, dir)
 }
 
-/// The folder has a photo, a subfolder (skipped) and a clip.
+/// The folder has a photo, a subfolder (skipped), a song and a clip.
 async fn mount_drive(server: &MockServer) {
     let entry = |id: &str, mime: &str, name: &str| {
         format!(
@@ -42,9 +45,10 @@ async fn mount_drive(server: &MockServer) {
         )
     };
     let html = format!(
-        r#"<html><body><div class="flip-entries">{}{}{}</div></body></html>"#,
+        r#"<html><body><div class="flip-entries">{}{}{}{}</div></body></html>"#,
         entry(PHOTO, "image/png", "photo.png"),
         r#"<div class="flip-entry" id="entry-1SynthFolderBBBBBBBBBBBBBBBBBBBB2"><a href="https://drive.google.com/drive/folders/1SynthFolderBBBBBBBBBBBBBBBBBBBB2"><div aria-label="Folder"></div><div class="flip-entry-title">Sub</div></a></div>"#,
+        entry(SONG, "audio/mpeg", "song.mp3"),
         entry(CLIP, "video/mp4", "clip.mp4"),
     );
     Mock::given(method("GET"))
@@ -58,6 +62,7 @@ async fn mount_drive(server: &MockServer) {
     for (id, mime, body) in [
         (PHOTO, "image/png", b"png-photo-bytes".as_slice()),
         (CLIP, "video/mp4", CLIP_BYTES),
+        (SONG, "audio/mpeg", b"song-bytes"),
     ] {
         Mock::given(method("HEAD"))
             .and(path("/download"))
@@ -81,6 +86,11 @@ async fn mount_drive(server: &MockServer) {
 
 /// An own output with one base scene holding a playback element on `link`.
 async fn seed_element(state: &AppState, slug: &str, link: &str) {
+    seed_with_music(state, slug, link, "").await;
+}
+
+/// The same with the folder of its music.
+async fn seed_with_music(state: &AppState, slug: &str, link: &str, music: &str) {
     let repo = state.repository();
     repo.create_stream_output(slug, "Playback test")
         .await
@@ -104,6 +114,10 @@ async fn seed_element(state: &AppState, slug: &str, link: &str) {
             image_seconds: 5,
             muted: true,
             content_transition: ContentTransition::default(),
+            music: PlaybackMusic {
+                source_url: music.to_string(),
+                ..PlaybackMusic::default()
+            },
         },
     )
     .await
@@ -156,6 +170,12 @@ async fn a_pass_mirrors_the_folder_and_the_routes_serve_it() {
         ["photo.png", "clip.mp4"],
         "subfolder skipped, order kept"
     );
+    // The song stands apart: nothing that is seen may be a song.
+    let songs: Vec<&str> = list.songs.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(songs, ["song.mp3"]);
+    let song = get(&state, &list.songs[0].url, None).await;
+    assert_eq!(header_of(&song, header::CONTENT_TYPE), "audio/mpeg");
+    assert_eq!(bytes_of(song).await, b"song-bytes");
     assert!(list.synced_at.is_some());
     assert_eq!(list.error, None);
     assert!(!list.syncing);
@@ -186,6 +206,21 @@ async fn a_pass_mirrors_the_folder_and_the_routes_serve_it() {
     let photo = get(&state, &list.items[0].url, None).await;
     assert_eq!(header_of(&photo, header::CONTENT_TYPE), "image/png");
     assert_eq!(bytes_of(photo).await, b"png-photo-bytes");
+}
+
+/// #1185: a folder that only the music names is copied as well.
+#[tokio::test]
+async fn a_folder_of_music_is_mirrored() {
+    let drive = MockServer::start().await;
+    mount_drive(&drive).await;
+    let (state, _dir) = test_state(&drive).await;
+    seed_with_music(&state, "t1185-music", "", &folder_link()).await;
+
+    state.run_playback_pass(SyncTrigger::Periodic).await;
+
+    let list = playlist(&state, &folder_link()).await;
+    assert_eq!(list.songs.len(), 1);
+    assert_eq!(list.error, None);
 }
 
 #[tokio::test]

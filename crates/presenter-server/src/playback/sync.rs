@@ -25,11 +25,11 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use chrono::{DateTime, Utc};
-use presenter_core::{DriveFolder, PlaybackItemKind};
+use presenter_core::DriveFolder;
 
 use super::manifest::{
     failure_summary, needs_download, playable, read_manifest, retire, write_manifest, FileFailure,
-    Manifest, ManifestItem, RetiredFile, MANIFEST_FILE,
+    FileKind, Manifest, ManifestItem, RetiredFile, MANIFEST_FILE,
 };
 use super::{retry_backoff, Budget};
 use crate::drive::{DriveClient, DriveEntry, DriveError, RemoteFile};
@@ -319,7 +319,7 @@ struct Target<'a> {
     entry: &'a DriveEntry,
     path: &'a Path,
     mime: &'a str,
-    kind: PlaybackItemKind,
+    kind: FileKind,
     ext: &'static str,
 }
 

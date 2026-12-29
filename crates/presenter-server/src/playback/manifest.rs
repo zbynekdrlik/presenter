@@ -11,7 +11,7 @@
 use std::path::Path;
 
 use chrono::{DateTime, Utc};
-use presenter_core::{PlaybackItem, PlaybackItemKind, PlaybackPlaylist};
+use presenter_core::{PlaybackItem, PlaybackItemKind, PlaybackPlaylist, PlaybackSong};
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
 
@@ -19,6 +19,27 @@ use crate::drive::RemoteFile;
 
 /// The manifest's file name inside a folder directory.
 pub(crate) const MANIFEST_FILE: &str = "manifest.json";
+
+/// What a cached file is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum FileKind {
+    Image,
+    Video,
+    /// A song (#1185).
+    Audio,
+}
+
+impl FileKind {
+    /// The kind of an item that is seen; `None` for a song.
+    fn seen(self) -> Option<PlaybackItemKind> {
+        match self {
+            Self::Image => Some(PlaybackItemKind::Image),
+            Self::Video => Some(PlaybackItemKind::Video),
+            Self::Audio => None,
+        }
+    }
+}
 
 /// One cached, playable file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,7 +49,7 @@ pub(crate) struct ManifestItem {
     pub(crate) name: String,
     /// The MIME type from the Drive listing (served as `Content-Type`).
     pub(crate) mime: String,
-    pub(crate) kind: PlaybackItemKind,
+    pub(crate) kind: FileKind,
     /// The cached file's extension (from [`playable`]).
     pub(crate) ext: String,
     pub(crate) size: Option<u64>,
@@ -158,17 +179,23 @@ pub(crate) fn failure_summary(failures: &[FileFailure]) -> Option<String> {
 /// included) renders — not `image/*` wholesale: `image/heic` (iPhone photos)
 /// does not render, and an `image/svg+xml` served from our origin could run
 /// script when opened directly. Videos are `mp4` (H.264 in OBS) and `webm`;
-/// `video/quicktime` does not play in Chromium (#843 research).
-pub(crate) fn playable(mime: &str) -> Option<(PlaybackItemKind, &'static str)> {
+/// `video/quicktime` does not play in Chromium (#843 research). Songs are what
+/// it plays without a picture (#1185).
+pub(crate) fn playable(mime: &str) -> Option<(FileKind, &'static str)> {
     let kind_ext = match mime {
-        "image/jpeg" | "image/jpg" | "image/pjpeg" => (PlaybackItemKind::Image, "jpg"),
-        "image/png" => (PlaybackItemKind::Image, "png"),
-        "image/webp" => (PlaybackItemKind::Image, "webp"),
-        "image/gif" => (PlaybackItemKind::Image, "gif"),
-        "image/avif" => (PlaybackItemKind::Image, "avif"),
-        "image/bmp" => (PlaybackItemKind::Image, "bmp"),
-        "video/mp4" => (PlaybackItemKind::Video, "mp4"),
-        "video/webm" => (PlaybackItemKind::Video, "webm"),
+        "image/jpeg" | "image/jpg" | "image/pjpeg" => (FileKind::Image, "jpg"),
+        "image/png" => (FileKind::Image, "png"),
+        "image/webp" => (FileKind::Image, "webp"),
+        "image/gif" => (FileKind::Image, "gif"),
+        "image/avif" => (FileKind::Image, "avif"),
+        "image/bmp" => (FileKind::Image, "bmp"),
+        "video/mp4" => (FileKind::Video, "mp4"),
+        "video/webm" => (FileKind::Video, "webm"),
+        "audio/mpeg" | "audio/mp3" => (FileKind::Audio, "mp3"),
+        "audio/mp4" | "audio/m4a" | "audio/x-m4a" => (FileKind::Audio, "m4a"),
+        "audio/ogg" => (FileKind::Audio, "ogg"),
+        "audio/wav" | "audio/x-wav" | "audio/wave" => (FileKind::Audio, "wav"),
+        "audio/flac" | "audio/x-flac" => (FileKind::Audio, "flac"),
         _ => return None,
     };
     Some(kind_ext)
@@ -225,9 +252,20 @@ pub(crate) fn to_playlist(
         folder_id: folder_id.to_string(),
         items: items
             .iter()
-            .map(|item| PlaybackItem {
+            .filter_map(|item| {
+                Some(PlaybackItem {
+                    file_id: item.file_id.clone(),
+                    kind: item.kind.seen()?,
+                    name: item.name.clone(),
+                    url: item_url(folder_id, item),
+                })
+            })
+            .collect(),
+        songs: items
+            .iter()
+            .filter(|item| item.kind == FileKind::Audio)
+            .map(|item| PlaybackSong {
                 file_id: item.file_id.clone(),
-                kind: item.kind,
                 name: item.name.clone(),
                 url: item_url(folder_id, item),
             })

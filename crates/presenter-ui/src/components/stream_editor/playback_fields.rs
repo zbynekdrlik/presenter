@@ -1,5 +1,6 @@
 //! The photographs and videos of a Google Drive folder (#843): the link, how
-//! long a photograph stays, the sound, and how far the copying of the folder is.
+//! long a photograph stays, the sound, and how far the copying of the folder is;
+//! and the music under them (#1185), a folder of its own with a volume.
 //!
 //! The state is that of the link in the draft. It is asked for again while it can
 //! still change by itself (the worker copies, or has not begun), every 2 s at
@@ -16,8 +17,10 @@ use presenter_core::{
 };
 
 use super::element_form::{Fit, Opacity};
-use super::fields::{held, value, Number, Part, Range, Tick};
-use super::playback_status::{link_problem, poll_delay_ms, should_poll, status_line};
+use super::fields::{
+    from_percent, held, to_percent, value, Number, Part, Range, Tick, Value, PERCENT,
+};
+use super::playback_status::{link_problem, poll_delay_ms, should_poll, status_line, Wants};
 use super::StreamEditorCtx;
 use crate::api::call::call;
 
@@ -75,29 +78,11 @@ pub fn PlaybackFields(ctx: StreamEditorCtx) -> impl IntoView {
             }
         },
     );
-    let problem = move || link.now.with(|link| link_problem(link));
     view! {
         <Part name="Fotky a videá" role="stream-playback-fields">
-            <label class="ws-named">
-                <span>"Odkaz na priečinok Google Drive"</span>
-                <input
-                    type="url"
-                    class="ws-field"
-                    data-role="stream-playback-link"
-                    placeholder="https://drive.google.com/drive/folders/…"
-                    prop:value=move || link.now.get()
-                    on:input=move |ev| link.set.run(event_target_value(&ev))
-                />
-            </label>
-            <Show when=move || problem().is_some()>
-                <p class="refused" data-role="stream-playback-link-error">
-                    {move || problem().unwrap_or_default()}
-                </p>
-            </Show>
-            <p class="hint">
+            <FolderLink ctx=ctx link=link wants=Wants::Pictures roles=&PICTURES>
                 "Priečinok zdieľaj ako „ktokoľvek s odkazom“. Fotky a videá (MP4, WebM) sa hrajú v poradí ako na Drive, dookola."
-            </p>
-            <FolderState ctx=ctx link=link.now />
+            </FolderLink>
             <div class="fields">
                 <Number label="Fotka na (s)" role="stream-playback-seconds" value=seconds range=SECONDS class="wide" />
                 <Opacity draft=draft role="stream-playback-opacity" />
@@ -107,12 +92,115 @@ pub fn PlaybackFields(ctx: StreamEditorCtx) -> impl IntoView {
                 <Tick label="Videá bez zvuku" role="stream-playback-muted" value=muted />
             </div>
         </Part>
+        <MusicFields ctx=ctx />
+    }
+}
+
+/// The music under the photographs.
+#[component]
+fn MusicFields(ctx: StreamEditorCtx) -> impl IntoView {
+    use StreamElementProps::Playback;
+    let link = value(
+        ctx.draft,
+        |props| match props {
+            Playback { music, .. } => music.source_url.clone(),
+            _ => String::new(),
+        },
+        |props, new| {
+            if let Playback { music, .. } = props {
+                music.source_url = new;
+            }
+        },
+    );
+    let volume = value(
+        ctx.draft,
+        |props| match props {
+            Playback { music, .. } => Some(to_percent(music.volume)),
+            _ => None,
+        },
+        |props, new: Option<f32>| {
+            if let (Playback { music, .. }, Some(new)) = (props, new) {
+                music.volume = from_percent(new);
+            }
+        },
+    );
+    let has_link = Memo::new(move |_| link.now.with(|link| !link.trim().is_empty()));
+    view! {
+        <Part name="Hudba" role="stream-music-fields">
+            <FolderLink ctx=ctx link=link wants=Wants::Songs roles=&SONGS>
+                "Skladby (MP3, M4A, OGG, WAV, FLAC) hrajú dookola a výmena fotky ich nepreruší. V ukážke ich nepočuť, len na výstupe."
+            </FolderLink>
+            <Show when=move || has_link.get()>
+                <div class="fields">
+                    <Number label="Hlasitosť v %" role="stream-music-volume" value=volume range=PERCENT class="wide" />
+                </div>
+            </Show>
+        </Part>
+    }
+}
+
+/// How the controls of a folder's link are called in the page.
+struct Roles {
+    link: &'static str,
+    problem: &'static str,
+    status: &'static str,
+    refresh: &'static str,
+}
+
+const PICTURES: Roles = Roles {
+    link: "stream-playback-link",
+    problem: "stream-playback-link-error",
+    status: "stream-playback-status",
+    refresh: "stream-playback-refresh",
+};
+const SONGS: Roles = Roles {
+    link: "stream-music-link",
+    problem: "stream-music-link-error",
+    status: "stream-music-status",
+    refresh: "stream-music-refresh",
+};
+
+/// The link to a folder of Google Drive: what is wrong with it, what the folder
+/// is for, and how far its copying is.
+#[component]
+fn FolderLink(
+    ctx: StreamEditorCtx,
+    link: Value<String>,
+    wants: Wants,
+    roles: &'static Roles,
+    children: Children,
+) -> impl IntoView {
+    let problem = move || link.now.with(|link| link_problem(link));
+    view! {
+        <label class="ws-named">
+            <span>"Odkaz na priečinok Google Drive"</span>
+            <input
+                type="url"
+                class="ws-field"
+                data-role=roles.link
+                placeholder="https://drive.google.com/drive/folders/…"
+                prop:value=move || link.now.get()
+                on:input=move |ev| link.set.run(event_target_value(&ev))
+            />
+        </label>
+        <Show when=move || problem().is_some()>
+            <p class="refused" data-role=roles.problem>
+                {move || problem().unwrap_or_default()}
+            </p>
+        </Show>
+        <p class="hint">{children()}</p>
+        <FolderState ctx=ctx link=link.now wants=wants roles=roles />
     }
 }
 
 /// How far the copying of the folder is, and the key that starts it.
 #[component]
-fn FolderState(ctx: StreamEditorCtx, link: Memo<String>) -> impl IntoView {
+fn FolderState(
+    ctx: StreamEditorCtx,
+    link: Memo<String>,
+    wants: Wants,
+    roles: &'static Roles,
+) -> impl IntoView {
     let is_folder = |link: &str| parse_drive_folder_url(link).is_ok();
     let status = StatusState {
         playlist: RwSignal::new(None),
@@ -140,7 +228,7 @@ fn FolderState(ctx: StreamEditorCtx, link: Memo<String>) -> impl IntoView {
     });
     let line = move || {
         let playlist = status.playlist;
-        playlist.with(|p| status_line(p.as_ref(), local_hhmm))
+        playlist.with(|p| status_line(wants, p.as_ref(), local_hhmm))
     };
     let is_asking = RwSignal::new(false);
     let on_refresh = move |_| {
@@ -164,13 +252,13 @@ fn FolderState(ctx: StreamEditorCtx, link: Memo<String>) -> impl IntoView {
     view! {
         <Show when=move || link.with(|link| is_folder(link))>
             <div class="folder-state">
-                <span data-role="stream-playback-status" data-state=move || line().state>
+                <span data-role=roles.status data-state=move || line().state>
                     {move || line().text}
                 </span>
                 <button
                     type="button"
                     class="ws-button"
-                    data-role="stream-playback-refresh"
+                    data-role=roles.refresh
                     prop:disabled=move || is_asking.get()
                     on:click=on_refresh
                 >

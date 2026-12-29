@@ -7,6 +7,7 @@
 //!   and the optional `resourcekey` from it the same way.
 //! - the playlist DTOs the server answers on `GET /stream/api/playback` and the
 //!   output page plays ([`PlaybackPlaylist`], [`PlaybackItem`]).
+//! - [`PlaybackMusic`]: the music under the photos (#1185), a second folder.
 //! - the playback-specific validation, called from `validate_props`.
 //!
 //! The Drive access itself (listing, download, cache) is server-only
@@ -42,6 +43,26 @@ pub(super) fn default_image_seconds() -> u32 {
 /// operator turns the sound on.
 pub(super) fn default_muted() -> bool {
     true
+}
+
+/// The music under the photos and videos (#1185): a Drive folder of songs
+/// (empty = none) and how loud they are, 0 to 1. The output's page plays it, not
+/// the element, so it goes on whatever is drawn anew.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlaybackMusic {
+    pub source_url: String,
+    pub volume: f32,
+}
+
+impl Default for PlaybackMusic {
+    /// Quiet: it lies under a picture, and people talk over it.
+    fn default() -> Self {
+        Self {
+            source_url: String::new(),
+            volume: 0.1,
+        }
+    }
 }
 
 /// A Drive folder named by a pasted link: its id plus the `resourcekey` an
@@ -188,14 +209,22 @@ pub(super) fn validate_playback(props: &StreamElementProps) -> Result<(), Stream
         opacity,
         image_seconds,
         content_transition,
+        music,
         ..
     } = props
     else {
         return Ok(());
     };
-    if !source_url.trim().is_empty() {
-        parse_drive_folder_url(source_url)
-            .map_err(|reason| StreamValidationError::InvalidDriveLink { reason })?;
+    for link in [source_url, &music.source_url] {
+        if !link.trim().is_empty() {
+            parse_drive_folder_url(link)
+                .map_err(|reason| StreamValidationError::InvalidDriveLink { reason })?;
+        }
+    }
+    if !(0.0..=1.0).contains(&music.volume) {
+        return Err(StreamValidationError::VolumeOutOfRange {
+            value: music.volume,
+        });
     }
     validate_shared(frame, *opacity, content_transition)?;
     if !(STREAM_PLAYBACK_IMAGE_SECONDS_MIN..=STREAM_PLAYBACK_IMAGE_SECONDS_MAX)
@@ -242,6 +271,15 @@ pub struct PlaybackItem {
     pub url: String,
 }
 
+/// One cached song of the folder, in Drive's listing order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaybackSong {
+    pub file_id: String,
+    pub name: String,
+    pub url: String,
+}
+
 /// The playlist of one Drive folder: the cached items, when they were last
 /// synced, the last sync error (the last good items keep playing), and whether
 /// a sync of this folder is queued or running right now.
@@ -250,6 +288,9 @@ pub struct PlaybackItem {
 pub struct PlaybackPlaylist {
     pub folder_id: String,
     pub items: Vec<PlaybackItem>,
+    /// The songs (#1185), apart from what is seen.
+    #[serde(default)]
+    pub songs: Vec<PlaybackSong>,
     #[serde(default)]
     pub synced_at: Option<DateTime<Utc>>,
     #[serde(default)]
@@ -404,6 +445,7 @@ mod tests {
             image_seconds: 7,
             muted: true,
             content_transition: ContentTransition::Fade { duration_ms: 400 },
+            music: PlaybackMusic::default(),
         }
     }
 
@@ -429,7 +471,7 @@ mod tests {
     }
 
     #[test]
-    fn omitted_seconds_muted_and_transition_take_their_defaults() {
+    fn omitted_seconds_muted_transition_and_music_take_their_defaults() {
         let wire = json!({
             "kind": "playback",
             "source_url": "",
@@ -442,11 +484,14 @@ mod tests {
                 image_seconds,
                 muted,
                 content_transition,
+                music,
                 ..
             } => {
                 assert_eq!(image_seconds, STREAM_PLAYBACK_DEFAULT_IMAGE_SECONDS);
                 assert!(muted);
                 assert_eq!(content_transition, ContentTransition::default());
+                assert_eq!(music, PlaybackMusic::default());
+                assert_eq!((music.source_url.as_str(), music.volume), ("", 0.1));
             }
             other => panic!("expected playback, got {other:?}"),
         }
@@ -523,6 +568,41 @@ mod tests {
     }
 
     #[test]
+    fn the_music_is_a_folder_of_its_own_with_a_volume() {
+        let with = |link: &str, volume: f32| {
+            let mut props = playback("");
+            if let StreamElementProps::Playback { music, .. } = &mut props {
+                *music = PlaybackMusic {
+                    source_url: link.to_string(),
+                    volume,
+                };
+            }
+            props
+        };
+        let folder = format!("https://drive.google.com/drive/folders/{ID}");
+        let props = with(&folder, 0.077);
+        assert_eq!(validate_props(&props, &[]), Ok(()));
+        let value = serde_json::to_value(&props).expect("serialize");
+        assert_eq!(value["music"]["source_url"], json!(folder));
+        let back: StreamElementProps = serde_json::from_value(value).expect("deserialize");
+        assert_eq!(back, props);
+        assert_eq!(validate_props(&with("", 0.0), &[]), Ok(()));
+        assert_eq!(validate_props(&with("", 1.0), &[]), Ok(()));
+        assert_eq!(
+            validate_props(&with("https://example.com/x", 0.1), &[]),
+            Err(StreamValidationError::InvalidDriveLink {
+                reason: DriveLinkError::NotDrive
+            })
+        );
+        for value in [-0.1, 1.1] {
+            assert_eq!(
+                validate_props(&with(&folder, value), &[]),
+                Err(StreamValidationError::VolumeOutOfRange { value })
+            );
+        }
+    }
+
+    #[test]
     fn playlist_counts_photos_and_videos() {
         let item = |kind| PlaybackItem {
             file_id: "f".to_string(),
@@ -537,6 +617,11 @@ mod tests {
                 item(PlaybackItemKind::Video),
                 item(PlaybackItemKind::Image),
             ],
+            songs: vec![PlaybackSong {
+                file_id: "s".to_string(),
+                name: "n".to_string(),
+                url: "/s".to_string(),
+            }],
             synced_at: None,
             error: None,
             syncing: false,
@@ -546,6 +631,7 @@ mod tests {
         assert_eq!(value["folderId"], json!(ID));
         assert_eq!(value["items"][1]["kind"], json!("video"));
         assert_eq!(value["items"][0]["fileId"], json!("f"));
+        assert_eq!(value["songs"][0]["fileId"], json!("s"));
         assert_eq!(value["syncedAt"], json!(null));
         assert_eq!(value["syncing"], json!(false));
     }
