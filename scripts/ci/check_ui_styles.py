@@ -51,7 +51,8 @@ class Sheet:
         heads = re.sub(r"\{[^{}]*\}", "{}", code)
         self.classes = {name for name in CLASS.findall(heads) if not name.startswith(PARTS)}
         flat = re.sub(r"\([^()]*\)", "", re.sub(r"\([^()]*\)", "", code))  # `:is(a, b)`, also one in another
-        selectors = [part.strip() for head in HEAD.findall(flat) for part in head.split(",")]
+        heads = [head for head in HEAD.findall(flat) if not head.lstrip().startswith("@")]
+        selectors = [part.strip() for head in heads for part in head.split(",")]
         self.bare = sorted({s for s in selectors if BARE.fullmatch(s) and s not in ("from", "to")})
         self.defines = set(re.findall(r"(?<![\w-])(--[\w-]+)\s*:", code))
         self.uses = set(re.findall(r"var\(\s*(--[\w-]+)", code))
