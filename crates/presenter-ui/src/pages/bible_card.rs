@@ -94,7 +94,7 @@ impl CardFields {
                 )}
                 {line(
                     "Odkaz prekladu",
-                    ("translation-ref", "slide-translation-ref"),
+                    ("slide-ref", "translation-ref", "slide-translation-ref"),
                     self.translation_ref,
                     on_blur,
                 )}
@@ -108,7 +108,7 @@ impl CardFields {
     pub(super) fn written_reference(self, on_blur: Callback<()>) -> impl IntoView {
         line(
             "Odkaz hlavného textu",
-            ("main-ref", "slide-main-ref"),
+            ("slide-part", "main-ref", "slide-main-ref"),
             self.main_ref,
             on_blur,
         )
@@ -217,14 +217,14 @@ fn area(
 
 fn line(
     label: &'static str,
-    (field, role): (&'static str, &'static str),
+    (class, field, role): (&'static str, &'static str, &'static str),
     text: RwSignal<String>,
     on_blur: Callback<()>,
 ) -> impl IntoView {
     view! {
         <input
             type="text"
-            class="slide-ref"
+            class=class
             data-field=field
             data-role=role
             aria-label=label

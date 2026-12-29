@@ -517,11 +517,11 @@ body.operator[data-shell="phone"] {
   display: none;
 }
 
-[data-view="worship"] > main > [data-view-panel="worship"] {
+[data-view="worship"] > main > [data-view-panel="worship"],
+[data-view="bible"] > main > [data-view-panel="bible"] {
   display: grid;
 }
 
-[data-view="bible"] > main > [data-view-panel="bible"],
 [data-view="timers"] > main > [data-view-panel="timers"],
 [data-view="ai"] > main > [data-view-panel="ai"],
 [data-view="menovky"] > main > [data-view-panel="menovky"],

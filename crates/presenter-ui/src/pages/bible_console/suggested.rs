@@ -110,7 +110,7 @@ fn TipsSwitch(tips_on: Memo<bool>, me: StoredValue<String>) -> impl IntoView {
     view! {
         <button
             type="button"
-            class="switch"
+            class="verse-tips"
             data-role="console-ai-tips"
             data-state=move || if tips_on.get() { "on" } else { "off" }
             aria-pressed=move || bool_attr(tips_on.get())

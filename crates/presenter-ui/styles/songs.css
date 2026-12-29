@@ -778,7 +778,7 @@ span.slide-layout {
   color: inherit;
 }
 
-.slide.is-active .slide-long[data-visible="true"] + .slide-live {
+.slide.is-active.is-edited .slide-long[data-visible="true"] + .slide-live {
   margin-left: 9px;
 }
 

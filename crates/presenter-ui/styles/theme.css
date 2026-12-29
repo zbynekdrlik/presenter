@@ -30,6 +30,9 @@
   /* On a slide whose texts are fields. */
   --on-field: #dbe4f0;
   --shade: rgba(0, 0, 0, 0.26);
+  /* The preacher's own text among the verses. */
+  --own: #c2b6a2;
+  --own-deep: #33302a;
   /* A message; what lies over the page, and the page under it. */
   --said-ok: #14532d;
   --said-bad: #8f1620;

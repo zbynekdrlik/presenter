@@ -48,13 +48,16 @@ pub fn BiblePage() -> impl IntoView {
     let is_on = move |tab: &'static str| bs.bible_tab.with(|now| now == tab);
     let phone = ctx.phone_shell;
     view! {
-        <aside class="lists" data-role="catalog">
+        <aside
+            class="lists"
+            data-role="catalog"
+            data-typing=move || bool_attr(console.input.with(|text| !text.is_empty()))
+        >
             <TabKeys />
             <div
                 class="verse-side"
                 data-bible-panel="live"
                 data-visible=move || bool_attr(is_on("live"))
-                data-typing=move || bool_attr(console.input.with(|text| !text.is_empty()))
             >
                 <BibleConsole />
             </div>

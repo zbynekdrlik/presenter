@@ -72,13 +72,6 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
                 let _ = body.set_attribute("data-view", &view.get());
                 let _ = body.set_attribute("data-mode", &mode.get());
 
-                // Sync bible view class (used by bible.css for layout)
-                if view.get() == "bible" {
-                    let _ = body.class_list().add_1("operator--bible");
-                } else {
-                    let _ = body.class_list().remove_1("operator--bible");
-                }
-
                 // Sync line-limit CSS custom property
                 let ll = line_limit.get();
                 let _ = body

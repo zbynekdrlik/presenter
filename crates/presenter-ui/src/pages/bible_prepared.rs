@@ -121,7 +121,7 @@ pub(super) fn PreparedDialog() -> impl IntoView {
                 <footer class="ask-foot">
                     <button
                         type="button"
-                        class="ws-button aside"
+                        class="ws-button aside-key"
                         data-role="modal-archive"
                         title="Presunie prezentáciu do Archívu; odtiaľ sa dá obnoviť"
                         hidden=is_new

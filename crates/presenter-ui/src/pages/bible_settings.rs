@@ -67,9 +67,9 @@ pub(super) fn BibleSettings() -> impl IntoView {
         <header class="list-head">
             <h2>"Slajdy"</h2>
         </header>
-        <div class="limit" data-saves=move || saves_done.get().to_string()>
+        <div class="verse-limit" data-saves=move || saves_done.get().to_string()>
             <label for="char-limit">"Najviac znakov na slajde"</label>
-            <span class="limit-steps">
+            <span>
                 <button
                     type="button"
                     class="ws-button ws-icon"
