@@ -53,6 +53,8 @@ that OBS shows (`/stream/{slug}`) is `components/stream/` (`stream-graphics.md`)
   `state/tap_shield.rs`), or a double tap would take back what the first tap did.
 - On a phone an open scene, a sheet and a dialog lie over the lists; `lies_over.rs` is the page's half of
   `state/page_history.rs`, the one owner of Back.
+- **A picture with a new address is a new `<iframe>`** (`<For>` keyed by the address): a frame whose `src`
+  changes adds a step to the tab's history, and Back has to be pressed twice.
 - The stored keys `stream-editor-output` and `stream-editor-tab` are plain values without `presenter:`.
 
 ## Live checks at SNV and PP
