@@ -62,13 +62,34 @@ pub struct OutputForm {
     pub name: RwSignal<String>,
     pub error: RwSignal<Option<String>>,
     pub busy: RwSignal<bool>,
+    /// Counts every opening: an answer that comes when the dialog was closed, or
+    /// is open for another name by now, leaves it alone (#1142).
+    opening: RwSignal<u32>,
 }
 
 impl OutputForm {
     fn open(self, naming: Naming, name: String) {
         self.name.set(name);
         self.error.set(None);
+        self.busy.set(false);
+        self.opening.update(|opening| *opening += 1);
         self.naming.set(Some(naming));
+    }
+
+    /// The name is being sent; the number of this opening.
+    fn sends(self) -> u32 {
+        self.busy.set(true);
+        self.opening.get_untracked()
+    }
+
+    /// The answer is here. False when the dialog is not open for it any more.
+    fn answered(self, opening: u32) -> bool {
+        let is_open = self.naming.with_untracked(Option::is_some);
+        let is_it = is_open && self.opening.get_untracked() == opening;
+        if is_it {
+            self.busy.set(false);
+        }
+        is_it
     }
 
     pub fn close(self) {
@@ -297,14 +318,13 @@ impl StreamEditorCtx {
             Ok(request) => request,
             Err(message) => return form.error.set(Some(message)),
         };
-        form.busy.set(true);
+        let opening = form.sends();
         leptos::task::spawn_local(async move {
             let result = call(AddOutput, (), NewOutput { slug, name }).await;
-            form.busy.set(false);
+            let is_awaited = form.answered(opening);
             match result {
                 Ok(created) => {
                     leptos::logging::log!("stream editor: created output {:?}", created.slug);
-                    form.close();
                     // In the list BEFORE the switch (#827); the reload then
                     // confirms the list.
                     self.outputs.update(|outputs| {
@@ -315,10 +335,14 @@ impl StreamEditorCtx {
                     });
                     self.talk
                         .good(format!("Výstup {} bol vytvorený.", created.name));
-                    self.switch_output(created.slug);
+                    // Taken back while it was being made: it is in the list only.
+                    if is_awaited {
+                        form.close();
+                        self.switch_output(created.slug);
+                    }
                     self.reload_outputs();
                 }
-                Err(err) => self.refused_name(refusal_message(Asked::New, &err)),
+                Err(err) => self.refused_name(refusal_message(Asked::New, &err), is_awaited),
             }
         });
     }
@@ -332,14 +356,14 @@ impl StreamEditorCtx {
             Ok(name) => name,
             Err(message) => return form.error.set(Some(message)),
         };
-        form.busy.set(true);
+        let opening = form.sends();
         leptos::task::spawn_local(async move {
             let edit = OutputEdit {
                 name: Some(name),
                 ..OutputEdit::default()
             };
             let result = call(EditOutput, slug, edit).await;
-            form.busy.set(false);
+            let is_awaited = form.answered(opening);
             match result {
                 Ok(renamed) => {
                     leptos::logging::log!(
@@ -347,20 +371,22 @@ impl StreamEditorCtx {
                         renamed.slug,
                         renamed.name
                     );
-                    form.close();
+                    if is_awaited {
+                        form.close();
+                    }
                     self.reload_outputs();
                     self.talk
                         .good(format!("Výstup premenovaný na {}.", renamed.name));
                 }
-                Err(err) => self.refused_name(refusal_message(Asked::Rename, &err)),
+                Err(err) => self.refused_name(refusal_message(Asked::Rename, &err), is_awaited),
             }
         });
     }
 
-    /// Said in the dialog, or as a message when it was closed meanwhile.
-    fn refused_name(self, message: String) {
+    /// Said in the dialog, or as a message when nobody waits there any more.
+    fn refused_name(self, message: String, is_awaited: bool) {
         leptos::logging::log!("stream editor: output request refused: {message}");
-        if self.output_form.naming.with_untracked(Option::is_some) {
+        if is_awaited {
             self.output_form.error.set(Some(message));
         } else {
             self.talk.bad(message);

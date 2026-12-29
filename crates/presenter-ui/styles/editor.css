@@ -222,8 +222,8 @@
   cursor: default;
 }
 
-.mark[aria-checked="true"]::before,
-.mark[aria-checked="true"]:hover::before {
+.mark[data-state="on"]::before,
+.mark[data-state="on"]:hover::before {
   background: var(--live);
   box-shadow: 0 0 0 3px var(--live-soft);
 }
@@ -242,7 +242,7 @@ button.scene:disabled {
   cursor: default;
 }
 
-.scene.is-none[aria-checked="true"] .mark::before {
+.scene.is-none[aria-pressed="true"] .mark::before {
   background: var(--muted);
   box-shadow: none;
 }
@@ -276,6 +276,11 @@ button.scene:disabled {
   font-size: 12.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* On the lighter ground of the chosen scene. */
+.scene[data-selected="true"] .scene-name i {
+  color: var(--soft);
 }
 
 /* Its menu is as wide as the list, or the list would cut it off. */
@@ -392,6 +397,8 @@ button.scene:disabled {
 }
 
 .scene-title .hint {
+  flex: 0 1000 auto;
+  min-width: 0;
   margin: 0 12px;
 }
 

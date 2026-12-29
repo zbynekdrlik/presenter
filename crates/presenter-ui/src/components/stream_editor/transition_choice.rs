@@ -1,6 +1,6 @@
 //! The editor's content-transition choice (#834) — pure + host-tested.
 //!
-//! `TransitionFields` (`element_form.rs`) offers three keys: cut, crossfade
+//! `ChangeFields` (`element_form.rs`) offers three keys: cut, crossfade
 //! and fade through empty. Switching between the two fades KEEPS the duration
 //! the operator set; coming from a cut starts at the default fade.
 
