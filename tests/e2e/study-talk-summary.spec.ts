@@ -65,7 +65,8 @@ const ANSWER = {
 
 let fakeAi: http.Server | undefined;
 let fakeSoniox: http.Server | undefined;
-/** What reached the fake Soniox: `<method> <path>` (+ the uploaded file's name). */
+/** What was asked of the fake Soniox: `<method> <path>` (+ the uploaded file's name).
+ * Without the reading of its log: the server does that by itself, for the overview of the costs. */
 const sonioxCalls: string[] = [];
 /** How long the fake AI takes to answer (a test leaving a running view raises it). */
 let aiDelayMs = 1500;
@@ -117,6 +118,7 @@ function startFakeSoniox(): Promise<number> {
         res.writeHead(status, { "content-type": "application/json" });
         res.end(JSON.stringify(value));
       };
+      if (url.startsWith("/v1/usage-logs?")) return json(200, { usage_logs: [], next_page_cursor: null });
       sonioxCalls.push(`${req.method} ${url}`);
       if (req.headers.authorization !== `Bearer ${FAKE_SONIOX_KEY}`) return json(401, { error_message: "key" });
       if (req.method === "POST" && url === "/v1/files") {

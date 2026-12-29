@@ -9,6 +9,7 @@ repository.workspace = true
 [dependencies]
 anyhow.workspace = true
 async-trait.workspace = true
+chrono.workspace = true
 presenter-kit = { path = "../presenter-kit" }
 regex = "1"
 reqwest.workspace = true

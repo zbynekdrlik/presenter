@@ -15,9 +15,12 @@ fn purpose_label(purpose: &str) -> &'static str {
         "bible_place_answer" => "Otázky",
         "bible_thing_photos" => "Fotky vecí",
         "bible_place_captions" => "Popisy fotiek",
-        "talk_summary" => "Spracovanie kázní",
+        // The text of a talk without subtitles is Soniox's.
+        "talk_summary" | "talk" => "Spracovanie kázní",
+        "listening" => "Prepis mikrofónov",
+        "study-audio" => "Čítanie nahlas",
         "chat" => "AI asistent",
-        "deploy_check" => "Kontrola po nasadení",
+        "deploy_check" | "check" => "Kontrola po nasadení",
         _ => "Iné",
     }
 }
@@ -125,6 +128,29 @@ fn missing_site(overview: &Spend) -> Option<String> {
     missing.then(|| format!("Náklady z {other} sa teraz nedajú načítať."))
 }
 
+/// The sites whose sums lack the newest prices of the voice service.
+fn lacking(sites: &[SiteSpend]) -> Vec<String> {
+    let lacking = sites.iter().filter(|site| site.lacks_voice);
+    let text = |site: &SiteSpend| {
+        let of = site.site.as_ref().map(|name| format!(" za {name}"));
+        format!(
+            "V súčte{} chýbajú najnovšie ceny prepisu a čítania nahlas, teraz sa nedajú načítať.",
+            of.unwrap_or_default()
+        )
+    };
+    lacking.map(text).collect()
+}
+
+/// What the development cost, and what is not in it.
+fn development_text(site: &SiteSpend) -> Option<String> {
+    let usd = money(site.key_month_usd?);
+    let lacks = match site.lacks_voice {
+        true => " bez cien prepisu a čítania nahlas, tie sa teraz nedajú načítať.",
+        false => "",
+    };
+    Some(format!("Vývoj a skúšanie tento mesiac: {usd}{lacks}"))
+}
+
 fn cells(sums: &[Sum]) -> Vec<impl IntoView + use<>> {
     let cell = |sum: &Sum| {
         let sum = *sum;
@@ -175,11 +201,14 @@ fn month_view(month: Month, sites: &[SiteSpend]) -> impl IntoView + use<> {
 
 fn overview_view(overview: Spend) -> impl IntoView {
     let missing = missing_site(&overview);
-    let development = (overview.development.as_ref()).and_then(|site| site.key_month_usd);
+    let development = overview.development.as_ref().and_then(development_text);
     let mut sites = vec![overview.here];
     sites.extend(overview.other);
     let months = months(&sites);
     let empty = months.is_empty();
+    let lacking: Vec<_> = (lacking(&sites).into_iter())
+        .map(|text| view! { <p class="settings__empty" data-role="ai-spend-lacks">{text}</p> })
+        .collect();
     let tables: Vec<_> = months
         .into_iter()
         .map(|month| month_view(month, &sites))
@@ -187,11 +216,10 @@ fn overview_view(overview: Spend) -> impl IntoView {
     view! {
         {empty.then(|| view! { <p class="settings__empty">"Zatiaľ žiadne platené volanie."</p> })}
         {tables}
+        {lacking}
         {missing.map(|text| view! { <p class="settings__empty" data-role="ai-spend-missing">{text}</p> })}
-        {development.map(|usd| view! {
-            <p class="settings__spend-dev" data-role="ai-spend-development">
-                {format!("Vývoj a skúšanie tento mesiac: {}", money(usd))}
-            </p>
+        {development.map(|text| view! {
+            <p class="settings__spend-dev" data-role="ai-spend-development">{text}</p>
         })}
     }
 }
@@ -235,6 +263,7 @@ mod tests {
             site: Some(name.into()),
             rows: rows.iter().map(row).collect(),
             key_month_usd: None,
+            lacks_voice: false,
         }
     }
 
@@ -247,6 +276,8 @@ mod tests {
                     ("2026-12", "chat", 2, 0.25),
                     ("2026-12", "bible_place_article", 1, 0.5),
                     ("2026-12", "bible_thing_article", 1, 0.25),
+                    ("2026-12", "talk_summary", 1, 0.125),
+                    ("2026-12", "talk", 1, 0.0625),
                     ("2026-11", "chat", 1, 0.125),
                 ],
             ),
@@ -256,12 +287,13 @@ mod tests {
         let names: Vec<_> = months.iter().map(|month| month.name.as_str()).collect();
         assert_eq!(names, ["december 2026", "november 2026"]);
         let sum = |calls, usd| Sum { calls, usd };
-        assert_eq!(months[0].total, [sum(4, 1.0), sum(3, 1.0)]);
+        assert_eq!(months[0].total, [sum(6, 1.1875), sum(3, 1.0)]);
         assert_eq!(
             months[0].purposes,
             [
                 ("AI asistent", vec![sum(2, 0.25), sum(3, 1.0)]),
                 ("Miesta a veci", vec![sum(2, 0.75), sum(0, 0.0)]),
+                ("Spracovanie kázní", vec![sum(2, 0.1875), sum(0, 0.0)]),
             ]
         );
     }
@@ -271,6 +303,24 @@ mod tests {
         assert_eq!(money(1.256), "1,26 $");
         assert_eq!(money(0.0004), "< 0,01 $");
         assert_eq!(money(0.0), "0,00 $");
+    }
+
+    #[test]
+    fn what_a_sum_lacks_is_said_beside_it() {
+        let mut dev = site("DEV", &[]);
+        assert_eq!(development_text(&dev), None);
+        dev.key_month_usd = Some(0.75);
+        let whole = "Vývoj a skúšanie tento mesiac: 0,75 $";
+        assert_eq!(development_text(&dev).as_deref(), Some(whole));
+        dev.lacks_voice = true;
+        let part = development_text(&dev).expect("a sum");
+        assert!(part.contains("0,75 $ bez cien prepisu"), "{part}");
+
+        let mut pp = site("PP", &[]);
+        assert!(lacking(&[site("SNV", &[]), pp.clone()]).is_empty());
+        pp.lacks_voice = true;
+        let told = lacking(&[site("SNV", &[]), pp]);
+        assert!(told.len() == 1 && told[0].contains("za PP"), "{told:?}");
     }
 
     #[test]

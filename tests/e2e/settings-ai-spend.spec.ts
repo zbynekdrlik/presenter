@@ -59,9 +59,10 @@ test("the costs stand by purpose, SNV beside PP, on a phone", async ({
         other: {
           site: "PP",
           keyMonthUsd: null,
+          lacksVoice: true,
           rows: [row("2026-12", "talk_summary", 2, 1.2)],
         },
-        development: { site: "DEV", keyMonthUsd: 0.75, rows: [] },
+        development: { site: "DEV", keyMonthUsd: 0.75, lacksVoice: true, rows: [] },
       },
     }),
   );
@@ -79,9 +80,13 @@ test("the costs stand by purpose, SNV beside PP, on a phone", async ({
   await expect(
     months.first().locator('[data-role="ai-spend-total"] td').first(),
   ).toHaveText("0,31 $7×");
-  await expect(
-    card.locator('[data-role="ai-spend-development"]'),
-  ).toContainText("0,75 $");
+  // What could not be read is said beside the sum in which it is missing.
+  await expect(card.locator('[data-role="ai-spend-development"]')).toHaveText(
+    "Vývoj a skúšanie tento mesiac: 0,75 $ bez cien prepisu a čítania nahlas, tie sa teraz nedajú načítať.",
+  );
+  await expect(card.locator('[data-role="ai-spend-lacks"]')).toHaveText([
+    "V súčte za PP chýbajú najnovšie ceny prepisu a čítania nahlas, teraz sa nedajú načítať.",
+  ]);
   await expect(card.locator('[data-role="ai-spend-missing"]')).toHaveCount(0);
   const wider = await card.evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(wider).toBeLessThanOrEqual(0);

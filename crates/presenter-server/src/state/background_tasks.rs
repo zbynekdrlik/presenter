@@ -60,6 +60,10 @@ impl AppState {
         // #940: sermons more than a month past go to the archive (startup + daily).
         tokio::spawn(self.preparation.sermons.clone().keep_archive());
 
+        if let Some(spend) = self.soniox_spend() {
+            spend.follow();
+        }
+
         // #843: the playback element's Drive mirror (startup pass, every 5 min,
         // on stream config changes and on refresh).
         self.spawn_playback_sync_task();

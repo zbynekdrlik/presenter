@@ -92,7 +92,7 @@ impl TalksConfig {
             enabled = config.enabled,
             ytdlp = %config.ytdlp.display(),
             daily_max = config.daily_max,
-            audio_path = config.speech.key.is_some(),
+            audio_path = config.speech.account.is_some(),
             stt_model = %config.speech.model,
             stt_url = %config.speech.api_url,
             "talk summaries configured"

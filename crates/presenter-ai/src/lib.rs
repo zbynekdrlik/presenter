@@ -1,7 +1,8 @@
 //! The AI provider: an address that speaks OpenAI's chat completions (both
 //! churches use OpenRouter). Every call goes through [`Ai`], so what it cost,
 //! how long it took and how it ended are kept whoever asks. What is asked and
-//! what the answer means is the caller's.
+//! what the answer means is the caller's. Soniox, whom the listening, the reading
+//! aloud and the talks ask by themselves, tells its prices in [`SonioxLog`].
 
 mod ask;
 mod call;
@@ -9,6 +10,7 @@ mod health;
 mod provider;
 mod record;
 mod redact;
+mod soniox_log;
 mod status;
 #[cfg(test)]
 mod tests;
@@ -22,6 +24,7 @@ pub use call::{
 pub use health::{Health, HealthCache};
 pub use provider::{Provider, ProviderConfig};
 pub use record::{CallRecord, Paid, SpendBook};
+pub use soniox_log::{Charged, SonioxLog};
 pub use status::Status;
 
 use std::sync::Arc;
