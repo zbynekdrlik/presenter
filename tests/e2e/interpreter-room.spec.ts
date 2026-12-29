@@ -134,7 +134,7 @@ const lines = (text: Locator) =>
 /** The contrast of an element's text against the colour that lies under it. */
 const contrast = (of: Locator) =>
   of.evaluate((el) => {
-    const canvas = document.createElement("canvas").getContext("2d")!;
+    const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
     const rgba = (color: string) => {
       canvas.clearRect(0, 0, 1, 1);
       canvas.fillStyle = color;
