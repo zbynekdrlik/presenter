@@ -903,6 +903,7 @@ fn trim_conversation(conversation: &mut Vec<ChatMessage>, max_turns: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sea_orm::ConnectionTrait;
 
     // --- helpers for trim tests ---
 
@@ -1330,6 +1331,23 @@ mod tests {
         let (prompt_with_extra, _) = build_system_prompt(&state, Some("CUSTOM RULE 42")).await;
         assert!(prompt_with_extra.contains("## Additional Instructions"));
         assert!(prompt_with_extra.contains("CUSTOM RULE 42"));
+    }
+
+    #[tokio::test]
+    async fn a_list_that_cannot_be_read_is_not_told_as_an_empty_one() {
+        let state = AppState::in_memory().await.unwrap();
+        let (prompt, _) = build_system_prompt(&state, None).await;
+        assert_eq!(prompt.matches("(cannot be read now)").count(), 0);
+
+        let log = presenter_kit::capture::Capture::install();
+        let database = state.repository().connection();
+        for table in ["libraries", "bible_presentations", "bible_translations"] {
+            let away = format!("ALTER TABLE {table} RENAME TO {table}_away");
+            database.execute_unprepared(&away).await.unwrap();
+        }
+        let (prompt, _) = build_system_prompt(&state, None).await;
+        assert_eq!(prompt.matches("(cannot be read now)").count(), 3);
+        assert_eq!(log.events("presenter::ai").len(), 3);
     }
 
     #[tokio::test]
