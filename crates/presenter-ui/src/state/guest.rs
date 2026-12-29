@@ -294,6 +294,16 @@ mod tests {
     }
 
     #[test]
+    fn a_sentence_that_ends_in_a_quotation_ends_a_long_paragraph_too() {
+        for end in [".", ".”", "?\"", "!)"] {
+            let mut t = Transcript::default();
+            t.push_text(&format!("{}{end}", "word ".repeat(40)), 0.0);
+            t.push_text(" And he went on", 100.0);
+            assert_eq!(t.paragraphs.len(), 2, "{end}");
+        }
+    }
+
+    #[test]
     fn a_long_paragraph_ends_at_a_sentence_end_and_old_ones_go() {
         let mut t = Transcript::default();
         let mut now = 0.0;
