@@ -5,7 +5,7 @@
 
 use leptos::prelude::*;
 use presenter_api::stream::outputs::{Overlay, ShowOverlay};
-use presenter_api::stream::scenes::{AddElement, AddScene, NewScene};
+use presenter_api::stream::scenes::{AddElement, AddScene, DeleteScene, NewScene};
 use presenter_core::{
     ActiveNameplate, SceneKind, StreamElementProps, StreamOutputDef, StreamSceneDef,
 };
@@ -52,8 +52,11 @@ impl StreamEditorCtx {
         let scene = call(AddScene, slug.clone(), scene).await;
         let scene = scene.map_err(|e| format!("Vytvorenie scény zlyhalo: {e}"))?;
         let plate = default_element_props("lower_third");
-        let plate = call(AddElement, scene.id, plate).await;
-        plate.map_err(|e| format!("Pridanie prvku zlyhalo: {e}"))?;
+        if let Err(e) = call(AddElement, scene.id, plate).await {
+            // An empty scene would stand in the way of the next try.
+            let _ = call(DeleteScene, scene.id, ()).await;
+            return Err(format!("Pridanie prvku zlyhalo: {e}"));
+        }
         let shown = call(ShowOverlay, (slug, scene.id), Overlay { active: true }).await;
         shown.map_err(|e| format!("Scéna je vytvorená, ale nie je naživo: {e}"))?;
         Ok(())
