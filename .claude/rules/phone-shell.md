@@ -47,8 +47,10 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
   has an entry of its own, and an entry says what lies there on it. Whoever opens or closes something only sets
   its signal; the owner compares the entry with the page (`next_step`) and brings it there, also after a turn of
   the phone and after a reload. Three ways of doing it by hand before that lost an open song, left a dead Back
-  and brought a deleted song back as an empty page. The operator's page says what lies over it in
-  `state/phone_over.rs` (`impl Page`).
+  and brought a deleted song back as an empty page. After Back or Forward the entry is right and the page follows
+  it (`Entries::show`). The operator's page says what lies over it in `state/phone_over.rs` (`impl Page`); on a
+  computer nothing does, but `go_to` closes the dialog and the question there too, or they stay over the wrong
+  section. Known: Forward to a song does nothing on a phone on its side.
 - **16 px fields** come from `@media (pointer: coarse) { input, select, textarea { font-size:
   max(16px, 1em) !important } }` in `operator_frame.css` — every surface, every new field.
   `!important` because the fields' own class rules are more specific.
@@ -102,7 +104,7 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
 - **What comes or goes over the page with a press** (a dialog, a question, a name, the sheet, a song;
   `operator-boxes.spec.ts`): a dialog opens only through `modal::open`, a question through `ctx.talk`. Then
   `Talk::shield` lets a tap fall on nothing for 350 ms (or the second tap of a double tap answers the question
-  or sends a slide), a held Enter presses nothing twice, and a button pressed
+  or sends a slide; a change of the section alone raises it not, the next tap is for another tab), a held Enter presses nothing twice, and a button pressed
   with a mouse gives the focus up, or Space would open the dialog again instead of going to the field. A spec
   that presses by coordinates waits first until `tap-shield` is hidden.
 

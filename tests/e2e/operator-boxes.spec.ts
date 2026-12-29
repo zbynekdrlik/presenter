@@ -382,6 +382,63 @@ test("loaded again with a question over a prepared presentation, the page has no
   await finish();
 });
 
+test("on a computer the browser's Back takes the dialog and the question away with their section", async ({ browser }) => {
+  const { page, finish } = await openPage(browser, "/ui/operator/timers", { viewport: { width: 1366, height: 768 } });
+  const body = page.locator("body");
+  const toSongs = page.locator('[data-role="view-toggle"][data-view="worship"]:visible').first();
+  await toSongs.click();
+  await setMode(page, "edit");
+  await pencil(page).click();
+  const dialog = role(page, "playlist-edit-modal");
+  await isOpen(dialog, true);
+  await page.goBack();
+  await expect(body).toHaveAttribute("data-view", "timers");
+  await isOpen(dialog, false);
+
+  await toSongs.click();
+  await openSong(page);
+  await slideCards(page).first().hover();
+  await slideCards(page).first().locator('[data-action="delete"]').click();
+  await isOpen(role(page, "question"), true);
+  await page.goBack();
+  await expect(body).toHaveAttribute("data-view", "timers");
+  await isOpen(role(page, "question"), false);
+  await finish();
+});
+
+test("on a phone a jump back to the lists shows the lists, not the song that was over them", async ({ browser }) => {
+  const { page, finish } = await openPage(browser, "/ui/operator/timers", PHONE_390);
+  const body = page.locator("body");
+  const tab = (view: string) => page.locator(`[data-role="phone-tab"][data-view="${view}"]`);
+  await tab("worship").tap();
+  await openSong(page);
+  await expect(body).toHaveAttribute("data-song", "open");
+  await tab("ai").tap();
+  await expect(body).toHaveAttribute("data-view", "ai");
+  // As when an older entry is picked in the browser's own list.
+  await page.evaluate(() => history.go(-2));
+  await expect(body).toHaveAttribute("data-view", "worship");
+  await expect(body).toHaveAttribute("data-song", "list");
+  await page.goBack();
+  await expect(body).toHaveAttribute("data-view", "timers");
+  await finish();
+});
+
+test("on a phone a second section can be tapped at once after the first", async ({ browser }) => {
+  const { page, finish } = await openPage(browser, "/ui/operator", PHONE_390);
+  const body = page.locator("body");
+  await openSong(page);
+  await expect(body).toHaveAttribute("data-song", "open");
+  await expect(role(page, "tap-shield")).toBeHidden();
+  const tab = (view: string) => middle(page.locator(`[data-role="phone-tab"][data-view="${view}"]`));
+  const [ai, timers] = [await tab("ai"), await tab("timers")];
+  await page.touchscreen.tap(ai.x, ai.y);
+  await expect(body).toHaveAttribute("data-view", "ai");
+  await page.touchscreen.tap(timers.x, timers.y);
+  await expect(body).toHaveAttribute("data-view", "timers");
+  await finish();
+});
+
 test("a song made in a dialog lies over the lists, and Back returns to them", async ({ browser }) => {
   const { page, finish } = await openPage(browser, "/ui/operator", PHONE_390);
   const body = page.locator("body");

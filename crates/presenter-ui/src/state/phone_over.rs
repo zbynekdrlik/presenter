@@ -49,12 +49,18 @@ impl Page for OperatorsPage {
         if ctx.sheet_open.get() {
             over.push(Thing::Sheet);
         }
-        let boxes = usize::from(self.op.dialog.with(Option::is_some)) + ctx.talk.asked() as usize;
-        over.extend(std::iter::repeat_n(Thing::Box, boxes));
+        over.extend(std::iter::repeat_n(Thing::Box, self.boxes()));
         over
     }
 
+    fn boxes(self) -> usize {
+        usize::from(self.op.dialog.with(Option::is_some)) + self.ctx.talk.asked() as usize
+    }
+
     fn go_to(self, address: &str) {
+        self.ctx.talk.take_back();
+        self.op.dialog.set(None);
+        self.ctx.sheet_open.set(false);
         let view = view_from_path(address);
         session::set("view", &view);
         self.ctx.view.set(view);
@@ -92,20 +98,9 @@ impl Page for OperatorsPage {
 pub fn install(ctx: AppContext, op: OperatorState) {
     let is_beside = RwSignal::new(false);
     watch_media(BESIDE, move |beside| is_beside.set(beside));
-    let page = OperatorsPage { ctx, op, is_beside };
-    page_history::follow(page);
+    page_history::follow(OperatorsPage { ctx, op, is_beside }, ctx.talk.shield);
     tell_the_style_sheet("data-song", move || ctx.song_open.get());
     tell_the_style_sheet("data-prepared", move || is_prepared_over(ctx));
-    // What came or went under a finger does not take the second tap of a double
-    // tap. A dialog on a computer lies over the page too.
-    let over = Memo::new(move |_| page.over());
-    Effect::new(move |was: Option<()>| {
-        over.get();
-        op.dialog.track();
-        if was.is_some() {
-            ctx.talk.shield.raise();
-        }
-    });
 }
 
 /// It has a name only while Pripravené shows it.

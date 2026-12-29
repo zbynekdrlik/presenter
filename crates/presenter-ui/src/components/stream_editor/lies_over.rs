@@ -50,9 +50,12 @@ impl Page for StreamEditorCtx {
         if self.sheet.with(Option::is_some) {
             over.push(Thing::Sheet);
         }
-        let boxes = self.own_dialogs() + self.talk.asked() as usize;
-        over.extend(std::iter::repeat_n(Thing::Box, boxes));
+        over.extend(std::iter::repeat_n(Thing::Box, self.boxes()));
         over
+    }
+
+    fn boxes(self) -> usize {
+        self.own_dialogs() + self.talk.asked() as usize
     }
 
     fn go_to(self, _address: &str) {}
@@ -77,15 +80,5 @@ impl Page for StreamEditorCtx {
 }
 
 pub fn install(ctx: StreamEditorCtx) {
-    page_history::follow(ctx);
-    // What came or went under a finger does not take the second tap of a double
-    // tap.
-    let over = Memo::new(move |_| ctx.over());
-    Effect::new(move |was: Option<()>| {
-        over.get();
-        ctx.own_dialogs();
-        if was.is_some() {
-            ctx.talk.shield.raise();
-        }
-    });
+    page_history::follow(ctx, ctx.talk.shield);
 }
