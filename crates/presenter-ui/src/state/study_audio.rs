@@ -3,12 +3,10 @@
 
 use std::collections::BTreeMap;
 
-use presenter_api::study::audio::{Audio, VerseStart, Voice};
+use presenter_api::study::audio::{Audio, VerseStart, Voice, NOT_CONFIGURED, NO_VOICE};
 
 /// The NLT is fetched on demand and never stored, so it is never read aloud.
 pub const REMOTE_TRANSLATION: &str = "eng-nlt";
-pub const NOT_CONFIGURED: &str = "Čítanie nahlas nie je nastavené";
-pub const NO_VOICE: &str = "Pre tento preklad čítanie nahlas nie je";
 pub const NOT_LOADED: &str = "Čítanie nahlas sa nepodarilo načítať";
 
 /// The speeds on offer (`playbackRate`: no new recording).

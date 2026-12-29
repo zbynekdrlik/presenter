@@ -3,7 +3,6 @@
 //! and list / HEAD / download against a wiremock Drive. Drive is an external
 //! service, so a mock is allowed; nothing here reaches Google.
 
-use super::listing::decode_entities;
 use super::*;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -79,16 +78,6 @@ fn an_entry_whose_id_is_not_a_drive_id_is_dropped() {
         r#"<div class="flip-entry-title">x</div></div></div>"#
     );
     assert!(parse_listing(html).is_empty());
-}
-
-#[test]
-fn title_entities_are_decoded() {
-    assert_eq!(
-        decode_entities("a &amp; b &#39;c&#39; &quot;d&quot; &lt;e&gt; &#x41;&#66;"),
-        "a & b 'c' \"d\" <e> AB"
-    );
-    // Unknown entities and bare ampersands stay as they are.
-    assert_eq!(decode_entities("R&D &unknown; & x"), "R&D &unknown; & x");
 }
 
 async fn mount_listing(server: &MockServer, status: u16, body: &str) {

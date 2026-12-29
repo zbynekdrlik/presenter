@@ -15,13 +15,14 @@ mod day;
 use leptos::prelude::*;
 use presenter_api::study::reading::ReadPlan;
 use presenter_core::bible::reading_plan::{BoundPlan, PlanWeek};
+use presenter_core::words::short_date;
 
 use super::scroll::ScrollPlan;
 use super::{nav, study_error, Study};
 use crate::api::call::call;
 use crate::state::reading_plan::{
-    date_label, day_summary, find_day, next_listen_day, parse_plan_continue, parse_plan_read,
-    play_items, reading_key, today_day, KEY_PLAN_CONTINUE, KEY_PLAN_READ, PLAN_ID,
+    day_summary, find_day, next_listen_day, parse_plan_continue, parse_plan_read, play_items,
+    reading_key, today_day, KEY_PLAN_CONTINUE, KEY_PLAN_READ, PLAN_ID,
 };
 use crate::state::session;
 use crate::state::study::{StudyRoute, StudyView};
@@ -330,7 +331,7 @@ fn day_rows(s: Study, plan: &BoundPlan, today: Option<u16>, first: u16, last: u1
                 >
                     <span class="study-plan__day-title">
                         {format!("Deň {number}")}
-                        <small>{date_label(day.date)}</small>
+                        <small>{short_date(day.date)}</small>
                         {is_today.then(|| view! { <em>"Dnes"</em> })}
                         {move || {
                             mark()

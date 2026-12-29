@@ -32,7 +32,7 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
-use presenter_core::listen::transcript::TokenBatch;
+use presenter_core::listen::transcript::{TokenBatch, END_MARKER, FIN_MARKER};
 use presenter_core::listen::transcription::{OffReason, TranscriptionState};
 
 use super::wire::{Control, SonioxResponse};
@@ -75,8 +75,6 @@ pub const CONNECTION_WINDOW: Duration = Duration::from_secs(10 * 60);
 pub const USAGE_EVERY: Duration = Duration::from_secs(10);
 /// 16 kHz mono: 16 samples per ms.
 const SAMPLES_PER_MS: usize = 16;
-const FIN_MARKER: &str = "<fin>";
-const END_MARKER: &str = "<end>";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MachineConfig {

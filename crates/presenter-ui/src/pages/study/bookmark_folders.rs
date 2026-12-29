@@ -17,7 +17,7 @@
 use leptos::prelude::*;
 use presenter_api::study::bookmarks::{
     AddFolder, DeleteFolder, Folder, FolderId, FolderName, ListFolders, RenameFolder,
-    FOLDER_NAME_MAX,
+    DEFAULT_FOLDER_NAME, FOLDER_NAME_MAX,
 };
 use wasm_bindgen::JsCast;
 
@@ -26,7 +26,7 @@ use super::{nav, sermon_error, study_error, Study};
 use crate::api::call::call;
 use crate::components::icon::{self, icon};
 use crate::state::study::StudySheet;
-use crate::state::study_bookmarks::{folder_delete_question, DEFAULT_FOLDER_NAME};
+use crate::state::study_bookmarks::folder_delete_question;
 use crate::utils::tap::is_from_keyboard;
 
 /// The folder reads: how many were asked, and the newest one that answered.

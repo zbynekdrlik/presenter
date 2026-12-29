@@ -1,5 +1,7 @@
 use super::agent_guard::{AgentGuard, AgentOutcome, MAX_CONSECUTIVE_REJECTIONS};
-use super::context_budget::{enforce_context_budget, estimate_conversation_bytes};
+use super::context_budget::{
+    enforce_context_budget, estimate_conversation_bytes, trim_conversation,
+};
 use super::{ChatMessage, ToolCallFunction, ToolCallMessage};
 use crate::state::AppState;
 use presenter_ai::{Ai, AiError, Completion, Limits, ToolCall, Usage};
@@ -233,6 +235,25 @@ fn delete_intent_allowed(user_message: &str) -> bool {
     DELETE_KEYWORDS.iter().any(|kw| lower.contains(kw))
 }
 
+type Told = anyhow::Result<Vec<String>>;
+
+fn not_read(what: &str, err: &anyhow::Error) {
+    error!(target: "presenter::ai", "{what} for the AI not read: {err:#}");
+}
+
+/// A list for the prompt. One that cannot be read is not told as an empty one: the
+/// AI would answer that the church has no songs.
+fn listed(what: &str, lines: Told, between: &str) -> String {
+    match lines {
+        Ok(lines) if lines.is_empty() => "(none)".to_string(),
+        Ok(lines) => lines.join(between),
+        Err(err) => {
+            not_read(what, &err);
+            "(cannot be read now)".to_string()
+        }
+    }
+}
+
 /// Build the system prompt with dynamic content from the database.
 ///
 /// The prompt is intentionally short (~40 lines after interpolation).
@@ -240,51 +261,42 @@ fn delete_intent_allowed(user_message: &str) -> bool {
 /// the `get_style_guide` tool if it needs them. See
 /// `crates/presenter-server/src/ai/style_guide.md`.
 pub async fn build_system_prompt(state: &AppState, extra: Option<&str>) -> (String, u32) {
-    // Worship libraries (bible has its own separate storage after #231)
-    let libraries = &state.songbook().libraries;
-    let libraries = libraries.list(None).await.unwrap_or_default();
-    let library_list: Vec<String> = libraries
-        .iter()
-        // Defensive filter: any library accidentally named "Bible" is NOT a
-        // worship library. Bible content lives in bible_presentations.
-        .filter(|l| !l.name.eq_ignore_ascii_case("Bible"))
-        .map(|l| format!("- {} (id: {})", l.name, l.id))
-        .collect();
-    let libraries_str = if library_list.is_empty() {
-        "(none)".to_string()
-    } else {
-        library_list.join("\n")
-    };
+    let libraries = state.songbook().libraries.list(None).await;
+    let songs: Told = libraries.map(|all| {
+        // A library named "Bible" is no worship library.
+        let worship = all
+            .iter()
+            .filter(|one| !one.name.eq_ignore_ascii_case("Bible"));
+        worship
+            .map(|one| format!("- {} (id: {})", one.name, one.id))
+            .collect()
+    });
+    let prepared = state.preparation().presentations.list(false).await;
+    let prepared: Told = prepared.map(|all| {
+        let first = all.iter().take(20);
+        first
+            .map(|one| {
+                format!(
+                    "- {} (id: {}, {} slides)",
+                    one.name, one.id, one.slide_count
+                )
+            })
+            .collect()
+    });
+    // Only the codes: get_style_guide has the names.
+    let translations = state.scripture().translations().await;
+    let translations: Told = translations.map(|all| all.into_iter().map(|one| one.code).collect());
 
-    // Bible presentations (up to 20 most recent by repository order)
-    let presentations = &state.preparation().presentations;
-    let bible_presentations = presentations.list(false).await.unwrap_or_default();
-    let bible_list: Vec<String> = bible_presentations
-        .iter()
-        .take(20)
-        .map(|p| format!("- {} (id: {}, {} slides)", p.name, p.id, p.slide_count))
-        .collect();
-    let bible_str = if bible_list.is_empty() {
-        "(none yet)".to_string()
-    } else {
-        bible_list.join("\n")
-    };
+    let prefs = state.scripture().preferences().await;
+    let prefs = prefs.inspect_err(|err| not_read("the preferences", err));
+    let char_limit = prefs.unwrap_or_default().character_limit;
 
-    // Bible translations — just the codes (model doesn't need the long names
-    // on the hot path; get_style_guide has the human-readable mapping)
-    let translations = state.scripture().translations().await.unwrap_or_default();
-    let translation_codes: Vec<String> = translations.iter().map(|t| t.code.clone()).collect();
-    let translations_str = if translation_codes.is_empty() {
-        "(none)".to_string()
-    } else {
-        translation_codes.join(", ")
-    };
-
-    let prefs = state.scripture().preferences().await.unwrap_or_default();
-    let char_limit = prefs.character_limit;
-
-    let mut prompt =
-        format_system_prompt(&libraries_str, &bible_str, &translations_str, char_limit);
+    let mut prompt = format_system_prompt(
+        &listed("the libraries", songs, "\n"),
+        &listed("the Bible presentations", prepared, "\n"),
+        &listed("the translations", translations, ", "),
+        char_limit,
+    );
 
     if let Some(extra_prompt) = extra {
         if !extra_prompt.is_empty() {
@@ -850,54 +862,6 @@ pub(crate) async fn run_agent_with_guard(
         turn_metadata,
         usage_total,
     ))
-}
-
-/// Trim the conversation to at most `max_turns` user turns, preserving
-/// tool_call/result pairs. A "turn" is defined as a user message and all
-/// subsequent assistant/tool messages up to the next user message. Trimming
-/// at turn boundaries guarantees that no tool result is ever orphaned from
-/// its originating tool_call, which would break the OpenAI API contract.
-///
-/// Also enforces a hard ceiling of 200 total messages to prevent unbounded
-/// growth within a small number of turns (e.g., a session where the model
-/// makes 50 tool calls per turn). When the ceiling is hit, the oldest user
-/// turn is dropped repeatedly until the conversation fits.
-fn trim_conversation(conversation: &mut Vec<ChatMessage>, max_turns: usize) {
-    const HARD_CEILING: usize = 200;
-
-    // Turn-based trimming: find the (max_turns)-th-from-the-end user message
-    // and drop everything before it.
-    let user_positions: Vec<usize> = conversation
-        .iter()
-        .enumerate()
-        .filter(|(_, m)| m.role == "user")
-        .map(|(i, _)| i)
-        .collect();
-
-    if user_positions.len() > max_turns {
-        let drop_before = user_positions[user_positions.len() - max_turns];
-        if drop_before > 0 {
-            conversation.drain(0..drop_before);
-        }
-    }
-
-    // Hard ceiling: even after turn trim, drop oldest user turns until
-    // conversation fits under HARD_CEILING messages. We always drop
-    // complete turns (to the next user message), never part of a turn.
-    while conversation.len() > HARD_CEILING {
-        let user_positions: Vec<usize> = conversation
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| m.role == "user")
-            .map(|(i, _)| i)
-            .collect();
-        if user_positions.len() < 2 {
-            // Only one user message left; can't drop more without losing it.
-            break;
-        }
-        let next_user = user_positions[1];
-        conversation.drain(0..next_user);
-    }
 }
 
 #[cfg(test)]

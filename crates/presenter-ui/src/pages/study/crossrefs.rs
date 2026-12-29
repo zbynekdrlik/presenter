@@ -5,7 +5,9 @@
 //! (`v=1&s=odkazy`), so the sheet survives a reload like the others.
 
 use leptos::prelude::*;
-use presenter_api::study::reading::{CrossReference, CrossReferencesAsk, ReadCrossReferences};
+use presenter_api::study::reading::{
+    CrossReference, CrossReferencesAsk, ReadCrossReferences, MAX_CROSS_REFERENCES,
+};
 
 use super::scroll::ScrollPlan;
 use super::sheet::Sheet;
@@ -15,9 +17,6 @@ use crate::state::study::{
     crossref_target, hidden_crossrefs, verse_reference, StudyRoute, StudySheet, FIRST_CROSSREFS,
 };
 use presenter_api::bible::sermons::SermonPassage;
-
-/// The most the server answers for a verse.
-const MAX_CROSS_REFERENCES: usize = 500;
 
 /// `translation`, book, chapter, verse.
 type RefKey = (String, String, u16, u16);

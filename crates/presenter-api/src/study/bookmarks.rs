@@ -1,9 +1,12 @@
 //! The reader's bookmarks and their folders (#915, #952, #1110). Whose they are
 //! is the login of the request; nobody = the shared list. `folder: None` = the
-//! default folder „Kde som skončil“, which is no folder of its own.
+//! default folder, which is no folder of its own.
 
 pub use presenter_core::bible::running_text::Side;
 use serde::{Deserialize, Serialize};
+
+/// What the default folder is called; no folder of the reader's own may take it.
+pub const DEFAULT_FOLDER_NAME: &str = "Kde som skončil";
 
 crate::endpoints! {
     /// A folder's bookmarks, the newest first.

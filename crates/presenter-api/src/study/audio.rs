@@ -6,6 +6,10 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+/// The page says so while the server has no key.
+pub const NOT_CONFIGURED: &str = "Čítanie nahlas nie je nastavené";
+pub const NO_VOICE: &str = "Pre tento preklad čítanie nahlas nie je";
+
 crate::endpoints! {
     /// Whether this server reads aloud, with which voices, and how much is left this month.
     ReadAudio = Get "/bible/study/audio" () => Audio;

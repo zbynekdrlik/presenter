@@ -184,24 +184,41 @@ pub(crate) fn enforce_context_budget(
 
     // Phase 2: still over budget — drop whole oldest user turns.
     while estimate_conversation_bytes(conversation) > budget_bytes {
-        let user_positions: Vec<usize> = conversation
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| m.role == "user")
-            .map(|(i, _)| i)
-            .collect();
-        if user_positions.len() < 2 {
-            // Only the current turn (or nothing) is left — can't drop more
-            // without discarding the request in flight. Stop; the caller
-            // decides what to do if still over budget.
+        // Only the current turn is left: the caller decides what to do then.
+        if !drop_oldest_turn(conversation) {
             break;
         }
-        let next_user = user_positions[1];
-        conversation.drain(0..next_user);
         mutated = true;
     }
 
     mutated
+}
+
+/// A turn is a user's message with everything up to the next one, so a tool's result
+/// never stays without its call. `false`: only the last turn is there.
+fn drop_oldest_turn(conversation: &mut Vec<ChatMessage>) -> bool {
+    let users = conversation.iter().enumerate();
+    let next = users.filter(|(_, one)| one.role == "user").nth(1);
+    let Some((next, _)) = next else {
+        return false;
+    };
+    conversation.drain(..next);
+    true
+}
+
+/// Keeps the last `max_turns` turns, and at most 200 messages of them: one turn can
+/// have 50 calls of tools.
+pub(crate) fn trim_conversation(conversation: &mut Vec<ChatMessage>, max_turns: usize) {
+    const MAX_MESSAGES: usize = 200;
+    let turns = |conversation: &[ChatMessage]| {
+        let users = conversation.iter().filter(|one| one.role == "user");
+        users.count()
+    };
+    while turns(conversation) > max_turns || conversation.len() > MAX_MESSAGES {
+        if !drop_oldest_turn(conversation) {
+            break;
+        }
+    }
 }
 
 #[cfg(test)]

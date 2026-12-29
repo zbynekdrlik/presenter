@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use anyhow::{anyhow, Context};
 use presenter_api::study::audio::{
-    Audio, ChapterAudio, PlaceAsk, PlaceAudio, Preparing, ReadAloudAsk, Recording,
+    Audio, ChapterAudio, PlaceAsk, PlaceAudio, Preparing, ReadAloudAsk, Recording, NO_VOICE,
 };
 use presenter_api::study::reading::{Chapter, ChapterAsk};
 use presenter_kit::{Refusal, Why};
@@ -36,7 +36,6 @@ use self::recordings::{ChapterSource, Made, Outcome, Recordings, VerseText};
 use crate::Reader;
 
 const LOG_TARGET: &str = "presenter::study::audio";
-const NO_VOICE: &str = "Pre tento preklad čítanie nahlas nie je";
 /// What the page shows while a chapter is synthesised (#1067).
 const PREPARING: &str = "Pripravujem čítanie…";
 /// How often a place being recorded is looked for.

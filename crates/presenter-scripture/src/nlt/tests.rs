@@ -7,7 +7,7 @@ use super::cache::{ChunkCache, ChunkKey};
 use super::client::{
     api_reference, whole_fifties, NltConfig, MAX_VERSES_PER_FETCH, MAX_VERSES_PER_REQUEST,
 };
-use super::parse::{decode_entities, parse_verses, verse_text};
+use super::parse::{parse_verses, verse_text};
 use super::*;
 use presenter_core::bible::{
     canonical_book_by_code, canonical_book_by_number, BibleBookChapterSummary,
@@ -94,18 +94,6 @@ fn a_section_heading_inside_the_range_is_not_verse_text() {
 fn a_page_without_verses_parses_to_nothing() {
     assert!(parse_verses("").is_empty());
     assert!(parse_verses("<html><body><div id=\"bibletext\"></div></body></html>").is_empty());
-}
-
-#[test]
-fn html_entities_are_decoded() {
-    assert_eq!(
-        decode_entities(
-            "God&#8217;s &amp; &quot;x&quot; &#x201C;y&#x201D; &ldquo;z&rdquo; 5 &lt; 6 \
-             &unknown; & done"
-        ),
-        "God’s & \"x\" “y” “z” 5 < 6 &unknown; & done"
-    );
-    assert_eq!(decode_entities("a&nbsp;b"), "a\u{a0}b");
 }
 
 #[test]

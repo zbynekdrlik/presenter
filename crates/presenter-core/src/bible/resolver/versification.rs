@@ -12,7 +12,7 @@ use super::types::{RawSpec, Segment};
 use crate::bible::BibleBookChapterSummary;
 
 /// Chapters beyond this in a summary row are malformed input and skipped.
-const MAX_CHAPTER: u16 = 200;
+pub const MAX_CHAPTER: u16 = 200;
 
 /// One book of the main translation: its stored name and verses per chapter.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -67,6 +67,9 @@ pub struct Verse {
     pub things: Vec<ThingMention>,
 }
 
+/// The most cross-references that one ask gets.
+pub const MAX_CROSS_REFERENCES: usize = 500;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub struct CrossReferencesAsk {

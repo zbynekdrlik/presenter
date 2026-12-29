@@ -3,7 +3,7 @@
 //! button keeps (#996), and which folder the sheet opens on. No `web_sys` here,
 //! host-tested with `cargo test --lib`.
 
-use presenter_api::study::bookmarks::Bookmark;
+use presenter_api::study::bookmarks::{Bookmark, DEFAULT_FOLDER_NAME};
 use presenter_core::bible::reading_plan::{BoundPassage, PassageChapter};
 use presenter_core::bible::sermon::translation_short_code;
 
@@ -11,11 +11,6 @@ use presenter_api::bible::sermons::SermonPassage;
 
 use crate::state::study::{StudyRoute, StudyView};
 use presenter_core::words::counted;
-
-/// The default folder (#952): the bookmarks with no folder, the list #915/#951
-/// always had. The Záložky sheet opens on it once no other folder was used for
-/// [`FOLDER_KEPT_MS`].
-pub const DEFAULT_FOLDER_NAME: &str = "Kde som skončil";
 
 /// How long the sheet opens again on the folder last used (#1110, owner
 /// 23.12.2026): 4 hours from its last use, then on the default one.

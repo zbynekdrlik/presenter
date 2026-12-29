@@ -7,6 +7,7 @@
 use presenter_core::listen::guest::{
     GuestRefusal, GuestSessionState, GuestStopReason, HOUR_USD_CENTS,
 };
+use presenter_core::listen::transcript::ends_sentence;
 
 /// A new paragraph after this long without text (the preacher paused).
 pub const PARAGRAPH_GAP_MS: f64 = 2_500.0;
@@ -57,10 +58,6 @@ pub struct Transcript {
     pub paragraphs: Vec<Paragraph>,
     next_id: u64,
     last_text_ms: Option<f64>,
-}
-
-fn ends_sentence(text: &str) -> bool {
-    text.trim_end().ends_with(['.', '?', '!', '…'])
 }
 
 impl Transcript {

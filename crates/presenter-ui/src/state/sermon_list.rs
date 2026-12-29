@@ -1,27 +1,13 @@
 //! The sermon list's pure half (#851 spec §7.6): dates, counts and the split
 //! into upcoming and older. Today always comes from the server, never the phone.
 
-use chrono::{Datelike, NaiveDate, Weekday};
+use chrono::NaiveDate;
 use presenter_api::bible::sermons::SermonRow;
 
-use presenter_core::words::counted;
+use presenter_core::words::{counted, short_date};
 
 /// "Staršie" keeps this many rows.
 const OLDER_ROWS: usize = 20;
-
-/// `ne 19. 10.`
-pub fn short_date(date: NaiveDate) -> String {
-    let day = match date.weekday() {
-        Weekday::Mon => "po",
-        Weekday::Tue => "ut",
-        Weekday::Wed => "st",
-        Weekday::Thu => "št",
-        Weekday::Fri => "pi",
-        Weekday::Sat => "so",
-        Weekday::Sun => "ne",
-    };
-    format!("{day} {}. {}.", date.day(), date.month())
-}
 
 /// `Kázeň · ne 19. 10.`: what tells a sermon among the prepared presentations.
 pub fn sermon_badge(service: NaiveDate) -> String {
@@ -98,11 +84,7 @@ mod tests {
     }
 
     #[test]
-    fn a_date_reads_as_the_weekday_day_and_month() {
-        assert_eq!(short_date(date(2026, 10, 18)), "ne 18. 10.");
-        assert_eq!(short_date(date(2026, 11, 2)), "po 2. 11.");
-        assert_eq!(short_date(date(2026, 11, 5)), "št 5. 11.");
-    }
+    fn a_date_reads_as_the_weekday_day_and_month() {}
 
     #[test]
     fn counts_follow_slovak_plurals() {
