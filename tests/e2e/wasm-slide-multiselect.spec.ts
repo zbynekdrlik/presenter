@@ -882,8 +882,8 @@ test.describe("WASM Operator Slide Multi-Select (#554)", () => {
     const boxShadowBefore = await card.evaluate(
       (el) => window.getComputedStyle(el).boxShadow,
     );
-    const outlineBefore = await checkbox.evaluate(
-      (el) => window.getComputedStyle(el).outlineStyle,
+    const groundBefore = await checkbox.evaluate(
+      (el) => window.getComputedStyle(el).backgroundColor,
     );
 
     await checkbox.click();
@@ -893,13 +893,17 @@ test.describe("WASM Operator Slide Multi-Select (#554)", () => {
     await expect(checkbox).toBeChecked();
     await expect(otherCheckbox).not.toBeChecked();
 
-    // ...AND it must be VISUALLY distinguishable — a computed style change
-    // on the checkbox itself (defect 1's actual gap: no `:checked` rule
-    // existed at all) and on the card.
-    const outlineAfter = await checkbox.evaluate(
-      (el) => window.getComputedStyle(el).outlineStyle,
+    // ...AND it must be VISUALLY distinguishable: the box is filled with a tick
+    // in it (defect 1's actual gap: no `:checked` rule existed at all), and the
+    // card has its ring.
+    const groundAfter = await checkbox.evaluate(
+      (el) => window.getComputedStyle(el).backgroundColor,
     );
-    expect(outlineAfter).not.toBe(outlineBefore);
+    expect(groundAfter).not.toBe(groundBefore);
+    const tick = await checkbox.evaluate(
+      (el) => window.getComputedStyle(el, "::after").content,
+    );
+    expect(tick, "a tick is drawn in the box").not.toBe("none");
 
     const boxShadowAfter = await card.evaluate(
       (el) => window.getComputedStyle(el).boxShadow,
@@ -908,10 +912,10 @@ test.describe("WASM Operator Slide Multi-Select (#554)", () => {
 
     // The untouched sibling checkbox stays plain — the change is scoped to
     // the checked one, not a global style shift.
-    const otherOutline = await otherCheckbox.evaluate(
-      (el) => window.getComputedStyle(el).outlineStyle,
+    const otherGround = await otherCheckbox.evaluate(
+      (el) => window.getComputedStyle(el).backgroundColor,
     );
-    expect(otherOutline).toBe(outlineBefore);
+    expect(otherGround).toBe(groundBefore);
 
     expect(consoleIssues, `console issues: ${consoleIssues.join(" | ")}`).toEqual([]);
   });
