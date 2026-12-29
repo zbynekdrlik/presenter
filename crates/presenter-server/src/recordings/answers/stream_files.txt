@@ -36,7 +36,14 @@
 
 == GET /stream/api/playback?url=https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWx
 < 200
-{"error":null,"folderId":"1AbCdEfGhIjKlMnOpQrStUvWx","items":[],"syncedAt":null,"syncing":false}
+{
+  "error": null,
+  "folderId": "1AbCdEfGhIjKlMnOpQrStUvWx",
+  "items": [],
+  "songs": [],
+  "syncedAt": null,
+  "syncing": false
+}
 
 == GET /stream/api/playback?url=https://example.org/films
 < 422

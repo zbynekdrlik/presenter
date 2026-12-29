@@ -134,6 +134,9 @@ PrivateTmp=true
 # tight enough (see #335 acceptance criteria) — adjust then.
 CPUQuota=300%
 MemoryMax=4G
+# #1188: the converter of the films is the first to go when memory runs out;
+# without this line its end would stop the whole service.
+OOMPolicy=continue
 TasksMax=512
 LimitNOFILE=65536
 
