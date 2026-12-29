@@ -14,7 +14,8 @@
 //! crossfade over an opaque base / fade through empty, the fade clamped to
 //! half a photo) using the same `@starting-style` + `--leaving` layers as the
 //! text crossfade (#716/#834). An empty playlist (no link yet, nothing synced,
-//! an empty folder) renders an empty, transparent frame.
+//! an empty folder) renders an empty, transparent frame. A browser without the
+//! licensed codecs plays the server's copy of a film (#1188, [`codecs`]).
 //!
 //! While the page is HIDDEN the loop holds (#868): an item that finishes then
 //! is parked. Once the page is visible again a parked photo stays a fresh
@@ -38,6 +39,7 @@ use presenter_api::stream::files::{Folder, ReadPlayback};
 use presenter_core::{ContentTransition, Frame, ImageFit, PlaybackItem, PlaybackItemKind};
 use wasm_bindgen_futures::JsFuture;
 
+use super::codecs;
 use super::playback_model::{
     clear, hold_ms, refetch_delay_ms, replay_of, settle, show, video_watchdog_ms, Change, Cursor,
     MediaLayer, Replay, FADE_REMOVE_BUFFER_MS,
@@ -336,7 +338,7 @@ fn fetch_playlist(player: Player, source_url: String) {
             url: source_url.clone(),
         };
         match call(ReadPlayback, (), folder).await {
-            Ok(playlist) => apply_playlist(player, playlist.items),
+            Ok(playlist) => apply_playlist(player, codecs::films(playlist.items)),
             Err(err) => leptos::logging::log!("stream playback: playlist fetch failed: {err}"),
         }
         let empty = player

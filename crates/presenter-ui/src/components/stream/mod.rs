@@ -7,6 +7,7 @@
 //! events (no new content pipeline); an element with no active content renders
 //! nothing, so the transparent output stays clean for a scene that mixes kinds.
 
+mod codecs;
 mod content_layers;
 pub mod draft_preview;
 pub mod element_color;

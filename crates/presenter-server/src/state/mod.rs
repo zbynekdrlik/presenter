@@ -55,6 +55,7 @@ mod stage_announce;
 pub mod startup_mode;
 mod stream;
 pub(crate) mod stream_assets;
+mod stream_copies;
 pub(crate) mod stream_fonts;
 pub(crate) mod stream_nameplates;
 mod stream_playback;

@@ -10,6 +10,8 @@
 //! - [`sync::sync_folder`] mirrors one folder (list → HEAD → download changed →
 //!   manifest → prune).
 //! - [`manifest`] is the on-disk playlist + its pure helpers.
+//! - [`plain`] makes the copy of an `mp4` or `m4a` for a browser without the
+//!   licensed codecs (#1188); `state/stream_copies.rs` says of which file.
 //! - [`PlaybackSync`] is the shared, `Arc`-backed state: the Drive client, the
 //!   "refresh" nudge, which folders are queued/syncing (the API's `syncing`),
 //!   folders asked for by a refresh before any element names them, and the
@@ -19,6 +21,7 @@
 //! manages; these files belong to the sync, which prunes them.
 
 pub(crate) mod manifest;
+pub(crate) mod plain;
 pub(crate) mod sync;
 #[cfg(test)]
 mod tests;
@@ -33,6 +36,7 @@ use chrono::{DateTime, Utc};
 use presenter_core::DriveFolder;
 
 use self::manifest::Manifest;
+use self::plain::Converter;
 use crate::drive::{DriveClient, DriveConfig};
 use presenter_kit::Env;
 
@@ -172,6 +176,9 @@ struct Inner {
     failures: Mutex<HashMap<String, u32>>,
     /// One pass at a time (the worker and a test can never overlap).
     pass_lock: tokio::sync::Mutex<()>,
+    /// Makes the copies (#1188), one at a time.
+    converter: OnceLock<Converter>,
+    copies_lock: tokio::sync::Mutex<()>,
 }
 
 impl PlaybackSync {
@@ -188,6 +195,8 @@ impl PlaybackSync {
                 extra: Mutex::new(HashMap::new()),
                 failures: Mutex::new(HashMap::new()),
                 pass_lock: tokio::sync::Mutex::new(()),
+                converter: OnceLock::new(),
+                copies_lock: tokio::sync::Mutex::new(()),
             }),
         }
     }
@@ -198,6 +207,21 @@ impl PlaybackSync {
         let sync = Self::new(&PlaybackConfig::read(&Env::of(&[])));
         let _ = sync.inner.client.set(client);
         sync
+    }
+
+    /// Convert with another program than `ffmpeg`.
+    #[cfg(test)]
+    pub(crate) fn convert_with(&self, converter: Converter) {
+        let _ = self.inner.converter.set(converter);
+    }
+
+    pub(crate) fn converter(&self) -> &Converter {
+        self.inner.converter.get_or_init(Converter::default)
+    }
+
+    /// Hold while making copies; `None` while somebody else makes them.
+    pub(crate) fn try_lock_copies(&self) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+        self.inner.copies_lock.try_lock().ok()
     }
 
     /// The Drive client, built (and logged) on first use.

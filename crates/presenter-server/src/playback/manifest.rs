@@ -11,7 +11,7 @@
 use std::path::Path;
 
 use chrono::{DateTime, Utc};
-use presenter_core::{PlaybackItem, PlaybackItemKind, PlaybackPlaylist, PlaybackSong};
+use presenter_core::{PlainCopy, PlaybackItem, PlaybackItemKind, PlaybackPlaylist, PlaybackSong};
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
 
@@ -19,6 +19,10 @@ use crate::drive::RemoteFile;
 
 /// The manifest's file name inside a folder directory.
 pub(crate) const MANIFEST_FILE: &str = "manifest.json";
+
+/// The extension of the copy that every Chromium plays (#1188,
+/// [`super::plain`]), beside the original `<file_id>.mp4`.
+pub(crate) const COPY_EXT: &str = "plain.webm";
 
 /// What a cached file is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,9 +58,90 @@ pub(crate) struct ManifestItem {
     pub(crate) ext: String,
     pub(crate) size: Option<u64>,
     pub(crate) last_modified: Option<String>,
+    /// `None` = not made yet, or not needed ([`Self::needs_copy`]).
+    #[serde(default)]
+    pub(crate) copy: Option<ItemCopy>,
+}
+
+/// What became of an item's copy (#1188).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "state",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub(crate) enum ItemCopy {
+    Ready {
+        size: u64,
+    },
+    /// Tried again after `retry_at`, or at „Obnoviť".
+    Failed {
+        streak: u32,
+        retry_at: DateTime<Utc>,
+        reason: String,
+    },
 }
 
 impl ManifestItem {
+    /// `true` for a file that only a browser with the licensed codecs plays.
+    pub(crate) fn needs_copy(&self) -> bool {
+        matches!(self.ext.as_str(), "mp4" | "m4a")
+    }
+
+    /// `true` when a copy should be made now.
+    pub(crate) fn wants_copy(&self, now: DateTime<Utc>) -> bool {
+        self.needs_copy()
+            && match &self.copy {
+                None => true,
+                Some(ItemCopy::Ready { .. }) => false,
+                Some(ItemCopy::Failed { retry_at, .. }) => *retry_at <= now,
+            }
+    }
+
+    pub(crate) fn copy_name(&self) -> String {
+        format!("{}.{COPY_EXT}", self.file_id)
+    }
+
+    /// What the item keeps on the disk: itself and its copy.
+    fn files(&self, retired_at: DateTime<Utc>) -> Vec<RetiredFile> {
+        let itself = RetiredFile {
+            file_id: self.file_id.clone(),
+            ext: self.ext.clone(),
+            mime: self.mime.clone(),
+            size: self.size,
+            last_modified: self.last_modified.clone(),
+            retired_at,
+        };
+        let copy = match self.copy {
+            Some(ItemCopy::Ready { size }) => Some(RetiredFile {
+                ext: COPY_EXT.to_string(),
+                mime: self.copy_mime().to_string(),
+                size: Some(size),
+                last_modified: None,
+                ..itself.clone()
+            }),
+            _ => None,
+        };
+        std::iter::once(itself).chain(copy).collect()
+    }
+
+    pub(crate) fn file_names(&self) -> Vec<String> {
+        let files = self.files(DateTime::UNIX_EPOCH);
+        files.iter().map(RetiredFile::file_name).collect()
+    }
+
+    /// The bytes of the item and its copy.
+    pub(crate) fn bytes(&self) -> u64 {
+        let files = self.files(DateTime::UNIX_EPOCH);
+        files.iter().filter_map(|file| file.size).sum()
+    }
+
+    pub(crate) fn copy_mime(&self) -> &'static str {
+        match self.kind {
+            FileKind::Audio => "audio/webm",
+            FileKind::Image | FileKind::Video => "video/webm",
+        }
+    }
     /// The cached file's name: `<file_id>.<ext>`. Both parts are validated
     /// (`is_valid_drive_file_id` + the [`playable`] whitelist), so the name can
     /// never carry `/` or `..`.
@@ -122,7 +207,7 @@ pub(crate) fn retire(
     items: &[ManifestItem],
     now: DateTime<Utc>,
 ) -> Vec<RetiredFile> {
-    let current: Vec<String> = items.iter().map(ManifestItem::file_name).collect();
+    let current: Vec<String> = items.iter().flat_map(ManifestItem::file_names).collect();
     let still_in_grace = old
         .retired
         .iter()
@@ -132,15 +217,8 @@ pub(crate) fn retire(
     let newly_retired = old
         .items
         .iter()
-        .filter(|item| !current.contains(&item.file_name()))
-        .map(|item| RetiredFile {
-            file_id: item.file_id.clone(),
-            ext: item.ext.clone(),
-            mime: item.mime.clone(),
-            size: item.size,
-            last_modified: item.last_modified.clone(),
-            retired_at: now,
-        });
+        .flat_map(|item| item.files(now))
+        .filter(|file| !current.contains(&file.file_name()));
     let mut seen = std::collections::HashSet::new();
     still_in_grace
         .chain(newly_retired)
@@ -241,6 +319,26 @@ pub(crate) fn item_url(folder_id: &str, item: &ManifestItem) -> String {
     )
 }
 
+/// What the API says of an item's copy.
+fn copy_of(folder_id: &str, item: &ManifestItem) -> PlainCopy {
+    if !item.needs_copy() {
+        return PlainCopy::NotNeeded;
+    }
+    match &item.copy {
+        None => PlainCopy::Making,
+        Some(ItemCopy::Ready { .. }) => PlainCopy::Ready {
+            url: format!(
+                "/stream/playback/{folder_id}/{}/copy?v={}",
+                item.file_id,
+                version_token(item)
+            ),
+        },
+        Some(ItemCopy::Failed { reason, .. }) => PlainCopy::Failed {
+            reason: reason.clone(),
+        },
+    }
+}
+
 /// The API playlist of a folder (`items` = the given, already filtered list).
 pub(crate) fn to_playlist(
     folder_id: &str,
@@ -258,6 +356,7 @@ pub(crate) fn to_playlist(
                     kind: item.kind.seen()?,
                     name: item.name.clone(),
                     url: item_url(folder_id, item),
+                    copy: copy_of(folder_id, item),
                 })
             })
             .collect(),
@@ -268,6 +367,7 @@ pub(crate) fn to_playlist(
                 file_id: item.file_id.clone(),
                 name: item.name.clone(),
                 url: item_url(folder_id, item),
+                copy: copy_of(folder_id, item),
             })
             .collect(),
         synced_at: manifest.and_then(|m| m.synced_at),

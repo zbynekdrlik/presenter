@@ -24,6 +24,7 @@ use presenter_core::{
 };
 use wasm_bindgen_futures::JsFuture;
 
+use super::codecs;
 use super::element_playback::{page_hidden, release};
 use super::playback_model::refetch_delay_ms;
 use crate::api::call::call;
@@ -230,7 +231,7 @@ fn read_songs(player: Player, source_url: String) {
             url: source_url.clone(),
         };
         match call(ReadPlayback, (), folder).await {
-            Ok(playlist) => take_songs(player, playlist.songs),
+            Ok(playlist) => take_songs(player, codecs::songs(playlist.songs)),
             Err(err) => leptos::logging::log!("stream music: the songs were not read: {err}"),
         }
         let none = player.songs.try_with_untracked(Vec::is_empty);
@@ -263,6 +264,7 @@ mod tests {
             file_id: id.to_string(),
             name: format!("{id}.mp3"),
             url: format!("/{id}"),
+            copy: Default::default(),
         }
     }
 

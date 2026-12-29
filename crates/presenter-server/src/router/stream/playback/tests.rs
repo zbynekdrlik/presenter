@@ -3,6 +3,7 @@
 //! temp dir, and the playlist / file routes serve it — with Range support.
 
 use crate::drive::DriveClient;
+use crate::playback::plain::Converter;
 use crate::playback::SyncTrigger;
 use crate::router::asked::{asked, bytes_of, raw, request, respond};
 use crate::state::AppState;
@@ -11,7 +12,7 @@ use presenter_api::stream::files::{Folder, ReadPlayback};
 use presenter_core::stream::{
     ContentTransition, Frame, ImageFit, PlaybackMusic, SceneKind, StreamElementProps,
 };
-use presenter_core::PlaybackPlaylist;
+use presenter_core::{PlainCopy, PlaybackPlaylist};
 use serde_json::json;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -39,6 +40,11 @@ async fn test_state(drive: &MockServer) -> (AppState, tempfile::TempDir) {
 
 /// The folder has a photo, a subfolder (skipped), a song and a clip.
 async fn mount_drive(server: &MockServer) {
+    mount_drive_with(server, CLIP_BYTES, LAST_MODIFIED).await;
+}
+
+/// The same with this clip, changed at this time.
+async fn mount_drive_with(server: &MockServer, clip: &[u8], changed: &str) {
     let entry = |id: &str, mime: &str, name: &str| {
         format!(
             r#"<div class="flip-entry" id="entry-{id}" tabindex="0" role="link"><div class="flip-entry-info"><a href="https://drive.google.com/file/d/{id}/view?usp=drive_web" target="_blank"><div class="flip-entry-list-icon"><img src="https://drive-thirdparty.googleusercontent.com/16/type/{mime}" alt=""/></div><div class="flip-entry-title">{name}</div></a></div></div>"#
@@ -61,7 +67,7 @@ async fn mount_drive(server: &MockServer) {
         .await;
     for (id, mime, body) in [
         (PHOTO, "image/png", b"png-photo-bytes".as_slice()),
-        (CLIP, "video/mp4", CLIP_BYTES),
+        (CLIP, "video/mp4", clip),
         (SONG, "audio/mpeg", b"song-bytes"),
     ] {
         Mock::given(method("HEAD"))
@@ -71,7 +77,7 @@ async fn mount_drive(server: &MockServer) {
                 ResponseTemplate::new(200)
                     .insert_header("content-type", mime)
                     .insert_header("content-length", body.len().to_string().as_str())
-                    .insert_header("last-modified", LAST_MODIFIED),
+                    .insert_header("last-modified", changed),
             )
             .mount(server)
             .await;
@@ -206,6 +212,89 @@ async fn a_pass_mirrors_the_folder_and_the_routes_serve_it() {
     let photo = get(&state, &list.items[0].url, None).await;
     assert_eq!(header_of(&photo, header::CONTENT_TYPE), "image/png");
     assert_eq!(bytes_of(photo).await, b"png-photo-bytes");
+}
+
+/// The film of the browser tests: H.264 with AAC.
+fn film() -> Vec<u8> {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/e2e/fixtures/playback/film.mp4"
+    );
+    std::fs::read(path).expect("film.mp4")
+}
+
+/// #1188: the film gets a copy, a new version of the film a new one, and the
+/// picture and the `mp3` need none.
+#[tokio::test]
+async fn a_film_gets_a_copy_for_a_browser_without_the_licensed_codecs() {
+    let drive = MockServer::start().await;
+    mount_drive_with(&drive, &film(), LAST_MODIFIED).await;
+    let (state, _dir) = test_state(&drive).await;
+    seed_element(&state, "t1188-copy", &folder_link()).await;
+    state.run_playback_pass(SyncTrigger::Periodic).await;
+
+    let list = playlist(&state, &folder_link()).await;
+    assert_eq!(list.items[0].copy, PlainCopy::NotNeeded);
+    assert_eq!(list.songs[0].copy, PlainCopy::NotNeeded);
+    assert_eq!(list.items[1].copy, PlainCopy::Making);
+    let address = format!("/stream/playback/{FOLDER_ID}/{CLIP}/copy");
+    let early = get(&state, &address, None).await;
+    assert_eq!(early.status(), StatusCode::NOT_FOUND);
+
+    state.make_playback_copies().await;
+
+    let list = playlist(&state, &folder_link()).await;
+    let PlainCopy::Ready { url } = &list.items[1].copy else {
+        panic!("no copy: {:?}", list.items[1].copy);
+    };
+    assert!(url.starts_with(&address), "{url}");
+    let copy = get(&state, url, None).await;
+    assert_eq!(header_of(&copy, header::CONTENT_TYPE), "video/webm");
+    let first = bytes_of(copy).await;
+    assert_eq!(first[..4], [0x1a, 0x45, 0xdf, 0xa3], "a webm");
+    // The original is still there for OBS.
+    let original = get(&state, &list.items[1].url, None).await;
+    assert_eq!(bytes_of(original).await, film());
+
+    // A pass that finds nothing new keeps the copy.
+    state.run_playback_pass(SyncTrigger::Forced).await;
+    let list = playlist(&state, &folder_link()).await;
+    assert!(matches!(list.items[1].copy, PlainCopy::Ready { .. }));
+
+    // A new version: its copy is to be made, and a page with the list of a
+    // minute ago is still served.
+    drive.reset().await;
+    let later = "Tue, 15 Sep 2026 08:00:00 GMT";
+    mount_drive_with(&drive, &film(), later).await;
+    state.run_playback_pass(SyncTrigger::Periodic).await;
+    let list = playlist(&state, &folder_link()).await;
+    assert_eq!(list.items[1].copy, PlainCopy::Making);
+    assert_eq!(bytes_of(get(&state, url, None).await).await, first);
+}
+
+/// #1188: what cannot be converted stays as it is, says why, and is tried again
+/// at „Obnoviť", not at every pass.
+#[tokio::test]
+async fn a_copy_that_cannot_be_made_says_why() {
+    let drive = MockServer::start().await;
+    mount_drive(&drive).await; // twenty letters are no film
+    let (state, _dir) = test_state(&drive).await;
+    seed_element(&state, "t1188-no-copy", &folder_link()).await;
+    state.run_playback_pass(SyncTrigger::Periodic).await;
+    state.playback_converter(Converter::of("/nowhere/ffmpeg"));
+    state.make_playback_copies().await;
+
+    let list = playlist(&state, &folder_link()).await;
+    let reason = "na počítači chýba program ffmpeg".to_string();
+    assert_eq!(list.items[1].copy, PlainCopy::Failed { reason });
+    assert_eq!(list.error, None, "the film itself is there");
+
+    state.run_playback_pass(SyncTrigger::Periodic).await;
+    let list = playlist(&state, &folder_link()).await;
+    assert!(matches!(list.items[1].copy, PlainCopy::Failed { .. }));
+    state.run_playback_pass(SyncTrigger::Forced).await;
+    let list = playlist(&state, &folder_link()).await;
+    assert_eq!(list.items[1].copy, PlainCopy::Making);
 }
 
 /// #1185: a folder that only the music names is copied as well.

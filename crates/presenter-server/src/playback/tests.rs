@@ -708,6 +708,7 @@ fn item(size: Option<u64>, last_modified: Option<&str>) -> ManifestItem {
         ext: "jpg".to_string(),
         size,
         last_modified: last_modified.map(str::to_string),
+        copy: None,
     }
 }
 

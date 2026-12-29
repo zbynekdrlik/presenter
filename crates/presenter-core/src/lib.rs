@@ -86,7 +86,7 @@ pub use stream::{
     is_valid_drive_file_id, is_valid_drive_folder_id, parse_drive_folder_url, preset_name,
     slug_from_name, song_plate_title, validate_props, validate_scene_name, validate_slug,
     ActiveNameplate, AnimationPreset, ContentTransition, DriveFolder, DriveLinkError, Frame,
-    ImageFit, Nameplate, NameplateKind, NameplateSource, PlaybackItem, PlaybackItemKind,
+    ImageFit, Nameplate, NameplateKind, NameplateSource, PlainCopy, PlaybackItem, PlaybackItemKind,
     PlaybackMusic, PlaybackPlaylist, PlaybackSong, SceneKind, Shadow, StreamAsset,
     StreamElementDef, StreamElementProps, StreamFont, StreamOutputDef, StreamOutputSummary,
     StreamPresetRef, StreamPresetSummary, StreamSceneDef, StreamShowState, StreamValidationError,

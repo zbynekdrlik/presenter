@@ -260,6 +260,41 @@ pub enum PlaybackItemKind {
     Video,
 }
 
+/// What became of the copy for a browser without the licensed codecs (#1188):
+/// OBS brings them, a plain Chromium does not, and there an `mp4` stays black
+/// and an `m4a` silent.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum PlainCopy {
+    /// Every browser plays the file itself.
+    #[default]
+    NotNeeded,
+    Making,
+    Ready {
+        url: String,
+    },
+    Failed {
+        reason: String,
+    },
+}
+
+impl PlainCopy {
+    pub fn is_not_needed(&self) -> bool {
+        *self == Self::NotNeeded
+    }
+
+    /// The address a browser can play: the original at `original` when it
+    /// `has_codecs` or needs none, else the copy, else nothing.
+    pub fn address<'a>(&'a self, original: &'a str, has_codecs: bool) -> Option<&'a str> {
+        match self {
+            Self::NotNeeded => Some(original),
+            _ if has_codecs => Some(original),
+            Self::Ready { url } => Some(url),
+            Self::Making | Self::Failed { .. } => None,
+        }
+    }
+}
+
 /// One cached file of the folder, in Drive's listing order. `url` is the
 /// server's id-addressed cache URL (`/stream/playback/{folder}/{file}?v=…`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -269,6 +304,8 @@ pub struct PlaybackItem {
     pub kind: PlaybackItemKind,
     pub name: String,
     pub url: String,
+    #[serde(default, skip_serializing_if = "PlainCopy::is_not_needed")]
+    pub copy: PlainCopy,
 }
 
 /// One cached song of the folder, in Drive's listing order.
@@ -278,6 +315,8 @@ pub struct PlaybackSong {
     pub file_id: String,
     pub name: String,
     pub url: String,
+    #[serde(default, skip_serializing_if = "PlainCopy::is_not_needed")]
+    pub copy: PlainCopy,
 }
 
 /// The playlist of one Drive folder: the cached items, when they were last
@@ -609,6 +648,7 @@ mod tests {
             kind,
             name: "n".to_string(),
             url: "/u".to_string(),
+            copy: PlainCopy::NotNeeded,
         };
         let playlist = PlaybackPlaylist {
             folder_id: ID.to_string(),
@@ -621,6 +661,7 @@ mod tests {
                 file_id: "s".to_string(),
                 name: "n".to_string(),
                 url: "/s".to_string(),
+                copy: PlainCopy::Making,
             }],
             synced_at: None,
             error: None,
@@ -632,7 +673,28 @@ mod tests {
         assert_eq!(value["items"][1]["kind"], json!("video"));
         assert_eq!(value["items"][0]["fileId"], json!("f"));
         assert_eq!(value["songs"][0]["fileId"], json!("s"));
+        assert_eq!(value["songs"][0]["copy"], json!({ "state": "making" }));
+        assert_eq!(value["items"][0].get("copy"), None);
         assert_eq!(value["syncedAt"], json!(null));
         assert_eq!(value["syncing"], json!(false));
+    }
+
+    /// A browser with the codecs goes on with the original, also while there is a
+    /// copy; one without them gets the copy or nothing, never a black picture.
+    #[test]
+    fn a_browser_gets_the_address_it_can_play() {
+        let ready = PlainCopy::Ready {
+            url: "/copy".to_string(),
+        };
+        let failed = PlainCopy::Failed {
+            reason: "x".to_string(),
+        };
+        for copy in [&ready, &failed, &PlainCopy::Making, &PlainCopy::NotNeeded] {
+            assert_eq!(copy.address("/u", true), Some("/u"), "{copy:?}");
+        }
+        assert_eq!(ready.address("/u", false), Some("/copy"));
+        assert_eq!(PlainCopy::NotNeeded.address("/u", false), Some("/u"));
+        assert_eq!(PlainCopy::Making.address("/u", false), None);
+        assert_eq!(failed.address("/u", false), None);
     }
 }

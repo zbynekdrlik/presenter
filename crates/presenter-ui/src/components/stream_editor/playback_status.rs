@@ -3,7 +3,7 @@
 //! the editor.
 
 use chrono::{DateTime, Utc};
-use presenter_core::{parse_drive_folder_url, DriveLinkError, PlaybackPlaylist};
+use presenter_core::{parse_drive_folder_url, DriveLinkError, PlainCopy, PlaybackPlaylist};
 
 use presenter_core::words::counted;
 
@@ -59,6 +59,20 @@ impl Wants {
         }
     }
 
+    /// What it is, and what became of its copy (#1188).
+    fn copies(self, playlist: &PlaybackPlaylist) -> Vec<(&str, &PlainCopy)> {
+        match self {
+            Self::Pictures => {
+                let items = playlist.items.iter();
+                items.map(|item| (item.name.as_str(), &item.copy)).collect()
+            }
+            Self::Songs => {
+                let songs = playlist.songs.iter();
+                songs.map(|song| (song.name.as_str(), &song.copy)).collect()
+            }
+        }
+    }
+
     fn finds_nothing(self, playlist: &PlaybackPlaylist) -> bool {
         match self {
             Self::Pictures => playlist.items.is_empty(),
@@ -105,13 +119,50 @@ pub fn status_line(
         };
     }
     match playlist.synced_at {
-        Some(at) => StatusLine {
-            state: "synced",
-            text: format!("{counts}, synchronizované {}", time(at)),
-        },
+        Some(at) => with_copies(
+            format!("{counts}, synchronizované {}", time(at)),
+            &wants.copies(playlist),
+        ),
         None => StatusLine {
             state: "unsynced",
             text: "Zatiaľ nesynchronizované — ulož prvok alebo klikni Obnoviť.".to_string(),
+        },
+    }
+}
+
+/// The folder is here; what is said of its copies (#1188). They are for the
+/// programs whose browser lacks the licensed codecs: OBS plays without them.
+fn with_copies(synced: String, copies: &[(&str, &PlainCopy)]) -> StatusLine {
+    let making = copies
+        .iter()
+        .filter(|(_, copy)| **copy == PlainCopy::Making)
+        .count();
+    if making > 0 {
+        let files = counted(
+            making,
+            "súbor sa ešte prevádza",
+            "súbory sa ešte prevádzajú",
+            "súborov sa ešte prevádza",
+        );
+        return StatusLine {
+            state: "copying",
+            text: format!("{synced}. {files} pre programy bez kodekov H.264 a AAC."),
+        };
+    }
+    let failed = copies.iter().find_map(|(name, copy)| match copy {
+        PlainCopy::Failed { reason } => Some((name, reason)),
+        _ => None,
+    });
+    match failed {
+        Some((name, reason)) => StatusLine {
+            state: "copy-failed",
+            text: format!(
+                "{synced}. V programoch bez kodekov H.264 a AAC nebude hrať {name}: {reason}."
+            ),
+        },
+        None => StatusLine {
+            state: "synced",
+            text: synced,
         },
     }
 }
@@ -123,7 +174,13 @@ const OLD_FAILURE_POLLS: u32 = 4;
 /// Whether the state can still change by itself after it was read `polls` times
 /// before: the folder is being read, or a saved link was not reached yet.
 pub fn should_poll(playlist: &PlaybackPlaylist, polls: u32) -> bool {
+    let copying = |wants: Wants| {
+        let copies = wants.copies(playlist);
+        copies.iter().any(|(_, copy)| **copy == PlainCopy::Making)
+    };
     playlist.syncing
+        || copying(Wants::Pictures)
+        || copying(Wants::Songs)
         || match playlist.error {
             Some(_) => polls < OLD_FAILURE_POLLS,
             None => playlist.synced_at.is_none(),
@@ -154,6 +211,7 @@ mod tests {
             kind,
             name: "n".to_string(),
             url: "/u".to_string(),
+            copy: PlainCopy::NotNeeded,
         };
         let mut items: Vec<PlaybackItem> =
             (0..photos).map(|_| item(PlaybackItemKind::Image)).collect();
@@ -236,6 +294,7 @@ mod tests {
             file_id: "s".to_string(),
             name: "n".to_string(),
             url: "/s".to_string(),
+            copy: PlainCopy::NotNeeded,
         };
         list.songs = vec![song.clone(), song];
         list.synced_at = Some(Utc::now());
@@ -252,6 +311,41 @@ mod tests {
         list.items.clear();
         assert!(line(Wants::Songs, &list).contains("zatiaľ 2 skladby"));
         assert!(!line(Wants::Pictures, &list).contains("zatiaľ"));
+    }
+
+    /// #1188: the line says what is still being converted and what will not play,
+    /// and the form reads on until it is over.
+    #[test]
+    fn the_line_says_what_became_of_the_copies() {
+        let mut list = playlist(1, 2);
+        list.synced_at = Some(Utc::now());
+        list.items[1].copy = PlainCopy::Making;
+        list.items[2].name = "film.mp4".to_string();
+        list.items[2].copy = PlainCopy::Failed {
+            reason: "na počítači chýba program ffmpeg".to_string(),
+        };
+        let line = |list: &PlaybackPlaylist| status_line(Wants::Pictures, Some(list), fixed);
+        let copying = line(&list);
+        assert_eq!(copying.state, "copying");
+        assert!(copying.text.starts_with("1 fotka / 2 videá, "));
+        assert!(copying
+            .text
+            .contains(". 1 súbor sa ešte prevádza pre programy"));
+        assert!(should_poll(&list, 9));
+
+        list.items[1].copy = PlainCopy::Ready {
+            url: "/c".to_string(),
+        };
+        let failed = line(&list);
+        assert_eq!(failed.state, "copy-failed");
+        assert!(failed.text.contains("film.mp4: na počítači chýba"));
+        assert!(!should_poll(&list, 9));
+        // The music of the same folder has nothing to say of the films.
+        let music = status_line(Wants::Songs, Some(&list), fixed);
+        assert_eq!(music.state, "synced");
+
+        list.items.pop();
+        assert_eq!(line(&list).state, "synced");
     }
 
     #[test]

@@ -29,6 +29,11 @@
  *   photograph and of the output's configuration, rests while the page is hidden,
  *   and the editor's preview has none.
  *
+ * - #1188, copies (default chromium project: Playwright's own Chromium has
+ *   neither H.264 nor AAC, like vswitcher's and streamer's): the film and the
+ *   `m4a` play from the server's `webm` copies, to their end and round again.
+ *   The same page in Chrome (`@video-codec`) goes on with the originals.
+ *
  * Every test asserts a clean browser console last.
  */
 
@@ -71,6 +76,11 @@ const MUSIC_FOLDER_ID = "1E2EMusicFolderAAAAAAAAAAAAAAAA7";
 const MUSIC_LINK = `https://drive.google.com/drive/folders/${MUSIC_FOLDER_ID}?usp=sharing`;
 const LOW = "1E2ELowSongAAAAAAAAAAAAAAAAAAAAA8";
 const HIGH = "1E2EHighSongAAAAAAAAAAAAAAAAAAAA9";
+/** #1188: a fourth folder, one film with sound (H.264, AAC) and one `m4a`. */
+const FILM_FOLDER_ID = "1E2EFilmFolderAAAAAAAAAAAAAAAAA10";
+const FILM_LINK = `https://drive.google.com/drive/folders/${FILM_FOLDER_ID}?usp=sharing`;
+const FILM = "1E2EFilmAAAAAAAAAAAAAAAAAAAAAAAA11";
+const SONG = "1E2ESongAAAAAAAAAAAAAAAAAAAAAAAA12";
 const LAST_MODIFIED = "Mon, 12 Oct 2026 08:00:00 GMT";
 
 type MockFile = { mime: string; name: string; bytes: Buffer };
@@ -79,6 +89,8 @@ const FILES: Record<string, MockFile> = {
   [BLUE]: { mime: "image/png", name: "blue.png", bytes: readFileSync(path.join(FIXTURES, "blue.png")) },
   [LOW]: { mime: "audio/mpeg", name: "low.mp3", bytes: readFileSync(path.join(FIXTURES, "low.mp3")) },
   [HIGH]: { mime: "audio/mpeg", name: "high.mp3", bytes: readFileSync(path.join(FIXTURES, "high.mp3")) },
+  [FILM]: { mime: "video/mp4", name: "film.mp4", bytes: readFileSync(path.join(FIXTURES, "film.mp4")) },
+  [SONG]: { mime: "audio/x-m4a", name: "song.m4a", bytes: readFileSync(path.join(FIXTURES, "song.m4a")) },
   [CLIP]: { mime: "video/mp4", name: "clip.mp4", bytes: readFileSync(path.join(FIXTURES, "clip.mp4")) },
 };
 
@@ -137,6 +149,11 @@ function musicListingPage(): string {
   return listingHtml(fileEntry(LOW, "audio/mpeg", "low.mp3") + fileEntry(HIGH, "audio/mpeg", "high.mp3"));
 }
 
+/** #1188: the folder of the film and its song. */
+function filmListingPage(): string {
+  return listingHtml(fileEntry(FILM, "video/mp4", "film.mp4") + fileEntry(SONG, "audio/x-m4a", "song.m4a"));
+}
+
 function startMockDrive(): Promise<http.Server> {
   const mock = http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -155,6 +172,11 @@ function startMockDrive(): Promise<http.Server> {
     if (req.method === "GET" && url.pathname === "/embeddedfolderview" && id === MUSIC_FOLDER_ID) {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       res.end(musicListingPage());
+      return;
+    }
+    if (req.method === "GET" && url.pathname === "/embeddedfolderview" && id === FILM_FOLDER_ID) {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(filmListingPage());
       return;
     }
     const file = FILES[id];
@@ -210,10 +232,11 @@ test.afterAll(async () => {
 
 // ── Shared REST helpers ────────────────────────────────────────────────────────
 
+type Copy = { state: "making" | "ready" | "failed"; url?: string; reason?: string };
 type Playlist = {
   folderId: string;
-  items: { fileId: string; kind: string; name: string; url: string }[];
-  songs: { fileId: string; name: string; url: string }[];
+  items: { fileId: string; kind: string; name: string; url: string; copy?: Copy }[];
+  songs: { fileId: string; name: string; url: string; copy?: Copy }[];
   syncedAt: string | null;
   error: string | null;
   syncing: boolean;
@@ -781,4 +804,55 @@ test("#1185 output: the music goes round under the photographs and nothing makes
   await expect(song).toHaveCount(0, { timeout: 15_000 });
 
   expect(errors).toEqual([]);
+});
+
+/** The film and the song of the fourth folder play here, from the originals or
+ *  from the copies, to their end and round again. */
+async function filmPlays(page: Page, slug: string, from: "original" | "copy"): Promise<void> {
+  const errors: string[] = [];
+  attachConsoleErrorCollector(page, errors);
+  await seedLoopOutput(page.request, {
+    slug,
+    link: FILM_LINK,
+    items: 1,
+    music: { source_url: FILM_LINK, volume: 0.1 },
+  });
+  // Two seconds of film and of a song: their copies are made in a moment.
+  const copies = async () => {
+    const list = await playlist(page.request, FILM_LINK);
+    return [list.items[0]?.copy, list.songs[0]?.copy].map((c) => c?.reason ?? c?.state);
+  };
+  await expect.poll(copies, { timeout: 60_000 }).toEqual(["ready", "ready"]);
+  await installLoopRecorder(page);
+
+  await page.goto(`${baseURL}/stream/${slug}`);
+  await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
+  const song = page.locator('[data-role="stream-music"]');
+  await expect(song).toHaveAttribute("data-song", SONG, { timeout: 30_000 });
+  // A browser may refuse sound until somebody clicks; the click starts it.
+  await page.mouse.click(5, 5);
+  await expect.poll(async () => (await musicNow(page)).at, { timeout: 10_000 }).toBeGreaterThan(0.2);
+  await expect
+    .poll(async () => (await loopRecord(page)).ended.length, { timeout: 30_000 })
+    .toBeGreaterThan(1);
+
+  const isCopy = from === "copy";
+  const played = await page.evaluate(() =>
+    performance
+      .getEntriesByType("resource")
+      .map((entry) => new URL(entry.name).pathname)
+      .filter((path) => path.startsWith("/stream/playback/")),
+  );
+  const addressOf = (id: string) => `/stream/playback/${FILM_FOLDER_ID}/${id}${isCopy ? "/copy" : ""}`;
+  expect([...new Set(played)].sort()).toEqual([addressOf(FILM), addressOf(SONG)].sort());
+  expect((await loopRecord(page)).errors).toEqual([]);
+  expect(errors).toEqual([]);
+}
+
+test("#1188 output: a browser without the licensed codecs plays the copies", async ({ page }) => {
+  await filmPlays(page, "t1188-plain", "copy");
+});
+
+test("#1188 output: a browser with them goes on with the originals @video-codec", async ({ page }) => {
+  await filmPlays(page, "t1188-chrome", "original");
 });

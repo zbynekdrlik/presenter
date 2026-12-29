@@ -29,7 +29,7 @@ use presenter_core::DriveFolder;
 
 use super::manifest::{
     failure_summary, needs_download, playable, read_manifest, retire, write_manifest, FileFailure,
-    FileKind, Manifest, ManifestItem, RetiredFile, MANIFEST_FILE,
+    FileKind, ItemCopy, Manifest, ManifestItem, RetiredFile, MANIFEST_FILE,
 };
 use super::{retry_backoff, Budget};
 use crate::drive::{DriveClient, DriveEntry, DriveError, RemoteFile};
@@ -132,7 +132,7 @@ fn bytes_leaving(old: &Manifest, entries: &[DriveEntry]) -> u64 {
     old.items
         .iter()
         .filter(|item| !entries.iter().any(|entry| entry.id == item.file_id))
-        .filter_map(|item| item.size)
+        .map(ManifestItem::bytes)
         .fold(0, u64::saturating_add)
 }
 
@@ -172,7 +172,7 @@ impl FolderSync<'_> {
         let path = self.dir.join(format!("{}.{ext}", entry.id));
         let cached = tokio::fs::metadata(&path).await.is_ok();
         // A file back within its grace period still has its cached copy.
-        let previous = self
+        let mut previous = self
             .old
             .items
             .iter()
@@ -191,8 +191,16 @@ impl FolderSync<'_> {
                         ext: retired.ext.clone(),
                         size: retired.size,
                         last_modified: retired.last_modified.clone(),
+                        copy: None,
                     })
             });
+        if let Some(item) = previous.as_mut().filter(|_| self.force) {
+            // „Obnoviť" tries a copy that could not be made at once.
+            item.copy = item
+                .copy
+                .take()
+                .filter(|copy| matches!(copy, ItemCopy::Ready { .. }));
+        }
         let prior = self
             .old
             .failures
@@ -286,6 +294,8 @@ impl FolderSync<'_> {
             size: written.size,
             // The HEAD's date is the one the next HEAD compares with.
             last_modified: remote.last_modified.or(written.last_modified),
+            // The copy of the version before is no copy of this one.
+            copy: None,
         }))
     }
 
@@ -382,7 +392,7 @@ async fn prune_files(dir: &Path, manifest: &Manifest) -> usize {
     let keep: HashSet<String> = manifest
         .items
         .iter()
-        .map(ManifestItem::file_name)
+        .flat_map(ManifestItem::file_names)
         .chain(manifest.retired.iter().map(RetiredFile::file_name))
         .collect();
     let mut entries = match tokio::fs::read_dir(dir).await {
@@ -433,7 +443,7 @@ async fn sweep_download_tmp(dir: &Path) {
     }
 }
 
-async fn remove_quietly(path: &Path) {
+pub(crate) async fn remove_quietly(path: &Path) {
     if let Err(err) = tokio::fs::remove_file(path).await {
         if err.kind() != std::io::ErrorKind::NotFound {
             tracing::warn!(path = %path.display(), error = %err, "playback: temp file not removed");

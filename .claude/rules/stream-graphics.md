@@ -176,6 +176,12 @@ The full text of this rule is in `.claude/rules-reference/stream-graphics.md`, w
   `config_revision` rebuilds every scene, so an element's own player would begin anew at every edit.
   The songs are `songs` of the playlist, apart from `items`. A `?preview=1` page has no player. A browser
   outside OBS needs one click, or `--autoplay-policy=no-user-gesture-required`.
+- **Copies for a browser without the licensed codecs (#1188).** OBS plays H.264 and AAC, a plain Chromium
+  (vswitcher, streamer, Playwright) does not. Each `mp4` and `m4a` gets a `<file id>.plain.webm` beside it:
+  `playback/plain.rs` runs `ffmpeg`, `state/stream_copies.rs` says of which file, after each pass, one at a
+  time. The playlist names both; the page asks its browser (`components/stream/codecs.rs`) and leaves out
+  what it can play neither way. So a wrong or missing copy never touches OBS. A copy at an N100 takes several
+  times the film's length. The original's new version throws the copy away; copies count to the byte budget.
 - **Hidden page = the loop holds; a removed video drops its media (#868).** obs-browser calls
   `WasHidden(true)` for a source no view shows (also with `shutdown` off), so the OBS `pre` page
   is a HIDDEN page most of a 30 h session. It used to mount a new `<img>`/`<video>` per item
