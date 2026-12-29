@@ -157,6 +157,22 @@ test("a click and a typing run show up per control with their kind, days and tim
   await finish(opened);
 });
 
+test("a tap on the words of a button is a use of the button", async ({ browser }) => {
+  const errors: string[] = [];
+  const page = await newPage(browser, errors);
+  await asPerson(page);
+  await page.goto("/ui/tablet");
+  await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached", timeout: 30_000 });
+  const clicks = async (role: string) => (await usageRow(page, "/ui/tablet", role))?.kinds.click ?? 0;
+  const [toggles, titles] = [await clicks("sidebar-toggle"), await clicks("context-title")];
+  await page.locator('[data-role="context-title"]').click();
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+  await expect.poll(() => clicks("sidebar-toggle")).toBe(toggles + 1);
+  expect(await clicks("context-title")).toBe(titles);
+  expect(errors).toEqual([]);
+  await page.context().close();
+});
+
 test("a pick in a select is one change", async ({ browser }) => {
   const errors: string[] = [];
   const page = await newPage(browser, errors);
