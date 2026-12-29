@@ -9,6 +9,7 @@ pub mod bible_console_shown;
 pub mod bible_console_step;
 pub mod bible_console_suggested;
 pub mod bible_console_tips;
+pub mod bible_deck;
 pub mod bible_grid;
 pub mod bible_translations;
 pub mod catalog;
