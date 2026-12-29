@@ -32,6 +32,8 @@ paths:
   Never set `grid-template-columns` directly in a media query (it would beat
   the choice). The single column while choosing a paste target
   (`.slides-in-one-column`) must keep winning.
+- **Selecting, pasting and dragging of slides stay as they are** (the owner, 11.8.2026, #667): no
+  mark of the place while a slide is dragged, no other way to paste.
 - **Storage.** The choice is a normal persistent setting
   (`session::get_persistent` / `set_persistent`, key `operatorSlideColumns`).
   Since #832 `state/session.rs` talks to `web_sys::Storage` directly and NEVER

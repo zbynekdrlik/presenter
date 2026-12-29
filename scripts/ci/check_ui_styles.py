@@ -32,8 +32,11 @@ from ui_programs import programs  # noqa: E402
 COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 CLASS = re.compile(r"\.([A-Za-z_]\w*(?:__|-)[\w-]*)")
 
-# Classes of one program that are a `data-role` in another one.
-ROLES = {"sermon-bar", "stream-element", "stream-scene"}
+# Classes of one program that are a `data-role` in another one, or the end of one.
+ROLES = {"sermon-bar", "slide-main", "stream-element", "stream-scene"}
+# Classes of wstack's parts: the program brings their sheet itself (`state/theme.rs`),
+# ours only say more about one of them.
+PARTS = "ws-"
 
 # What stands before a `{`, without `@media …`, and a selector of element names alone.
 HEAD = re.compile(r"(?:^|(?<=[{};]))\s*([^@{};][^{};]*)\{")
@@ -46,7 +49,7 @@ class Sheet:
     def __init__(self, css: str):
         code = COMMENT.sub("", css)
         heads = re.sub(r"\{[^{}]*\}", "{}", code)
-        self.classes = set(CLASS.findall(heads))
+        self.classes = {name for name in CLASS.findall(heads) if not name.startswith(PARTS)}
         flat = re.sub(r"\([^()]*\)", "", re.sub(r"\([^()]*\)", "", code))  # `:is(a, b)`, also one in another
         selectors = [part.strip() for head in HEAD.findall(flat) for part in head.split(",")]
         self.bare = sorted({s for s in selectors if BARE.fullmatch(s) and s not in ("from", "to")})

@@ -2,7 +2,9 @@
    (`--bg`, `--panel`, `--accent` …). Here the names of `base.css`, which the
    sheets of the pages not yet drawn anew use, get the same tones. */
 
-:root {
+[data-ws-theme] {
+  background: var(--bar);
+
   --operator-bg: var(--bg);
   --operator-panel: var(--panel);
   --operator-border: var(--line);
@@ -33,8 +35,4 @@
   --said-bad: #8f1620;
   --lifted: 0 16px 48px rgba(0, 0, 0, 0.5);
   --behind: rgba(2, 6, 16, 0.66);
-}
-
-html {
-  background: var(--bar);
 }
