@@ -3,6 +3,18 @@ import {
   attachEditorConsoleCollector,
   useTestServer,
 } from "./support";
+import {
+  DISCARD,
+  addScene,
+  answerQuestion,
+  elementRow,
+  expectOutput,
+  openElement,
+  openScene,
+  pickOutput,
+  pressAddElement,
+  sceneRow,
+} from "./stream-editor-support";
 
 // Canvas direct-manipulation for the stream editor (#777): the preview iframe
 // renders the operator's UNSAVED draft (pushed via postMessage), and an
@@ -26,9 +38,6 @@ type OutputDef = { configRevision: number; scenes: SceneDef[] };
 
 const sel = {
   editor: '[data-role="stream-editor"]',
-  addName: '[data-role="stream-add-name"]',
-  addKind: '[data-role="stream-add-kind"]',
-  addSubmit: '[data-role="stream-add-submit"]',
   scene: '[data-role="stream-scene"]',
   overlay: '[data-role="stream-canvas-overlay"]',
   frameX: '[data-role="stream-frame-x"]',
@@ -64,33 +73,13 @@ async function getScene(page: Page, sceneId: string): Promise<SceneDef> {
   return scene as SceneDef;
 }
 
-async function addScene(page: Page, name: string, kind: "base" | "overlay"): Promise<string> {
-  await page.locator(sel.addName).fill(name);
-  await page.locator(sel.addKind).selectOption(kind);
-  await page.locator(sel.addSubmit).click();
-  const card = page
-    .locator(sel.scene)
-    .filter({ has: page.getByText(name, { exact: true }) });
-  await expect(card).toHaveCount(1, { timeout: 15_000 });
-  const id = await card.getAttribute("data-scene-id");
-  expect(id).toBeTruthy();
-  return id as string;
-}
-
-async function openPanel(page: Page, sceneId: string) {
-  await page
-    .locator(`${sel.scene}[data-scene-id="${sceneId}"] [data-role="stream-scene-edit"]`)
-    .click();
-  await page.waitForSelector('[data-role="stream-element-panel"]', { timeout: 15_000 });
-}
-
 async function addElement(
   page: Page,
   sceneId: string,
   kind: "image" | "color" | "countdown" | "lyrics" | "verse",
 ): Promise<string> {
   const before = (await getScene(page, sceneId)).elements.map((e) => e.id);
-  await page.locator(`[data-role="stream-add-element-${kind}"]`).click();
+  await pressAddElement(page, kind);
   let newId = "";
   await expect
     .poll(async () => {
@@ -168,7 +157,7 @@ test("drag moves the element live in the iframe before save; fields update; save
   await openEditor(page);
 
   const scene = await addScene(page, "SC_Drag", "base");
-  await openPanel(page, scene);
+  await openScene(page, scene);
   const c1 = await addElement(page, scene, "color"); // auto-selected
   await page.waitForSelector('[data-role="stream-prop-form"]', { timeout: 10_000 });
 
@@ -230,7 +219,7 @@ test("SE handle resizes; dragging past the edge clamps inside the canvas", async
   await openEditor(page);
 
   const scene = await addScene(page, "SC_Resize", "base");
-  await openPanel(page, scene);
+  await openScene(page, scene);
   const c1 = await addElement(page, scene, "color");
   await page.waitForSelector('[data-role="stream-prop-form"]', { timeout: 10_000 });
   await setFrame(page, 20, 20, 20, 20);
@@ -273,7 +262,7 @@ test("click-to-select syncs the list; overlay works on an overlay scene + last e
 
   // An OVERLAY scene with two elements: first + last.
   const scene = await addScene(page, "SC_Overlay", "overlay");
-  await openPanel(page, scene);
+  await openScene(page, scene);
   const first = await addElement(page, scene, "color");
   await page.waitForSelector('[data-role="stream-prop-form"]', { timeout: 10_000 });
   await saveFrame(page, scene, first, 5, 5, 20, 20);
@@ -339,14 +328,10 @@ async function shownXY(page: Page): Promise<[number, number]> {
   ];
 }
 
-function listRow(page: Page, id: string) {
-  return page.locator(`[data-role="stream-element"][data-element-id="${id}"]`);
-}
-
 /** A scene with one colour element at 10/10 20×20, saved + selected. */
 async function sceneWithOneElement(page: Page, name: string) {
   const scene = await addScene(page, name, "base");
-  await openPanel(page, scene);
+  await openScene(page, scene);
   const el = await addElement(page, scene, "color"); // auto-selected
   await page.waitForSelector('[data-role="stream-prop-form"]', { timeout: 10_000 });
   await saveFrame(page, scene, el, 10, 10, 20, 20);
@@ -471,7 +456,7 @@ test("#787 Escape with no drag deselects; a click on empty canvas deselects", as
   await expect(overlayEl(page, el)).toHaveAttribute("data-selected", "true");
   await page.keyboard.press("Escape");
   await expect(overlayEl(page, el)).toHaveAttribute("data-selected", "false");
-  await expect(listRow(page, el)).toHaveAttribute("data-selected", "false");
+  await expect(elementRow(page, el)).toHaveAttribute("data-selected", "false");
   await expect(page.locator('[data-role="stream-prop-form"]')).toHaveCount(0);
 
   // Select again, then click an EMPTY spot of the canvas → deselected. The
@@ -484,7 +469,7 @@ test("#787 Escape with no drag deselects; a click on empty canvas deselects", as
   const canvas = (await page.locator(sel.overlay).boundingBox())!;
   await page.mouse.click(canvas.x + canvas.width * 0.8, canvas.y + canvas.height * 0.8);
   await expect(overlayEl(page, el)).toHaveAttribute("data-selected", "false");
-  await expect(listRow(page, el)).toHaveAttribute("data-selected", "false");
+  await expect(elementRow(page, el)).toHaveAttribute("data-selected", "false");
 
   expect(errors, "console clean").toEqual([]);
 });
@@ -497,7 +482,7 @@ test("#787 a full-canvas element underneath does not steal clicks meant for the 
   await openEditor(page);
 
   const scene = await addScene(page, "SC_787_Z", "base");
-  await openPanel(page, scene);
+  await openScene(page, scene);
   // Background first (lowest z), then a small element above it.
   const bg = await addElement(page, scene, "color");
   await page.waitForSelector('[data-role="stream-prop-form"]', { timeout: 10_000 });
@@ -515,7 +500,7 @@ test("#787 a full-canvas element underneath does not steal clicks meant for the 
   // background selected underneath.
   await page.mouse.click(tx, ty);
   await expect(overlayEl(page, top)).toHaveAttribute("data-selected", "true");
-  await expect(listRow(page, top)).toHaveAttribute("data-selected", "true");
+  await expect(elementRow(page, top)).toHaveAttribute("data-selected", "true");
   await expect(overlayEl(page, bg)).toHaveAttribute("data-selected", "false");
   expect(await shownXY(page)).toEqual([40, 40]);
 
@@ -556,7 +541,7 @@ test("#787 switching output shows loading, never the previous output's scenes", 
     await route.continue();
   });
 
-  await page.locator('[data-role="stream-output-select"]').selectOption("timer");
+  await pickOutput(page, "timer");
 
   // While the new def is loading: a loading state, and NOT the old scenes.
   await expect(page.locator('[data-role="stream-loading"]')).toBeVisible({ timeout: 10_000 });
@@ -603,11 +588,11 @@ test("#787 adding an element: no stale form while the create is in flight; unsav
     await route.continue();
   });
 
-  await page.locator('[data-role="stream-add-element-color"]').click();
+  await pressAddElement(page, "color");
   // While the create is in flight the previous element is no longer selected
   // and its form is gone — a keystroke cannot land in it.
   await expect(page.locator('[data-role="stream-prop-form"]')).toHaveCount(0);
-  await expect(listRow(page, a)).toHaveAttribute("data-selected", "false");
+  await expect(elementRow(page, a)).toHaveAttribute("data-selected", "false");
 
   release();
   // Settle signal: the created element becomes the selected row.
@@ -626,14 +611,9 @@ test("#787 adding an element: no stale form while the create is in flight; unsav
   // Unsaved edits + "add" → the same discard question as switching elements;
   // declining keeps the element and its edit.
   await page.locator(sel.frameX).fill("33");
-  let asked = "";
-  page.once("dialog", (dialog) => {
-    asked = dialog.message();
-    void dialog.dismiss();
-  });
-  await page.locator('[data-role="stream-add-element-color"]').click();
-  await expect.poll(() => asked).toBe("Zahodiť neuložené zmeny prvku?");
-  await expect(listRow(page, b)).toHaveAttribute("data-selected", "true");
+  await pressAddElement(page, "color");
+  await answerQuestion(page, DISCARD, false);
+  await expect(elementRow(page, b)).toHaveAttribute("data-selected", "true");
   expect(await page.locator(sel.frameX).inputValue()).toBe("33");
 
   expect(errors, "console clean").toEqual([]);
@@ -659,11 +639,11 @@ test("#787 picking another element while a create is in flight keeps that pick",
     await route.continue();
   });
 
-  await page.locator('[data-role="stream-add-element-color"]').click();
-  await expect(listRow(page, a)).toHaveAttribute("data-selected", "false");
+  await pressAddElement(page, "color");
+  await expect(elementRow(page, a)).toHaveAttribute("data-selected", "false");
   // The operator picks A again while the create is still held.
-  await listRow(page, a).locator('[data-role="stream-element-select"]').click();
-  await expect(listRow(page, a)).toHaveAttribute("data-selected", "true");
+  await elementRow(page, a).locator('[data-role="stream-element-select"]').click();
+  await expect(elementRow(page, a)).toHaveAttribute("data-selected", "true");
 
   release();
   // Settle signal AFTER the selection decision: add_element shows its
@@ -679,7 +659,7 @@ test("#787 picking another element while a create is in flight keeps that pick",
     `[data-role="stream-element"]:not([data-element-id="${a}"])`,
   );
   // The late create response did not steal the operator's newer pick.
-  await expect(listRow(page, a)).toHaveAttribute("data-selected", "true");
+  await expect(elementRow(page, a)).toHaveAttribute("data-selected", "true");
   await expect(created).toHaveAttribute("data-selected", "false");
   await expect(page.locator('[data-role="stream-element"][data-selected="true"]')).toHaveCount(1);
   await expect(overlayEl(page, a)).toHaveAttribute("data-selected", "true");
@@ -694,19 +674,7 @@ test("#787 picking another element while a create is in flight keeps that pick",
 // Escape / adding one asked „Zahodiť neuložené zmeny prvku?". And a save's late
 // 422 rendered under whatever element was open when it landed.
 
-const DISCARD_Q = "Zahodiť neuložené zmeny prvku?";
-
-/** Arm a one-shot dialog handler; returns a getter for the message it saw. */
-function answerNextDialog(page: Page, accept: boolean): () => string {
-  let asked = "";
-  page.once("dialog", (dialog) => {
-    asked = dialog.message();
-    void (accept ? dialog.accept() : dialog.dismiss());
-  });
-  return () => asked;
-}
-
-test("#787 opening another scene, closing the panel or switching output asks before discarding edits", async ({
+test("#787 opening another scene, switching output or closing the scene asks before discarding edits", async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -719,42 +687,32 @@ test("#787 opening another scene, closing the panel or switching output asks bef
   await page.locator(sel.frameX).fill("33");
   await expect(page.locator(sel.save)).toHaveAttribute("data-dirty", "true");
 
-  // The "declined, nothing changed" checks below are meaningful right after the
-  // dialog because select_scene / request_close_panel / switch_output decide
-  // synchronously inside the click handler — keep them synchronous.
   // Open another scene → asked; declining keeps the scene, element and edit.
-  let asked = answerNextDialog(page, false);
-  await page
-    .locator(`${sel.scene}[data-scene-id="${other}"] [data-role="stream-scene-edit"]`)
-    .click();
-  await expect.poll(asked).toBe(DISCARD_Q);
-  await expect(listRow(page, a)).toHaveAttribute("data-selected", "true");
+  await sceneRow(page, other).locator('[data-role="stream-scene-edit"]').click();
+  await answerQuestion(page, DISCARD, false);
+  await expect(elementRow(page, a)).toHaveAttribute("data-selected", "true");
   expect(await page.locator(sel.frameX).inputValue()).toBe("33");
 
-  // Close the panel → asked; declining keeps the panel open with the edit.
-  asked = answerNextDialog(page, false);
+  // Switch the output → asked; declining stays on this output, and the bar
+  // says so.
+  await pickOutput(page, "timer");
+  await answerQuestion(page, DISCARD, false);
+  await expectOutput(page, "stream");
+  await expect(elementRow(page, a)).toHaveAttribute("data-selected", "true");
+  expect(await page.locator(sel.frameX).inputValue()).toBe("33");
+
+  // On a phone the scene is closed with the key before its name → asked too.
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('[data-role="stream-panel-close"]').click();
-  await expect.poll(asked).toBe(DISCARD_Q);
+  await answerQuestion(page, DISCARD, false);
   await expect(page.locator('[data-role="stream-element-panel"]')).toHaveCount(1);
   expect(await page.locator(sel.frameX).inputValue()).toBe("33");
-
-  // Switch the output → asked; declining stays on this output, and the header
-  // select shows it again.
-  const outputSelect = page.locator('[data-role="stream-output-select"]');
-  asked = answerNextDialog(page, false);
-  await outputSelect.selectOption("timer");
-  await expect.poll(asked).toBe(DISCARD_Q);
-  await expect(outputSelect).toHaveValue("stream");
-  await expect(listRow(page, a)).toHaveAttribute("data-selected", "true");
-  expect(await page.locator(sel.frameX).inputValue()).toBe("33");
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   // Accepting opens the other scene; the discarded edit never reached the server.
-  asked = answerNextDialog(page, true);
-  await page
-    .locator(`${sel.scene}[data-scene-id="${other}"] [data-role="stream-scene-edit"]`)
-    .click();
-  await expect.poll(asked).toBe(DISCARD_Q);
-  await expect(listRow(page, a)).toHaveCount(0);
+  await sceneRow(page, other).locator('[data-role="stream-scene-edit"]').click();
+  await answerQuestion(page, DISCARD, true);
+  await expect(elementRow(page, a)).toHaveCount(0);
   await expect(page.locator('[data-role="stream-prop-form"]')).toHaveCount(0);
   const stored = (await getScene(page, scene)).elements.find((e) => String(e.id) === a)!;
   expect((stored.props.frame as { xPct: number }).xPct).toBe(10);
@@ -787,10 +745,9 @@ test("#787 a late save error shows only under the element that was saved", async
   await page.locator(sel.save).click();
 
   // Pick A (discarding B's invalid draft) while B's save is still in flight.
-  const asked = answerNextDialog(page, true);
-  await listRow(page, a).locator('[data-role="stream-element-select"]').click();
-  await expect.poll(asked).toBe(DISCARD_Q);
-  await expect(listRow(page, a)).toHaveAttribute("data-selected", "true");
+  await elementRow(page, a).locator('[data-role="stream-element-select"]').click();
+  await answerQuestion(page, DISCARD, true);
+  await expect(elementRow(page, a)).toHaveAttribute("data-selected", "true");
 
   // Settle signal: the 422 was handled — either the page logged the failed save
   // (it logs AFTER storing the error), or an error box appeared. Accepting both
@@ -811,7 +768,7 @@ test("#787 a late save error shows only under the element that was saved", async
   await expect(page.locator(sel.save)).toHaveAttribute("data-dirty", "true");
 
   // B's error is not shown under A.
-  await expect(listRow(page, a)).toHaveAttribute("data-selected", "true");
+  await expect(elementRow(page, a)).toHaveAttribute("data-selected", "true");
   await expect(errorBox).toHaveCount(0);
 
   // Chrome logs every non-2xx fetch itself; strip exactly the one deliberate 422.

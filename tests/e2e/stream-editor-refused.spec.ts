@@ -27,7 +27,7 @@ test("a layer of name plates that did not go on is not said to be ready", async 
   await page.locator('[data-role="stream-nameplate-create-layer"]').click();
   const toast = page.locator('[data-role="toast"]');
   await expect(toast).toContainText("disk je plný");
-  await expect(toast).toHaveAttribute("data-state", "error");
+  await expect(toast).toHaveAttribute("data-variant", "error");
   const scenes = (await (await page.request.get(`${api}/bez-vrstvy/def`)).json()).scenes;
   expect(scenes.map((scene: { name: string; isActive: boolean }) => [scene.name, scene.isActive])).toEqual([
     ["Menovky", false],

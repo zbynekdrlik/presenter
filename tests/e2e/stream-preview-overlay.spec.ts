@@ -6,6 +6,10 @@ import {
   REPO_ROOT,
   useTestServer,
 } from "./support";
+import {
+  openElement,
+  openScene,
+} from "./stream-editor-support";
 
 // #1071 (owner 10.12.2026): "isiel som editovat nejaku scenu tak mi ju v
 // preview neukazalo, ale menovku tam ukazalo". The editor preview forced the
@@ -85,13 +89,6 @@ async function openEditor(page: Page) {
   await page.waitForSelector('[data-role="stream-editor"]', { timeout: 30_000 });
 }
 
-async function editScene(page: Page, sceneId: number) {
-  await page
-    .locator(`[data-role="stream-scene"][data-scene-id="${sceneId}"] [data-role="stream-scene-edit"]`)
-    .click();
-  await page.waitForSelector('[data-role="stream-element-panel"]', { timeout: 15_000 });
-}
-
 test("the preview shows an off-air overlay scene being edited", async ({ page }) => {
   const errors: string[] = [];
   attachEditorConsoleCollector(page, errors);
@@ -99,7 +96,7 @@ test("the preview shows an off-air overlay scene being edited", async ({ page })
   const { imageOverlay, liveOverlay } = await seedOverlays(page, assetId);
 
   await openEditor(page);
-  await editScene(page, imageOverlay);
+  await openScene(page, imageOverlay);
 
   const frameEl = page.locator('[data-role="stream-preview-frame"]');
   await expect
@@ -151,10 +148,8 @@ test("an uploaded graphic downloads as the original file under its name", async 
   });
 
   await openEditor(page);
-  await editScene(page, sceneId);
-  await page
-    .locator(`[data-role="stream-element"][data-element-id="${elementId}"] [data-role="stream-element-select"]`)
-    .click();
+  await openScene(page, sceneId);
+  await openElement(page, elementId);
   await page.locator('[data-role="stream-asset-pick"]').click();
   const item = page.locator(`[data-role="stream-asset-item"][data-asset-id="${assetId}"]`);
   await expect(item).toHaveCount(1, { timeout: 15_000 });

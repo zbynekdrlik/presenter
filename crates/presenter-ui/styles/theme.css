@@ -49,3 +49,8 @@
 .tap-shield[hidden] {
   display: none;
 }
+
+/* What a question says more, a line for each thing (`components/talk.rs`). */
+#question-more {
+  white-space: pre-line;
+}

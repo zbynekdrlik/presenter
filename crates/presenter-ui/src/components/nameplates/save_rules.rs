@@ -51,14 +51,14 @@ impl Settle {
 
 /// The toast for typed text whose plate was deleted elsewhere: from the row
 /// that leaves the list, and from a save the server answers with 404.
-pub const DELETED_UNSAVED: &str = "Menovka bola medzičasom zmazaná — zmena sa neuložila.";
+pub const DELETED_UNSAVED: &str = "Menovku medzičasom niekto zmazal. Zmena sa neuložila.";
 
 /// The toast for a failed save whose text no field holds any more: its row
 /// left the list (an editor output switch).
-const LOST_UNSAVED: &str = "Zmena menovky sa neuložila — skúste ju zadať znova.";
+const LOST_UNSAVED: &str = "Zmena menovky sa neuložila. Napíš ju znova.";
 
-const OVERTAKEN: &str = "Menovku medzičasom zmenil niekto iný. Váš text ostal v poli; uloží sa \
-                         po stlačení Zobraziť alebo keď v poli niečo zmeníte.";
+const OVERTAKEN: &str = "Menovku medzičasom zmenil niekto iný. Tvoj text ostal v poli; uloží sa \
+                         po stlačení Zobraziť alebo keď v poli niečo zmeníš.";
 
 /// What the page says of a save that did not go through; `None` when there is
 /// nothing to say. `error` is why; `not_shown` = a Zobraziť that waited for the
@@ -78,7 +78,7 @@ pub fn toast(step: &Step<Texts>, error: Option<&ApiError>, not_shown: bool) -> O
     let error = error?;
     if step.waits_after_failure {
         let login = if is_login_error(error) {
-            " Prihlásenie mohlo vypršať — prihláste sa znova v novej karte."
+            " Prihlásenie mohlo vypršať, prihlás sa znova v novej karte."
         } else {
             ""
         };
@@ -88,9 +88,9 @@ pub fn toast(step: &Step<Texts>, error: Option<&ApiError>, not_shown: bool) -> O
             ""
         };
         return Some(format!(
-            "{not_shown}Uloženie zlyhalo: {error}.{login} Text ostal v poli ako neuložený — \
+            "{not_shown}Uloženie zlyhalo: {error}.{login} Text ostal v poli ako neuložený; \
              uloží sa znova {soon}po obnovení siete alebo návrate na stránku, po stlačení \
-             Zobraziť alebo keď pole opustíte."
+             Zobraziť alebo keď pole opustíš."
         ));
     }
     // Another failure is no news yet: a save of the plate is on its way, and
@@ -185,7 +185,7 @@ mod tests {
         step.wake_in = None;
         let untimed = toast(&step, Some(&status(503)), false).unwrap();
         assert!(!untimed.contains("sám"), "{untimed}");
-        for when in ["siete", "návrate na stránku", "Zobraziť", "pole opustíte"] {
+        for when in ["siete", "návrate na stránku", "Zobraziť", "pole opustíš"] {
             assert!(timed.contains(when), "{when}: {timed}");
             assert!(untimed.contains(when), "{when}: {untimed}");
         }

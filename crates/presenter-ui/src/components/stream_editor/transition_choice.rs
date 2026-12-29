@@ -1,12 +1,12 @@
 //! The editor's content-transition choice (#834) — pure + host-tested.
 //!
-//! `TransitionFields` (`element_form.rs`) offers three radios: cut, crossfade
+//! `ChangeFields` (`element_form.rs`) offers three keys: cut, crossfade
 //! and fade through empty. Switching between the two fades KEEPS the duration
 //! the operator set; coming from a cut starts at the default fade.
 
 use presenter_core::{ContentTransition, STREAM_DEFAULT_FADE_MS};
 
-/// One of the three content-transition radios.
+/// One of the three ways a text changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TransitionChoice {
     /// „Strih" — instant swap.
@@ -18,7 +18,7 @@ pub enum TransitionChoice {
 }
 
 impl TransitionChoice {
-    /// Which radio a stored transition selects.
+    /// The choice a stored transition is.
     pub fn of(transition: &ContentTransition) -> Self {
         match transition {
             ContentTransition::Cut => TransitionChoice::Cut,
@@ -64,7 +64,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_stored_transition_selects_its_radio() {
+    fn each_stored_transition_is_its_choice() {
         assert_eq!(
             TransitionChoice::of(&ContentTransition::Cut),
             TransitionChoice::Cut

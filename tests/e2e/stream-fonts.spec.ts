@@ -20,6 +20,11 @@ import {
   REPO_ROOT,
   useTestServer,
 } from "./support";
+import {
+  addScene,
+  openScene,
+  pressAddElement,
+} from "./stream-editor-support";
 
 const SLUG = "stream"; // the migration-seeded default output.
 const FONT_FIXTURE = path.join(
@@ -37,14 +42,8 @@ const sel = {
   fontsTab: '[data-role="stream-editor-tab"][data-tab="fonts"]',
   scenesTab: '[data-role="stream-editor-tab"][data-tab="scenes"]',
   fontUpload: '[data-role="stream-font-upload"]',
-  fontUploadBtn: '[data-role="stream-font-upload-btn"]',
   fontItem: '[data-role="stream-font-item"]',
-  addName: '[data-role="stream-add-name"]',
-  addKind: '[data-role="stream-add-kind"]',
-  addSubmit: '[data-role="stream-add-submit"]',
   scene: '[data-role="stream-scene"]',
-  sceneEdit: '[data-role="stream-scene-edit"]',
-  addCountdown: '[data-role="stream-add-element-countdown"]',
   tsFont: '[data-role="stream-ts-font"]',
   propSave: '[data-role="stream-prop-save"]',
   canvas: '[data-role="stream-canvas"]',
@@ -68,25 +67,11 @@ async function openEditor(page: Page): Promise<void> {
 async function uploadFontViaUi(page: Page): Promise<void> {
   await page.locator(sel.fontsTab).click();
   await page.setInputFiles(sel.fontUpload, FONT_FIXTURE);
-  await page.locator(sel.fontUploadBtn).click();
   // The face appears in the panel list once the upload + reload complete.
   await expect(
     page.locator(`${sel.fontItem}[data-font-family="${FAMILY}"]`),
   ).toHaveCount(1, { timeout: 20_000 });
   await page.locator(sel.scenesTab).click();
-}
-
-async function addBaseScene(page: Page, name: string): Promise<string> {
-  await page.locator(sel.addName).fill(name);
-  await page.locator(sel.addKind).selectOption("base");
-  await page.locator(sel.addSubmit).click();
-  const card = page
-    .locator(sel.scene)
-    .filter({ has: page.getByText(name, { exact: true }) });
-  await expect(card).toHaveCount(1, { timeout: 15_000 });
-  const id = await card.getAttribute("data-scene-id");
-  expect(id, `scene ${name} has a data-scene-id`).toBeTruthy();
-  return id as string;
 }
 
 async function activateBase(
@@ -117,11 +102,9 @@ test("upload a font via the editor, pick it, output renders in that face", async
 
   // Author a base scene + a countdown element, then PICK the uploaded family.
   const sceneName = `FontScene_${Date.now()}`;
-  const sceneIdStr = await addBaseScene(page, sceneName);
-  await page
-    .locator(`${sel.scene}[data-scene-id="${sceneIdStr}"] ${sel.sceneEdit}`)
-    .click();
-  await page.locator(sel.addCountdown).click();
+  const sceneIdStr = await addScene(page, sceneName, "base");
+  await openScene(page, sceneIdStr);
+  await pressAddElement(page, "countdown");
   // The property form's font <select> now includes the uploaded family.
   const fontSelect = page.locator(sel.tsFont);
   await expect(fontSelect).toBeVisible({ timeout: 15_000 });

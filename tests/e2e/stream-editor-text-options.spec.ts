@@ -17,6 +17,12 @@ import {
   attachEditorConsoleCollector,
   useTestServer,
 } from "./support";
+import {
+  type ElementKind,
+  addScene,
+  openScene,
+  pressAddElement,
+} from "./stream-editor-support";
 
 const SLUG = "stream"; // the migration-seeded default output.
 
@@ -26,9 +32,6 @@ type OutputDef = { scenes: SceneDef[] };
 
 const sel = {
   editor: '[data-role="stream-editor"]',
-  addName: '[data-role="stream-add-name"]',
-  addKind: '[data-role="stream-add-kind"]',
-  addSubmit: '[data-role="stream-add-submit"]',
   scene: '[data-role="stream-scene"]',
   save: '[data-role="stream-prop-save"]',
   propForm: '[data-role="stream-prop-form"]',
@@ -59,31 +62,13 @@ async function getElement(page: Page, sceneId: string, id: string): Promise<Elem
   return el as ElementDef;
 }
 
-async function addScene(page: Page, name: string): Promise<string> {
-  await page.locator(sel.addName).fill(name);
-  await page.locator(sel.addKind).selectOption("base");
-  await page.locator(sel.addSubmit).click();
-  const card = page.locator(sel.scene).filter({ has: page.getByText(name, { exact: true }) });
-  await expect(card).toHaveCount(1, { timeout: 15_000 });
-  const id = await card.getAttribute("data-scene-id");
-  expect(id, "new scene has a data-scene-id").toBeTruthy();
-  return id as string;
-}
-
-async function openPanel(page: Page, sceneId: string) {
-  await page
-    .locator(`${sel.scene}[data-scene-id="${sceneId}"] [data-role="stream-scene-edit"]`)
-    .click();
-  await page.waitForSelector('[data-role="stream-element-panel"]', { timeout: 15_000 });
-}
-
 /** Add an element of `kind` through the panel; returns its id once the page
  *  selected it AND seeded its draft (the canvas outline reads the draft). */
-async function addElement(page: Page, sceneId: string, kind: string): Promise<string> {
+async function addElement(page: Page, sceneId: string, kind: ElementKind): Promise<string> {
   const before = ((await getDef(page)).scenes.find((s) => String(s.id) === sceneId)?.elements ?? []).map(
     (e) => e.id,
   );
-  await page.locator(`[data-role="stream-add-element-${kind}"]`).click();
+  await pressAddElement(page, kind);
   let newId = "";
   await expect
     .poll(async () => {
@@ -113,8 +98,8 @@ test("#831 VEĽKÉ PÍSMENÁ on the nameplate name line renders capitals on the 
   attachEditorConsoleCollector(page, editorErrors);
   await openEditor(page);
 
-  const scene = await addScene(page, "SC_831_Upper");
-  await openPanel(page, scene);
+  const scene = await addScene(page, "SC_831_Upper", "base");
+  await openScene(page, scene);
   const el = await addElement(page, scene, "lower_third");
 
   // Tick capitals on the NAME line only; the role line stays as typed.
@@ -179,13 +164,13 @@ test("#831 VEĽKÉ PÍSMENÁ on the nameplate name line renders capitals on the 
   expect(editorErrors, `editor console: ${editorErrors.join(" | ")}`).toEqual([]);
 });
 
-test("#834 the content transition offers 'Prelínať cez prázdno' and saves it", async ({ page }) => {
+test("#834 the content transition offers fading through empty and saves it", async ({ page }) => {
   const errors: string[] = [];
   attachEditorConsoleCollector(page, errors);
   await openEditor(page);
 
-  const scene = await addScene(page, "SC_834_FadeThrough");
-  await openPanel(page, scene);
+  const scene = await addScene(page, "SC_834_FadeThrough", "base");
+  await openScene(page, scene);
   const el = await addElement(page, scene, "lyrics");
 
   const cut = page.locator('[data-role="stream-transition-cut"]');
@@ -196,30 +181,31 @@ test("#834 the content transition offers 'Prelínať cez prázdno' and saves it"
     (await getElement(page, scene, el)).props.content_transition as Record<string, unknown>;
 
   // A new lyrics element crossfades by default; all three choices are offered.
-  await expect(page.locator('[data-role="stream-transition"]')).toContainText(
-    "Prelínať cez prázdno",
-  );
-  await expect(crossfade).toBeChecked();
-  await expect(through).not.toBeChecked();
-  await expect(cut).not.toBeChecked();
+  await expect(cut).toHaveText("Strih");
+  await expect(crossfade).toHaveText("Prelínať");
+  await expect(through).toHaveText("Cez prázdno");
+  await expect(crossfade).toHaveAttribute("aria-pressed", "true");
+  await expect(through).toHaveAttribute("aria-pressed", "false");
+  await expect(cut).toHaveAttribute("aria-pressed", "false");
 
   // Fade through empty keeps the crossfade's duration, then saves a new one.
-  await through.check();
-  await expect(crossfade).not.toBeChecked();
+  await through.click();
+  await expect(through).toHaveAttribute("aria-pressed", "true");
+  await expect(crossfade).toHaveAttribute("aria-pressed", "false");
   await expect(ms).toHaveValue("300");
   await ms.fill("700");
   await save(page);
   await expect.poll(savedTransition).toEqual({ mode: "fade_through", duration_ms: 700 });
 
   // Back to crossfade: the duration carries over.
-  await crossfade.check();
-  await expect(through).not.toBeChecked();
+  await crossfade.click();
+  await expect(through).toHaveAttribute("aria-pressed", "false");
   await expect(ms).toHaveValue("700");
   await save(page);
   await expect.poll(savedTransition).toEqual({ mode: "fade", duration_ms: 700 });
 
   // Cut: no duration to set.
-  await cut.check();
+  await cut.click();
   await expect(ms).toHaveCount(0);
   await save(page);
   await expect.poll(savedTransition).toEqual({ mode: "cut" });

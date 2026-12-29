@@ -3,16 +3,18 @@ import {
   attachConsoleErrorCollector,
   useTestServer,
 } from "./support";
+import {
+  addScene,
+  openElement,
+  openScene,
+  pressAddElement,
+} from "./stream-editor-support";
 
-// #738 regression: the /ui/stream editor property panel could not be scrolled
-// at a normal desktop viewport. tablet.css ships a bare global
-// `html { height:100%; overflow:hidden }` (its iOS-bounce guard) that trunk
-// bundles into every page; the editor's element property form legitimately
-// exceeds the viewport, so the page root clipped everything past the fold and
-// the user could not reach — let alone edit — the bottom controls. Owner:
-// "teraz neviem ani skrolnut dole a upravit parametre". This test drives a
-// REAL wheel scroll (not Playwright's programmatic scrollIntoView, which works
-// even on an overflow:hidden root) so it genuinely fails on the bug.
+// #738: at a normal desktop size the lower values of an element could not be
+// reached. Owner: "teraz neviem ani skrolnut dole a upravit parametre". The
+// values have their own scroller now, and „Uložiť“ stands below it, always in
+// sight. The test turns a REAL wheel over the values: Playwright's own scrolling
+// would move also a box that cuts what sticks out, which a wheel cannot.
 
 type ElementDef = { id: number; props: Record<string, any> & { kind: string } };
 type SceneDef = { id: number; name: string; kind: string; elements: ElementDef[] };
@@ -43,29 +45,9 @@ async function getScene(page: Page, sceneId: string): Promise<SceneDef> {
   return scene as SceneDef;
 }
 
-async function addScene(page: Page, name: string): Promise<string> {
-  await page.locator('[data-role="stream-add-name"]').fill(name);
-  await page.locator('[data-role="stream-add-kind"]').selectOption("base");
-  await page.locator('[data-role="stream-add-submit"]').click();
-  const card = page
-    .locator('[data-role="stream-scene"]')
-    .filter({ has: page.getByText(name, { exact: true }) });
-  await expect(card).toHaveCount(1, { timeout: 15_000 });
-  const id = await card.getAttribute("data-scene-id");
-  expect(id, "new scene has a data-scene-id").toBeTruthy();
-  return id as string;
-}
-
-async function openPanel(page: Page, sceneId: string) {
-  await page
-    .locator(`[data-role="stream-scene"][data-scene-id="${sceneId}"] [data-role="stream-scene-edit"]`)
-    .click();
-  await page.waitForSelector('[data-role="stream-element-panel"]', { timeout: 15_000 });
-}
-
 async function addVerseElement(page: Page, sceneId: string): Promise<string> {
   const before = (await getScene(page, sceneId)).elements.map((e) => e.id);
-  await page.locator('[data-role="stream-add-element-verse"]').click();
+  await pressAddElement(page, "verse");
   let newId = "";
   await expect
     .poll(async () => {
@@ -80,7 +62,7 @@ async function addVerseElement(page: Page, sceneId: string): Promise<string> {
   return newId;
 }
 
-test("property panel is scrollable: the last control is reachable + editable at a desktop viewport (#738)", async ({
+test("the wheel reaches the last value of an element, and „Uložiť“ stays in sight (#738)", async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -89,49 +71,34 @@ test("property panel is scrollable: the last control is reachable + editable at 
   await page.setViewportSize({ width: 1280, height: 720 });
   await openEditor(page);
 
-  const scene = await addScene(page, "SE_ScrollBug");
-  await openPanel(page, scene);
-  // A verse element renders the TALLEST property form (three TextStyle groups
-  // + frame + transition) — guarantees the form overflows a 720px viewport.
+  const scene = await addScene(page, "SE_ScrollBug", "base");
+  await openScene(page, scene);
+  // A verse has the most values: three texts, the place, the change of content.
   const verse = await addVerseElement(page, scene);
-  await page
-    .locator(`[data-role="stream-element"][data-element-id="${verse}"] [data-role="stream-element-select"]`)
-    .click();
-  await page.waitForSelector('[data-role="stream-prop-form"]', { timeout: 10_000 });
+  await openElement(page, verse);
 
-  // The form MUST exceed the viewport, or this test proves nothing.
-  const overflows = await page.evaluate(
-    () => document.documentElement.scrollHeight > window.innerHeight + 100,
-  );
-  expect(overflows, "verse property form must exceed a 720px viewport").toBe(true);
+  const isInSight = (selector: string) =>
+    page.locator(selector).evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const seen = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return box.height > 0 && seen !== null && (el === seen || el.contains(seen));
+    });
+  const saveKey = '[data-role="stream-prop-save"]';
+  const lastValue = '[data-role="stream-transition-ms"]';
+  // The values must not fit, or this test proves nothing.
+  expect(await isInSight(lastValue), "the last value lies below the edge").toBe(false);
+  expect(await isInSight(saveKey), "„Uložiť“ is in sight before any scrolling").toBe(true);
 
-  // BUG #738: the page root must NOT clip its overflow — the user has to be able
-  // to scroll to the bottom controls. A bare global `html{overflow:hidden}` from
-  // tablet.css leaking onto /ui/stream is exactly what broke this.
-  const rootOverflowY = await page.evaluate(
-    () => getComputedStyle(document.documentElement).overflowY,
-  );
-  expect(rootOverflowY, "page root must allow scrolling, not clip with overflow:hidden").not.toBe(
-    "hidden",
-  );
+  const values = (await page.locator('[data-role="stream-element-panel"]').boundingBox())!;
+  await page.mouse.move(values.x + values.width / 2, values.y + values.height / 2);
+  await page.mouse.wheel(0, 6000);
+  await expect.poll(() => isInSight(lastValue), { message: "the wheel brings the last value" }).toBe(true);
+  expect(await isInSight(saveKey), "„Uložiť“ is still in sight").toBe(true);
+  expect(await page.evaluate(() => window.scrollY), "the page itself does not move").toBe(0);
 
-  // Functional proof: a NORMAL wheel scroll (not programmatic scrollIntoView,
-  // which works even on an overflow:hidden root) brings the bottom-most control
-  // (the Save button) into the viewport.
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await page.mouse.move(640, 360);
-  await page.mouse.wheel(0, 4000);
-  await page.waitForTimeout(250);
-  const saveReachable = await page
-    .locator('[data-role="stream-prop-save"]')
-    .evaluate((el) => el.getBoundingClientRect().bottom <= window.innerHeight + 1);
-  expect(saveReachable, "after a wheel scroll the Save button is within the viewport").toBe(true);
-
-  // …and the last parameter is actually editable end-to-end: set the crossfade
-  // duration, save, and confirm the def persisted it.
-  await page.locator('[data-role="stream-transition-fade"]').check();
-  await page.locator('[data-role="stream-transition-ms"]').fill("1234");
-  await page.locator('[data-role="stream-prop-save"]').click();
+  // The last value is changed and stored.
+  await page.locator(lastValue).fill("1234");
+  await page.locator(saveKey).click();
   await expect
     .poll(async () => {
       const el = (await getScene(page, scene)).elements.find((e) => String(e.id) === verse);

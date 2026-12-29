@@ -124,7 +124,7 @@ test("operator Settings is a native panel, not an iframe, with a single header",
 
   // With nothing being added or edited, no Resolume editor (and so no Cancel
   // button) renders — guards the embedded regression where Cancel relied on a
-  // body[data-mode] CSS rule that never matched under body.operator, leaving it
+  // body[data-mode] CSS rule that never matched on the operator's page, leaving it
   // always visible and polluting the operator's data-mode (#462). Since #819 the
   // editor exists only after "+ Add connection" or a row's Edit.
   await expect(
