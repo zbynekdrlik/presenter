@@ -19,6 +19,9 @@ export default defineConfig({
   use: {
     baseURL: `http://127.0.0.1:${TEST_PORT}`,
     trace: "on-first-retry",
+    // A click on something that is not there says so. Without a limit it waits
+    // for the whole test, twice, and six of them stop a shard of CI (#1142).
+    actionTimeout: 30_000,
     browserName: "chromium",
     testIdAttribute: "data-test-id",
   },
