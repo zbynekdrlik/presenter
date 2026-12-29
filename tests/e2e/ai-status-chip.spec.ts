@@ -147,8 +147,8 @@ test("a failed poll shows the neutral checking state, never a false failure clai
 
   // #622 post-merge review finding 4: prove an actual OK -> checking TRANSITION
   // caused by real poll failures — start connected (chip reaches "ok"), then
-  // break the route and wait for >=2 poll ticks (5s interval,
-  // STALE_AFTER_FAILURES=2) so the chip is FORCED to fall back to "checking".
+  // break the route and wait for >=2 poll ticks (5s interval, `state/poll.rs`'s
+  // LOST_AFTER=2) so the chip is FORCED to fall back to "checking".
   //
   // A non-2xx status here would make Chrome itself log a "Failed to load
   // resource" console error (browser-generated, unavoidable), so "mock a 500"
@@ -168,7 +168,7 @@ test("a failed poll shows the neutral checking state, never a false failure clai
     await route.fulfill({ status: 200, contentType: "application/json", body: "not-json" });
   });
 
-  // AI_STATUS_REFRESH_MS = 5_000, STALE_AFTER_FAILURES = 2 — two consecutive
+  // AI_STATUS_REFRESH_MS = 5_000, LOST_AFTER = 2 — two consecutive
   // failed ticks land at ~10s; wait well past that for the transition.
   await expect(chip).toHaveAttribute("data-state", "checking", { timeout: 20_000 });
   await expect(chip).toHaveText("AI: kontrolujem…");

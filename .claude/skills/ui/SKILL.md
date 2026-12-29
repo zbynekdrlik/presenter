@@ -201,8 +201,8 @@ Assert the component's own state instead: `expect(locator).toHaveAttribute("data
 embedded in the operator page, so its 5 s poll runs there too — and the in-flight fetch a page
 teardown aborts fails with `TypeError: Failed to fetch`, warning once per closed page and failing
 those specs. Do not answer that by swallowing the error (stale data the operator trusts is worse
-than none): tolerate ONE failure silently, and on the second in a row fall back to a "Checking…"
-state and log once (`STALE_AFTER_FAILURES` in `video_sources.rs`).
+than none): ask through `state/poll.rs`, which tolerates ONE failure silently, and on the second in a
+row says "not known" and logs once.
 
 ## E2E test library names: NEVER a standalone single-char differentiator token (#558 X1)
 

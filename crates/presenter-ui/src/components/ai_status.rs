@@ -17,22 +17,10 @@
 
 use leptos::prelude::*;
 
-use crate::api::call::call;
+use crate::state::poll::Poll;
 use presenter_api::assistant::{AiStatus, ReadAiStatus};
 
 const AI_STATUS_REFRESH_MS: u32 = 5_000;
-
-/// How many CONSECUTIVE poll failures before the chip admits it does not
-/// know, rather than clinging to a possibly long-stale last-known state.
-/// Same threshold and reasoning as `pages/settings/video_sources.rs`'s
-/// `STALE_AFTER_FAILURES` — a single failed poll is a blip (a page
-/// navigation aborting an in-flight fetch is not an outage) and must not
-/// flip the chip to a failure state or log anything.
-pub(crate) const STALE_AFTER_FAILURES: u32 = 2;
-
-pub(crate) fn is_stale(consecutive_failures: u32) -> bool {
-    consecutive_failures >= STALE_AFTER_FAILURES
-}
 
 /// The server (`presenter-ai`, `status.rs`) prefixes a
 /// FOLD-WINDOW last-completion transport failure with this exact text (#764).
@@ -116,69 +104,12 @@ pub(crate) fn ai_chip_tooltip(state: &str) -> &'static str {
 /// the header's Pripojenia button needs no poll of its own.
 #[component]
 pub fn AiStatusChip(#[prop(optional)] report: Option<RwSignal<&'static str>>) -> impl IntoView {
-    let status = RwSignal::new(None::<AiStatus>);
-    let poll_failures = RwSignal::new(0u32);
-    // #622 post-merge review finding 3(c): an in-flight guard (never start a
-    // new poll while one is still awaiting a response — no pile-up) plus a
-    // monotonic sequence counter (a response that is no longer the LATEST
-    // issued poll can never apply its data — defense in depth if a call ever
-    // races the guard, e.g. a future manual "check now" trigger).
-    let in_flight = RwSignal::new(false);
-    let poll_seq = RwSignal::new(0u64);
-
-    let poll = move || {
-        if in_flight.get_untracked() {
-            return;
-        }
-        let seq = poll_seq.get_untracked() + 1;
-        poll_seq.set(seq);
-        in_flight.set(true);
-        leptos::task::spawn_local(async move {
-            let result = call(ReadAiStatus, (), ()).await;
-            // `try_`: the chip may have unmounted while this answer was on its way.
-            if poll_seq.try_get_untracked() == Some(seq) {
-                match result {
-                    Ok(resp) => {
-                        poll_failures.set(0);
-                        status.set(Some(resp));
-                    }
-                    // One failure is a blip — never swallow the second, but
-                    // never scream at the first either (see `STALE_AFTER_FAILURES`).
-                    Err(err) => {
-                        let failures = poll_failures.get_untracked() + 1;
-                        poll_failures.set(failures);
-                        if is_stale(failures) {
-                            if !is_stale(failures - 1) {
-                                // #622 post-merge review finding 4: this used
-                                // to be `warn!`, which fires a console.warn on
-                                // every genuine 2nd-consecutive-failure — the
-                                // E2E zero-console assertion (rightly) treats
-                                // that as a bug. `log!` (console.log) is not
-                                // collected by the zero-console helper and
-                                // this is still fully visible in devtools.
-                                leptos::logging::log!(
-                                    "AI status poll failed {failures}x in a row — \
-                                     showing the chip as unknown rather than stale: {err}"
-                                );
-                            }
-                            status.set(None);
-                        }
-                    }
-                }
-            }
-            in_flight.set(false);
-        });
-    };
-    poll();
-
-    // The chips move between the desktop header and the phone's "Viac" sheet
-    // when a window or tablet crosses the phone width (#850 U8), so unmounting
-    // must stop the timer: a forgotten one doubles the polls and reads this
-    // component's disposed signals. Dropped with the owner, which cancels it.
-    let interval = gloo_timers::callback::Interval::new(AI_STATUS_REFRESH_MS, move || {
-        poll();
-    });
-    StoredValue::new_local(interval);
+    // The chips move between the desktop header and the phone's "Viac" sheet when
+    // a window or tablet crosses the phone width (#850 U8): this one stops asking
+    // when it goes.
+    let poll = Poll::of(ReadAiStatus);
+    poll.every(AI_STATUS_REFRESH_MS);
+    let status = poll.known;
 
     let state = move || status.with(|s| ai_chip_state(s.as_ref()));
     if let Some(report) = report {
@@ -293,13 +224,5 @@ mod tests {
         for state in ["ok", "unavailable", "last_call_failed"] {
             assert!(ai_chip_tooltip(state).contains("AI panel"));
         }
-    }
-
-    #[test]
-    fn one_failed_poll_is_a_blip_two_in_a_row_is_stale() {
-        assert!(!is_stale(0));
-        assert!(!is_stale(1));
-        assert!(is_stale(2));
-        assert!(is_stale(7));
     }
 }

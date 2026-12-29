@@ -231,6 +231,10 @@ test("a received microphone shows its health and the recorder writes today's WAV
 test("a status poll that fails twice shows the card as unknown, not stale, and it recovers", async ({ page }) => {
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
+  const lost: string[] = [];
+  page.on("console", (line) => {
+    if (line.text().startsWith("/listen/status: no answer")) lost.push(line.text());
+  });
   await openSettings(page);
   const card = page.locator('[data-role="listen-card"]');
   const toggle = card.locator('[data-role="listen-recorder-toggle"]');
@@ -265,10 +269,9 @@ test("a status poll that fails twice shows the card as unknown, not stale, and i
   await expect(toggle).toBeEnabled();
   await expect(toggle).toHaveJSProperty("indeterminate", false);
 
-  // the console holds exactly ONE line: the warn at the second failure in a row
-  const staleWarn = /^\[warning\] listen status poll failed 2x in a row — showing it as unknown/;
-  expect(errors.filter((line) => staleWarn.test(line))).toHaveLength(1);
-  expect(errors.filter((line) => !staleWarn.test(line))).toEqual([]);
+  // said once, at the second failure in a row, and as no error
+  expect(lost).toHaveLength(1);
+  expect(errors).toEqual([]);
 });
 
 test("the operator's hidden Settings panel fetches nothing and shows no old status when it opens again", async ({ page }) => {

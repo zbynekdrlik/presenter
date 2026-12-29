@@ -4,9 +4,10 @@ use crate::components::talk::Talk;
 use leptos::prelude::*;
 
 use crate::api::call::call;
+use crate::state::poll::Poll;
 use presenter_api::devices::cameras::{
-    ActivateCamera, AddCamera, CameraStatus, DeactivateCameras, DeleteCamera, ListCameras,
-    ReadCameras, VideoSourceState,
+    ActivateCamera, AddCamera, Cameras, DeactivateCameras, DeleteCamera, ListCameras, ReadCameras,
+    VideoSourceState,
 };
 use presenter_core::{ndi_name_parts, VideoSource, VideoSourceDraft, VideoSourceId};
 
@@ -38,22 +39,6 @@ pub(crate) fn status_label(state: Option<VideoSourceState>) -> &'static str {
 pub(crate) fn status_class(state: Option<VideoSourceState>) -> String {
     let modifier = state.map_or("checking", VideoSourceState::as_str);
     format!("settings__status settings__status--{modifier}")
-}
-
-/// How many CONSECUTIVE status-poll failures mean the card is genuinely stale — as opposed
-/// to a single blip (the page being torn down mid-fetch, a redeploy restarting the server).
-///
-/// A poll error must never be swallowed: stale badges the operator trusts are worse than no
-/// badges. But it must not scream at the first hiccup either — an in-flight fetch aborted by
-/// a page navigation is not an outage, and treating it as one filled the console (and failed
-/// the zero-console-noise E2E guards) every time a page closed. So: one failure is tolerated
-/// silently, two in a row and the card admits it does not know — the badges fall back to
-/// "Checking…" and the failure is logged once.
-pub(crate) const STALE_AFTER_FAILURES: u32 = 2;
-
-/// Is the card's data stale after this many consecutive poll failures?
-pub(crate) fn is_stale(consecutive_failures: u32) -> bool {
-    consecutive_failures >= STALE_AFTER_FAILURES
 }
 
 /// The card-header badge: does this server see the NDI network at all?
@@ -128,66 +113,25 @@ pub(crate) fn status_hint(
 pub fn VideoSourcesCard() -> impl IntoView {
     let talk = use_ctx!(Talk);
     let sources = RwSignal::new(Vec::<VideoSource>::new());
-    // `None` until the first poll answers — see `header_badge_label`.
-    let ndi_available = RwSignal::new(None::<bool>);
-    let discovered = RwSignal::new(Vec::<String>::new());
-    let statuses = RwSignal::new(Vec::<CameraStatus>::new());
-    let new_ndi_name = RwSignal::new(String::new());
-    // Consecutive status-poll failures — see `STALE_AFTER_FAILURES`.
-    let poll_failures = RwSignal::new(0u32);
-
     // #546: one call answers all three questions the operator has — can this server see
-    // the NDI network, what is ON it, and is each mapped source actually working. Polled
-    // on the same 5s cadence as every other live-status card on this page, because a
+    // the NDI network, what is ON it, and is each mapped source actually working. A
     // source can go silent at any moment, including mid-service.
-    let poll_status = move || {
-        leptos::task::spawn_local(async move {
-            match call(ReadCameras, (), ()).await {
-                Ok(status) => {
-                    poll_failures.set(0);
-                    ndi_available.set(Some(status.ndi_available));
-                    discovered.set(status.discovered);
-                    statuses.set(status.sources);
-                }
-                // Never swallow this: badges the operator trusts must not silently go stale.
-                // But one failure is a blip (a page being torn down mid-fetch is not an
-                // outage) — see `STALE_AFTER_FAILURES`. On the second in a row the card drops
-                // back to "Checking…" and says so, once.
-                Err(err) => {
-                    let failures = poll_failures.get_untracked() + 1;
-                    poll_failures.set(failures);
-                    if is_stale(failures) {
-                        if !is_stale(failures - 1) {
-                            leptos::logging::warn!(
-                                "video-source status poll failed {failures}x in a row — \
-                                 showing the card as unknown rather than stale: {err}"
-                            );
-                        }
-                        ndi_available.set(None);
-                        discovered.set(Vec::new());
-                        statuses.set(Vec::new());
-                    }
-                }
-            }
-        });
-    };
-
+    let poll = Poll::of(ReadCameras);
+    poll.every(super::STATUS_REFRESH_MS);
+    // `None` until the first poll answers — see `header_badge_label`.
+    let ndi_available =
+        Memo::new(move |_| poll.known.with(|now| Some(now.as_ref()?.ndi_available)));
+    let discovered = Memo::new(move |_| {
+        poll.known
+            .with(|now| now.as_ref().map(|now| now.discovered.clone()))
+            .unwrap_or_default()
+    });
+    let new_ndi_name = RwSignal::new(String::new());
     leptos::task::spawn_local(async move {
         if let Ok(list) = call(ListCameras, (), ()).await {
             sources.set(list);
         }
     });
-    poll_status();
-
-    // `forget()`, like every other poller on this page (see `settings/mod.rs`): the card
-    // mounts once per page load and there is no client-side router, so the timer dies with
-    // the navigation. It is NOT `on_cleanup` because gloo's `Interval` is not `Send`, and
-    // leptos' `on_cleanup` requires it for the non-wasm (host) test build of this crate.
-    let interval = gloo_timers::callback::Interval::new(super::STATUS_REFRESH_MS, move || {
-        poll_status();
-    });
-    interval.forget();
-
     let refresh = move || {
         leptos::task::spawn_local(async move {
             if let Ok(list) = call(ListCameras, (), ()).await {
@@ -195,7 +139,7 @@ pub fn VideoSourcesCard() -> impl IntoView {
             }
         });
         // Don't make the operator wait up to 5s to see what their click did.
-        poll_status();
+        poll.ask();
     };
 
     // The status poll already carries the discovery list, so "Scan" is just "don't make
@@ -203,12 +147,9 @@ pub fn VideoSourcesCard() -> impl IntoView {
     // endpoint that the poll would overwrite 5s later anyway.
     let scan = move |_| {
         leptos::task::spawn_local(async move {
-            match call(ReadCameras, (), ()).await {
-                Ok(status) => {
-                    let count = status.discovered.len();
-                    ndi_available.set(Some(status.ndi_available));
-                    discovered.set(status.discovered);
-                    statuses.set(status.sources);
+            match poll.read().await {
+                Ok(()) => {
+                    let count = discovered.with_untracked(Vec::len);
                     talk.plain(format!("Nájdené zdroje NDI: {count}"));
                 }
                 Err(err) => talk.bad(format!("Hľadanie zlyhalo: {err}")),
@@ -249,7 +190,7 @@ pub fn VideoSourcesCard() -> impl IntoView {
                     if let Ok(list) = call(ListCameras, (), ()).await {
                         sources.set(list);
                     }
-                    poll_status();
+                    poll.ask();
                     talk.good("Zdroj je pridaný");
                 }
                 Err(err) => talk.bad(format!("Zdroj sa nepodarilo pridať. {err}")),
@@ -323,7 +264,7 @@ pub fn VideoSourcesCard() -> impl IntoView {
                 <For
                     each=move || sources.get()
                     // Keyed on identity, NOT on the live state: the badge, hint and detail
-                    // below read `statuses` through reactive closures, so they update on
+                    // below read the poll through reactive closures, so they update on
                     // every poll without destroying and rebuilding the row (and its buttons).
                     key=|s: &VideoSource| s.id
                     children=move |source: VideoSource| {
@@ -335,7 +276,8 @@ pub fn VideoSourcesCard() -> impl IntoView {
                         // the detail can each hold it. An id with no entry yet has no state:
                         // "Checking…", never "NDI unavailable".
                         let status = Memo::new(move |_| {
-                            statuses.with(|list| list.iter().find(|st| st.id == id).cloned())
+                            let of = |now: &Cameras| now.sources.iter().find(|st| st.id == id).cloned();
+                            poll.known.with(|now| of(now.as_ref()?))
                         });
                         let state = move || status.with(|st| st.as_ref().map(|st| st.state));
                         let detail = move || status.get().and_then(|st| st.detail);
@@ -564,19 +506,6 @@ mod tests {
             status_class(None),
             "settings__status settings__status--checking"
         );
-    }
-
-    /// A single failed poll is a blip — a page torn down mid-fetch, a server restarting
-    /// during a deploy. Two in a row means the card genuinely does not know any more.
-    #[test]
-    fn one_failed_poll_is_a_blip_two_in_a_row_is_stale() {
-        assert!(!is_stale(0));
-        assert!(
-            !is_stale(1),
-            "a single failure must not blank the card or shout"
-        );
-        assert!(is_stale(2));
-        assert!(is_stale(7));
     }
 
     /// The card HEADER badge told the same lie the row badges no longer tell: it is painted
