@@ -137,22 +137,22 @@ mod tests {
     fn it_works_when_our_model_is_served_and_the_last_call_was_answered() {
         let served = || Ok(vec!["a".to_string(), "m".to_string()]);
         assert_eq!(told(served(), None), (true, None, true));
-        let refused = "AI API returned 403: budget exceeded";
+        let refused = "AI odpovedala chybou 403: budget exceeded";
         let error = format!("posledné AI volanie zlyhalo: {refused}");
         assert_eq!(told(served(), Some(refused)), (false, Some(error), true));
     }
 
     #[test]
     fn what_is_wrong_now_is_told_before_an_old_failure() {
-        let error = "Configured AI model 'm' is not available in the backend's model catalog — check AI settings";
+        let error = "poskytovateľ AI nemá model „m“ z nastavení";
         let other = Ok(vec!["a".to_string()]);
         assert_eq!(
             told(other, Some("old")),
             (false, Some(error.to_string()), false)
         );
-        // With its cause, not only "failed to reach".
-        let unreachable = anyhow::anyhow!("connection refused").context("failed to reach AI API");
-        let error = "AI backend unreachable: failed to reach AI API: connection refused";
+        // With its cause.
+        let unreachable = anyhow::anyhow!("connection refused").context("AI neodpovedá");
+        let error = "AI neodpovedá: connection refused";
         assert_eq!(
             told(Err(unreachable), Some("old")),
             (false, Some(error.to_string()), true)

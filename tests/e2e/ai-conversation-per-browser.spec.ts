@@ -8,7 +8,7 @@
  * after a reload.
  *
  * The test server has no AI backend (dead loopback): a sent message ends in the
- * "failed to reach AI API" error, but the user's turn is still stored in that
+ * "AI neodpovedá" error, but the user's turn is still stored in that
  * browser's conversation — which is exactly what the history shows.
  */
 

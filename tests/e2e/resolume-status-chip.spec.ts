@@ -101,7 +101,7 @@ test("an enabled host tracks the mock's connection state: green while up, yellow
   const created = (await createRes.json()) as { id: string };
   // AI up, so the Pripojenia button below speaks only about this host.
   await page.route("**/ai/status", (route) =>
-    route.fulfill({ json: { connected: true, error: null, modelValid: true } }),
+    route.fulfill({ json: { connected: true, error: null, lastCallFailed: false, modelValid: true } }),
   );
 
   await page.goto(new URL("/ui/operator", baseURL).toString());
