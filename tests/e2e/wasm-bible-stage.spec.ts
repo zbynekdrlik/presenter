@@ -128,6 +128,7 @@ test("clearing bible broadcast hides text on bible layout", async ({
   // Waiting text should appear
   const waiting = page.locator(".stage__bible-waiting");
   await expect(waiting).toBeVisible({ timeout: 10_000 });
+  await expect(waiting).toHaveText("Čaká sa na verš…");
 
   // body should reflect no active bible
   await expect(page.locator("body")).toHaveAttribute(

@@ -33,7 +33,7 @@ pub fn BibleLayout() -> impl IntoView {
                     .into_any()
                 } else {
                     view! {
-                        <div class="stage__bible-waiting">"Waiting for Bible passage\u{2026}"</div>
+                        <div class="stage__bible-waiting">"Čaká sa na verš…"</div>
                     }
                     .into_any()
                 }
