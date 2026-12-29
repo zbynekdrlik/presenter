@@ -2884,7 +2884,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-ai"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2901,7 +2901,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-api"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "chrono",
  "percent-encoding",
@@ -2913,7 +2913,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-bible"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "anyhow",
  "presenter-core",
@@ -2931,7 +2931,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-cameras"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2948,7 +2948,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-core"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "chrono",
  "serde",
@@ -2960,7 +2960,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-importer"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "anyhow",
  "encoding_rs",
@@ -2981,7 +2981,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-kit"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2995,7 +2995,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-library"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3011,7 +3011,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-listen"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3034,7 +3034,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-migration"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -3050,7 +3050,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-ndi"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "anyhow",
  "futures-util",
@@ -3072,7 +3072,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-persistence"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3090,7 +3090,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-program"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3109,7 +3109,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-scripture"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "anyhow",
  "presenter-core",
@@ -3125,7 +3125,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-sermons"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3142,7 +3142,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-server"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -3205,7 +3205,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-study"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "anyhow",
  "async-trait",

@@ -81,7 +81,11 @@ fn load_layer(has_layer: RwSignal<Option<bool>>, revision: StoredValue<u64>) {
 fn NameplateList() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
     let toast = Callback::new(move |(msg, variant): (String, &'static str)| {
-        ctx.show_toast(&msg, variant);
+        if variant == "error" {
+            ctx.talk.bad(msg);
+        } else {
+            ctx.talk.good(msg);
+        }
     });
     let output = RwSignal::new(OPERATOR_OUTPUT.to_string());
     let store = NameplateStore::new(output, ctx.on_now, toast);

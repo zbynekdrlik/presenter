@@ -31,7 +31,7 @@ fn read_library(ctx: AppContext, id: LibraryId, show: bool) {
         match read {
             Ok(()) if show => show_songs(ctx.phone_shell),
             Ok(()) => {}
-            Err(err) => ctx.show_toast(&format!("Piesne sa nenačítali: {err}"), "error"),
+            Err(err) => ctx.talk.bad(format!("Piesne sa nenačítali: {err}")),
         }
     });
 }
@@ -47,7 +47,7 @@ pub fn open_playlist(ctx: AppContext, id: PlaylistId) {
         }
         match read {
             Ok(()) => show_songs(ctx.phone_shell),
-            Err(err) => ctx.show_toast(&format!("Playlist sa nenačítal: {err}"), "error"),
+            Err(err) => ctx.talk.bad(format!("Playlist sa nenačítal: {err}")),
         }
     });
 }

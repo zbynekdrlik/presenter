@@ -1,104 +1,330 @@
-//! The entries of the tab's history. An entry says, besides its address, what
-//! lies over the page of a phone: the sheet "Viac", the open song and the open
-//! prepared presentation. So the
-//! phone's own Back closes them, and a page loaded again looks as it did.
+//! The entries of the tab's history. A phone's own Back closes what lies over the
+//! page, the topmost thing first, and only then goes to the section before.
+//!
+//! So each thing that lies over the page has an entry of its own, and an entry
+//! says what lies there on it. Nobody else writes into the history and nobody
+//! counts the steps, because a step back is not done when the browser is told of
+//! it: whenever the page changes and whenever the browser has moved, the entry is
+//! compared with the page and brought to it ([`next_step`]).
 
-use wasm_bindgen::JsValue;
+use leptos::prelude::*;
+use wasm_bindgen::closure::Closure;
+use wasm_bindgen::{JsCast, JsValue};
 
-/// What lies over the page.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Over {
-    pub sheet: bool,
-    pub song: bool,
-    pub prepared: bool,
+use crate::state::tap_shield::TapShield;
+
+/// What can lie over the page of a phone, the lowest first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Thing {
+    Song,
+    Prepared,
+    /// The sheet "Viac".
+    Sheet,
+    /// A dialog or a question; one can lie over another.
+    Box,
 }
 
-const SHEET: &str = "sheet";
-const SONG: &str = "song";
-const PREPARED: &str = "prepared";
-/// The entry was made only to put something over the page, so the entry before
-/// it is the same page without it.
-const LAID: &str = "laid";
+impl Thing {
+    const ALL: [Self; 4] = [Self::Song, Self::Prepared, Self::Sheet, Self::Box];
 
-/// What an entry's state says; one that is not ours says nothing.
-pub fn read(state: &JsValue) -> Over {
-    Over {
-        sheet: says(state, SHEET),
-        song: says(state, SONG),
-        prepared: says(state, PREPARED),
+    /// What the entries call it.
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Song => "song",
+            Self::Prepared => "prepared",
+            Self::Sheet => "sheet",
+            Self::Box => "boxes",
+        }
+    }
+
+    /// It is gone for good when its section is left. A song is still open when
+    /// the operator comes back to Piesne.
+    const fn is_passing(self) -> bool {
+        matches!(self, Self::Sheet | Self::Box)
     }
 }
 
-/// What the entry the tab is on says.
-pub fn here() -> Over {
-    read(&state_here())
+/// A page whose Back closes what lies over it.
+pub trait Page: Copy + Send + Sync + 'static {
+    /// The address of what is shown.
+    fn address(self) -> String;
+    /// What lies over it, the lowest first; on a computer nothing does.
+    fn over(self) -> Vec<Thing>;
+    /// How many dialogs and questions are open, on a computer too.
+    fn boxes(self) -> usize;
+    /// The browser went to another address of the page: its section is shown, and
+    /// what was asked or opened in the one before is gone.
+    fn go_to(self, address: &str);
+    /// Back took `thing` away.
+    fn close(self, thing: Thing);
+    /// The entry has `thing`: the page was loaded again, or the browser came back
+    /// to it. What cannot be opened again stays closed.
+    fn open(self, thing: Thing);
 }
 
-/// Another section of the page. Picked in the sheet, it takes the place of the
-/// sheet's entry.
-pub fn go(path: &str) {
-    let Some(history) = history() else {
-        return;
-    };
-    let was = here();
-    let entry = written(
-        Over {
-            sheet: false,
-            ..was
-        },
-        false,
-    );
-    let _ = if was.sheet {
-        history.replace_state_with_url(&entry, "", Some(path))
-    } else {
-        history.push_state_with_url(&entry, "", Some(path))
-    };
+/// What an entry says, and what the page shows.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Entry {
+    address: String,
+    over: Vec<Thing>,
 }
 
-/// `over` now lies over the page; Back takes it away.
-pub fn lay(over: Over) {
-    if let Some(history) = history() {
-        let _ = history.push_state(&written(over, true), "");
+impl Entry {
+    /// The entry the tab is on; one that is not ours has nothing over the page.
+    fn here() -> Self {
+        let state = history().and_then(|history| history.state().ok());
+        let state = state.unwrap_or(JsValue::NULL);
+        let count = |thing: &Thing| {
+            let said = js_sys::Reflect::get(&state, &thing.name().into());
+            said.ok().and_then(|said| said.as_f64()).unwrap_or(0.0) as usize
+        };
+        Self {
+            address: crate::utils::window::current_pathname(),
+            over: Thing::ALL
+                .iter()
+                .flat_map(|thing| std::iter::repeat_n(*thing, count(thing)))
+                .collect(),
+        }
+    }
+
+    /// How many of the lowest things both have.
+    fn common(&self, other: &Self) -> usize {
+        let pairs = self.over.iter().zip(&other.over);
+        pairs.take_while(|(one, two)| one == two).count()
     }
 }
 
-/// The page is as it was before [`lay`]. An entry that was not made for it (the
-/// operator went to another section and came back) only stops saying so.
-pub fn take_away(rest: Over) {
-    let Some(history) = history() else {
-        return;
+/// One step that brings the entry closer to the page.
+#[derive(Debug, PartialEq, Eq)]
+enum Step {
+    /// Back over the entries of so many things.
+    Back(usize),
+    /// Another section. Picked in the sheet, it takes the place of its entry.
+    Section { in_place: bool },
+    /// The lowest so many things lie over the page now.
+    Lay(usize),
+}
+
+fn next_step(said: &Entry, shown: &Entry) -> Option<Step> {
+    if said.address != shown.address {
+        let in_place = said.over.last().is_some_and(|thing| thing.is_passing());
+        return Some(Step::Section { in_place });
+    }
+    let common = said.common(shown);
+    if said.over.len() > common {
+        return Some(Step::Back(said.over.len() - common));
+    }
+    (shown.over.len() > common).then_some(Step::Lay(common + 1))
+}
+
+#[derive(Clone, Copy)]
+struct Entries<P: Page> {
+    page: P,
+    shown: Memo<Entry>,
+    /// The browser was told to go back and has not moved yet.
+    is_going: StoredValue<bool>,
+}
+
+/// From now on the history of the tab is that of `page`, and what comes or goes
+/// over it raises `shield`.
+pub fn follow(page: impl Page, shield: TapShield) {
+    let loaded = Entry::here();
+    for thing in &loaded.over {
+        page.open(*thing);
+    }
+    // A tab remembers its section also when the address names none.
+    let address = untrack(|| page.address());
+    if loaded.address != address {
+        let _ = write(&loaded.over, Some(&address), true);
+    }
+    let entries = Entries {
+        page,
+        shown: Memo::new(move |_| Entry {
+            address: page.address(),
+            over: page.over(),
+        }),
+        is_going: StoredValue::new(false),
     };
-    let _ = if says(&state_here(), LAID) {
-        history.back()
-    } else {
-        history.replace_state(&written(rest, false), "")
-    };
+    Effect::new(move |_| {
+        entries.shown.get();
+        entries.settle();
+    });
+    shield_what_changes(entries.shown, page, shield);
+    let moved = Closure::<dyn Fn()>::new(move || entries.moved());
+    let window = crate::utils::window::window();
+    let _ = window.add_event_listener_with_callback("popstate", moved.as_ref().unchecked_ref());
+    moved.forget();
+}
+
+/// What came or went under a finger does not take the second tap of a double
+/// tap. Another section is no such thing: the finger is on the tabs, and its next
+/// tap is for another one. (No memo: a dialog in place of another counts too.)
+fn shield_what_changes(shown: Memo<Entry>, page: impl Page, shield: TapShield) {
+    Effect::new(move |was: Option<(String, usize)>| {
+        let Entry { address, over } = shown.get();
+        let passing = over.iter().filter(|thing| thing.is_passing()).count();
+        let passing = passing.max(page.boxes());
+        let is_only_section = |was: &(String, usize)| was.0 != address && was.1 == passing;
+        if was.is_some_and(|was| !is_only_section(&was)) {
+            shield.raise();
+        }
+        (address, passing)
+    });
+}
+
+impl<P: Page> Entries<P> {
+    /// The entry becomes what the page shows. A step back ends it; the rest is
+    /// done when the browser has moved.
+    fn settle(self) {
+        if self.is_going.get_value() {
+            return;
+        }
+        let shown = self.shown.get_untracked();
+        let mut said = Entry::here();
+        while let Some(step) = next_step(&said, &shown) {
+            let done = match step {
+                Step::Back(count) => {
+                    self.is_going.set_value(true);
+                    if let Some(history) = history() {
+                        let _ = history.go_with_delta(-(count as i32));
+                    }
+                    return;
+                }
+                Step::Section { in_place } => {
+                    said = Entry {
+                        address: shown.address.clone(),
+                        over: Vec::new(),
+                    };
+                    write(&said.over, Some(&said.address), in_place)
+                }
+                Step::Lay(count) => {
+                    said.over = shown.over[..count].to_vec();
+                    write(&said.over, None, false)
+                }
+            };
+            // Safari refuses too many entries in a short time.
+            if done.is_err() {
+                break;
+            }
+        }
+    }
+
+    /// The tab is on another entry of its history. When nobody here sent it
+    /// there, the operator pressed Back or Forward.
+    fn moved(self) {
+        let was_sent = self.is_going.get_value();
+        self.is_going.set_value(false);
+        if !was_sent {
+            let now = Entry::here();
+            untrack(|| self.show(&now));
+        }
+        self.settle();
+    }
+
+    /// The page shows what the entry says: its section, and over it what lies
+    /// there on the entry.
+    fn show(self, entry: &Entry) {
+        if entry.address != self.page.address() {
+            self.page.go_to(&entry.address);
+        }
+        let there = Entry {
+            address: self.page.address(),
+            over: self.page.over(),
+        };
+        let common = entry.common(&there);
+        for thing in there.over[common..].iter().rev() {
+            self.page.close(*thing);
+        }
+        for thing in &entry.over[common..] {
+            self.page.open(*thing);
+        }
+    }
 }
 
 fn history() -> Option<web_sys::History> {
     crate::utils::window::window().history().ok()
 }
 
-fn state_here() -> JsValue {
-    history()
-        .and_then(|history| history.state().ok())
-        .unwrap_or(JsValue::NULL)
-}
-
-fn says(state: &JsValue, what: &str) -> bool {
-    js_sys::Reflect::get(state, &what.into()).is_ok_and(|value| value.is_truthy())
-}
-
-fn written(over: Over, laid: bool) -> JsValue {
+/// An entry with `over`: a new one, or `in_place` of the one the tab is on.
+fn write(over: &[Thing], address: Option<&str>, in_place: bool) -> Result<(), JsValue> {
     let state = js_sys::Object::new();
-    let says = [
-        (SHEET, over.sheet),
-        (SONG, over.song),
-        (PREPARED, over.prepared),
-        (LAID, laid),
-    ];
-    for (key, is) in says {
-        let _ = js_sys::Reflect::set(&state, &key.into(), &is.into());
+    for thing in Thing::ALL {
+        let count = over.iter().filter(|one| **one == thing).count();
+        js_sys::Reflect::set(&state, &thing.name().into(), &(count as u32).into())?;
     }
-    state.into()
+    let history = crate::utils::window::window().history()?;
+    if in_place {
+        history.replace_state_with_url(&state, "", address)
+    } else {
+        history.push_state_with_url(&state, "", address)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Thing::{Box, Prepared, Sheet, Song};
+    use super::*;
+
+    fn entry(address: &str, over: &[Thing]) -> Entry {
+        Entry {
+            address: address.to_string(),
+            over: over.to_vec(),
+        }
+    }
+
+    /// The steps from an entry to the page, as `settle` and the browser do them.
+    fn steps(from: &[Thing], to: &[Thing]) -> Vec<Step> {
+        let (mut said, shown) = (entry("a", from), entry("a", to));
+        let mut steps = Vec::new();
+        while let Some(step) = next_step(&said, &shown) {
+            match step {
+                Step::Back(count) => said.over.truncate(said.over.len() - count),
+                Step::Lay(count) => said.over = shown.over[..count].to_vec(),
+                Step::Section { .. } => panic!("the section is the same"),
+            }
+            steps.push(step);
+            assert!(steps.len() < 10, "it never ends: {steps:?}");
+        }
+        assert_eq!(said, shown);
+        steps
+    }
+
+    #[test]
+    fn each_thing_gets_an_entry_of_its_own() {
+        assert_eq!(
+            steps(&[], &[Song, Box, Box]),
+            [Step::Lay(1), Step::Lay(2), Step::Lay(3)]
+        );
+        assert_eq!(steps(&[Song], &[Song, Sheet]), [Step::Lay(2)]);
+        assert_eq!(steps(&[Song], &[Song]), []);
+    }
+
+    #[test]
+    fn what_closed_takes_its_entries_away_at_once() {
+        assert_eq!(steps(&[Song, Box, Box], &[Song]), [Step::Back(2)]);
+        assert_eq!(steps(&[Song, Box, Box], &[]), [Step::Back(3)]);
+        assert_eq!(steps(&[Prepared, Box], &[]), [Step::Back(2)]);
+    }
+
+    #[test]
+    fn something_that_came_or_went_under_a_box_makes_the_entries_anew() {
+        // A phone turned upright, or on its side, with a dialog open.
+        assert_eq!(
+            steps(&[Box], &[Song, Box]),
+            [Step::Back(1), Step::Lay(1), Step::Lay(2)]
+        );
+        assert_eq!(steps(&[Song, Box], &[Box]), [Step::Back(2), Step::Lay(1)]);
+    }
+
+    #[test]
+    fn a_section_picked_in_the_sheet_takes_the_place_of_the_sheet() {
+        let picked = entry("settings", &[]);
+        let in_place = |over| next_step(&entry("songs", over), &picked);
+        assert_eq!(
+            in_place(&[Song, Sheet]),
+            Some(Step::Section { in_place: true })
+        );
+        assert_eq!(in_place(&[Song]), Some(Step::Section { in_place: false }));
+        assert_eq!(in_place(&[]), Some(Step::Section { in_place: false }));
+    }
 }

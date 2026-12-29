@@ -4,7 +4,7 @@ use presenter_core::LibrarySummary;
 use super::icon::{icon, DOTS_DOWN};
 use super::list_head::{list_head, Kind};
 use crate::components::catalog_open::open_library;
-use crate::components::modal::Dialog;
+use crate::components::modal::{self, Dialog};
 use crate::state::app_context::AppContext;
 use crate::state::catalog::Opened;
 use crate::state::operator::OperatorState;
@@ -88,7 +88,7 @@ fn row(ctx: AppContext, op: OperatorState, library: LibrarySummary) -> impl Into
                 data-library-id=id.to_string()
                 aria-label="Upraviť knižnicu"
                 title="Upraviť knižnicu"
-                on:click=move |_| op.dialog.set(Some(Dialog::Library(id)))
+                on:click=move |_| modal::open(op, Dialog::Library(id))
             >
                 {icon(DOTS_DOWN)}
             </button>

@@ -1,9 +1,10 @@
 //! Ableton control card (AbleSet + OSC) for the settings page (#347).
 
+use crate::components::talk::Talk;
 use leptos::prelude::*;
 
 use super::row_status::state_label;
-use super::{format_timestamp, parse_port_in_range, ToastHandle, STATUS_REFRESH_MS};
+use super::{format_timestamp, parse_port_in_range, STATUS_REFRESH_MS};
 use crate::api::call::call;
 use presenter_api::devices::ableton::{
     OscStatusSnapshot, ReadAbleSet, ReadLastNote, ReadSongPlayed, SetAbleSet, SetNotes,
@@ -11,7 +12,8 @@ use presenter_api::devices::ableton::{
 use presenter_core::{AbleSetSettingsDraft, AbleSetStatusSnapshot, OscSettingsDraft, VelocityMode};
 
 #[component]
-pub fn AbletonCard(toast: ToastHandle) -> impl IntoView {
+pub fn AbletonCard() -> impl IntoView {
+    let talk = use_ctx!(Talk);
     let enabled = RwSignal::new(false);
     let host = RwSignal::new(String::from("fohabl.lan"));
     let http_port = RwSignal::new(String::from("80"));
@@ -104,7 +106,7 @@ pub fn AbletonCard(toast: ToastHandle) -> impl IntoView {
                     song_prefix_length.set(cfg.song_prefix_length);
                     form_state.set("success".to_string());
                     form_status.set("Nastavenia Abletonu sú uložené.".to_string());
-                    toast.show("Nastavenia Abletonu sú uložené.", "success");
+                    talk.good("Nastavenia Abletonu sú uložené.");
                     if let Ok(status) = call(ReadSongPlayed, (), ()).await {
                         ableset_status.set(Some(status));
                     }
@@ -115,7 +117,7 @@ pub fn AbletonCard(toast: ToastHandle) -> impl IntoView {
                 Err(err) => {
                     form_state.set("error".to_string());
                     form_status.set(format!("Nastavenia Abletonu sa nepodarilo uložiť. {err}"));
-                    toast.show("Nastavenia Abletonu sa nepodarilo uložiť.", "error");
+                    talk.bad("Nastavenia Abletonu sa nepodarilo uložiť.");
                 }
             }
             busy.set(false);
@@ -209,7 +211,7 @@ pub fn AbletonCard(toast: ToastHandle) -> impl IntoView {
                     </label>
                 </div>
                 <div class="settings__form-actions">
-                    <button type="submit" class="ws-button go"
+                    <button type="submit" class="ws-button ws-main"
                         data-role="ableset-submit" prop:disabled=move || busy.get()>"Uložiť"</button>
                 </div>
                 <p id="ableton-form-status" class="settings__form-status" data-role="ableset-form-status" data-state=move || form_state.get()>

@@ -5,7 +5,7 @@
  */
 
 import { test, expect } from "@playwright/test";
-import { useTestServer } from "./support";
+import { answer, useTestServer } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
@@ -198,13 +198,9 @@ test.describe("WASM Operator Playlist Operations", () => {
       { timeout: 5_000 },
     );
 
-    // Accept confirmation dialog
-    page.once("dialog", async (dialog) => {
-      await dialog.accept();
-    });
-
     // Click delete
     await page.locator('[data-role="playlist-edit-delete"]').click();
+    await answer(page, true);
 
     // Wait for modal to close
     await page.waitForFunction(
@@ -281,14 +277,12 @@ test.describe("WASM Operator Playlist Operations", () => {
     await page.waitForTimeout(500);
 
     // Click the "+" button (which adds separator when playlist is active)
-    page.once("dialog", async (dialog) => {
-      await dialog.accept("Test Separator");
-    });
-
     const addButton = page.locator(
       '[data-view-panel="worship"] [data-role="presentation-create"]',
     );
     await addButton.click();
+    await page.locator('[data-role="name-field"]').fill("Test Separator");
+    await page.locator('[data-role="name-yes"]').click();
 
     // Wait for separator to appear
     await page.waitForFunction(

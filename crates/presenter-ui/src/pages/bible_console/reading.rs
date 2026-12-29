@@ -99,7 +99,7 @@ pub(super) fn setup_auto_preview(c: Console) {
                         // #826: loaded without the secondary text (its remote
                         // source is down).
                         if let Some(warning) = resp.warning.as_deref() {
-                            ctx.show_toast(warning, "error");
+                            ctx.talk.bad(warning);
                         }
                         Preview::Ready {
                             key,
@@ -119,7 +119,7 @@ pub(super) fn setup_auto_preview(c: Console) {
 
 /// A preview that did not load says so in its place and in a toast (spec §7.2).
 fn failed(ctx: AppContext, key: String, message: String) -> Preview {
-    ctx.show_toast(&message, "error");
+    ctx.talk.bad(&message);
     Preview::Failed { key, message }
 }
 

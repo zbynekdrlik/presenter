@@ -24,7 +24,6 @@ use crate::utils::dom_attr::bool_attr;
 #[component]
 pub fn Header() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
-    let op = use_ctx!(OperatorState);
     let phone = ctx.phone_shell;
     let version = RwSignal::new(String::new());
     let on = move |view: &'static str| ctx.view.with(|now| now == view);
@@ -82,7 +81,7 @@ pub fn Header() -> impl IntoView {
                     data-role="more-toggle"
                     aria-haspopup="dialog"
                     aria-label="Viac"
-                    on:click=move |_| open_more_sheet(&op)
+                    on:click=move |_| open_more_sheet(ctx)
                 >
                     {icon(MORE)}
                 </button>

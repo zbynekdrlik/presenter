@@ -8,6 +8,7 @@
 //! Stage app. Rows are keyed on identity plus the fields they show or edit ([`row_key`]),
 //! never on the live launch status.
 
+use crate::components::talk::Talk;
 use chrono::{DateTime, Utc};
 use leptos::prelude::*;
 use presenter_api::devices::displays::{
@@ -19,12 +20,12 @@ use presenter_core::AndroidStageDisplayId;
 use super::connection_form::{
     ConnectionForm, ConnectionSpec, DraftValues, Submission, SAVING_TITLE, UNSAVED_TITLE,
 };
+use super::count_badge;
 use super::host_editor::EditorSpec;
 use super::list_card::{CardItem, CardText, ListCard, RowParts};
 use super::row_status::{
     android_announced, android_attempts, android_state, state_label, updated_created,
 };
-use super::{count_badge, ToastHandle};
 use crate::api::call::call;
 use crate::api::ApiError;
 
@@ -53,7 +54,7 @@ static TEXT: CardText<ConnectionForm> = CardText {
     fallback_name: "túto obrazovku",
     edit_text: "Upraviť",
     delete_text: "Odstrániť",
-    delete_question: ("Odstrániť „", "“? Presenter sa na ňu prestane pripájať."),
+    delete_warning: "Presenter sa na ňu prestane pripájať.",
     saving: "Ukladám obrazovku…",
     creating: "Pridávam obrazovku…",
     updated: "Obrazovka je uložená.",
@@ -157,18 +158,19 @@ impl CardItem for Display {
 }
 
 #[component]
-pub fn AndroidCard(toast: ToastHandle) -> impl IntoView {
-    let card = ListCard::<Display>::new(toast, &TEXT);
+pub fn AndroidCard() -> impl IntoView {
+    let talk = use_ctx!(Talk);
+    let card = ListCard::<Display>::new(talk, &TEXT);
 
     let test_display = move |id: AndroidStageDisplayId| {
         leptos::task::spawn_local(async move {
             match call(LaunchDisplay, id, ()).await {
                 Ok(()) => {
-                    toast.show("Spustenie je zaradené — obnovujem stav…", "success");
+                    talk.good("Spustenie je zaradené — obnovujem stav…");
                     gloo_timers::future::TimeoutFuture::new(600).await;
                     card.fetch().await;
                 }
-                Err(err) => toast.show(&format!("Spustenie sa nepodarilo. {err}"), "error"),
+                Err(err) => talk.bad(format!("Spustenie sa nepodarilo. {err}")),
             }
         });
     };

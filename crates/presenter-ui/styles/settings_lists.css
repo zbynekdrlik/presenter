@@ -52,7 +52,7 @@
   background: var(--bg);
 }
 
-.settings__form--inline-editor .ws-button:not(.go) {
+.settings__form--inline-editor .ws-button:not(.ws-main) {
   background: none;
 }
 

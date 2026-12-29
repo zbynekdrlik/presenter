@@ -258,7 +258,10 @@ test("Viac opens and closes via ✕, the backdrop, Escape and Back", async ({ br
     await expect(sheet).toHaveAttribute("data-open", "false");
 
     await toggle.tap();
-    await page.locator('[data-role="more-sheet-backdrop"]').click({ position: { x: 10, y: 10 } });
+    // The second tap of a double tap on "Viac" does nothing, so a click beside
+    // the sheet counts only after that short while.
+    await expect(page.locator('[data-role="tap-shield"]')).toBeHidden();
+    await page.mouse.click(10, 10);
     await expect(sheet).toHaveAttribute("data-open", "false");
 
     await toggle.tap();
@@ -355,8 +358,8 @@ test("an open sheet leaves with the phone width; a closed one keeps no half-answ
           });
         }),
     );
-    expect(underSecondTap).toBe("more-sheet-shield");
-    await expect(page.locator('[data-role="more-sheet-shield"]')).toBeHidden();
+    expect(underSecondTap).toBe("tap-shield");
+    await expect(page.locator('[data-role="tap-shield"]')).toBeHidden();
 
     // A reload with the sheet open leaves no entry that makes Back seem dead.
     await toggle.tap();

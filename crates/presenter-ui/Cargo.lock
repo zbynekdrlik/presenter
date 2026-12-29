@@ -1098,7 +1098,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-api"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "chrono",
  "percent-encoding",
@@ -1110,7 +1110,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-core"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "chrono",
  "serde",
@@ -2180,8 +2180,8 @@ checksum = "1ffae5123b2d3fc086436f8834ae3ab053a283cfac8fe0a0b8eaae044768a4c4"
 
 [[package]]
 name = "wstack-look"
-version = "0.15.0"
-source = "git+https://github.com/zbynekdrlik/wstack?tag=v0.15.0#4e366a47bc533ece2c07b2b9bc3824d5fc2ff090"
+version = "0.18.0"
+source = "git+https://github.com/zbynekdrlik/wstack?tag=v0.18.0#06f2d078feb77336f3f8358f5dafe114af3deda4"
 dependencies = [
  "js-sys",
  "leptos",

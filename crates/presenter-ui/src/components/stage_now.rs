@@ -213,7 +213,7 @@ fn VerseKey() -> impl IntoView {
     let on_clear = move |_| {
         leptos::task::spawn_local(async move {
             if let Err(err) = call(ClearWall, (), TapAsk::default()).await {
-                ctx.show_toast(&format!("Verš sa nezhasol: {err}"), "error");
+                ctx.talk.bad(format!("Verš sa nezhasol: {err}"));
             }
         });
     };
@@ -391,8 +391,8 @@ pub fn ClearKey() -> impl IntoView {
             let song = call(ClearStage, (), ()).await;
             let verse = call(ClearWall, (), TapAsk::default()).await;
             match song.and(verse.map(drop)) {
-                Ok(()) => ctx.show_toast("Stena vymazaná", "info"),
-                Err(err) => ctx.show_toast(&format!("Stena sa nevymazala: {err}"), "error"),
+                Ok(()) => ctx.talk.plain("Stena vymazaná"),
+                Err(err) => ctx.talk.bad(format!("Stena sa nevymazala: {err}")),
             }
         });
     };
@@ -426,7 +426,8 @@ async fn switch_ableton(enabled: bool) -> Result<AbleSetStatusSnapshot, ApiError
 }
 
 fn say_ableton_refused(ctx: AppContext, err: &ApiError) {
-    ctx.show_toast(&format!("Ovládanie z Abletonu sa nepreplo: {err}"), "error");
+    ctx.talk
+        .bad(format!("Ovládanie z Abletonu sa nepreplo: {err}"));
 }
 
 /// Ableton sends the slides; the page follows the song it plays.

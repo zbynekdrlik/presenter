@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import {
+  answer,
   assertVersionLabel,
   deriveTestConfig,
   refreshDevData,
@@ -205,8 +206,8 @@ test('resolume settings CRUD with status feedback', async ({ page }) => {
   expect(hostsAfterUpdate[0].host).toBe(mockHost);
 
   // Delete the connection.
-  page.once('dialog', (dialog) => dialog.accept());
   await page.locator(`[data-role="host-delete"][data-id="${hostId}"]`).click();
+  await answer(page, true);
   await waitForToast(page, 'Pripojenie Resolume je odstránené.');
   await expect(page.locator(selectors.list)).toContainText('Zatiaľ žiadne pripojenie Resolume.');
 
@@ -303,8 +304,8 @@ test('resolume connection diagnostics and test button', async ({ page }) => {
   }, { timeout: 10_000 }).toEqual(0);
 
   // Clean up — delete the host
-  page.once('dialog', (dialog) => dialog.accept());
   await page.locator(`[data-role="host-delete"][data-id="${hostId}"]`).click();
+  await answer(page, true);
   await waitForToast(page, 'Pripojenie Resolume je odstránené.');
 
   // Clean console check
@@ -373,8 +374,8 @@ test('resolume refresh mapping re-reads the composition only on demand', async (
   expect(compositionGets() - compositionBefore).toBe(2);
   await page.unroute('**/integrations/resolume/hosts/*/refresh-mapping');
 
-  page.once('dialog', (dialog) => dialog.accept());
   await page.locator(`[data-role="host-delete"][data-id="${hostId}"]`).click();
+  await answer(page, true);
   await waitForToast(page, 'Pripojenie Resolume je odstránené.');
 
   expect(consoleMessages).toEqual([]);
@@ -439,10 +440,10 @@ test('android stage launchers CRUD', async ({ page }) => {
   ).toBe('sk.newlevel.presenterstage');
 
   // Delete the display.
-  page.once('dialog', (dialog) => dialog.accept());
   await page
     .locator(`[data-role="android-delete"][data-id="${created!.id}"]`)
     .click();
+  await answer(page, true);
   await waitForToast(page, 'Obrazovka je odstránená.');
 
   const displaysAfterDelete = await getAndroidDisplaysViaApi(page);
@@ -532,7 +533,7 @@ test('migrated WASM settings page renders every card with a clean console', asyn
   // Version label is build-time injected and matches the backend /healthz.
   await assertVersionLabel(page, baseURL);
 
-  // A real save fires the toast (the migrated settings__toast element).
+  // A real save says so.
   await page.check('[data-role="ableset-enabled"]');
   await page.click('[data-role="ableset-submit"]');
   await expect(page.locator('[data-role="toast"]')).toHaveAttribute('data-visible', 'true', {

@@ -326,37 +326,10 @@ body.operator[data-shell="phone"] {
   color: inherit;
 }
 
-/* ── A menu ── */
+/* ── What is in a menu ── */
 
-.menu {
-  position: relative;
-}
-
-.menu > .ws-button[aria-expanded="true"] {
-  background: var(--hi);
+.bar-menus .ws-button[data-active="true"] {
   color: var(--text);
-}
-
-.menu > .ws-button[data-active="true"] {
-  color: var(--text);
-}
-
-.menu-panel {
-  position: absolute;
-  top: calc(100% + 12px);
-  left: 0;
-  z-index: 1;
-  min-width: 230px;
-  padding: 6px;
-  border-radius: 12px;
-  background: var(--panel);
-  box-shadow:
-    0 0 0 1px var(--line),
-    var(--lifted);
-}
-
-.menu-panel[hidden] {
-  display: none;
 }
 
 .ws-row > .icon {
@@ -490,7 +463,7 @@ body.operator[data-shell="phone"] {
   body.operator:not([data-shell="phone"]) .bar .ws-quiet {
     padding: 0 8px;
   }
-  body.operator:not([data-shell="phone"]) .bar .ws-quiet > .icon {
+  body.operator:not([data-shell="phone"]) .bar .ws-quiet > svg {
     display: none;
   }
   .bar-modes {
@@ -536,41 +509,6 @@ body.operator[data-shell="phone"] {
   box-sizing: border-box;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-}
-
-/* ── The version, small in the corner, and messages ── */
-
-.operator__toast {
-  position: fixed;
-  right: 24px;
-  bottom: 28px;
-  z-index: 1600;
-  max-width: 420px;
-  padding: 12px 16px;
-  border-radius: 11px;
-  background: var(--line);
-  box-shadow: var(--lifted);
-  color: var(--text);
-  font: 500 14px/1.4 var(--ui);
-  opacity: 0;
-  transform: translateY(8px);
-  transition:
-    opacity 0.2s,
-    transform 0.2s var(--ease);
-  pointer-events: none;
-}
-
-.operator__toast[data-visible="true"] {
-  opacity: 1;
-  transform: none;
-}
-
-.operator__toast[data-variant="success"] {
-  background: var(--said-ok);
-}
-
-.operator__toast[data-variant="error"] {
-  background: var(--said-bad);
 }
 
 /* ── A phone ── */
@@ -777,7 +715,8 @@ body.operator[data-shell="phone"] {
   font-size: 16px;
 }
 
-/* wstack makes its parts bigger up to 760 px; a phone on its side is wider. */
+/* wstack makes its parts bigger up to 760 px and on a phone on its side; an
+   iPad held upright (768 px) has the shell of a phone too. */
 [data-shell="phone"] .ws-button.ws-button {
   height: 44px;
 }
@@ -848,11 +787,19 @@ body.operator[data-shell="phone"] {
   font-weight: 600;
 }
 
-[data-shell="phone"] .operator__toast {
-  right: 12px;
-  bottom: calc(68px + env(safe-area-inset-bottom));
-  left: 12px;
-  max-width: none;
+/* A message stands above the tabs. */
+[data-shell="phone"] {
+  --ws-bar: 56px;
+}
+
+/* As wstack says it up to 760 px; an iPad held upright is wider. */
+@media (orientation: portrait) {
+  [data-shell="phone"] .ws-message.ws-message {
+    right: 12px;
+    bottom: calc(12px + var(--ws-bar) + var(--ws-below, 0px) + env(safe-area-inset-bottom));
+    left: 12px;
+    max-width: none;
+  }
 }
 
 /* The width too: with the keyboard up a small upright phone is wider than tall. */
@@ -873,9 +820,11 @@ body.operator[data-shell="phone"] {
     height: auto;
     min-height: 44px;
   }
-  [data-shell="phone"] .operator__toast {
-    bottom: 12px;
-    left: calc(76px + env(safe-area-inset-left));
+  [data-shell="phone"] {
+    --ws-bar: 0px;
+  }
+  [data-shell="phone"] .ws-message.ws-message {
+    left: auto;
   }
   /* One row, and the lists and the song are both seen: the row of the open
      song has its name. */
@@ -913,72 +862,16 @@ body.operator[data-shell="phone"] {
 
 /* ── The sheet "Viac" of a phone ── */
 
-.more-sheet {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 1500;
-  display: none;
+/* Its rows go nearly to the edge. */
+.ws-sheet .ws-inside > * {
+  margin: 0 -10px;
 }
 
-.more-sheet[data-open="true"] {
-  display: block;
-}
-
-/* The tap that closed the sheet falls on nothing under it. */
-.more-sheet-shield {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 1500;
-}
-
-.more-sheet-shield[hidden] {
-  display: none;
-}
-
-.more-sheet__backdrop {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  background: var(--behind);
-}
-
-.more-sheet__panel {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  max-height: 88vh;
-  padding: 8px 10px calc(12px + env(safe-area-inset-bottom));
-  overflow-y: auto;
-  border-radius: 18px 18px 0 0;
-  background: var(--panel);
-}
-
-.more-sheet__panel > header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-left: 12px;
-}
-
-.more-sheet__panel h2 {
-  margin: 0;
-  font: 650 18px/1.3 var(--ui);
-}
-
-.more-sheet__panel > * + * {
+.ws-sheet .ws-inside > * + * {
   margin-top: 10px;
 }
 
-.more-sheet .pick {
+.ws-sheet .pick {
   display: flex;
   justify-content: space-between;
   width: 100%;
@@ -990,13 +883,13 @@ body.operator[data-shell="phone"] {
   font-size: 16px;
 }
 
-.more-sheet .status {
+.ws-sheet .status {
   height: 40px;
   padding: 0 12px;
   font-size: 15px;
 }
 
-.more-sheet .menu-version {
+.ws-sheet .menu-version {
   padding: 10px 12px 0;
 }
 
@@ -1027,8 +920,7 @@ body.operator[data-shell="phone"] {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .bar-sections button,
-  .operator__toast {
+  .bar-sections button {
     transition: none;
   }
 }

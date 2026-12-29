@@ -5,7 +5,7 @@
  */
 
 import { test, expect } from "@playwright/test";
-import { useTestServer } from "./support";
+import { answer, useTestServer } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
@@ -270,17 +270,12 @@ test.describe("WASM Operator Slide Interactions", () => {
       { timeout: 5_000 },
     );
 
-    // Set up dialog handler to accept confirmation
-    page.once("dialog", async (dialog) => {
-      expect(dialog.type()).toBe("confirm");
-      await dialog.accept();
-    });
-
     // Click delete button on last slide
     const deleteButton = page
       .locator('[data-slide-id] [data-action="delete"]')
       .last();
     await deleteButton.click();
+    await answer(page, true);
 
     // Wait for slide to be removed
     await page.waitForFunction(
@@ -306,16 +301,12 @@ test.describe("WASM Operator Slide Interactions", () => {
       { timeout: 5_000 },
     );
 
-    // Set up dialog handler to dismiss (cancel)
-    page.once("dialog", async (dialog) => {
-      await dialog.dismiss();
-    });
-
     // Click delete button
     const deleteButton = page
       .locator('[data-slide-id] [data-action="delete"]')
       .first();
     await deleteButton.click();
+    await answer(page, false);
 
     // Wait a bit and verify count unchanged
     await page

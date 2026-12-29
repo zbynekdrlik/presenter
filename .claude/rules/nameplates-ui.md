@@ -189,9 +189,8 @@ paths:
   `is_song_plate_snapshot` drops `Stage` events of other layouts. The selected layout's
   snapshot is wrong here: on SNV (`api-ambient`) it carries AbleSet's song, a different
   song than the plate's.
-- **The toast is a `Callback<(String, &'static str)>`** built before the page context exists
-  (`show_editor_toast` / `state::show_toast_on` take only the signals, because a
-  `Send + Sync` callback cannot capture the whole `AppContext`).
+- **What the list says goes through a `Callback<(String, &'static str)>`:** in the operator it is
+  `ctx.talk`, in the stream editor its own toast (`show_editor_toast`).
 - **The operator view mounts lazily** (a latching `Memo` on `ctx.view`): no request until the
   view is first opened, then it stays mounted like the other views.
 - The operator header overflows at phone width (pre-existing). Phone E2E for this view checks

@@ -130,7 +130,7 @@ pub(super) fn aim_from(c: Console, ctx: AppContext, told: PreviewTarget, transla
         .with_untracked(|main| main.as_ref().is_some_and(|main| main != translation));
     if is_foreign && c.structure.with_untracked(|s| rebase(&told, s)).is_none() {
         let label = &told.label;
-        ctx.show_toast(&format!("Tento preklad verš {label} nemá"), "error");
+        ctx.talk.bad(format!("Tento preklad verš {label} nemá"));
         return;
     }
     c.prepared.set(None);

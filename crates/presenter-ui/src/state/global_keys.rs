@@ -11,11 +11,12 @@
 //! - Any other section, Live mode: Space = the header search; arrows do
 //!   nothing.
 //!
-//! Never taken (the browser keeps the key): any key while a modal or the
-//! "Viac" sheet is open; Space, `/` and Enter while a button or link has the
-//! focus, so Space presses Zhasnúť, ◀ / ▶, a translation button or a modal
-//! button like any button (review of 65eab96c). Arrows still step from a
-//! focused button: after the desktop Enter the focus sits on Zobraziť.
+//! Never taken (the browser keeps the key): any key while a dialog, a question
+//! or the "Viac" sheet is open; Space, `/` and Enter while a button or link has
+//! the focus, so Space presses Zhasnúť, ◀ / ▶ or a translation button like any
+//! button (review of 65eab96c). Arrows still step from a focused button: after
+//! the desktop Enter the focus sits on Zobraziť. (A button pressed with a mouse
+//! gives the focus up as a dialog opens: `utils/keyboard.rs`.)
 //! The caller already returned for a key typed into a field.
 
 use crate::utils::keyboard::{KEY_ARROW_LEFT, KEY_ARROW_RIGHT};
@@ -54,7 +55,7 @@ pub struct KeyScope<'a> {
     /// Biblia's Live tab is shown (not Pripravené / Nastavenie).
     pub bible_live_tab: bool,
     pub focus: KeyFocus,
-    /// A modal or the "Viac" sheet is open over the page.
+    /// A dialog, a question or the "Viac" sheet is open over the page.
     pub overlay_open: bool,
 }
 

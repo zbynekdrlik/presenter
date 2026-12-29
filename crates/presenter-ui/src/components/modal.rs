@@ -5,13 +5,14 @@ use std::future::Future;
 use leptos::prelude::*;
 use presenter_core::{BiblePresentationId, LibraryId, PlaylistId, PresentationId};
 use wasm_bindgen::JsCast;
+use wstack_look::page::Dialog as Frame;
 
-use super::icon::{icon, CROSS};
+use super::talk::role_of;
 use crate::api::ApiError;
 use crate::state::app_context::AppContext;
 use crate::state::operator::OperatorState;
 use crate::utils::dom_attr::bool_attr;
-use crate::utils::window;
+use crate::utils::keyboard::let_go_of_the_pressed_button;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dialog {
@@ -28,16 +29,20 @@ pub enum Dialog {
     PutVerses,
 }
 
-/// The box of one dialog over the darkened page. Its content stays in the page
-/// while it is closed. A tap beside it closes it where nothing can be lost
-/// (`beside_closes`): over a list, not over what somebody is writing.
+/// Open `dialog`, also in place of another.
+pub fn open(op: OperatorState, dialog: Dialog) {
+    let_go_of_the_pressed_button();
+    op.dialog.set(Some(dialog));
+}
+
+/// One dialog: wstack's box, open while `dialog` says so. Its content stays in
+/// the page while it is closed. A tap beside it closes it where nothing can be
+/// lost (`beside_closes`): over a list, not over what somebody is writing.
 #[component]
 pub fn DialogBox(
     role: &'static str,
     #[prop(into)] open: Signal<bool>,
     #[prop(into)] title: Signal<&'static str>,
-    #[prop(optional)] title_role: Option<&'static str>,
-    #[prop(optional, into)] mode: Option<Signal<&'static str>>,
     /// The name of its cross in the usage log.
     #[prop(default = "dialog-close")]
     close_role: &'static str,
@@ -46,34 +51,18 @@ pub fn DialogBox(
 ) -> impl IntoView {
     let dialog = use_ctx!(OperatorState).dialog;
     view! {
-        <div
-            class="ask"
-            data-role=role
-            data-mode=move || mode.map(|mode| mode.get())
-            data-open=move || bool_attr(open.get())
-            style:display=move || if open.get() { "flex" } else { "none" }
-            on:click=move |ev| {
-                if beside_closes.get_untracked() && ev.target() == ev.current_target() {
-                    dialog.set(None);
-                }
-            }
+        <Frame
+            name=Signal::derive(move || title.get().to_string())
+            open=open
+            close=move || dialog.set(None)
+            closes="Zavrieť"
+            beside=beside_closes
+            cross=vec![role_of(close_role)]
+            attr:data-role=role
+            attr:data-open=move || bool_attr(open.get())
         >
-            <section class="ask-box" role="dialog" aria-modal="true" aria-label=move || title.get()>
-                <header class="ask-head">
-                    <h2 data-role=title_role>{move || title.get()}</h2>
-                    <button
-                        type="button"
-                        class="ws-button ws-icon"
-                        data-role=close_role
-                        aria-label="Zavrieť"
-                        on:click=move |_| dialog.set(None)
-                    >
-                        {icon(CROSS)}
-                    </button>
-                </header>
-                {children()}
-            </section>
-        </div>
+            {children()}
+        </Frame>
     }
 }
 
@@ -97,25 +86,17 @@ pub fn submit(
         match done {
             Ok(said) => {
                 op.dialog.set(None);
-                ctx.show_toast(&said, "success");
+                ctx.talk.good(said);
             }
-            Err(err) => ctx.show_toast(&format!("{failed}: {err}"), "error"),
+            Err(err) => ctx.talk.bad(format!("{failed}: {err}")),
         }
     });
 }
 
-/// Show a browser confirm dialog and return the result.
-pub fn confirm(message: &str) -> bool {
-    window::window()
-        .confirm_with_message(message)
-        .unwrap_or(false)
-}
-
-/// Ask for a name; `None` = cancelled or empty.
-pub fn ask_for_name(message: &str) -> Option<String> {
-    let typed = window::window().prompt_with_message(message).ok()??;
-    let name = typed.trim();
-    (!name.is_empty()).then(|| name.to_string())
+/// `data-ws-first` of the field a dialog begins with. On a phone the keyboard
+/// would hide what else the dialog offers, so there it waits for a tap.
+pub fn first_on_a_computer(ctx: AppContext) -> impl Fn() -> Option<&'static str> + Copy {
+    move || (!ctx.phone_shell.get()).then_some("")
 }
 
 /// Whether the box an event came from is ticked.

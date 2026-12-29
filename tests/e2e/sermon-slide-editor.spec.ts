@@ -8,6 +8,7 @@
  */
 import { test, expect, type Browser, type Page } from "@playwright/test";
 import {
+  answer,
   assertNoHorizontalOverflow,
   attachConsoleErrorCollector,
   PHONE_390,
@@ -80,14 +81,9 @@ test("a sermon's slides are written, parted, moved and deleted here, and its tex
   const empty = cards(page).filter({ has: page.locator('[data-role="slide-main-edit"]') }).and(page.locator('[data-empty="true"]'));
   await empty.locator('[data-role="slide-delete"]').click();
   await expect(cards(page)).toHaveCount(2);
-  let asked = 0;
-  page.once("dialog", (dialog) => {
-    asked += 1;
-    void dialog.accept();
-  });
   await inCard(page, 1, "slide-delete").click();
+  await answer(page, true);
   await expect(cards(page)).toHaveCount(1);
-  expect(asked).toBe(1);
   await expect.poll(async () => (await sermons.read(id)).text).toMatch(/^Hebrejom 11:4 \(SEB\)\n/);
   expect(await sermons.order(id)).toEqual([4]);
   expect(errors).toEqual([]);

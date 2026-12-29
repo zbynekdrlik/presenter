@@ -6,16 +6,18 @@
 //! the song list below untouched — so a library restore also refreshes the
 //! song list, in case a cascaded song needs to disappear from it too.
 
+use crate::components::talk::Talk;
 use leptos::prelude::*;
 use presenter_api::library::libraries::{ListTrashedLibraries, RestoreLibrary, TrashedLibrary};
 use presenter_api::library::songs::{ListTrashedSongs, RestoreSong, TrashedSong};
 use presenter_core::{LibraryId, PresentationId};
 
-use super::{format_timestamp, ToastHandle};
+use super::format_timestamp;
 use crate::api::call::call;
 
 #[component]
-pub fn TrashCard(toast: ToastHandle) -> impl IntoView {
+pub fn TrashCard() -> impl IntoView {
+    let talk = use_ctx!(Talk);
     let songs = RwSignal::new(Vec::<TrashedSong>::new());
     let libraries = RwSignal::new(Vec::<TrashedLibrary>::new());
 
@@ -33,8 +35,8 @@ pub fn TrashCard(toast: ToastHandle) -> impl IntoView {
     let restore = move |id: PresentationId| {
         leptos::task::spawn_local(async move {
             match call(RestoreSong, id, ()).await {
-                Ok(()) => toast.show("Pieseň obnovená", "success"),
-                Err(err) => toast.show(&format!("Obnovenie zlyhalo: {err}"), "error"),
+                Ok(()) => talk.good("Pieseň obnovená"),
+                Err(err) => talk.bad(format!("Obnovenie zlyhalo: {err}")),
             }
             read().await;
         });
@@ -42,8 +44,8 @@ pub fn TrashCard(toast: ToastHandle) -> impl IntoView {
     let restore_library = move |id: LibraryId| {
         leptos::task::spawn_local(async move {
             match call(RestoreLibrary, id, ()).await {
-                Ok(()) => toast.show("Knižnica obnovená", "success"),
-                Err(err) => toast.show(&format!("Obnovenie zlyhalo: {err}"), "error"),
+                Ok(()) => talk.good("Knižnica obnovená"),
+                Err(err) => talk.bad(format!("Obnovenie zlyhalo: {err}")),
             }
             read().await;
         });

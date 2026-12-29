@@ -8,7 +8,7 @@ use presenter_core::{
 };
 
 use super::{arrow_step, catalog, on_now, saves, session, slide_saves, song_load};
-use crate::utils::moment::Moment;
+use crate::components::talk::Talk;
 
 /// Load stage monitor baseline from persistent storage.
 fn load_baseline_from_storage() -> Option<(usize, usize)> {
@@ -92,6 +92,8 @@ pub struct AppContext {
     /// The song a Follow open just showed: its slide list lands on the stage
     /// slide, every other newly shown song opens at the top (#271, #853).
     pub follow_landing: StoredValue<Option<PresentationId>>,
+    /// On a phone the sheet "Viac" is open (`components::more_sheet`).
+    pub sheet_open: RwSignal<bool>,
     /// On a phone the open song lies over the lists (`state::phone_over`).
     pub song_open: RwSignal<bool>,
     /// The song that is to lie there once it is loaded.
@@ -103,12 +105,10 @@ pub struct AppContext {
     pub prepared_name: RwSignal<Option<String>>,
     pub prepared_asked_for: StoredValue<Option<BiblePresentationId>>,
     pub prepared_shown: RwSignal<Option<BiblePresentationId>>,
-    /// Taps fall on nothing for a moment (`state::tap_shield`).
-    pub tap_shield: Moment,
     pub stage_layouts: RwSignal<Vec<StageDisplayLayout>>,
     pub stage_monitor_baseline: RwSignal<Option<(usize, usize)>>,
-    pub toast_message: RwSignal<Option<String>>,
-    pub toast_variant: RwSignal<String>,
+    /// What the page says and asks.
+    pub talk: Talk,
     pub search_results: RwSignal<Vec<SearchResult>>,
     pub search_loading: RwSignal<bool>,
     pub ws_connected: RwSignal<bool>,
@@ -140,17 +140,16 @@ impl AppContext {
             song_to_start: StoredValue::new(arrow_step::SongToStart::default()),
             follow_pending: StoredValue::new(None),
             follow_landing: StoredValue::new(None),
+            sheet_open: RwSignal::new(false),
             song_open: RwSignal::new(false),
             prepared_open: RwSignal::new(false),
             prepared_name: RwSignal::new(None),
             prepared_asked_for: StoredValue::new(None),
             prepared_shown: RwSignal::new(None),
             song_asked_for: StoredValue::new(None),
-            tap_shield: Moment::new(),
             stage_layouts: RwSignal::new(Vec::new()),
             stage_monitor_baseline: RwSignal::new(load_baseline_from_storage()),
-            toast_message: RwSignal::new(None),
-            toast_variant: RwSignal::new("info".to_string()),
+            talk: Talk::default(),
             search_results: RwSignal::new(Vec::new()),
             search_loading: RwSignal::new(false),
             ws_connected: RwSignal::new(false),
@@ -161,10 +160,6 @@ impl AppContext {
         }
     }
 
-    pub fn show_toast(&self, msg: &str, variant: &str) {
-        show_toast_on(self.toast_message, self.toast_variant, msg, variant);
-    }
-
     /// Change the entries of a playlist; the operator is told when it failed.
     pub fn change_playlist(
         self,
@@ -173,21 +168,10 @@ impl AppContext {
     ) {
         leptos::task::spawn_local(async move {
             if let Err(err) = self.catalog.change_entries(playlist, change).await {
-                self.show_toast(&format!("Playlist sa nezmenil: {err}"), "error");
+                self.talk.bad(format!("Playlist sa nezmenil: {err}"));
             }
         });
     }
-}
-
-/// [`AppContext::show_toast`] for code that holds only the two toast signals.
-pub fn show_toast_on(
-    toast: RwSignal<Option<String>>,
-    toast_variant: RwSignal<String>,
-    msg: &str,
-    variant: &str,
-) {
-    toast_variant.set(variant.to_string());
-    toast.set(Some(msg.to_string()));
 }
 
 impl Default for AppContext {

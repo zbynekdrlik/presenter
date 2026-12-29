@@ -582,7 +582,7 @@ where
             <div class="settings__form-row settings__form-row--inline">
                 {lead}
                 <div class="settings__form-actions">
-                    <button type="submit" class="ws-button go"
+                    <button type="submit" class="ws-button ws-main"
                         data-role=role("submit") prop:disabled=move || status.busy.get()>
                         {submit_text}
                     </button>

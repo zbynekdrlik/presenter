@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="sk" data-ws-theme="blue"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Presenter: editor streamu – návrh</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap">
+<style>
+:root{
+  --bg:#090913;--bar:#0f0f19;--panel:#14131f;--hi:#1e1e2b;--line:#24242f;--text:#efeff5;--soft:#b5b6c7;--muted:#8e8ea3;
+  --accent:#4bcfc4;--on-accent:#001917;--chosen:#0c3634;--link:#85d5cd;--field:#245a55}
+:root[data-ws-theme=blue]{
+  --bg:#08101f;--bar:#0e1726;--panel:#121c2c;--hi:#1c263a;--line:#222d40;--text:#edf0f6;--soft:#afb8c8;--muted:#8791a4;
+  --accent:#64a6fe;--on-accent:#071425;--chosen:#1a314f;--link:#99c7ff;--field:#345177}
+:root{color-scheme:dark;--live:#e31d2d;--warn:#ddb049;--red:#ff6b78;--ease:cubic-bezier(.2,.7,.2,1);--lifted:0 14px 40px rgba(0,0,0,.5)}
+*,::before,::after{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:400 14px/1.4 Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{border:0;background:none;padding:0;cursor:pointer;text-align:inherit}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+svg{display:block;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+.app{height:100%;display:grid;grid-template:56px minmax(0,1fr)/284px minmax(0,1fr) 336px;grid-template-areas:"bar bar bar" "side work props"}
+.app[data-tab=plates]{grid-template-columns:minmax(0,1fr) 480px;grid-template-areas:"bar bar" "plates seen"}
+.app[data-tab=fonts]{grid-template-columns:minmax(0,1fr);grid-template-areas:"bar" "fonts"}
+.app:not([data-tab=scenes]) :is(.side,.work,.props),.app:not([data-tab=plates]) :is(.plates,.seen),.app:not([data-tab=fonts]) .fonts{display:none}
+
+/* ── the bar ── */
+.bar{grid-area:bar;display:flex;align-items:center;gap:18px;padding:0 16px 0 12px;background:var(--bar)}
+.pages{display:flex;gap:22px;height:100%}
+.pages button{position:relative;height:100%;font-size:15px;font-weight:500;color:var(--muted)}
+.pages button:hover{color:var(--text)}
+.pages button[aria-current]{color:var(--text);font-weight:600}
+.pages button[aria-current]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;border-radius:2px 2px 0 0;background:var(--accent)}
+.quiet{display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 10px;border-radius:8px;color:var(--soft);font-weight:500;white-space:nowrap}
+.quiet:hover,.menu[data-open] .quiet{background:var(--hi);color:var(--text)}
+.quiet b{font-weight:600;color:var(--text)}
+.quiet svg{width:14px;height:14px;opacity:.7}
+.quiet svg.full{width:18px;height:18px;opacity:1}
+.icon{display:grid;place-items:center;width:36px;height:36px;border-radius:8px;color:var(--soft)}
+.icon:hover{background:var(--hi);color:var(--text)}
+.push{margin-left:auto}
+.red{width:8px;height:8px;border-radius:50%;background:var(--live);flex:none}
+.other{display:flex;align-items:center;gap:10px;color:var(--warn);font-weight:500}
+.menu{position:relative}
+.sheet{position:absolute;top:44px;right:0;z-index:20;min-width:300px;padding:8px;border-radius:12px;background:var(--panel);box-shadow:var(--lifted),0 0 0 1px var(--line)}
+.sheet h3{margin:6px 10px 4px;font-size:12.5px;font-weight:600;color:var(--muted)}
+.sheet .addr{display:flex;align-items:center;gap:8px;margin:2px 10px 8px;color:var(--soft);font-size:13px}
+.sheet .addr span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sheet hr{border:0;height:1px;margin:8px 10px;background:var(--line)}
+
+/* ── the lists of scenes ── */
+.side{grid-area:side;display:flex;flex-direction:column;min-height:0;background:var(--bar)}
+.lists{flex:1;min-height:0;overflow:auto;padding:4px 10px 16px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.head{display:flex;align-items:center;height:34px;margin-top:10px;padding:0 0 0 10px;font-size:12.5px;font-weight:600;color:var(--muted)}
+.head span{flex:1}
+.head button{height:30px;padding:0 8px;border-radius:8px;font-weight:500;color:var(--muted);display:grid;place-items:center}
+.head button:hover{background:var(--hi);color:var(--text)}
+.head svg{width:16px;height:16px}
+.row{display:flex;align-items:center;gap:4px;width:100%;height:36px;border-radius:8px;font-weight:500;color:var(--soft)}
+.row:hover{background:var(--hi);color:var(--text)}
+.row[aria-current]{background:var(--chosen);color:var(--text)}
+.row .name{flex:1;min-width:0;height:100%;padding:0 10px 0 2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row i{font-style:normal;font-size:12.5px;font-weight:400;color:var(--muted);padding-right:10px}
+/* On the stream: one of the base ones (round), any of those over it (a square). */
+.on{display:grid;place-items:center;width:34px;height:36px;flex:none}
+.on::before{content:"";width:14px;height:14px;border-radius:50%;box-shadow:inset 0 0 0 1.6px var(--muted);transition:background .15s,box-shadow .15s}
+.on.many::before{border-radius:4px}
+.on:hover::before{box-shadow:inset 0 0 0 1.6px var(--red)}
+.on[aria-checked=true]::before{background:var(--live);box-shadow:0 0 0 3px color-mix(in srgb,var(--live) 30%,transparent)}
+.on[data-none][aria-checked=true]::before{background:var(--muted);box-shadow:none}
+
+/* ── what is on the stream now ── */
+.now{padding:12px;background:var(--panel)}
+.tally{display:flex;align-items:center;gap:8px;height:22px;margin-bottom:8px;font-size:12.5px;font-weight:600}
+.tally span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.under{display:flex;gap:6px;margin-top:10px}
+.key{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:36px;padding:0 13px;border-radius:9px;background:var(--hi);font-weight:600;font-size:13.5px;color:var(--soft);white-space:nowrap}
+.key:hover{color:var(--text);background:var(--line)}
+.key.main{background:var(--accent);color:var(--on-accent)}
+.key.main:disabled{opacity:.4;cursor:default}
+.key.air[aria-pressed=true]{background:var(--live);color:#fff}
+.key.bad{background:none;color:var(--red)}
+.key svg{width:16px;height:16px}
+
+/* ── the picture ── */
+.film{position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:8px;container-type:size;background-color:#1a2130;
+  background-image:linear-gradient(45deg,#222b3b 25%,transparent 25% 75%,#222b3b 75%),linear-gradient(45deg,#222b3b 25%,transparent 25% 75%,#222b3b 75%);background-size:22px 22px;background-position:0 0,11px 11px}
+.film.small{border-radius:6px;background-size:12px 12px;background-position:0 0,6px 6px}
+.film .el{position:absolute;display:flex;flex-direction:column;justify-content:center;text-align:center;color:#fff;overflow:hidden}
+.film .el p{margin:0;line-height:1.2;font-weight:700;text-wrap:balance}
+.film .el p+p{color:#dcdcdc;font-weight:600}
+.film .el small{line-height:1.3;color:#b5b5b5;font-weight:500}
+.film .plate{align-items:flex-start;text-align:left;padding:0 2.2cqw;background:rgba(8,18,40,.86);border-left:.6cqw solid #38b6ff}
+.film .logo{border-radius:50%;background:radial-gradient(circle at 34% 30%,#6fd3ff,#1b5fbd)}
+.film .cam{inset:0;background:linear-gradient(160deg,#38506f,#182338 60%,#0c1220)}
+.film .clock p{font-variant-numeric:tabular-nums;letter-spacing:.01em}
+.film .frame{position:absolute;box-shadow:0 0 0 1.5px transparent;cursor:move;touch-action:none}
+.film .frame:hover{box-shadow:0 0 0 1.5px color-mix(in srgb,var(--accent) 55%,transparent)}
+.film .frame[data-chosen]{box-shadow:0 0 0 2px var(--accent)}
+.film .grip{position:absolute;width:12px;height:12px;margin:-6px;border-radius:3px;background:#fff;box-shadow:0 0 0 2px var(--accent)}
+.frame:not([data-chosen]) .grip{display:none}
+
+/* ── the scene ── */
+.work{grid-area:work;display:flex;flex-direction:column;min-width:0;min-height:0;padding:18px 24px 20px;overflow:auto}
+.title{display:flex;align-items:center;gap:8px;margin-bottom:14px}
+.title h1{flex:1;margin:0;font-size:25px;line-height:1.2;font-weight:650;letter-spacing:-.018em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.canvas{flex:1;min-height:0;display:grid;place-items:start center;container-type:size}
+.canvas .film{width:min(100cqw,177.77cqh);overflow:visible}
+.back{display:none}
+
+/* ── the elements and how the chosen one looks ── */
+.props{grid-area:props;display:flex;flex-direction:column;min-height:0;background:var(--bar)}
+.inside{flex:1;min-height:0;overflow:auto;padding:4px 12px 20px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.element{display:flex;align-items:center;gap:2px;height:40px;border-radius:8px;color:var(--soft);font-weight:500}
+.element:hover{background:var(--hi);color:var(--text)}
+.element[aria-current]{background:var(--chosen);color:var(--text)}
+.element .name{display:flex;align-items:center;gap:10px;flex:1;height:100%;padding:0 8px 0 10px}
+.element .icon{width:32px;height:32px;color:var(--muted);visibility:hidden}
+.element:hover .icon,.element[aria-current] .icon{visibility:visible}
+.element .icon svg{width:16px;height:16px}
+.part{margin-top:18px;padding:0 8px}
+.part h3{margin:0 0 8px;font-size:12.5px;font-weight:600;color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.grid.three{grid-template-columns:repeat(3,1fr)}
+.grid .wide{grid-column:span 2}
+.named span{display:block;margin-bottom:3px;font-size:12px;color:var(--muted);white-space:nowrap}
+.field{display:block;width:100%;height:34px;padding:0 9px;border:0;border-radius:8px;background:var(--hi);outline:0;font-variant-numeric:tabular-nums}
+.field:focus{box-shadow:0 0 0 2px var(--accent)}
+select.field{appearance:none;padding-right:26px;background:var(--hi) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238791a4' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 8px center/14px}
+.colour{display:flex;align-items:center;gap:7px}
+.colour i{width:20px;height:20px;border-radius:6px;background:#fff;box-shadow:inset 0 0 0 1px rgba(0,0,0,.3)}
+.modes{display:flex;padding:3px;border-radius:9px;background:var(--hi)}
+.modes button{flex:1;display:grid;place-items:center;height:28px;border-radius:7px;color:var(--muted);font-weight:600;font-size:13px}
+.modes button[aria-pressed=true]{background:var(--bg);color:var(--text)}
+.modes svg{width:16px;height:16px}
+.ticks{display:flex;gap:6px;margin-top:8px}
+.tick{height:32px;padding:0 11px;border-radius:8px;background:var(--hi);color:var(--muted);font-weight:600;font-size:13px}
+.tick[aria-pressed=true]{background:var(--chosen);color:var(--link)}
+.foot{display:flex;align-items:center;gap:8px;padding:12px 20px;background:var(--panel)}
+.foot span{flex:1;font-size:13px;color:var(--muted)}
+.foot.changed span{color:var(--warn)}
+.nothing{padding:18px 10px;color:var(--muted)}
+
+/* ── the plates ── */
+.plates{grid-area:plates;overflow:auto;padding:18px 24px}
+.seen{grid-area:seen;padding:18px 24px 18px 0}
+.who{display:flex;align-items:center;gap:12px;height:52px;padding:0 6px 0 10px;border-radius:10px}
+.who:hover{background:var(--panel)}
+.who .no{display:grid;place-items:center;width:34px;height:34px;border-radius:7px;background:#000;font-weight:600;font-variant-numeric:tabular-nums}
+.who input{border:0;background:none;outline:0;height:36px;padding:0 8px;border-radius:8px;min-width:0}
+.who input:focus{background:var(--hi);box-shadow:0 0 0 2px var(--accent)}
+.who .n{flex:1.2;font-weight:600}.who .r{flex:1;color:var(--soft)}
+.who[data-live]{background:color-mix(in srgb,var(--live) 16%,transparent)}
+.who[data-live] .no{background:var(--live)}
+.fonts{grid-area:fonts;padding:18px 24px;overflow:auto}
+.face{display:flex;align-items:baseline;gap:16px;height:52px;padding:0 10px}
+.face b{flex:1;font-size:22px;font-weight:600}.face span{color:var(--muted)}
+.theme{position:fixed;left:12px;bottom:12px;z-index:30;display:none}
+
+/* ── a phone ── */
+.tabs{display:none}
+@media (max-width:760px){
+  body{font-size:15px}
+  .app,.app[data-tab]{grid-template:auto minmax(0,1fr) 56px/minmax(0,1fr);grid-template-areas:"bar" "side" "tabs"}
+  .bar{flex-wrap:wrap;gap:0 6px;padding:6px 10px}
+  .pages,.bar .long,.icon.leave{display:none}
+  .bar::before{content:"Scény";flex:1;font-size:19px;font-weight:650;padding-left:8px}
+  .app[data-tab=plates] .bar::before{content:"Menovky"}
+  .app[data-tab=fonts] .bar::before{content:"Písma"}
+  .push{margin:0}
+  .quiet,.icon{height:44px}
+  .sheet{position:fixed;top:auto;right:0;bottom:0;left:0;padding:16px 16px 28px;border-radius:18px 18px 0 0}
+  .row,.on,.element{height:48px}.on{width:44px}
+  .row{font-size:16px}
+  .key{height:44px}
+  .side{overflow:hidden}
+  .work,.props{display:none}
+  .now{display:flex;gap:12px;align-items:center;padding:8px 12px;order:-1}
+  .now .film{width:112px;flex:none;order:-1}
+  .now .tally{flex:1;margin:0;min-width:0}.now .under{margin:0}
+  .app[data-open=scene]{grid-template:auto auto minmax(0,1fr) 56px/minmax(0,1fr);grid-template-areas:"bar" "work" "props" "tabs"}
+  .app[data-open=scene] .side,.app[data-open=scene] .bar{display:none}
+  .app[data-open=scene] .work,.app[data-open=scene] .props{display:flex}
+  .app[data-open=scene]{grid-template:auto minmax(0,1fr) 56px/minmax(0,1fr);grid-template-areas:"work" "props" "tabs"}
+  .work{padding:8px 0 0;overflow:visible}
+  .title{margin:0 8px 8px 4px;gap:4px}.title h1{font-size:19px}
+  .back{display:grid;place-items:center;width:44px;height:44px}
+  .canvas{display:block;container-type:inline-size}.canvas .film{width:100%;border-radius:0}
+  .film .grip{width:18px;height:18px;margin:-9px}
+  .field{height:44px;font-size:16px}.tick{height:44px}.modes button{height:38px}
+  .element .icon{width:44px;height:44px}
+  .tabs{grid-area:tabs;display:flex;background:var(--bar)}
+  .tabs button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11.5px;font-weight:500;color:var(--muted)}
+  .tabs button[aria-current]{color:var(--link)}
+  .app[data-tab=plates]{grid-template-areas:"bar" "plates" "tabs"}
+  .app[data-tab=fonts]{grid-template-areas:"bar" "fonts" "tabs"}
+  .seen{display:none!important}.plates{padding:4px 8px}
+  .who{height:auto;flex-wrap:wrap;gap:4px 10px;padding:8px}.who .n{flex:1 1 50%}.who .r{flex:1 1 40%;margin-left:44px}
+}
+@media (min-width:761px) and (max-width:1180px){.app{grid-template-columns:232px minmax(0,1fr) 300px}.work{padding:16px}.bar{gap:10px}}
+@media (min-width:1700px){.app{grid-template-columns:320px minmax(0,1fr) 380px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<div class="app" data-tab="scenes" id="app">
+  <header class="bar">
+    <button class="icon leave" title="Späť na operátora" aria-label="Späť na operátora"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <nav class="pages"><button data-t="scenes" aria-current="page">Scény</button><button data-t="plates">Menovky</button><button data-t="fonts">Písma</button></nav>
+    <span class="other long" id="other" hidden>Upravuješ „Vianoce“, naživo je „Nedeľa“ <button class="key" id="swap">Prepnúť všetky výstupy</button></span>
+    <div class="menu push" id="m-preset"><button class="quiet"><span class="red" id="presetdot"></span><span class="long">Predvoľba</span><b id="preset">Nedeľa</b><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+      <div class="sheet" hidden><h3>Predvoľba</h3><div id="presets"></div><hr>
+        <button class="row"><span class="name" style="padding-left:10px;display:flex;align-items:center">Nová z tejto…</span></button><button class="row"><span class="name" style="padding-left:10px;display:flex;align-items:center">Premenovať…</span></button><button class="row" style="color:var(--red)"><span class="name" style="padding-left:10px;display:flex;align-items:center">Zmazať…</span></button></div></div>
+    <div class="menu" id="m-out"><button class="quiet"><span class="long">Výstup</span><b id="out">Strih</b><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+      <div class="sheet" hidden><h3>Výstup</h3><div id="outs"></div><hr><h3>Adresa pre OBS</h3><div class="addr"><span>https://presenter/stream/stream</span><button class="key">Kopírovať</button></div><hr>
+        <button class="row"><span class="name" style="padding-left:10px;display:flex;align-items:center">Nový výstup…</span></button><button class="row"><span class="name" style="padding-left:10px;display:flex;align-items:center">Premenovať…</span></button><button class="row" style="color:var(--red)"><span class="name" style="padding-left:10px;display:flex;align-items:center">Zmazať výstup…</span></button></div></div>
+  </header>
+
+  <aside class="side">
+    <div class="now"><div class="tally"><i class="red" id="airdot"></i><span id="airwords"></span></div><div class="film small" id="air"></div></div>
+    <div class="lists" id="lists" style="order:-1"></div>
+  </aside>
+
+  <main class="work">
+    <div class="title"><button class="back" id="back" aria-label="Späť"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h1 id="name"></h1>
+      <button class="key air" id="onair" aria-pressed="false">Zobraziť</button>
+      <div class="menu" id="m-scene"><button class="icon quiet" aria-label="Viac o scéne" style="padding:0"><svg class="full" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></svg></button>
+        <div class="sheet" hidden style="min-width:220px"><button class="row"><span class="name" style="padding-left:10px;display:flex;align-items:center">Premenovať…</span></button><button class="row" data-move="-1"><span class="name" style="padding-left:10px;display:flex;align-items:center">Posunúť vyššie</span></button><button class="row" data-move="1"><span class="name" style="padding-left:10px;display:flex;align-items:center">Posunúť nižšie</span></button><button class="row" style="color:var(--red)"><span class="name" style="padding-left:10px;display:flex;align-items:center">Zmazať scénu…</span></button></div></div></div>
+    <div class="canvas"><div class="film" id="film"></div></div>
+  </main>
+
+  <section class="props"><div class="inside">
+    <div class="head"><span>Prvky</span><div class="menu" id="m-add"><button style="display:flex;gap:6px;align-items:center;color:var(--link)"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Pridať</button><div class="sheet" hidden style="min-width:200px;top:34px" id="kinds"></div></div></div>
+    <div id="elements"></div><div id="form"></div></div>
+    <div class="foot" id="foot"><span id="state">Uložené</span><button class="key" id="undo" hidden>Vrátiť</button><button class="key main" id="save" disabled>Uložiť</button></div>
+  </section>
+
+  <section class="plates"><div class="head" style="padding:0 6px"><span>Ľudia</span><button style="display:flex;gap:6px;align-items:center;color:var(--link)"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Pridať menovku</button></div><div id="people"></div></section>
+  <section class="seen"><div class="film" id="seen"></div><p style="color:var(--muted)">Ukážka menovky. Naživo pôjde až cez Zobraziť.</p></section>
+  <section class="fonts"><div class="head"><span>Nahrané písma</span><button style="display:flex;gap:6px;align-items:center;color:var(--link)"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Nahrať písmo</button></div>
+    <div class="face"><b>Inter</b><span>9 hrúbok, kurzíva</span></div><div class="face"><b style="font-family:Georgia,serif">Slávnostné</b><span>1 hrúbka</span><button class="key bad">Zmazať</button></div></section>
+  <nav class="tabs"><button data-t="scenes" aria-current="page"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8"/></svg>Scény</button><button data-t="plates"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 11h6M7 14h4"/></svg>Menovky</button><button data-t="fonts"><svg viewBox="0 0 24 24"><path d="M5 19l6-14 6 14M7.5 14h7"/></svg>Písma</button></nav>
+</div>
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+if(new URLSearchParams(location.search).get("t")==="tyrkys")document.documentElement.removeAttribute("data-ws-theme");
+const icons={verse:'<path d="M4 5h7v14H4zM13 5h7v14h-7z"/>',plate:'<rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 11h7M7 14h4"/>',image:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 16l5-5 5 5 3-3 5 4"/>',clock:'<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',lyrics:'<path d="M9 18V6l10-2v11"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.500" cy="15" r="2.5"/>',color:'<rect x="4" y="4" width="16" height="16" rx="3"/>',play:'<path d="M8 5l11 7-11 7z"/>'};
+const words={verse:"Verš",plate:"Menovka",image:"Obrázok",clock:"Odpočet",lyrics:"Text piesne",color:"Farba",play:"Prehrávanie"};
+const svg=k=>`<svg viewBox="0 0 24 24">${icons[k]}</svg>`;
+const E=(kind,x,y,w,h,more={})=>({kind,x,y,w,h,size:6,...more});
+let scenes=[
+ {id:1,over:1,name:"Číslo účtu",on:0,e:[E("image",70,56,24,36)]},
+ {id:2,over:1,name:"Verš s prekladom",on:0,e:[E("verse",10,60,80,36)]},
+ {id:3,over:1,name:"Menovky",on:1,e:[E("plate",6,78,34,13,{size:4})]},
+ {id:4,over:1,name:"Logo",on:0,e:[E("image",89,4,8,14.2,{logo:1})]},
+ {id:5,over:0,name:"Prázdna",on:0,e:[]},
+ {id:6,over:0,name:"Kamera",on:1,e:[E("color",0,0,100,100)]},
+ {id:7,over:0,name:"Odpočet 5 minút",on:0,e:[E("color",0,0,100,100),E("clock",30,34,40,30,{size:20})]},
+ {id:8,over:0,name:"Chvály",on:0,e:[E("lyrics",10,66,80,26,{size:7})]}];
+let cur=scenes[1],el=0,kept="",preset="Nedeľa",live="Nedeľa",plate=1;
+const people=[["Pieseň, ktorá práve ide","kapela",1],["Ján Vzorový","pastor"],["Eva Skúšobná","moderátorka"],["Peter Príklad","hosť"]];
+const face=(e,fr)=>{const s=`left:${e.x}%;top:${e.y}%;width:${e.w}%;height:${e.h}%`,f=n=>`font-size:${n}cqh`;
+ if(e.kind==="verse")return`<div class="el" style="${s}"><p style="${f(e.size)}">Prvá veta verša, ktorý práve niekto číta, a hneď druhá.</p><p style="${f(e.size*.66)}">The same verse in the second language.</p><small style="${f(e.size*.5)}">Kniha 1:1</small></div>`;
+ if(e.kind==="plate")return`<div class="el plate" style="${s}"><p style="${f(e.size)}">${people[plate][0].toUpperCase()}</p><small style="${f(e.size*.62)}">${people[plate][1].toUpperCase()}</small></div>`;
+ if(e.kind==="clock")return`<div class="el clock" style="${s}"><p style="${f(e.size)}">04:37</p></div>`;
+ if(e.kind==="lyrics")return`<div class="el" style="${s}"><p style="${f(e.size)}">Riadok piesne, ktorý sa spieva</p><p style="${f(e.size*.62)}">The line that is sung</p></div>`;
+ if(e.kind==="color")return`<div class="el cam" style="${s}"></div>`;
+ return`<div class="el ${e.logo?"logo":""}" style="${s};${e.logo?"":"background:#fff;color:#111"}">${e.logo?"":`<p style="${f(4)}">QR kód</p>`}</div>`};
+const step=n=>Math.round(n*10)/10;
+function lists(){
+ const g=(over,t,ms)=>`<div class="head"><span>${t}</span><button title="Prechod medzi scénami">${ms} ms</button><button aria-label="Nová scéna"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>`+(over?"":`<div class="row"><button class="on" role="radio" aria-checked="${!scenes.some(s=>s.on&&!s.over)}" aria-label="Žiadna" data-none></button><button class="name" data-none style="color:var(--muted)">Žiadna (priehľadné)</button></div>`)+scenes.filter(s=>s.over===over).map(s=>`<div class="row" ${s===cur?"aria-current=true":""}><button class="on ${over?"many":""}" role="${over?"checkbox":"radio"}" aria-checked="${!!s.on}" aria-label="${s.name}: naživo" title="${s.on?"Je naživo":"Zobraziť"}" data-on="${s.id}"></button><button class="name" data-scene="${s.id}">${s.name}</button><i>${s.e.length||""}</i></div>`).join("");
+ $("#lists").innerHTML=g(1,"Prekryvné scény",400)+g(0,"Základné scény",1000);
+ const on=[...scenes.filter(s=>s.on&&!s.over),...scenes.filter(s=>s.on&&s.over)];
+ $("#air").innerHTML=on.flatMap(s=>s.e.map(e=>face(e))).join("");
+ $("#airwords").textContent=on.length?on.map(s=>s.name).join(" + "):"Nič nie je naživo";
+ $("#airdot").style.background=on.length?"":"var(--muted)";
+ $("#onair").setAttribute("aria-pressed",!!cur.on);$("#onair").textContent=cur.on?"Naživo":"Zobraziť"}
+function film(){
+ $("#name").textContent=cur.name;
+ $("#film").innerHTML=cur.e.map(e=>face(e)).join("")+cur.e.map((e,i)=>`<div class="frame" data-i="${i}" ${i===el?"data-chosen":""} style="left:${e.x}%;top:${e.y}%;width:${e.w}%;height:${e.h}%">${[[0,0],[50,0],[100,0],[0,50],[100,50],[0,100],[50,100],[100,100]].map(([a,b])=>`<b class="grip" data-g="${a},${b}" style="left:${a}%;top:${b}%"></b>`).join("")}</div>`).join("");
+ $("#elements").innerHTML=cur.e.length?cur.e.map((e,i)=>`<div class="element" ${i===el?"aria-current=true":""}><button class="name" data-el="${i}">${svg(e.kind)}${words[e.kind]}</button>${cur.e.length>1?`<button class="icon" title="Dopredu" aria-label="Dopredu"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>`:""}<button class="icon" title="Zmazať prvok" aria-label="Zmazať prvok"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg></button></div>`).join(""):`<p class="nothing">Scéna je prázdna. Cez „Pridať“ do nej vlož verš, text piesne, obrázok alebo odpočet.</p>`}
+function form(){const e=cur.e[el];if(!e){$("#form").innerHTML="";return}
+ const n=(k,t)=>`<label class="named"><span>${t}</span><input class="field" inputmode="decimal" data-k="${k}" value="${step(e[k])}"></label>`;
+ const text=(t,size,w)=>`<div class="part"><h3>${t}</h3><div class="grid"><label class="named wide"><span>Písmo</span><select class="field"><option>Inter</option><option>Slávnostné</option></select></label><label class="named wide"><span>Hrúbka</span><select class="field"><option>${w}</option></select></label>
+  <label class="named"><span>Veľkosť %</span><input class="field" ${size?'data-k="size"':""} value="${step(size||e.size*.66)}"></label><label class="named wide"><span>Farba a krytie</span><div class="field colour"><i></i>100 %</div></label><label class="named"><span>Riadky</span><input class="field" value="1.2"></label></div>
+  <div class="grid" style="margin-top:8px"><div class="modes wide" role="group" aria-label="Zarovnanie">${["M4 6h16M4 12h10M4 18h13","M4 6h16M7 12h10M5 18h14","M4 6h16M10 12h10M7 18h13"].map((d,i)=>`<button aria-pressed="${i===1}"><svg viewBox="0 0 24 24"><path d="${d}"/></svg></button>`).join("")}</div><label class="wide" style="display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px">Rozostup<input class="field" value="0"></label></div>
+  <div class="ticks"><button class="tick" aria-pressed="false">Kurzíva</button><button class="tick" aria-pressed="false">VEĽKÉ</button><button class="tick" aria-pressed="true">Tieň</button></div></div>`;
+ const place=`<div class="part"><h3>Poloha a veľkosť (% obrazu)</h3><div class="grid">${n("x","Zľava")}${n("y","Zhora")}${n("w","Šírka")}${n("h","Výška")}</div></div>`;
+ const change=`<div class="part"><h3>Keď sa obsah zmení</h3><div class="modes"><button aria-pressed="false">Strih</button><button aria-pressed="true">Prelínať</button><button aria-pressed="false">Cez prázdno</button></div></div>`;
+ $("#form").innerHTML=place+(e.kind==="verse"?text("Text verša",e.size,"Bold 700")+text("Druhý jazyk",0,"Semibold 600")+change:e.kind==="lyrics"?text("Text piesne",e.size,"Bold 700")+change:e.kind==="plate"?text("Meno",e.size,"Bold 700"):e.kind==="clock"?text("Číslice",e.size,"Bold 700"):`<div class="part"><h3>${words[e.kind]}</h3><button class="key">${e.kind==="image"?"Vybrať obrázok…":"Vybrať farbu…"}</button></div>`)}
+function saved(){const now=JSON.stringify(cur.e),c=now!==kept;$("#foot").classList.toggle("changed",c);$("#state").textContent=c?(cur.on?"Neuložené, naživo je starý vzhľad":"Neuložené zmeny"):"Uložené";$("#save").disabled=!c;$("#undo").hidden=!c}
+function all(){lists();film();form();saved()}
+function open(s){cur=s;el=0;kept=JSON.stringify(s.e);$("#app").dataset.open="scene";all()}
+document.addEventListener("click",ev=>{const t=ev.target,b=t.closest("button");
+ const m=t.closest(".menu");$$(".menu").forEach(o=>{if(o!==m){o.removeAttribute("data-open");o.querySelector(".sheet").hidden=true}});
+ if(m&&b&&b.parentElement===m){const s=m.querySelector(".sheet");s.hidden=!s.hidden;m.toggleAttribute("data-open",!s.hidden);return}
+ if(m&&b&&!t.closest(".addr")){m.removeAttribute("data-open");m.querySelector(".sheet").hidden=true}
+ if(!b)return;const d=b.dataset;
+ if(d.t){$("#app").dataset.tab=d.t;delete $("#app").dataset.open;$$("[data-t]").forEach(x=>x.dataset.t===d.t?x.setAttribute("aria-current","page"):x.removeAttribute("aria-current"))}
+ if(d.scene)open(scenes.find(s=>s.id==d.scene));
+ if(d.none!==undefined){scenes.forEach(s=>s.over||(s.on=0));lists()}
+ if(d.on)air(scenes.find(s=>s.id==d.on));
+ if(d.el){el=+d.el;all()}
+ if(d.kind){cur.e.push(E(d.kind,20,30,60,30,d.kind==="clock"?{size:16}:{}));el=cur.e.length-1;all()}
+ if(d.move){const a=scenes.filter(s=>s.over===cur.over),i=a.indexOf(cur),o=a[i+ +d.move];if(o){const p=scenes.indexOf(cur),q=scenes.indexOf(o);[scenes[p],scenes[q]]=[scenes[q],scenes[p]];lists()}}
+ if(d.preset){preset=d.preset;menus()}if(d.out){$("#out").textContent=d.out;menus()}
+ if(b.classList.contains("tick"))b.setAttribute("aria-pressed",b.getAttribute("aria-pressed")!=="true");
+ if(b.parentElement?.classList.contains("modes"))[...b.parentElement.children].forEach(x=>x.setAttribute("aria-pressed",x===b));
+ if(d.show!==undefined){const i=+d.show;plate=i;const s=scenes[2];s.on=people[i].on?0:1;people.forEach((p,j)=>p.on=j===i&&s.on);folk();lists()}
+ if(b.id==="onair")air(cur);if(b.id==="back")delete $("#app").dataset.open;
+ if(b.id==="save"){kept=JSON.stringify(cur.e);lists();saved()}
+ if(b.id==="undo"){cur.e=JSON.parse(kept);all()}
+ if(b.id==="swap"){live=preset;menus()}});
+function air(s){if(s.over)s.on=s.on?0:1;else scenes.filter(o=>!o.over).forEach(o=>o.on=o===s?1:0);lists()}
+document.addEventListener("input",ev=>{const k=ev.target.dataset.k;if(!k)return;const v=parseFloat(ev.target.value.replace(",","."));if(isFinite(v)){cur.e[el][k]=v;film();saved()}});
+let drag;$("#film").addEventListener("pointerdown",ev=>{const f=ev.target.closest(".frame");if(!f)return;const i=+f.dataset.i;if(i!==el){el=i;all()}const g=ev.target.dataset.g;drag={g:g&&g.split(",").map(Number),x:ev.clientX,y:ev.clientY,o:{...cur.e[el]},moved:0};$("#film").setPointerCapture(ev.pointerId)});
+$("#film").addEventListener("pointermove",ev=>{if(!drag)return;const r=$("#film").getBoundingClientRect(),dx=(ev.clientX-drag.x)/r.width*100,dy=(ev.clientY-drag.y)/r.height*100,e=cur.e[el],o=drag.o;if(!drag.moved&&Math.hypot(ev.clientX-drag.x,ev.clientY-drag.y)<4)return;drag.moved=1;
+ if(!drag.g){e.x=step(Math.min(100-o.w,Math.max(0,o.x+dx)));e.y=step(Math.min(100-o.h,Math.max(0,o.y+dy)))}else{const[a,b]=drag.g;if(a===0){e.x=step(o.x+dx);e.w=step(o.w-dx)}if(a===100)e.w=step(o.w+dx);if(b===0){e.y=step(o.y+dy);e.h=step(o.h-dy)}if(b===100)e.h=step(o.h+dy);e.w=Math.max(4,e.w);e.h=Math.max(4,e.h)}
+ film();form();saved()});
+["pointerup","pointercancel","lostpointercapture"].forEach(n=>$("#film").addEventListener(n,()=>drag=null));
+addEventListener("keydown",ev=>{if(ev.key==="Escape"){if(drag){cur.e[el]=drag.o;drag=null;all()}else $$(".sheet").forEach(s=>{s.hidden=true;s.parentElement.removeAttribute("data-open")})}});
+function menus(){const r=(a,c,k,mark)=>a.map(p=>`<button class="row" ${p===c?"aria-current=true":""} data-${k}="${p}"><span class="name" style="padding-left:10px;display:flex;align-items:center">${p}</span>${mark===p?'<i style="color:var(--red)">naživo</i>':""}</button>`).join("");
+ $("#presets").innerHTML=r(["Nedeľa","Vianoce"],preset,"preset",live);$("#outs").innerHTML=r(["Strih","Moderátor","Pred začiatkom","Po skončení","Časovač"],$("#out").textContent,"out");
+ $("#preset").textContent=preset;$("#other").hidden=preset===live;$("#presetdot").style.display=preset===live?"":"none"}
+function folk(){$("#people").innerHTML=people.map((p,i)=>`<div class="who" ${p.on?"data-live":""}><span class="no">${i?i:"♪"}</span><input class="n" value="${p[0]}" ${i?"":"readonly"}><input class="r" value="${p[1]}" ${i?"":"readonly"}><button class="key ${p.on?"air":""}" aria-pressed="${!!p.on}" data-show="${i}">${p.on?"Naživo":"Zobraziť"}</button></div>`).join("");
+ $("#seen").innerHTML=face(E("plate",6,72,60,18,{size:7}))}
+people.forEach(p=>p.on=0);people[1].on=1;
+$("#kinds").innerHTML=["verse","lyrics","plate","clock","image","color","play"].map(k=>`<button class="row" data-kind="${k}" style="padding-left:10px;gap:10px">${svg(k)}<span class="name" style="display:flex;align-items:center">${words[k]}</span></button>`).join("");
+open(cur);delete $("#app").dataset.open;menus();folk();
+</script></body></html>

@@ -111,9 +111,9 @@ async function gotoOperatorSettings(page: Page): Promise<void> {
   await expect(page.locator('[data-view-panel="settings"] .settings__card').first()).toBeVisible();
 }
 
-/** The embedded settings panel's toast (`settings-toast`, #462). */
+/** What the page says about a change. */
 async function waitForToast(page: Page, expected: string | RegExp): Promise<void> {
-  const toast = page.locator('[data-role="settings-toast"]');
+  const toast = page.locator('[data-role="toast"]');
   await expect(toast).toHaveAttribute('data-visible', 'true', { timeout: 20_000 });
   await expect(toast).toHaveText(expected);
   // Never in the way of what is under it (#875).
@@ -156,7 +156,7 @@ test('#875 a second settings toast gets its full time', async ({ page }) => {
   attachConsoleErrorCollector(page, errors);
   await gotoOperatorSettings(page);
   const save = page.locator('[data-role="ableset-submit"]');
-  const toast = page.locator('[data-role="settings-toast"]');
+  const toast = page.locator('[data-role="toast"]');
 
   await save.click();
   await expect(toast).toHaveAttribute('data-visible', 'true', { timeout: 20_000 });
@@ -874,7 +874,7 @@ test('#819 a row deleted elsewhere during its own save: focus reaches "+ Add" on
     removed = true;
 
     // The next poll closes the editor even though its save is still in flight…
-    const toast = page.locator('[data-role="settings-toast"]');
+    const toast = page.locator('[data-role="toast"]');
     await expect(page.locator('[data-role="host-editor"]')).toHaveCount(0, { timeout: 20_000 });
     await expect(toast).toHaveText('Toto pripojenie medzitým niekto odstránil.');
     // …while "+ Add" stays locked by that save, so it cannot take focus yet.
