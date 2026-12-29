@@ -284,7 +284,7 @@ body.tablet {
 /* The edge is always there, so nothing moves when it gets its colour. */
 .tablet-slide {
   position: relative;
-  margin-bottom: 10px;
+  margin-bottom: 14px;
   padding: 12px 18px 15px;
   border: 3px solid transparent;
   border-radius: 14px;
@@ -304,13 +304,13 @@ body.tablet {
 }
 
 .tablet-slide--group-start {
-  margin-top: 33px;
+  margin-top: 39px;
 }
 
 .tablet-slide--group-start::before {
   content: "";
   position: absolute;
-  top: -21px;
+  top: -25px;
   right: 0;
   left: 0;
   height: 3px;

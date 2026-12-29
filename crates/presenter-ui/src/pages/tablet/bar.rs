@@ -143,8 +143,12 @@ fn ClearKey() -> impl IntoView {
     let ctx = use_ctx!(TabletContext);
     let wall = use_ctx!(WallSender);
     let (pending, failed) = (ctx.pending_tap, ctx.failed_tap);
-    let broadcast = ctx.active_broadcast;
-    let is_shown = move || broadcast.with(Option::is_some) || ctx.active_slide_id.get().is_some();
+    let (broadcast, slides, shown) = (ctx.active_broadcast, ctx.slides, ctx.active_slide_id);
+    // Without a line only the tap knows what is on; an empty slide shows nothing.
+    let shows_a_verse =
+        move |id| slides.with(|all| all.iter().any(|slide| slide.id == id && !slide.is_empty()));
+    let is_shown =
+        move || broadcast.with(Option::is_some) || shown.get().is_some_and(shows_a_verse);
     view! {
         <button
             type="button"
