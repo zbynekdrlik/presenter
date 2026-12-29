@@ -24,6 +24,15 @@ pub struct PreviewTarget {
     pub label: String,
 }
 
+impl PreviewTarget {
+    /// Its verse, when it is one.
+    pub fn verse(&self) -> Option<u16> {
+        let start = self.segment.verse_start?;
+        let is_one = self.segment.verse_end.is_none_or(|end| end == start);
+        is_one.then_some(start)
+    }
+}
+
 /// What a tap on a row or a chip does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RowTarget {

@@ -9,9 +9,9 @@
 
 mod actions;
 mod field;
-mod on_air;
 mod prepared;
 mod preview;
+mod reading;
 mod results;
 mod selectors;
 mod shown_today;
@@ -19,47 +19,42 @@ mod stepping;
 mod suggested;
 mod text_search;
 mod translation_bar;
+mod wall;
 
-use std::cell::RefCell;
-use std::rc::Rc;
+use std::collections::HashMap;
 
-use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
-use presenter_api::bible::console::{BibleSlide, ResolvePassage};
-use presenter_api::bible::wall::{ShowPreparedSlide, ShowSlide, ShownPrepared, SlideAsk, TapAsk};
+use presenter_api::bible::console::BibleSlide;
+use presenter_api::bible::prepared::SlideText;
 use presenter_core::bible::resolver::{lookup, Resolution, Versification};
-use presenter_core::{BiblePresentationId, BibleSlideId, BibleSlideOutput};
+use presenter_core::BibleSlideId;
 
-use crate::api::call::call;
-use crate::api::ApiError;
 use crate::state::app_context::AppContext;
 use crate::state::bible::BibleState;
 use crate::state::bible_console::{
-    console_view, preview_key, resolve_request, trigger_request, versification, ConsoleView,
-    PreviewTarget,
+    console_view, preview_key, versification, ConsoleView, PreviewTarget,
 };
 use crate::state::bible_console_prepared::{PreparedPick, PreparedSermon};
 use crate::state::bible_console_step::rebase;
+use crate::state::bible_deck::{chapter_key, Chapter};
+use crate::utils::dom_attr::bool_attr;
 
-use actions::ConsoleActions;
+pub(in crate::pages) use actions::ConsoleActions;
 use field::ConsoleField;
-use on_air::OnAirStrip;
 use prepared::PreparedSection;
-use preview::ConsolePreview;
+pub(in crate::pages) use preview::ConsolePreview;
 use results::ConsoleResults;
 use selectors::PassageSelectors;
 use shown_today::ShownTodaySection;
 use suggested::SuggestedSection;
 use text_search::TextSearch;
 use translation_bar::TranslationBar;
-
-/// The wait after the last keystroke before the preview request (spec §7.2).
-const PREVIEW_DELAY_MS: u32 = 150;
+pub(in crate::pages) use wall::{aim, tap};
 
 /// The loaded passage. Every state carries the preview key it was started
 /// for; an answer for an older key is dropped, never shown.
 #[derive(Debug, Clone)]
-enum Preview {
+pub(in crate::pages) enum Preview {
     Empty,
     Loading {
         key: String,
@@ -109,28 +104,29 @@ impl Preview {
 /// A row, chip or step: valid for the input it was made in, never after that
 /// changed. `main` is the translation of `target`; another one rebases it.
 #[derive(Debug, Clone, PartialEq)]
-struct Picked {
+pub(in crate::pages) struct Picked {
     input: String,
     main: Option<String>,
     target: PreviewTarget,
 }
 
-/// The console's signals; `Copy`, so every child takes it by value.
+/// What is ready for the wall, and how it got there. The page makes it and gives
+/// it to both of its halves; `Copy`, so every child takes it by value.
 #[derive(Clone, Copy)]
-struct Console {
-    input: RwSignal<String>,
+pub(in crate::pages) struct Console {
+    pub input: RwSignal<String>,
     field: NodeRef<leptos::html::Input>,
     picked: RwSignal<Option<Picked>>,
     /// The field read against the main translation's structure.
     resolution: Memo<Resolution>,
     view: Memo<ConsoleView>,
-    target: Memo<Option<PreviewTarget>>,
+    pub target: Memo<Option<PreviewTarget>>,
     /// `preview_key` of `target` in the current translations; `None` = nothing
     /// to preview.
     target_key: Memo<Option<String>>,
-    preview: RwSignal<Preview>,
+    pub preview: RwSignal<Preview>,
     /// The preview shows the current target (the E2E settle signal).
-    ready: Memo<bool>,
+    pub ready: Memo<bool>,
     /// Bumped by Enter: a failed preview is requested again.
     retry: RwSignal<u32>,
     /// The main translation the books (and so the rows) come from.
@@ -143,7 +139,7 @@ struct Console {
     /// ZOBRAZIŤ is enabled: the preview is ready and no show is in flight.
     can_show: Memo<bool>,
     /// The main translation's structure (rows and stepping).
-    structure: Memo<Versification>,
+    pub structure: Memo<Versification>,
     /// The typed passage's segments; ◀ / ▶ walk them before the verses.
     walk: RwSignal<Vec<PreviewTarget>>,
     /// The last show came from here: the primary button reads "ĎALŠÍ: …".
@@ -153,12 +149,32 @@ struct Console {
     /// Today's sermons (#851 H1); the section hides while empty.
     sermons: RwSignal<Vec<PreparedSermon>>,
     /// A prepared item is the preview: it replaces `target` until typing.
-    prepared: RwSignal<Option<PreparedPick>>,
+    pub prepared: RwSignal<Option<PreparedPick>>,
     /// The phone shell: requests say `device: "touch"`, else `"desktop"`.
     phone: RwSignal<bool>,
+    /// The second translation and the limit of characters on one slide.
+    second: RwSignal<Option<String>>,
+    limit: RwSignal<u32>,
+    /// Which chapter the cards beside the console are of.
+    chapter_key: Memo<Option<String>>,
+    pub chapter: RwSignal<Option<Chapter>>,
+    /// The texts corrected in Úprava. They go to the wall in the place of the
+    /// loaded ones and are kept nowhere else.
+    pub written: RwSignal<HashMap<BibleSlideId, SlideText>>,
 }
 
 impl Console {
+    /// The console with its reading; called once, by the page.
+    pub(in crate::pages) fn start(bs: &BibleState, ctx: AppContext) -> Self {
+        let console = Self::new(bs, ctx.phone_shell);
+        reading::setup_resets(console);
+        reading::setup_auto_preview(console);
+        reading::setup_chapter(console);
+        stepping::setup_walk(console);
+        prepared::setup_prepared(console);
+        console
+    }
+
     fn new(bs: &BibleState, phone: RwSignal<bool>) -> Self {
         let books = bs.books;
         let books_translation = bs.books_translation;
@@ -214,6 +230,16 @@ impl Console {
         let showing = RwSignal::new(false);
         let at_end = RwSignal::new(false);
         let can_show = Memo::new(move |_| ready.get() && !showing.get() && !at_end.get());
+        // The chapter beside is shown on a computer only, and a prepared sermon
+        // has slides of its own.
+        let chapter_key = Memo::new(move |_| {
+            if phone.get() || prepared.with(Option::is_some) {
+                return None;
+            }
+            let (target, main) = (target.get()?, main.get()?);
+            let second = secondary.get();
+            Some(chapter_key(&target, &main, second.as_deref(), limit.get()))
+        });
         Self {
             input,
             field: NodeRef::new(),
@@ -238,253 +264,65 @@ impl Console {
             sermons: RwSignal::new(Vec::new()),
             prepared,
             phone,
+            second: secondary,
+            limit,
+            chapter_key,
+            chapter: RwSignal::new(None),
+            written: RwSignal::new(HashMap::new()),
         }
+    }
+
+    /// The passage is the one the console is on, in whatever book name.
+    fn is_target(self, passage: &PreviewTarget) -> Memo<bool> {
+        let (code, segment) = (passage.book.code.clone(), passage.segment);
+        Memo::new(move |_| {
+            let is_same = |now: &PreviewTarget| now.book.code == code && now.segment == segment;
+            self.prepared.with(Option::is_none)
+                && self.target.with(|now| now.as_ref().is_some_and(is_same))
+        })
+    }
+
+    /// Who asks, for the log of what was looked up and shown (#850 §8).
+    fn device(self) -> String {
+        let device = if self.phone.get_untracked() {
+            "touch"
+        } else {
+            "desktop"
+        };
+        device.to_string()
     }
 }
 
+/// The left side of Verše: what is written and chosen, and the keys.
 #[component]
-pub fn BibleConsole() -> impl IntoView {
+pub(in crate::pages) fn BibleConsole() -> impl IntoView {
     let bs = use_ctx!(BibleState);
-    let ctx = use_ctx!(AppContext);
-    let console = Console::new(&bs, ctx.phone_shell);
-    setup_auto_preview(console, &bs);
-    stepping::setup_walk(console);
-    prepared::setup_prepared(console);
-    let c = console;
+    let c = use_ctx!(Console);
 
     view! {
         <section
             class="console"
             data-role="bible-console"
             data-preview-state=move || c.preview.with(Preview::state)
-            data-preview-ready=move || if c.ready.get() { "true" } else { "false" }
+            data-preview-ready=move || bool_attr(c.ready.get())
             data-preview-reference=move || {
                 c.preview.with(|p| p.slide().map(|s| s.bible_main_reference.clone()))
             }
             data-books-translation=move || bs.books_translation.get().unwrap_or_default()
         >
-            <OnAirStrip />
+            <ConsoleField console=c />
+            <PassageSelectors console=c />
             <TranslationBar />
-            <ConsoleField console=console />
-            <PassageSelectors console=console />
-            <ConsoleResults console=console />
-            <TextSearch console=console />
-            <PreparedSection console=console />
-            <ConsolePreview console=console />
-            <SuggestedSection console=console />
-            <ShownTodaySection console=console />
-            <ConsoleActions console=console />
+            <Show when=move || !c.phone.get()>
+                <ConsoleActions />
+            </Show>
         </section>
+        <div class="verses-found" data-role="bible-found">
+            <ConsoleResults console=c />
+            <TextSearch console=c />
+            <SuggestedSection console=c />
+            <ShownTodaySection console=c />
+            <PreparedSection console=c />
+        </div>
     }
-}
-
-/// Request the current target 150 ms after it last changed; a newer target
-/// cancels the timer and an answer for an older key is dropped (a slow church
-/// Wi-Fi must never put a stale verse in front of the operator). The slides go
-/// to the grid too, which only ever holds the current target: it empties when
-/// the target changes, or a card tap would send the older verse.
-fn setup_auto_preview(c: Console, bs: &BibleState) {
-    let secondary = bs.secondary_translation;
-    let limit = bs.character_limit;
-    let grid = bs.slides;
-    let grid_selection = bs.selected_slide_ids;
-    let ctx = use_ctx!(AppContext);
-    let pending: Rc<RefCell<Option<Timeout>>> = Rc::new(RefCell::new(None));
-    let clear_grid = move || {
-        if grid.with_untracked(|slides| !slides.is_empty()) {
-            grid.set(Vec::new());
-        }
-        if grid_selection.with_untracked(|ids| !ids.is_empty()) {
-            grid_selection.set(Default::default());
-        }
-    };
-
-    setup_resets(c);
-
-    Effect::new(move |_| {
-        let key = c.target_key.get();
-        c.retry.track();
-        let Some(key) = key else {
-            pending.borrow_mut().take();
-            c.preview.set(Preview::Empty);
-            c.show_error.set(None);
-            clear_grid();
-            return;
-        };
-        let current = c.preview.with_untracked(|p| {
-            !matches!(p, Preview::Failed { .. }) && p.key() == Some(key.as_str())
-        });
-        if current {
-            return;
-        }
-        if let Some(pick) = c.prepared.get_untracked() {
-            // Stored slides: no request, the preview IS what the wall gets.
-            pending.borrow_mut().take();
-            c.show_error.set(None);
-            clear_grid();
-            c.preview.set(Preview::Ready {
-                key,
-                slides: pick.sermon.slides,
-                index: pick.index,
-                warning: None,
-            });
-            return;
-        }
-        let (Some(target), Some(main)) = (c.target.get_untracked(), c.main.get_untracked()) else {
-            return;
-        };
-        let mut request = resolve_request(
-            &target,
-            &main,
-            secondary.get_untracked().as_deref(),
-            limit.get_untracked(),
-        );
-        request.query = Some(c.input.get_untracked()).filter(|text| !text.trim().is_empty());
-        request.device = Some(device(c));
-        c.preview.set(Preview::Loading { key: key.clone() });
-        clear_grid();
-        c.show_error.set(None);
-        let timer = Timeout::new(PREVIEW_DELAY_MS, move || {
-            leptos::task::spawn_local(async move {
-                let answer = call(ResolvePassage, (), request).await;
-                if c.target_key.get_untracked().as_deref() != Some(key.as_str()) {
-                    return;
-                }
-                c.preview.set(match answer {
-                    Ok(resp) if !resp.slides.is_empty() => {
-                        // #826: loaded without the secondary text (its remote
-                        // source is down): always say so, also on a desktop,
-                        // which draws no preview card.
-                        if let Some(warning) = resp.warning.as_deref() {
-                            ctx.show_toast(warning, "error");
-                        }
-                        grid.set(resp.slides.clone());
-                        grid_selection.set(Default::default());
-                        Preview::Ready {
-                            key,
-                            slides: resp.slides,
-                            index: 0,
-                            warning: resp.warning,
-                        }
-                    }
-                    Ok(_) => failed(&ctx, key, "Pre tento odkaz preklad nemá text".to_string()),
-                    Err(e) => failed(&ctx, key, format!("Náhľad sa nenačítal: {e}")),
-                });
-            });
-        });
-        *pending.borrow_mut() = Some(timer);
-    });
-}
-
-/// What an edited field or a new translation takes back from the console.
-fn setup_resets(c: Console) {
-    // What was tapped or asked for belongs to the input it was done in, also
-    // when the same text is typed again later. A show pins the next part for
-    // the field it just emptied, that one stays. A translation switch keeps
-    // it too, but cancels a waiting Enter.
-    Effect::new(move |_| {
-        let input = c.input.get();
-        c.main.track();
-        let pinned = c
-            .picked
-            .with_untracked(|p| p.as_ref().is_some_and(|p| p.input == input));
-        if !pinned {
-            c.picked.set(None);
-        }
-        if !input.is_empty() {
-            c.prepared.set(None);
-        }
-        c.focus_show.set(false);
-    });
-
-    // The book's end belongs to the translation: another one may go on.
-    Effect::new(move |previous: Option<Option<String>>| {
-        let main = c.main.get();
-        if previous.is_some_and(|before| before != main) {
-            stepping::recheck_end(c);
-        }
-        main
-    });
-}
-
-/// A preview that did not load says so inline and in a toast (spec §7.2).
-fn failed(ctx: &AppContext, key: String, message: String) -> Preview {
-    ctx.show_toast(&message, "error");
-    Preview::Failed { key, message }
-}
-
-/// ZOBRAZIŤ: send the previewed slide to the wall, then preview the next part
-/// (`stepping::advance_after_show`), so the next tap shows it. Over a preview
-/// that failed it asks again: no tap is a dead one, the keyboard may be away.
-fn show(c: Console, ctx: AppContext) {
-    let Some(key) = c.target_key.get_untracked() else {
-        return;
-    };
-    if c.at_end.get_untracked() {
-        return;
-    }
-    if c.preview.with_untracked(|p| p.failed_for(&key)) {
-        c.retry.update(|n| *n = n.wrapping_add(1));
-        return;
-    }
-    let ready = c.preview.with_untracked(|p| {
-        (p.key() == Some(key.as_str()))
-            .then(|| p.slide().cloned())
-            .flatten()
-    });
-    let (Some(slide), false) = (ready, c.showing.get_untracked()) else {
-        return;
-    };
-    let stored = c
-        .prepared
-        .with_untracked(|p| p.as_ref().map(|p| (p.sermon.id, slide.id)));
-    let mut request = trigger_request(&slide, &c.main.get_untracked().unwrap_or_default());
-    request.source = Some("console".to_string());
-    request.device = Some(device(c));
-    c.showing.set(true);
-    leptos::task::spawn_local(async move {
-        match send_to_wall(stored, request).await {
-            Ok(_) => {
-                c.show_error.set(None);
-                if c.target_key.get_untracked().as_deref() == Some(key.as_str()) {
-                    stepping::advance_after_show(c);
-                }
-            }
-            Err(e) => {
-                let message = format!("Verš sa nezobrazil: {e}");
-                if c.target_key.get_untracked().as_deref() == Some(key.as_str()) {
-                    c.show_error.set(Some(message.clone()));
-                }
-                ctx.show_toast(&message, "error");
-            }
-        }
-        c.showing.set(false);
-    });
-}
-
-/// A stored slide goes by its id, another one as the preview has it.
-async fn send_to_wall(
-    stored: Option<(BiblePresentationId, BibleSlideId)>,
-    request: SlideAsk,
-) -> Result<BibleSlideOutput, ApiError> {
-    let Some(stored) = stored else {
-        return Ok(call(ShowSlide, (), request).await?.output);
-    };
-    match call(ShowPreparedSlide, stored, TapAsk::default()).await? {
-        ShownPrepared::Shown(shown) => Ok(shown.output),
-        ShownPrepared::Tapped(_) => Err(ApiError::Status(
-            200,
-            "answered as a tablet's tap".to_string(),
-        )),
-    }
-}
-
-/// The show / lookup log's device (#850 §8).
-fn device(c: Console) -> String {
-    if c.phone.get_untracked() {
-        "touch"
-    } else {
-        "desktop"
-    }
-    .to_string()
 }

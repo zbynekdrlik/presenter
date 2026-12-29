@@ -12,6 +12,7 @@ use presenter_api::bible::console::{SearchAsk, SearchBible};
 use presenter_core::bible::sermon::translation_short_code;
 use presenter_core::BiblePassage;
 
+use super::results::two_lines;
 use super::{Console, Picked};
 use crate::api::call::call;
 use crate::state::bible_console_search::{hit_target, wants_text_search};
@@ -78,7 +79,7 @@ pub(super) fn TextSearch(console: Console) -> impl IntoView {
     let failed = move || current().is_some_and(|f| f.hits.is_none());
 
     view! {
-        <div class="console-text-results" data-role="console-text-results">
+        <div data-role="console-text-results">
             <For
                 each=hits
                 key=|hit| {
@@ -88,7 +89,7 @@ pub(super) fn TextSearch(console: Console) -> impl IntoView {
                 children=move |hit| search_row(c, hit)
             />
             <Show when=failed>
-                <p class="console-preview__error" data-role="console-search-error" role="alert">
+                <p class="verse-error" data-role="console-search-error" role="alert">
                     "Hľadanie v texte zlyhalo"
                 </p>
             </Show>
@@ -120,7 +121,7 @@ fn search_row(c: Console, hit: BiblePassage) -> impl IntoView {
     view! {
         <button
             type="button"
-            class="console-row console-row--text"
+            class="ws-row two"
             data-role="console-text-search"
             data-book-code=code
             data-chapter=hit.reference.chapter.to_string()
@@ -128,8 +129,7 @@ fn search_row(c: Console, hit: BiblePassage) -> impl IntoView {
             data-verse-end=hit.reference.verse_end.to_string()
             on:click=on_tap
         >
-            <span class="console-row__label">{label}</span>
-            <small class="console-row__detail console-row__detail--snippet">{snippet}</small>
+            {two_lines(label, snippet)}
         </button>
     }
 }

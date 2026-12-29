@@ -8,6 +8,7 @@
 use leptos::prelude::*;
 
 use super::Console;
+use crate::components::icon::{icon, CROSS, SEARCH};
 use crate::state::app_context::AppContext;
 use crate::state::bible::BibleState;
 
@@ -73,13 +74,13 @@ pub(super) fn ConsoleField(console: Console) -> impl IntoView {
     };
 
     view! {
-        <div class="console-field">
+        <div class="verse-field">
+            {icon(SEARCH)}
             <input
                 type="text"
-                class="console-field__input"
                 data-role="console-field"
                 node_ref=c.field
-                placeholder="Odkaz alebo slová\u{2026}"
+                placeholder="Odkaz alebo slová"
                 aria-label="Odkaz alebo slová"
                 enterkeyhint="go"
                 autocapitalize="off"
@@ -98,12 +99,12 @@ pub(super) fn ConsoleField(console: Console) -> impl IntoView {
             <Show when=move || c.input.with(|text| !text.is_empty())>
                 <button
                     type="button"
-                    class="console-field__clear"
+                    class="ws-button ws-quiet ws-icon"
                     data-role="console-clear-field"
-                    aria-label="Vymazať"
+                    aria-label="Vymazať text"
                     on:click=on_clear
                 >
-                    "\u{2715}"
+                    {icon(CROSS)}
                 </button>
             </Show>
         </div>

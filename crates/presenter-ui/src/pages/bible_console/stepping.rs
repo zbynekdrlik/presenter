@@ -2,14 +2,15 @@
 //! slides of a split passage, then the segments of the typed passage, then
 //! the verses around it (`state::bible_console_step`). ◀ / ▶ only move the
 //! preview; after a show the field clears and the preview is already on the
-//! next part, so the primary button reads "ĎALŠÍ: …" and one tap shows it.
+//! next part, so one more tap shows it.
 
 use leptos::prelude::*;
 use presenter_core::bible::resolver::Step;
 
 use super::{Console, Picked, Preview};
 use crate::state::bible_console::{PreviewTarget, RowTarget};
-use crate::state::bible_console_step::step_target;
+use crate::state::bible_console_step::{rebase, step_target};
+use crate::state::app_context::AppContext;
 
 /// Where one step goes: another slide of the split passage, or another passage.
 #[derive(Debug, Clone, PartialEq)]
@@ -103,6 +104,52 @@ fn land(c: Console, input: String, current: Option<PreviewTarget>, next: Move) {
             });
         }
     }
+}
+
+/// Another passage is the one to be ready, whatever the field says.
+pub(super) fn aim(c: Console, target: PreviewTarget) {
+    c.after_show.set(false);
+    c.at_end.set(false);
+    pin(c, c.input.get_untracked(), Some(target));
+}
+
+/// A verse somebody else named, in the numbering of `translation`: heard from a
+/// microphone, or shown today. The main translation may not have it: what is
+/// ready stays and the operator is told why. In its own translation, or while
+/// the books load, it stands.
+pub(super) fn aim_from(c: Console, ctx: AppContext, told: PreviewTarget, translation: &str) {
+    // A show on its way moves on from the preview when it lands (as ‹ / ›).
+    if c.showing.get_untracked() {
+        return;
+    }
+    let is_foreign = c
+        .main
+        .with_untracked(|main| main.as_ref().is_some_and(|main| main != translation));
+    if is_foreign && c.structure.with_untracked(|s| rebase(&told, s)).is_none() {
+        let label = &told.label;
+        ctx.show_toast(&format!("Tento preklad verš {label} nemá"), "error");
+        return;
+    }
+    c.prepared.set(None);
+    c.after_show.set(false);
+    c.at_end.set(false);
+    c.picked.set(Some(Picked {
+        input: c.input.get_untracked(),
+        main: Some(translation.to_string()),
+        target: told,
+    }));
+    // The verse that is ready already keeps its key: back to its first part.
+    let key = c.target_key.get_untracked();
+    c.preview.update(|p| {
+        if let Preview::Ready {
+            key: loaded, index, ..
+        } = p
+        {
+            if key.as_deref() == Some(loaded.as_str()) {
+                *index = 0;
+            }
+        }
+    });
 }
 
 /// Make `target` the preview for `input`, whatever the field resolves to.

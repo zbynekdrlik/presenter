@@ -1,0 +1,244 @@
+//! A slide of the Bible page, the same on Verše and on Pripravené: black as on
+//! the wall, its reference in the foot. In Úprava its texts are fields. An empty
+//! slide is a line across the row: it parts two topics and clears the wall.
+
+use leptos::prelude::*;
+use presenter_api::bible::console::BibleSlide;
+use presenter_api::bible::prepared::SlideText;
+use wasm_bindgen::JsCast;
+
+use crate::state::app_context::AppContext;
+use crate::state::bible::slide_char_count;
+use crate::state::bible_grid::is_on_wall;
+use crate::utils::dom_attr::bool_attr;
+
+/// The four texts of a slide as they stand in its card, also half-way through an
+/// edit.
+#[derive(Clone, Copy)]
+pub(super) struct CardFields {
+    main: RwSignal<String>,
+    translation: RwSignal<String>,
+    main_ref: RwSignal<String>,
+    translation_ref: RwSignal<String>,
+}
+
+impl CardFields {
+    pub(super) fn new(text: SlideText) -> Self {
+        Self {
+            main: RwSignal::new(text.bible_main),
+            translation: RwSignal::new(text.bible_translation),
+            main_ref: RwSignal::new(text.bible_main_reference),
+            translation_ref: RwSignal::new(text.bible_translation_reference),
+        }
+    }
+
+    pub(super) fn text(&self) -> SlideText {
+        SlideText {
+            bible_main: self.main.get(),
+            bible_translation: self.translation.get(),
+            bible_main_reference: self.main_ref.get(),
+            bible_translation_reference: self.translation_ref.get(),
+        }
+    }
+
+    pub(super) fn set(&self, text: SlideText) {
+        self.main.set(text.bible_main);
+        self.translation.set(text.bible_translation);
+        self.main_ref.set(text.bible_main_reference);
+        self.translation_ref.set(text.bible_translation_reference);
+    }
+
+    /// Whether the wall shows what this card would send.
+    pub(super) fn on_wall(self, ctx: AppContext) -> Memo<bool> {
+        Memo::new(move |_| {
+            let (main, main_ref) = (self.main.get(), self.main_ref.get());
+            let on_air = ctx.on_now.verse;
+            on_air.with(|output| is_on_wall(output.as_ref(), &main, &main_ref))
+        })
+    }
+
+    /// The texts to read.
+    pub(super) fn shown(self) -> impl IntoView {
+        view! {
+            <div class="slide-face">
+                {move || shown_texts(self.main.get(), self.translation.get())}
+            </div>
+        }
+    }
+
+    /// The texts to write into. Of a sermon's slide (`main_only`) only the main
+    /// text: the reference and the second language are computed from the sermon,
+    /// so they are there to read.
+    pub(super) fn written(self, main_only: bool, on_blur: Callback<()>) -> impl IntoView {
+        let nothing = if main_only { "Prázdny slajd" } else { "Text" };
+        let main = area(
+            ("Hlavný text", nothing),
+            ("slide-main", "main", "slide-main-edit"),
+            self.main,
+            on_blur,
+        );
+        let others = if main_only {
+            view! {
+                <div class="slide-computed" data-role="slide-computed">
+                    <p class="slide-translation">{move || self.translation.get()}</p>
+                </div>
+            }
+            .into_any()
+        } else {
+            view! {
+                {area(
+                    ("Preklad", "Preklad"),
+                    ("slide-translation", "translation", "slide-translation-edit"),
+                    self.translation,
+                    on_blur,
+                )}
+                {line(
+                    "Odkaz prekladu",
+                    ("translation-ref", "slide-translation-ref"),
+                    self.translation_ref,
+                    on_blur,
+                )}
+            }
+            .into_any()
+        };
+        view! { <div class="slide-face">{main}{others}</div> }
+    }
+
+    /// The reference in the foot of a card that is written in.
+    pub(super) fn written_reference(self, on_blur: Callback<()>) -> impl IntoView {
+        line(
+            "Odkaz hlavného textu",
+            ("main-ref", "slide-main-ref"),
+            self.main_ref,
+            on_blur,
+        )
+    }
+
+    /// How many characters the two texts have; more than the limit warns (#828).
+    pub(super) fn counts(self, limit: RwSignal<u32>) -> impl IntoView {
+        view! {
+            <span class="slide-chars">
+                {count("main", self.main, limit)}
+                <Show when=move || self.translation.with(|text| !text.is_empty())>
+                    {count("translation", self.translation, limit)}
+                </Show>
+            </span>
+        }
+    }
+}
+
+pub(super) fn text_of(slide: &BibleSlide) -> SlideText {
+    SlideText {
+        bible_main: slide.bible_main.clone(),
+        bible_translation: slide.bible_translation.clone(),
+        bible_main_reference: slide.bible_main_reference.clone(),
+        bible_translation_reference: slide.bible_translation_reference.clone(),
+    }
+}
+
+/// The two texts as the wall shows them.
+pub(super) fn shown_texts(main: String, translation: String) -> impl IntoView {
+    let translation = (!translation.is_empty())
+        .then(|| view! { <p class="slide-translation">{translation}</p> });
+    view! {
+        <p class="slide-main">{main}</p>
+        {translation}
+    }
+}
+
+/// Said in the foot of the slide that is on the wall (the style sheet shows it).
+pub(super) fn live_tag() -> impl IntoView {
+    view! { <span class="slide-live" data-role="slide-live-tag">"Na stene"</span> }
+}
+
+fn count(field: &'static str, text: RwSignal<String>, limit: RwSignal<u32>) -> impl IntoView {
+    let now = Memo::new(move |_| text.with(|text| slide_char_count(text, limit.get())));
+    let title = move || {
+        let (count, is_over) = now.get();
+        let limit = limit.get();
+        if is_over {
+            format!("{count} znakov, viac ako limit {limit}")
+        } else {
+            format!("{count} znakov (limit {limit})")
+        }
+    };
+    view! {
+        <span
+            data-role="slide-char-count"
+            data-field=field
+            data-over=move || bool_attr(now.get().1)
+            title=title
+        >
+            {move || now.get().0}
+        </span>
+    }
+}
+
+/// What was typed into a field or an area.
+fn typed(ev: &web_sys::Event) -> Option<String> {
+    let target = ev.target()?;
+    match target.dyn_into::<web_sys::HtmlTextAreaElement>() {
+        Ok(area) => Some(area.value()),
+        Err(target) => Some(target.dyn_into::<web_sys::HtmlInputElement>().ok()?.value()),
+    }
+}
+
+fn area(
+    (label, nothing): (&'static str, &'static str),
+    (class, field, role): (&'static str, &'static str, &'static str),
+    text: RwSignal<String>,
+    on_blur: Callback<()>,
+) -> impl IntoView {
+    view! {
+        <textarea
+            class=class
+            data-field=field
+            data-role=role
+            aria-label=label
+            placeholder=nothing
+            rows="2"
+            prop:value=move || text.get()
+            on:input=move |ev: web_sys::Event| {
+                if let Some(value) = typed(&ev) {
+                    text.set(value);
+                }
+            }
+            on:blur=move |_| on_blur.run(())
+        ></textarea>
+    }
+}
+
+fn line(
+    label: &'static str,
+    (field, role): (&'static str, &'static str),
+    text: RwSignal<String>,
+    on_blur: Callback<()>,
+) -> impl IntoView {
+    view! {
+        <input
+            type="text"
+            class="slide-ref"
+            data-field=field
+            data-role=role
+            aria-label=label
+            title=label
+            placeholder=label
+            prop:value=move || text.get()
+            on:input=move |ev: web_sys::Event| {
+                if let Some(value) = typed(&ev) {
+                    text.set(value);
+                }
+            }
+            on:blur=move |_| on_blur.run(())
+        />
+    }
+}
+
+/// An empty slide. `cleared` = it is what the wall was cleared with.
+pub(super) fn gap_words(cleared: bool) -> &'static str {
+    if cleared {
+        "Prázdny slajd, stena je zhasnutá"
+    } else {
+        "Prázdny slajd"
+    }
+}
