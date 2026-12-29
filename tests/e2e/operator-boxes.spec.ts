@@ -253,6 +253,135 @@ test("the phone's own Back closes the question, then the song, and leaves the se
   await finish();
 });
 
+const UPRIGHT = PHONE_390.viewport;
+const ON_ITS_SIDE = { width: 844, height: 390 };
+
+/** The browser has gone where the page sent it: no entry of a closed box is left. */
+const boxesInHistory = (page: Page) =>
+  expect.poll(() => page.evaluate(() => Number(history.state?.boxes ?? 0)));
+
+async function openPrepared(page: Page, id: string): Promise<void> {
+  await page.locator('[data-role="bible-tab"][data-tab="prepared"]').tap();
+  await page.locator(`[data-role="presentation-card"][data-presentation-id="${id}"]`).tap();
+  await expect(role(page, "slide-card")).toHaveCount(3);
+}
+
+async function preparedPresentation(name: string): Promise<string> {
+  const { id } = await send("POST", "/bible/presentations", { name });
+  await send("POST", `/bible/presentations/${id}/append`, {
+    slides: [1, 2, 3].map((n) => ({
+      bibleMain: `${n}. Slovo na stene`,
+      bibleTranslation: "",
+      bibleMainReference: `Test ${n} (SEB)`,
+    })),
+  });
+  return id;
+}
+
+test("a question closed on a phone that lies on its side leaves open what is beside the lists", async ({ browser }) => {
+  const { page, finish } = await openPage(browser, "/ui/operator", { ...PHONE_390, viewport: ON_ITS_SIDE });
+  const body = page.locator("body");
+  const question = role(page, "question");
+  await setMode(page, "edit");
+  await openSong(page);
+  const bin = slideCards(page).first().locator('[data-action="delete"]');
+  await bin.tap();
+  await answer(page, false);
+  await boxesInHistory(page).toBe(0);
+  await bin.tap();
+  await isOpen(question, true);
+  await page.goBack();
+  await isOpen(question, false);
+  await page.setViewportSize(UPRIGHT);
+  await expect(body).toHaveAttribute("data-song", "open");
+  await expect(slideCards(page).first()).toBeInViewport();
+  await page.goBack();
+  await expect(body).toHaveAttribute("data-song", "list");
+  await expect(body).toHaveAttribute("data-view", "worship");
+
+  // A prepared presentation of Biblia is the same.
+  const prepared = await preparedPresentation("_E2E Na boku");
+  await page.setViewportSize(ON_ITS_SIDE);
+  await page.locator('[data-role="phone-tab"][data-view="bible"]').tap();
+  await openPrepared(page, prepared);
+  await role(page, "slide-delete").first().tap();
+  await answer(page, false);
+  await boxesInHistory(page).toBe(0);
+  await page.setViewportSize(UPRIGHT);
+  await expect(body).toHaveAttribute("data-prepared", "open");
+  await expect(role(page, "slide-card").first()).toBeInViewport();
+  await finish();
+});
+
+test("on an iPad turned upright with a dialog open, Back closes the dialog and not the section", async ({ browser }) => {
+  const { page, finish } = await openPage(browser, "/ui/operator/timers", {
+    ...PHONE_390,
+    viewport: { width: 1024, height: 768 },
+  });
+  const body = page.locator("body");
+  const dialog = role(page, "playlist-edit-modal");
+  await expect(body).toHaveAttribute("data-shell", "desktop");
+  await page.locator('[data-role="view-toggle"][data-view="worship"]:visible').first().tap();
+  await setMode(page, "edit");
+  await pencil(page).tap();
+  await isOpen(dialog, true);
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await expect(body).toHaveAttribute("data-shell", "phone");
+  await boxesInHistory(page).toBe(1);
+  await page.goBack();
+  await isOpen(dialog, false);
+  await expect(body).toHaveAttribute("data-view", "worship");
+  await page.goBack();
+  await expect(body).toHaveAttribute("data-view", "timers");
+  await finish();
+});
+
+test("a song deleted in its own dialog on a phone on its side does not come back as an empty page", async ({ browser }) => {
+  const library = (await send("GET", "/libraries")).find((one: { name: string }) => one.name === LIBRARY);
+  const name = "_E2E Na zmazanie";
+  const made = await send("POST", `/libraries/${library.id}/presentations`, { name, slides: [{ main: "Sloha" }] });
+  const { page, sent, finish } = await openPage(browser, "/ui/operator", PHONE_390);
+  const body = page.locator("body");
+  await setMode(page, "edit");
+  await page.locator('[data-role="library-item"]', { hasText: LIBRARY }).tap();
+  const row = page.locator('[data-role="presentation-item"]', { hasText: name });
+  await row.tap();
+  await expect(body).toHaveAttribute("data-song", "open");
+  await expect(slideCards(page)).toHaveCount(1);
+  await page.setViewportSize(ON_ITS_SIDE);
+  await page.locator(`[data-action="presentation-rename"][data-presentation-id="${made.presentation.id}"]`).tap();
+  await isOpen(role(page, "presentation-edit-modal"), true);
+  await role(page, "presentation-edit-delete").tap();
+  await answer(page, true);
+  await expect.poll(() => sent.some((one) => one.startsWith("DELETE /presentations/"))).toBe(true);
+  await expect(row).toHaveCount(0);
+  await page.setViewportSize(UPRIGHT);
+  await expect(body).toHaveAttribute("data-shell", "phone");
+  await expect(body).toHaveAttribute("data-song", "list");
+  await expect(page.locator('[data-role="library-item"]', { hasText: LIBRARY })).toBeInViewport();
+  await finish();
+});
+
+test("loaded again with a question over a prepared presentation, the page has no dead Back", async ({ browser }) => {
+  const id = await preparedPresentation("_E2E Načítaná znova");
+  const { page, finish } = await openPage(browser, "/ui/operator/timers", PHONE_390);
+  const body = page.locator("body");
+  await page.locator('[data-role="phone-tab"][data-view="bible"]').tap();
+  await openPrepared(page, id);
+  await expect(body).toHaveAttribute("data-prepared", "open");
+  await setMode(page, "edit");
+  await role(page, "slide-delete").first().tap();
+  await isOpen(role(page, "question"), true);
+  await boxesInHistory(page).toBe(1);
+  await page.reload();
+  await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached" });
+  await expect(body).toHaveAttribute("data-prepared", "list");
+  await boxesInHistory(page).toBe(0);
+  await page.goBack();
+  await expect(body).toHaveAttribute("data-view", "timers");
+  await finish();
+});
+
 test("a song made in a dialog lies over the lists, and Back returns to them", async ({ browser }) => {
   const { page, finish } = await openPage(browser, "/ui/operator", PHONE_390);
   const body = page.locator("body");
