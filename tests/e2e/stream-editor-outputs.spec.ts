@@ -24,7 +24,7 @@
  *
  * Clean console is asserted last in every test.
  */
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page, type Response } from "@playwright/test";
 import {
   answer,
   attachEditorConsoleCollector,
@@ -95,21 +95,27 @@ async function openEditor(page: Page, output?: string): Promise<void> {
 }
 
 /**
- * `openEditor` on `slug`, and wait until the editor's own mount requests for
- * it (def, plate list) were answered. A test that changes the
- * output behind the editor's back must not race those reads: a late one would
- * 404 with a URL of its own, or a "Načítanie zlyhalo" toast would replace the
- * toast under test.
+ * `openEditor` on `slug`, and wait until everything it reads of the output was
+ * answered: the editor's own reads, and those of its two pictures of the output
+ * (the scene's and the one of what is on air). A test that changes the output
+ * behind the editor's back must not race them: a late one would 404 with a URL
+ * of its own, or a "Načítanie zlyhalo" toast would replace the toast under test.
  */
 async function openEditorSettled(page: Page, slug: string): Promise<void> {
-  const answered = ["def", "nameplates"].map((tail) =>
-    page.waitForResponse(
-      (res) =>
-        res.url() === `${app.baseURL}/stream/api/outputs/${slug}/${tail}` &&
-        res.request().method() === "GET",
-    ),
-  );
-  await Promise.all([...answered, openEditor(page, slug)]);
+  const of = `${app.baseURL}/stream/api/outputs/${slug}/`;
+  const answered: string[] = [];
+  const hear = (res: Response) => {
+    if (res.url().startsWith(of) && res.request().method() === "GET") {
+      answered.push(res.url().slice(of.length));
+    }
+  };
+  page.on("response", hear);
+  await openEditor(page, slug);
+  const times = (what: string) => answered.filter((tail) => tail === what).length;
+  await expect
+    .poll(() => times("def") >= 3 && times("nameplates") >= 1 && times("nameplates/sample") >= 2)
+    .toBe(true);
+  page.off("response", hear);
 }
 
 test("#842 a new output is created from its name, selected, and its OBS URL shown", async ({
