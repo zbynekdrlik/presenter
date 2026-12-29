@@ -227,7 +227,7 @@ impl NameplateStore {
 
     /// Add a person plate, then refetch the list. False when it has no name and
     /// is not added. `refused` gets the texts back when the server did not take
-    /// them.
+    /// them and the same output is still listed.
     pub fn add(
         self,
         primary: String,
@@ -239,13 +239,15 @@ impl NameplateStore {
         };
         let slug = self.output_slug.get_untracked();
         leptos::task::spawn_local(async move {
-            match call(AddNameplate, slug, text.clone()).await {
+            match call(AddNameplate, slug.clone(), text.clone()).await {
                 Ok(_) => {
                     self.reload_list();
                     self.talk.good("Menovka pridaná.");
                 }
                 Err(e) => {
-                    refused(text);
+                    if self.output_slug.get_untracked() == slug {
+                        refused(text);
+                    }
                     self.talk.bad(format!("Pridanie zlyhalo: {e}"));
                 }
             }
