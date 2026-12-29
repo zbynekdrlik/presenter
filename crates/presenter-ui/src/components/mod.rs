@@ -23,6 +23,7 @@ pub mod presentation_list;
 mod presentation_list_drag;
 pub mod presentation_modal;
 pub mod resolume_status;
+pub(crate) mod save_note;
 pub mod search;
 mod slide_card;
 pub(crate) mod slide_changes;

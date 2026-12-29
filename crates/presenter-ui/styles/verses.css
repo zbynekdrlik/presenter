@@ -564,6 +564,14 @@
   color: var(--link);
 }
 
+.sermon-of span {
+  align-self: center;
+}
+
+.sermon-of .ws-button {
+  margin-left: 10px;
+}
+
 /* ── Nastavenie ── */
 
 .verse-limit {
@@ -717,6 +725,10 @@
 
 .map-part .is-own::before {
   background: var(--own);
+}
+
+.verses .song-none .ws-button {
+  margin-left: 14px;
 }
 
 /* A verse, a piece. A long chapter's scrolls, so the slides keep their room. */
@@ -1276,7 +1288,25 @@
 }
 
 [data-shell="phone"] .verse-keys .verse-show {
+  padding: 0 8px;
   font-size: 17.5px;
+}
+
+/* Which verse it sends stands there whole, on two lines if need be. */
+[data-shell="phone"] .verse-show span {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+[data-shell="phone"] .verse-show span[data-length="long"] {
+  font-size: 15px;
+}
+
+[data-shell="phone"] .verse-show span[data-length="longest"] {
+  font-size: 13px;
+  line-height: 1.1;
 }
 
 /* A prepared presentation lies over the lists like a song. */
@@ -1374,7 +1404,7 @@
 [data-shell="phone"][data-bible-tab="live"] .verses .song-head {
   order: 5;
   display: block;
-  padding: 14px 0 8px;
+  padding: 12px 0 0;
 }
 
 [data-shell="phone"][data-bible-tab="live"] .verses .song-head[hidden] {
@@ -1391,10 +1421,27 @@
   font-size: 19px;
 }
 
+/* One row that goes sideways: the slide stands right under it, above the keys. */
 [data-shell="phone"] .chapter {
-  grid-template-columns: repeat(auto-fit, minmax(38px, 1fr));
-  max-height: 132px;
-  margin-top: 6px;
+  grid-template-columns: none;
+  grid-auto-columns: minmax(40px, 1fr);
+  grid-auto-flow: column;
+  max-height: none;
+  margin-top: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+[data-shell="phone"] .chapter::-webkit-scrollbar {
+  display: none;
+}
+
+/* A low screen keeps the room for the slide: its name stands in it and on the key. */
+@media (max-height: 780px) {
+  [data-shell="phone"][data-bible-tab="live"] .verses .song-title {
+    display: none;
+  }
 }
 
 [data-shell="phone"] .chapter button {
@@ -1405,7 +1452,7 @@
 
 [data-shell="phone"][data-bible-tab="live"] .verses .verse-ready {
   order: 6;
-  margin-top: 12px;
+  margin-top: 6px;
   margin-bottom: 6px;
 }
 
@@ -1450,13 +1497,14 @@
   font-size: 19px;
 }
 
+/* As wide as the longest word of a book's name, "Tesaloničanom". */
 [data-shell="phone"] .verse:not(.is-edited) .slide-foot {
-  width: 74px;
-  padding: 6px 5px;
+  width: 88px;
+  padding: 6px 2px;
 }
 
 [data-shell="phone"] .verse:not(.is-edited) .slide-part {
-  font-size: 11.5px;
+  font-size: 11px;
   overflow-wrap: anywhere;
   white-space: normal;
 }
@@ -1528,6 +1576,10 @@
     grid-template-rows: minmax(0, 1fr) auto;
     overflow: hidden;
   }
+  /* The names of the prepared ones need less, their slides stand two in a row. */
+  [data-shell="phone"][data-view="bible"][data-bible-tab="prepared"] .verses {
+    grid-template-columns: 250px minmax(0, 1fr);
+  }
   [data-shell="phone"][data-bible-tab] .verses > .lists {
     grid-row: 1 / -1;
     display: block;
@@ -1550,14 +1602,21 @@
     margin-bottom: var(--kb-inset, 0px);
     padding: 8px 14px;
   }
+  [data-shell="phone"] .verse-keys {
+    grid-template-columns: 46px minmax(0, 1fr) 46px;
+  }
   [data-shell="phone"] .verse-keys button {
     height: 46px;
   }
-  [data-shell="phone"] .chapter {
-    max-height: 90px;
+  [data-shell="phone"] .verse-show span[data-length] {
+    font-size: 13px;
+    line-height: 1.1;
   }
   [data-shell="phone"] .verse-tabs button {
     font-size: 13px;
+  }
+  [data-shell="phone"][data-bible-tab="live"] .verses .song-head {
+    padding-top: 0;
   }
   [data-shell="phone"] .verse-tr {
     padding-left: 0;
@@ -1569,14 +1628,15 @@
     padding: 0 7px;
     font-size: 14px;
   }
-  /* Two in a row are too narrow for the name beside the text. */
-  [data-shell="phone"] .slides .slide.verse:not(.is-edited) {
+  /* Two in a row, or one beside the choice, are too narrow for the name beside
+     the text. */
+  [data-shell="phone"] .slide.verse.verse:not(.is-edited) {
     flex-direction: column;
   }
-  [data-shell="phone"] .slides .slide.verse:not(.is-edited) .slide-face {
+  [data-shell="phone"] .slide.verse.verse:not(.is-edited) .slide-face {
     flex: 1 0 auto;
   }
-  [data-shell="phone"] .slides .slide.verse:not(.is-edited) .slide-foot {
+  [data-shell="phone"] .slide.verse.verse:not(.is-edited) .slide-foot {
     flex-direction: row;
     justify-content: flex-start;
     width: auto;
@@ -1584,10 +1644,10 @@
     padding: 0 10px;
     text-align: left;
   }
-  [data-shell="phone"] .slides .slide.verse:not(.is-edited) .slide-foot > * {
+  [data-shell="phone"] .slide.verse.verse:not(.is-edited) .slide-foot > * {
     margin: 0 8px 0 0;
   }
-  [data-shell="phone"] .slides .slide.verse:not(.is-edited) .slide-part {
+  [data-shell="phone"] .slide.verse.verse:not(.is-edited) .slide-part {
     white-space: nowrap;
   }
   /* The verse that is on stands in the one row of the bar. */

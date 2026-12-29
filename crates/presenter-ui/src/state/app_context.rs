@@ -8,6 +8,7 @@ use presenter_core::{
 };
 
 use super::{arrow_step, catalog, on_now, saves, session, slide_saves, song_load};
+use crate::utils::moment::Moment;
 
 /// Load stage monitor baseline from persistent storage.
 fn load_baseline_from_storage() -> Option<(usize, usize)> {
@@ -101,9 +102,9 @@ pub struct AppContext {
     pub prepared_open: RwSignal<bool>,
     pub prepared_name: RwSignal<Option<String>>,
     pub prepared_asked_for: StoredValue<Option<BiblePresentationId>>,
-    pub prepared_shown: StoredValue<Option<BiblePresentationId>>,
+    pub prepared_shown: RwSignal<Option<BiblePresentationId>>,
     /// Taps fall on nothing for a moment (`state::tap_shield`).
-    pub tap_shield: RwSignal<bool>,
+    pub tap_shield: Moment,
     pub stage_layouts: RwSignal<Vec<StageDisplayLayout>>,
     pub stage_monitor_baseline: RwSignal<Option<(usize, usize)>>,
     pub toast_message: RwSignal<Option<String>>,
@@ -143,9 +144,9 @@ impl AppContext {
             prepared_open: RwSignal::new(false),
             prepared_name: RwSignal::new(None),
             prepared_asked_for: StoredValue::new(None),
-            prepared_shown: StoredValue::new(None),
+            prepared_shown: RwSignal::new(None),
             song_asked_for: StoredValue::new(None),
-            tap_shield: RwSignal::new(false),
+            tap_shield: Moment::new(),
             stage_layouts: RwSignal::new(Vec::new()),
             stage_monitor_baseline: RwSignal::new(load_baseline_from_storage()),
             toast_message: RwSignal::new(None),

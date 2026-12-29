@@ -58,6 +58,7 @@ pub(super) fn apply_move(c: Console, step: Step) {
         return;
     };
     c.at_end.set(false);
+    c.show_error.set(None);
     let (input, current) = (c.input.get_untracked(), c.target.get_untracked());
     land(c, input, current, next);
 }
@@ -106,8 +107,10 @@ fn land(c: Console, input: String, current: Option<PreviewTarget>, next: Move) {
     }
 }
 
-/// Another passage is the one to be ready, whatever the field says.
+/// Another passage is the one to be ready, whatever the field says, and what
+/// follows it comes next: a list of verses written before is left.
 pub(super) fn aim(c: Console, target: PreviewTarget) {
+    c.walk.set(Vec::new());
     c.after_show.set(false);
     c.at_end.set(false);
     pin(c, c.input.get_untracked(), Some(target));
@@ -131,6 +134,7 @@ pub(super) fn aim_from(c: Console, ctx: AppContext, told: PreviewTarget, transla
         return;
     }
     c.prepared.set(None);
+    c.walk.set(Vec::new());
     c.after_show.set(false);
     c.at_end.set(false);
     c.picked.set(Some(Picked {

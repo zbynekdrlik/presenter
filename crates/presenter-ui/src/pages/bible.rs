@@ -15,6 +15,10 @@ use super::bible_translations::load_translations;
 use crate::components::stage_now::VerseNow;
 use crate::state::app_context::AppContext;
 use crate::state::bible::BibleState;
+use crate::state::phone_over;
+use crate::state::prepared_saves::PreparedSaves;
+use crate::state::saves::page::look_after;
+use crate::state::saves::run::again;
 use crate::utils::dom_attr::bool_attr;
 
 /// What the left side holds: its name for tests and styles, and on the page.
@@ -41,6 +45,7 @@ pub fn BiblePage() -> impl IntoView {
         leptos::task::spawn_local(reload_presentation_lists(bs));
     });
     tell_the_style_sheet(ctx, bs);
+    look_after_the_texts(PreparedSaves { ctx, bs });
 
     let is_on = move |tab: &'static str| bs.bible_tab.with(|now| now == tab);
     let phone = ctx.phone_shell;
@@ -93,6 +98,18 @@ pub fn BiblePage() -> impl IntoView {
     }
 }
 
+/// The texts written on the prepared slides go out also when the page is closed
+/// over them, and again when the network or the server is back.
+fn look_after_the_texts(saves: PreparedSaves) {
+    look_after(saves, move || saves.hand_over());
+    let is_connected = saves.ctx.ws_connected;
+    Effect::new(move |_| {
+        if is_connected.get() {
+            again(saves, "the server is back");
+        }
+    });
+}
+
 /// `body[data-bible-tab]`, and the name of the prepared presentation while
 /// Pripravené shows it.
 fn tell_the_style_sheet(ctx: AppContext, bs: BibleState) {
@@ -110,7 +127,14 @@ fn tell_the_style_sheet(ctx: AppContext, bs: BibleState) {
         });
         name.filter(|_| bs.bible_tab.with(|tab| tab == "prepared"))
     });
-    Effect::new(move || ctx.prepared_name.set(open.get()));
+    Effect::new(move || {
+        let name = open.get();
+        let is_gone = name.is_none();
+        ctx.prepared_name.set(name);
+        if is_gone {
+            phone_over::prepared_gone(ctx);
+        }
+    });
     Effect::new(move || {
         let tab = bs.bible_tab.get();
         if let Some(body) = crate::utils::window::document_body() {

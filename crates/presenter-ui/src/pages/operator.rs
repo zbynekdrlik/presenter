@@ -318,8 +318,7 @@ fn setup_popstate_listener(ctx: AppContext, op: OperatorState) {
             crate::state::session::set("view", &view);
             let over = page_history::read(&ev.state());
             op.more_sheet_open.set(over.sheet);
-            ctx.song_open.set(over.song);
-            ctx.prepared_open.set(over.prepared);
+            phone_over::went_to(ctx, over);
         });
     let window = crate::utils::window::window();
     let _ = window.add_event_listener_with_callback("popstate", handler.as_ref().unchecked_ref());

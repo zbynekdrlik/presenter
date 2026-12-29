@@ -165,7 +165,7 @@ pub fn close_deleted(ctx: AppContext, id: PresentationId) {
         ctx.selected_presentation_id.set(None);
         ctx.selected_presentation.set(None);
         session::remove(SONG_KEY);
-        phone_over::close(ctx);
+        phone_over::close_song(ctx);
     }
 }
 

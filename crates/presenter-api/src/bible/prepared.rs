@@ -111,7 +111,7 @@ pub struct NewSlide {
     pub metadata: Option<SlideMetadata>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SlideText {
     pub bible_main: String,

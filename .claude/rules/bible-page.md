@@ -17,14 +17,16 @@ The look and the way it works are the owner's (28.12.2026, #1142): `docs/mockups
 The frame, the lists, the slides and the dialogs are those of Piesne (`frame.css`, `songs.css`,
 `dialogs.css`); `verses.css` holds only what Biblia has besides.
 
-- **Left** (`pages/bible.rs`): Naživo = the verse console (`bible-console.md`), Pripravené, Nastavenie,
-  and at its end what is on the wall. **Right:** on Naživo the chapter (`bible_deck.rs`), on Pripravené
+- **Left** (`pages/bible.rs`): Verše = the verse console (`bible-console.md`), Pripravené, Nastavenie,
+  and at its end what is on the wall. **Right:** on Verše the chapter (`bible_deck.rs`), on Pripravené
   the open presentation (`bible_prepared_slides.rs`).
 - **The chapter:** its verses as pieces (a tap makes one ready), its slides, the ready passage in its
   place among them. `[data-ready=true]` is the slide Zobraziť sends (one, also of a passage of several),
   `[data-on-wall=true]` what the wall shows (`is_on_wall`: the same text of the same chapter as
   `OnNow::verse`). So in a test the FIRST card is verse 1 of the chapter: use `[data-ready=true]`.
-  A phone draws only the ready slide, under the choice (`[data-role=console-preview]`).
+  A phone draws only the ready slide, under the choice (`[data-role=console-preview]`). It must be
+  seen above Zobraziť after a show, so there the pieces are one row that goes sideways and a screen
+  under 780 px has no title.
 - **A card names its verses without the translation** ("Ján 3:16"); the full references are fields in
   Úprava (`readyReferences` in `support.ts`).
 - **What is ready is in view with the row after it** (`components/slide_list_scroll.rs`, the same

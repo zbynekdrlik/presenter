@@ -71,6 +71,14 @@ pub(crate) async fn reload_presentation_lists(bs: BibleState) {
     bs.presentation_lists_read.update(|read| *read += 1);
 }
 
+/// Its slides come to the right side, on a phone over the lists.
+pub(super) fn open_presentation(bs: BibleState, ctx: AppContext, id: BiblePresentationId) {
+    if bs.active_presentation_id.get_untracked() != Some(id) {
+        bs.active_presentation_id.set(Some(id));
+    }
+    phone_over::ask_for_prepared(ctx, id);
+}
+
 fn toast(ctx: &AppContext, variant: &str, message: String) {
     ctx.toast_variant.set(variant.to_string());
     ctx.toast_message.set(Some(message));
@@ -241,12 +249,7 @@ fn PresentationCard(presentation: PreparedRow) -> impl IntoView {
         let slides = bs.active_presentation_slides;
         is_active() && slides.with(|all| all.iter().any(|slide| shown_now(ctx, slide)))
     });
-    let on_open = move |_| {
-        if bs.active_presentation_id.get_untracked() != Some(id) {
-            bs.active_presentation_id.set(Some(id));
-        }
-        phone_over::ask_for_prepared(ctx, id);
-    };
+    let on_open = move |_| open_presentation(bs, ctx, id);
     let on_edit = move |_| dialog.set(Some(Dialog::Prepared(id)));
     let on_down = move |ev: PointerEvent| {
         if ev.button() != PRIMARY_BUTTON {

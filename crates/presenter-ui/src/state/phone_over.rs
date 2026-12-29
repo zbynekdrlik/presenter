@@ -16,11 +16,10 @@ const BESIDE: &str = "(orientation: landscape) and (min-width: 560px)";
 
 /// The song that lay over the lists before the page was loaded again does so
 /// again, and `body[data-song]` always tells the style sheet. Which prepared
-/// presentation was open nobody remembers, so its list is there.
+/// presentation was open nobody remembers, so its list is there
+/// ([`prepared_gone`]).
 pub fn install(ctx: AppContext) {
-    let over = page_history::here();
-    ctx.song_open.set(over.song);
-    ctx.prepared_open.set(over.prepared);
+    went_to(ctx, page_history::here());
     tell_the_style_sheet("data-song", move || ctx.song_open.get());
     tell_the_style_sheet("data-prepared", move || is_prepared_over(ctx));
     // Turned upright, it covers the lists.
@@ -42,6 +41,14 @@ pub fn install(ctx: AppContext) {
             );
         }
     });
+}
+
+/// The tab is on an entry of its history that says `over`. A presentation that
+/// is not there any more does not lie over the lists.
+pub fn went_to(ctx: AppContext, over: Over) {
+    ctx.song_open.set(over.song);
+    let is_there = ctx.prepared_name.with_untracked(Option::is_some);
+    ctx.prepared_open.set(over.prepared && is_there);
 }
 
 /// It has a name only while Pripravené shows it.
@@ -145,7 +152,7 @@ pub fn ask_for_prepared(ctx: AppContext, presentation: BiblePresentationId) {
     if !ctx.phone_shell.get_untracked() {
         return;
     }
-    if ctx.prepared_shown.get_value() == Some(presentation) {
+    if ctx.prepared_shown.get_untracked() == Some(presentation) {
         open_prepared(ctx);
     } else {
         ctx.prepared_asked_for.set_value(Some(presentation));
@@ -154,7 +161,8 @@ pub fn ask_for_prepared(ctx: AppContext, presentation: BiblePresentationId) {
 
 /// The slides of `presentation` are on the page now.
 pub fn prepared_shown(ctx: AppContext, presentation: BiblePresentationId) {
-    ctx.prepared_shown.set_value(Some(presentation));
+    ctx.prepared_shown
+        .maybe_update(|shown| shown.replace(presentation) != Some(presentation));
     if ctx.prepared_asked_for.get_value() == Some(presentation) {
         ctx.prepared_asked_for.set_value(None);
         open_prepared(ctx);
@@ -180,21 +188,34 @@ fn open_prepared(ctx: AppContext) {
 
 /// Back to the lists of the section that is shown.
 pub fn close(ctx: AppContext) {
-    let of_bible = ctx.view.with_untracked(|view| view == "bible");
-    let open = if of_bible {
-        ctx.prepared_open
-    } else {
-        ctx.song_open
-    };
-    if !open.get_untracked() {
+    match ctx.view.get_untracked().as_str() {
+        "worship" => close_song(ctx),
+        "bible" if ctx.prepared_open.get_untracked() => prepared_gone(ctx),
+        _ => {}
+    }
+}
+
+pub fn close_song(ctx: AppContext) {
+    if !ctx.song_open.get_untracked() {
         return;
     }
-    open.set(false);
-    let mut rest = page_history::here();
-    if of_bible {
-        rest.prepared = false;
-    } else {
-        rest.song = false;
+    ctx.song_open.set(false);
+    page_history::take_away(Over {
+        song: false,
+        ..page_history::here()
+    });
+}
+
+/// No prepared presentation is shown any more: the page was loaded again, it was
+/// deleted elsewhere, or another tab of Biblia is there. The next one is to come
+/// as the first did, with its slides.
+pub fn prepared_gone(ctx: AppContext) {
+    ctx.prepared_open.set(false);
+    let here = page_history::here();
+    if here.prepared {
+        page_history::take_away(Over {
+            prepared: false,
+            ..here
+        });
     }
-    page_history::take_away(rest);
 }

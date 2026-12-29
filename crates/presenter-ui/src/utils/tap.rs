@@ -8,6 +8,11 @@ pub fn is_repeated(ev: &web_sys::MouseEvent) -> bool {
     ev.detail() > 1
 }
 
+/// Enter or Space on a button, which has no double one: every press is meant.
+pub fn is_from_keyboard(ev: &web_sys::MouseEvent) -> bool {
+    ev.detail() == 0
+}
+
 /// The press or click is on a button or a field of the card, not on the slide.
 pub fn is_on_control(ev: &web_sys::MouseEvent) -> bool {
     is_within(ev, "button, input, textarea, select, [data-action]")

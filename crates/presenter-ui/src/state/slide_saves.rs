@@ -1,5 +1,4 @@
-//! The texts of the songs' slides on their way to the server, and the note
-//! "Ukladám… / Uložené ✓ / Uloženie zlyhalo" on a slide (#313).
+//! The texts of the songs' slides on their way to the server.
 //!
 //! The open song has the texts as somebody left them, also while the server
 //! does not have them yet: whatever is read from the server gets them laid over
@@ -9,7 +8,6 @@
 
 use std::fmt;
 use std::future::Future;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use gloo_timers::future::TimeoutFuture;
 use leptos::prelude::*;
@@ -20,18 +18,12 @@ use presenter_core::{
 };
 
 use super::app_context::AppContext;
-use super::operator::{OperatorState, SaveStatus};
+use super::operator::OperatorState;
+use super::save_note::{SaveNote, SaveStatus};
 use super::saves::run::{self, Kept, Looked, SavesOf, LOOK_WITHIN_MS};
 use super::saves::{End, Saves, Step};
 use crate::api::call::{call, call_within, send};
 use crate::api::ApiError;
-
-/// Every save has its own number: a note fades only while it is still the note
-/// of that save.
-static NOTES: AtomicU64 = AtomicU64::new(0);
-
-/// How long "Uložené ✓" stays.
-const SAVED_SHOWN_MS: u32 = 2_000;
 
 const OVERTAKEN: &str = "Text slajdu medzitým zmenil niekto iný. Váš ostal v poli; uloží sa, \
                          keď v ňom niečo zmeníte.";
@@ -100,7 +92,7 @@ impl Kept for SlideSaves {
         }
         let status = match &step.end {
             Some(End::Stored(_)) => {
-                let note = SaveNote::new(self.op, at.slide, SaveStatus::Saving);
+                let note = SaveNote::new(self.op.save_status, at.slide, SaveStatus::Saving);
                 leptos::task::spawn_local(note.saved());
                 return;
             }
@@ -108,7 +100,7 @@ impl Kept for SlideSaves {
             None => self.text_status(at),
         };
         if let Some(status) = status {
-            SaveNote::new(self.op, at.slide, status);
+            SaveNote::new(self.op.save_status, at.slide, status);
         }
     }
 }
@@ -245,44 +237,6 @@ fn lay_over(slide: &mut Slide, texts: &SlideTexts) {
     };
     let group = texts.group.as_deref().map(SlideGroup::new);
     slide.content = SlideContent::new(main, translation, stage, group);
-}
-
-/// The note on a slide while something of it is being saved.
-#[derive(Clone, Copy)]
-pub struct SaveNote {
-    op: OperatorState,
-    slide: SlideId,
-    number: u64,
-}
-
-impl SaveNote {
-    pub fn new(op: OperatorState, slide: SlideId, status: SaveStatus) -> Self {
-        let number = NOTES.fetch_add(1, Ordering::Relaxed) + 1;
-        let note = Self { op, slide, number };
-        note.shows(status);
-        note
-    }
-
-    fn shows(self, status: SaveStatus) {
-        let _ = self.op.save_status.try_update(|notes| {
-            notes.insert(self.slide, (status, self.number));
-        });
-    }
-
-    pub async fn saved(self) {
-        self.shows(SaveStatus::Saved);
-        TimeoutFuture::new(SAVED_SHOWN_MS).await;
-        let _ = self.op.save_status.try_update(|notes| {
-            if notes.get(&self.slide).map(|(_, number)| *number) == Some(self.number) {
-                notes.remove(&self.slide);
-            }
-        });
-    }
-
-    /// Stays until the next save of the slide.
-    pub fn failed(self) {
-        self.shows(SaveStatus::Failed);
-    }
 }
 
 #[cfg(test)]

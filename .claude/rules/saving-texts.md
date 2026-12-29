@@ -4,6 +4,8 @@ paths:
   - "crates/presenter-ui/src/state/saves/**"
   - "crates/presenter-ui/src/state/slide_saves.rs"
   - "crates/presenter-ui/src/state/slide_fields.rs"
+  - "crates/presenter-ui/src/state/prepared_saves.rs"
+  - "crates/presenter-ui/src/state/save_note.rs"
   - "crates/presenter-ui/src/components/nameplates/save_rules.rs"
   - "crates/presenter-ui/src/components/nameplates/saving.rs"
   - "crates/presenter-ui/src/pages/study/bookmark_writes.rs"
@@ -14,20 +16,24 @@ paths:
 # Saving what somebody writes: one controller (#1142)
 
 The rules (one save of a thing on its way, a page being closed sends at once, a failed save goes again but never
-over somebody else's text) are in the head of `state/saves.rs`. They are the same for a slide, a nameplate, a saved
-place and a sermon, and a new text field uses them too. Never write a second timer, queue or `online` listener for a text.
+over somebody else's text) are in the head of `state/saves.rs`. They are the same for a slide of a song or of
+Biblia, a nameplate, a saved place and a sermon, and a new text field uses them too. Never write a second timer, queue or `online` listener for a text.
 
 | Part | Has |
 |---|---|
 | `state/saves.rs` | the decisions, pure and tested on the host |
 | `state/saves/run.rs` | what they need from the browser; a page gives it a `Kept`: where the texts are, how one is sent, what is shown |
 | `state/saves/page.rs` | hidden, closed, seen again, network back; the question before closing |
-| `slide_saves.rs` + `slide_fields.rs`, `nameplates/saving.rs` + `save_rules.rs`, `bookmark_writes.rs`, `sermon_state.rs` | what only that kind has |
+| `save_note.rs` | "Ukladám… / Uložené ✓ / Uloženie zlyhalo" on a slide |
+| `slide_saves.rs` + `slide_fields.rs`, `prepared_saves.rs`, `nameplates/saving.rs` + `save_rules.rs`, `bookmark_writes.rs`, `sermon_state.rs` | what only that kind has |
 
 What only one kind has, and why:
 - **Slides:** a song is read only by `SlideSaves::read_song` (never one from before a save) and shown only by
   `slide_fields::show_song` (what is typed is saved first, the unsent texts are laid over). Any other way shows the old
   text, and the next key saves that one.
+- **Prepared Bible slides:** read and shown only through `PreparedSaves` (the unsent texts are laid over). Such a slide
+  goes to the wall by its id, with the text the SERVER has: a tap on one with a text on its way waits for it, 5 s at
+  most, and the latest tap wins. Naživo shows the slide's text, not what stands in its fields (a refused one stays there).
 - **Nameplates:** two fields in one save, each settles by itself; Zobraziť waits for the save (`nameplates-ui.md`).
 - **Saved places:** their page has no line to the server (the study opens one with the first sermon), so nothing tells it
   that the server is back: it tries every 15 s (`trying_every`). A delete goes after the text of its own place, so Späť has the last words.
@@ -49,4 +55,4 @@ What only one kind has, and why:
   the server. A held text does not go out when the page is closed.
 - With each new line of the page (`live-events.md`) everything that waits goes: the server is back.
 - 401, 403, 408, 429 and 5xx keep the text and try again; another 4xx is a refusal, and the same text is not sent again.
-- `tests/e2e/unsent-texts.spec.ts` is the proof for all four: the network cut, the page closed, the song opened again.
+- `tests/e2e/unsent-texts.spec.ts` is the proof for all of them: the network cut, the page closed, the song opened again.

@@ -78,11 +78,17 @@ paths:
 - **No layout shift under a press:** on a phone `Console::keep_keyboard` stands on everything of
   Verše (also the open ▾ list on `<body>`), so a press outside a field leaves the focus and the
   keyboard. A blur brings the tab bar back, everything moves and the click lands on nothing; the
-  closing keyboard is a `resize`, which would close the ▾ list. A second click of a double one on
-  a card is dropped (`utils/tap.rs::is_repeated`): the grid has moved, it would show another verse.
+  closing keyboard is a `resize`, which would close the ▾ list.
+- **No verse nobody chose:** the grid moves by itself, so a second click of a double one on a card is
+  dropped (`utils/tap.rs::is_repeated`), Zobraziť takes no second tap for 350 ms after a show
+  (`Console::resting`; Enter and Space it takes, the keyboard steps a long passage quickly),
+  and a card takes no tap while cards come or go (`Console::settling`). The grid says so with
+  `aria-busy`; in a test wait for `aria-busy="false"` before a tap on a card (`selectPassage` does).
+- **A show has 5 s** (`SHOW_WITHIN_MS`): without an answer the keys come back and the page says it.
 - **One way to the wall** (`pages/bible_console/wall.rs`): Zobraziť and a tap on a card send the
-  same slide, also with a text written in Úprava (`Console::written`), and make the next one ready.
-  A row, a chip, a piece of the chapter and ◀ / ▶ only make something ready.
+  same slide and make the next one ready, also with a text written in Úprava (`Console::corrections`:
+  found by the text it corrects, since the same verse read again is another slide; they end when a verse
+  of another chapter is shown). A sermon's slides are written only on Pripravené. A row, a chip, a piece of the chapter and ◀ / ▶ only make something ready.
 - **On-air strip = server truth:** `OnNow::verse`, which only the page's line writes (`live-events.md`).
   The console neither reads the wall nor writes there what its own show answered.
 - **Phone layout:** the bar with ◀ Zobraziť ▶ is `fixed` above the tab bar (a show empties the
@@ -91,7 +97,7 @@ paths:
   toast; neither changes the strip.
 
 - **Stepping** (`state::bible_console_step`, `pages/bible_console/stepping.rs`): split slides →
-  the typed segments (`walk`, kept while the field is empty after a show) → the neighbouring
+  the typed segments (`walk`, kept while the field is empty after a show, left by a tap elsewhere) → the neighbouring
   verse via `Versification::step`, never into another book. ◀ / ▶ only move the preview (a
   `Picked` for the current input); after a show `advance_after_show` clears the field, pins the
   next target for the empty input and sets `after_show`. Typing resets it. The key names what it
@@ -110,6 +116,14 @@ paths:
 
 ## The chapter and the translations
 
+- **A card is kept by its text, not by its slide's id** (`state/bible_deck.rs::CardKey`): the same
+  verse read again is another slide with another id, and with it the card, the caret and what was
+  being written would go. When verses come before the card somebody writes in, the keyed `<For>` moves
+  that card, which takes the focus away, and the letters go into the console's field;
+  `utils/caret.rs::keep` gives it back.
+- **On a phone the ready verse stands whole above the keys** (`bible_deck.rs::stand_above_the_keys`):
+  after a show the page moves up by what is missing; while something is written in the field it is at
+  the top.
 - **The chapter is read once and the ready passage stands in it** (`reading.rs`, `state/bible_deck.rs`):
   the server packs the rest verse by verse (`verseByVerse`). A chapter that came with a warning (its
   second translation is missing, #826) is no source for the ready passage and is asked again at the
