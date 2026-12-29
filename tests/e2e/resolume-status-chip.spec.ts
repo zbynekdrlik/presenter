@@ -127,12 +127,11 @@ test("an enabled host tracks the mock's connection state: green while up, yellow
   await expect(chip).toHaveAttribute("data-state", "yellow", { timeout: 30_000 });
   await expect(chip).toHaveText(label);
   await expect(chip).toHaveAttribute("title", /Nedostupné/);
-  // #875 H1: the closed Pripojenia button turns orange and names the host.
+  // #875 H1: the dot of the closed Pripojenia button turns orange, its text names the host.
   await expect(menu.panel).toBeHidden();
   await expect(menu.toggle).toHaveAttribute("data-state", "down");
   await expect(menu.toggle).toContainText(`Odpojené: ${label}`);
-  const color = await menu.toggle.evaluate((el) => getComputedStyle(el).borderTopColor);
-  expect(color).toBe("rgb(245, 158, 11)");
+  await expect(menu.toggle.locator(".status-dot")).toHaveCSS("background-color", "rgb(221, 176, 73)");
 
   // Recovery: back online, the chip must return to green on its own.
   mockResolume.setOnline(true);

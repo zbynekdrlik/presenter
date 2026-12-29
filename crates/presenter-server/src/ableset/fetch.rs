@@ -277,11 +277,9 @@ mod tests {
     /// Which failures mean that AbleSet is away (#735), and which do not.
     #[tokio::test]
     async fn only_a_host_that_sends_no_headers_does_not_answer() {
-        let closed = {
-            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            listener.local_addr().unwrap().port()
-        };
-        let refused = SetlistClient::new("127.0.0.1", closed).unwrap().ask().await;
+        let closed = presenter_kit::ClosedPort::take().unwrap();
+        let away = SetlistClient::new("127.0.0.1", closed.number().unwrap());
+        let refused = away.unwrap().ask().await;
         assert!(refused.err().unwrap().is_no_answer());
 
         let server = MockServer::start().await;

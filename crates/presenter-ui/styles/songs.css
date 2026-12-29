@@ -621,7 +621,8 @@
   text-wrap: balance;
 }
 
-.slide-face > * + * {
+.slide-face > * + *,
+.slide-face > p + p {
   margin-top: 7px;
 }
 
