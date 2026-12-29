@@ -1,19 +1,10 @@
 /* The page wears a theme (`state/theme.rs`): its tones are wstack's variables
-   (`--bg`, `--panel`, `--accent` …). Here the names of `base.css`, which the
-   sheets of the pages not yet drawn anew use, get the same tones. */
+   (`--bg`, `--panel`, `--accent` …). Here is what it does not name. */
 
 [data-ws-theme] {
   background: var(--bar);
 
-  --operator-bg: var(--bg);
-  --operator-panel: var(--panel);
-  --operator-border: var(--line);
-  --operator-text: var(--text);
-  --operator-muted: var(--muted);
-  --operator-accent: var(--accent);
-  --operator-accent-dark: var(--link);
-
-  /* What wstack does not name; the same in both themes. */
+  /* The same in both themes. */
 
   /* On the red of "it is on the wall", and that red as a quiet ground. */
   --on-live: #fff;

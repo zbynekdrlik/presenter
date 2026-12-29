@@ -18,6 +18,10 @@ So for every program:
 Only names of several words count (`stage__current-slide`, `scene-name`): `empty`
 or `stage` are also words of other texts. `base` is every program's.
 
+And for all sheets together: a class, a `data-role` and a variable that nothing
+names any more is a leftover of an older page, and goes away with it. A name put
+together at run time (`format!("row__dot--{state}")`) is known by its beginning.
+
 Usage: check_ui_styles.py <crates/presenter-ui> <dist dir>
 """
 
@@ -38,6 +42,12 @@ ROLES = {"sermon-bar", "slide-main", "stream-element", "stream-scene"}
 # ours only say more about one of them.
 PARTS = "ws-"
 
+WORD = re.compile(r"-?[A-Za-z_][\w-]*")
+ANY_CLASS = re.compile(r"\.(-?[A-Za-z_][\w-]*)")
+ROLE = re.compile(r"\[data-role=\"?([\w-]+)\"?\]")
+# What the pages' own libraries set: the map of the study.
+LIBRARIES = (PARTS, "maplibregl")
+
 # What stands before a `{`, without `@media …`, and a selector of element names alone.
 HEAD = re.compile(r"(?:^|(?<=[{};]))\s*([^@{};][^{};]*)\{")
 BARE = re.compile(r":root|\*|[a-z][a-z0-9]*(?:[\s>+~]+[a-z][a-z0-9]*)*(?::[a-z-]+)?")
@@ -53,6 +63,8 @@ class Sheet:
         flat = re.sub(r"\([^()]*\)", "", re.sub(r"\([^()]*\)", "", code))  # `:is(a, b)`, also one in another
         heads = [head for head in HEAD.findall(flat) if not head.lstrip().startswith("@")]
         selectors = [part.strip() for head in heads for part in head.split(",")]
+        self.all_classes = set(ANY_CLASS.findall(re.sub(r"\[[^\]]*\]", "", ",".join(selectors + heads))))
+        self.roles = set(ROLE.findall(code))
         self.bare = sorted({s for s in selectors if BARE.fullmatch(s) and s not in ("from", "to")})
         self.defines = set(re.findall(r"(?<![\w-])(--[\w-]+)\s*:", code))
         self.uses = set(re.findall(r"var\(\s*(--[\w-]+)", code))
@@ -106,12 +118,41 @@ def problems(program: str, wasm: bytes, listed: list, sheets: dict) -> list:
     return found
 
 
+def leftovers(sheets: dict, source: str) -> list:
+    """What the sheets carry and nothing names: not the source, and for a variable no sheet either."""
+    words = set(WORD.findall(source)) | set(re.findall(r"--[\w-]+", source))
+    beginnings = {word for word in re.findall(r"([A-Za-z_][\w-]*)\{", source) if len(word) > 5}
+    used = set().union(*(sheet.uses for sheet in sheets.values()))
+
+    def named(name: str) -> bool:
+        return name in words or any(name.startswith(beginning) for beginning in beginnings)
+
+    found = []
+    for sheet, holds in sheets.items():
+        old = [f".{name}" for name in holds.all_classes if not name.startswith(LIBRARIES) and not named(name)]
+        old += [f'[data-role="{name}"]' for name in holds.roles if not named(name)]
+        found += [f"{sheet}.css styles {name}, which nothing names" for name in sorted(old)]
+        unused = sorted(name for name in holds.defines - used if name not in words)
+        found += [f"{sheet}.css defines {name}, which nothing uses" for name in unused]
+    return found
+
+
+def sheets_of(ui: pathlib.Path) -> dict:
+    return {path.stem: Sheet(path.read_text(encoding="utf-8")) for path in sorted((ui / "styles").glob("*.css"))}
+
+
+def sources_of(ui: pathlib.Path) -> str:
+    """The pages, and the server, which writes some of them itself."""
+    rust = [*(ui / "src").rglob("*.rs"), *(ui.parent / "presenter-server" / "src").rglob("*.rs")]
+    return "\n".join(path.read_text(encoding="utf-8") for path in [ui / "page.html", *sorted(rust)])
+
+
 def main(argv: list) -> int:
     if len(argv) != 2:
         raise SystemExit("usage: check_ui_styles.py <crates/presenter-ui> <dist dir>")
     ui, dist = map(pathlib.Path, argv)
-    sheets = {path.stem: Sheet(path.read_text(encoding="utf-8")) for path in sorted((ui / "styles").glob("*.css"))}
-    found = []
+    sheets = sheets_of(ui)
+    found = leftovers(sheets, sources_of(ui))
     for program, listed in programs(ui).items():
         wasm = sorted(dist.glob(f"{program}-*.wasm"))
         if len(wasm) != 1:
@@ -120,7 +161,7 @@ def main(argv: list) -> int:
     for line in found:
         print(f"ERROR: {line}", file=sys.stderr)
     if not found:
-        print("every program has the style sheets it needs")
+        print("every program has the style sheets it needs, and nothing is left over in them")
     return 1 if found else 0
 
 

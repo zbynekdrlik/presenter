@@ -19,24 +19,11 @@ body.framed {
   /* The sections not yet drawn anew count on it. */
   line-height: normal;
   --operator-line-limit-ch: 32;
-  --operator-line-line-height: 1.35;
 }
 
 body.framed[data-shell="phone"] {
   height: 100vh;
   height: 100dvh;
-}
-
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  border: 0;
-  white-space: nowrap;
 }
 
 .icon {

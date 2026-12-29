@@ -157,11 +157,7 @@ test("bible text does NOT show on worship-snv layout", async ({
     "worship-snv",
   );
 
-  // Bible overlay should NOT exist on this layout
-  const bibleOverlay = page.locator(".stage__bible-overlay");
-  await expect(bibleOverlay).toHaveCount(0);
-
-  // Bible content (from bible layout) should NOT exist either
+  // The verse of the bible layout is not here
   const bibleContent = page.locator(".stage__bible-content");
   await expect(bibleContent).toHaveCount(0);
 });
@@ -175,10 +171,6 @@ test("bible text does NOT show on preach layout", async ({ page, request }) => {
   });
 
   await openStage(page);
-
-  // Bible overlay should NOT exist
-  const bibleOverlay = page.locator(".stage__bible-overlay");
-  await expect(bibleOverlay).toHaveCount(0);
 
   const bibleContent = page.locator(".stage__bible-content");
   await expect(bibleContent).toHaveCount(0);
