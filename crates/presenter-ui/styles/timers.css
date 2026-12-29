@@ -25,18 +25,18 @@
   font: 600 17px/24px var(--ui);
 }
 
-.timer-state {
+.timer-runs {
   display: flex;
   align-items: center;
   color: var(--muted);
   font: 500 14px/24px var(--ui);
 }
 
-.timer-state[data-running="true"] {
+.timer-runs[data-running="true"] {
   color: var(--text);
 }
 
-.timer-state[data-running="true"]::before {
+.timer-runs[data-running="true"]::before {
   content: "";
   width: 8px;
   height: 8px;

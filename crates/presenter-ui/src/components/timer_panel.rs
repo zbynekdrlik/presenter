@@ -133,7 +133,7 @@ fn Sermon() -> impl IntoView {
         <section class="timer" data-role="timer-preach" data-zone=move || zone.get().word()>
             <header class="timer-head">
                 <h2>"Kázeň"</h2>
-                <span class="timer-state" id="preach-state" data-running=move || runs().to_string()>
+                <span class="timer-runs" id="preach-state" data-running=move || runs().to_string()>
                     {move || timer_state_label(state.get())}
                 </span>
             </header>

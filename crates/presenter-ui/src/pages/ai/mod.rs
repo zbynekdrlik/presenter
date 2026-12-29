@@ -242,7 +242,7 @@ fn Messages(talk: Talk) -> impl IntoView {
                 </div>
             </Show>
             {move || talk.error.get().map(|error| view! {
-                <p class="talk-error" data-role="ai-error">{error}</p>
+                <p class="ai-trouble" data-role="ai-error">{error}</p>
             })}
         </div>
     }
