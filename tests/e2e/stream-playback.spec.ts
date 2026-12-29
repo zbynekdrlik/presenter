@@ -866,9 +866,23 @@ async function filmPlays(page: Page, slug: string, from: "original" | "copy"): P
   // A browser may refuse sound until somebody clicks; the click starts it.
   await page.mouse.click(5, 5);
   await expect.poll(async () => (await musicNow(page)).at, { timeout: 10_000 }).toBeGreaterThan(0.2);
-  await expect
-    .poll(async () => (await loopRecord(page)).ended.length, { timeout: 30_000 })
-    .toBeGreaterThan(1);
+  // The only film of a folder goes round by itself: it is not put on the page
+  // anew, and never says that it ended.
+  const film = page.locator('video[data-role="stream-playback-media"]');
+  const laps = film.evaluate(
+    (video: HTMLVideoElement) =>
+      new Promise<number>((resolve) => {
+        let [last, count] = [video.currentTime, 0];
+        video.addEventListener("timeupdate", () => {
+          if (video.currentTime < last) count += 1;
+          last = video.currentTime;
+          if (count === 2) resolve(video.duration);
+        });
+      }),
+  );
+  expect(await laps).toBeCloseTo(2, 0);
+  const { shown, ended } = await loopRecord(page);
+  expect({ shown, ended }).toEqual({ shown: [FILM], ended: [] });
 
   const isCopy = from === "copy";
   const played = await page.evaluate(() =>
