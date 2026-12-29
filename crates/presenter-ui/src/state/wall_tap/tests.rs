@@ -283,7 +283,10 @@ fn an_answer_that_proves_the_tap_older_ends_it() {
     taps.attempt(seq, 1, at(60_350.0));
     let end = refused(TapRefusal::NotNewest, 160_020, 159_677);
     let step = taps.finish(seq, 2, end, at(60_400.0));
-    assert_eq!(step, failed(show("a"), TapFailure::OtherDevice));
+    assert_eq!(
+        step,
+        failed(show("a"), TapFailure::OtherDevice { is_told: false })
+    );
 }
 
 /// The second review's case: the page's clock 0.1 % slow (the limit), the
@@ -334,7 +337,10 @@ fn a_tap_that_can_be_proven_neither_is_asked_about_three_times_and_refused() {
     }
     taps.attempt(seq, 3, at(60_000.0));
     let step = taps.finish(seq, 4, end(), at(60_400.0));
-    assert_eq!(step, failed(show("a"), TapFailure::OtherDevice));
+    assert_eq!(
+        step,
+        failed(show("a"), TapFailure::OtherDevice { is_told: false })
+    );
 }
 
 /// Outside the documented assumption: two server processes answer one
@@ -373,13 +379,36 @@ fn servers_that_answer_in_turn_never_make_a_tap_send_without_pause() {
 }
 
 #[test]
+fn a_tap_that_lost_says_whether_the_wall_was_told_of_before() {
+    let lost = |news: &[u64]| {
+        let mut taps = taps();
+        let seq = taps.begin(show("a"), at(0.0));
+        taps.attempt(seq, 0, at(0.0));
+        for changed_at in news {
+            taps.wall_news(&wall(100_005, *changed_at, None), at(10.0));
+        }
+        let end = refused(TapRefusal::Superseded, 100_010, 100_004);
+        match taps.finish(seq, 1, end, at(20.0)) {
+            Step::Failed { failure, .. } => failure,
+            step => panic!("{step:?}"),
+        }
+    };
+    assert_eq!(lost(&[]), TapFailure::OtherDevice { is_told: false });
+    assert_eq!(lost(&[90_000]), TapFailure::OtherDevice { is_told: false });
+    assert_eq!(lost(&[100_004]), TapFailure::OtherDevice { is_told: true });
+}
+
+#[test]
 fn superseded_is_final() {
     let mut taps = taps();
     let seq = taps.begin(show("a"), at(0.0));
     taps.attempt(seq, 0, at(0.0));
     let end = refused(TapRefusal::Superseded, 100_010, 90_000);
     let step = taps.finish(seq, 1, end, at(20.0));
-    assert_eq!(step, failed(show("a"), TapFailure::OtherDevice));
+    assert_eq!(
+        step,
+        failed(show("a"), TapFailure::OtherDevice { is_told: true })
+    );
 }
 
 #[test]
@@ -529,7 +558,10 @@ fn a_restart_ends_a_tap_that_may_be_older_than_a_change_the_page_knew() {
     taps.wall_read(&news, &taps.asking(), at(3_000.0));
     assert_eq!(taps.attempt(seq, 1, at(3_000.0)), None);
     let step = taps.check(at(3_000.0));
-    assert_eq!(step, failed(show("a"), TapFailure::OtherDevice));
+    assert_eq!(
+        step,
+        failed(show("a"), TapFailure::OtherDevice { is_told: true })
+    );
 }
 
 #[test]

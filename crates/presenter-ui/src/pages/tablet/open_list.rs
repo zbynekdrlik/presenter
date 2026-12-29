@@ -63,8 +63,7 @@ fn Row(one: PreparedRow) -> impl IntoView {
         if open.get_untracked() == Some(id) {
             return;
         }
-        open.set(Some(id));
-        ctx.current_presentation_name.set(name.clone());
+        ctx.open(id, name.clone());
         let ctx = ctx.clone();
         leptos::task::spawn_local(async move {
             load_presentation_slides(&ctx, id).await;

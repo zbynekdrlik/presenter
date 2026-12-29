@@ -165,9 +165,10 @@ fn ClearKey() -> impl IntoView {
     }
 }
 
-fn is_on_the_key(event: &web_sys::MouseEvent) -> bool {
+/// Such a press closes the menu: on its own key, or on one that is in it.
+fn is_on_a_key(event: &web_sys::MouseEvent) -> bool {
     event_target::<web_sys::Element>(event)
-        .closest("[data-role='info-button']")
+        .closest("button")
         .is_ok_and(|key| key.is_some())
 }
 
@@ -199,7 +200,7 @@ fn More(network: RwSignal<Option<NetworkMode>>) -> impl IntoView {
             button_attrs=vec![role_of("info-button")]
             attr:data-role="tablet-more"
             on:click=move |event| {
-                if is_on_the_key(&event) {
+                if is_on_a_key(&event) {
                     shield.raise();
                 }
             }
