@@ -19,6 +19,7 @@ fn show(slide: &str) -> TapAction {
     TapAction::Show {
         presentation_id: test_ids::presentation("p"),
         slide_id: test_ids::slide(slide),
+        is_empty: false,
     }
 }
 
@@ -396,6 +397,55 @@ fn a_tap_that_lost_says_whether_the_wall_was_told_of_before() {
     assert_eq!(lost(&[]), TapFailure::OtherDevice { is_told: false });
     assert_eq!(lost(&[90_000]), TapFailure::OtherDevice { is_told: false });
     assert_eq!(lost(&[100_004]), TapFailure::OtherDevice { is_told: true });
+}
+
+/// The line tells what is on the wall first and when that changed right after it.
+/// An answer that comes between them must not hide what was just told.
+#[test]
+fn what_the_line_showed_since_the_tap_counts_as_told() {
+    let lost = |shown_before: bool, shown_after: bool| {
+        let mut taps = taps();
+        if shown_before {
+            taps.shown();
+        }
+        let seq = taps.begin(show("a"), at(0.0));
+        taps.attempt(seq, 0, at(0.0));
+        if shown_after {
+            taps.shown();
+        }
+        let end = refused(TapRefusal::Superseded, 100_010, 100_004);
+        taps.finish(seq, 1, end, at(20.0))
+    };
+    let other = |is_told| failed(show("a"), TapFailure::OtherDevice { is_told });
+    assert_eq!(lost(false, false), other(false));
+    assert_eq!(lost(true, false), other(false));
+    assert_eq!(lost(false, true), other(true));
+}
+
+#[test]
+fn what_was_told_before_a_restart_says_nothing_of_the_wall_after_it() {
+    let mut taps = taps();
+    taps.wall_news(&wall(900_000, 900_000, None), at(0.0));
+    let restarted = WallState {
+        server_id: "server-2".to_string(),
+        ..wall(40, 0, None)
+    };
+    taps.wall_read(&restarted, &taps.asking(), at(1_000.0));
+    let seq = taps.begin(show("a"), at(1_000.0));
+    taps.attempt(seq, 0, at(1_000.0));
+    let end = AttemptEnd::Answered(TapAnswer {
+        applied: false,
+        refusal: Some(TapRefusal::Superseded),
+        server_id: "server-2".to_string(),
+        now: 80,
+        changed_at: 60,
+        other_changed_at: 60,
+    });
+    let step = taps.finish(seq, 1, end, at(1_020.0));
+    assert_eq!(
+        step,
+        failed(show("a"), TapFailure::OtherDevice { is_told: false })
+    );
 }
 
 #[test]

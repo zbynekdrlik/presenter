@@ -196,6 +196,7 @@ impl Sim {
         let action = TapAction::Show {
             presentation_id: test_ids::presentation("p"),
             slide_id: test_ids::slide(slide),
+            is_empty: false,
         };
         self.queue.push((at, Event::Tap(action)));
     }

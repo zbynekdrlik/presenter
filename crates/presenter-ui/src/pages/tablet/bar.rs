@@ -236,6 +236,7 @@ fn More(network: RwSignal<Option<NetworkMode>>) -> impl IntoView {
                     class="ws-button"
                     data-role="tablet-reload"
                     on:click=move |_| {
+                        shield.stay();
                         let _ = window().location().reload();
                     }
                 >

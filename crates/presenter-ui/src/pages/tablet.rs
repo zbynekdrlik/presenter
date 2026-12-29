@@ -54,8 +54,12 @@ pub fn TabletPage() -> impl IntoView {
     let line = {
         let ctx = ctx.clone();
         live::events("tablet", move |event| match event {
-            LiveEvent::Bible { broadcast } => ctx.active_broadcast.set(Some(broadcast)),
+            LiveEvent::Bible { broadcast } => {
+                wall.shown();
+                ctx.active_broadcast.set(Some(broadcast));
+            }
             LiveEvent::BibleCleared => {
+                wall.shown();
                 ctx.active_broadcast.set(None);
                 // Said again to every new line. An empty slide is what "no verse"
                 // looks like; if somebody else cleared, `BibleWall` tells.
@@ -286,7 +290,7 @@ async fn load_presentation_slides(ctx: &TabletContext, presentation_id: BiblePre
     }
 }
 
-fn trigger_slide(ctx: &TabletContext, wall: WallSender, slide_id: BibleSlideId) {
+fn trigger_slide(ctx: &TabletContext, wall: WallSender, slide_id: BibleSlideId, is_empty: bool) {
     let Some(presentation_id) = ctx.current_presentation_id.get_untracked() else {
         ctx.show_toast("Nie je vybraná žiadna prezentácia", "error");
         return;
@@ -296,6 +300,7 @@ fn trigger_slide(ctx: &TabletContext, wall: WallSender, slide_id: BibleSlideId) 
         TapAction::Show {
             presentation_id,
             slide_id,
+            is_empty,
         },
     );
 }
