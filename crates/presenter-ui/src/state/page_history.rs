@@ -11,6 +11,8 @@ use leptos::prelude::*;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 
+use crate::state::tap_shield::TapShield;
+
 /// What can lie over the page of a phone, the lowest first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Thing {
@@ -48,7 +50,10 @@ pub trait Page: Copy + Send + Sync + 'static {
     fn address(self) -> String;
     /// What lies over it, the lowest first; on a computer nothing does.
     fn over(self) -> Vec<Thing>;
-    /// The browser went to another address of the page.
+    /// How many dialogs and questions are open, on a computer too.
+    fn boxes(self) -> usize;
+    /// The browser went to another address of the page: its section is shown, and
+    /// what was asked or opened in the one before is gone.
     fn go_to(self, address: &str);
     /// Back took `thing` away.
     fn close(self, thing: Thing);
@@ -122,8 +127,9 @@ struct Entries<P: Page> {
     is_going: StoredValue<bool>,
 }
 
-/// From now on the history of the tab is that of `page`.
-pub fn follow(page: impl Page) {
+/// From now on the history of the tab is that of `page`, and what comes or goes
+/// over it raises `shield`.
+pub fn follow(page: impl Page, shield: TapShield) {
     let loaded = Entry::here();
     for thing in &loaded.over {
         page.open(*thing);
@@ -146,10 +152,27 @@ pub fn follow(page: impl Page) {
         entries.shown.get();
         entries.settle();
     });
+    shield_what_changes(entries.shown, page, shield);
     let moved = Closure::<dyn Fn()>::new(move || entries.moved());
     let window = crate::utils::window::window();
     let _ = window.add_event_listener_with_callback("popstate", moved.as_ref().unchecked_ref());
     moved.forget();
+}
+
+/// What came or went under a finger does not take the second tap of a double
+/// tap. Another section is no such thing: the finger is on the tabs, and its next
+/// tap is for another one. (No memo: a dialog in place of another counts too.)
+fn shield_what_changes(shown: Memo<Entry>, page: impl Page, shield: TapShield) {
+    Effect::new(move |was: Option<(String, usize)>| {
+        let Entry { address, over } = shown.get();
+        let passing = over.iter().filter(|thing| thing.is_passing()).count();
+        let passing = passing.max(page.boxes());
+        let is_only_section = |was: &(String, usize)| was.0 != address && was.1 == passing;
+        if was.is_some_and(|was| !is_only_section(&was)) {
+            shield.raise();
+        }
+        (address, passing)
+    });
 }
 
 impl<P: Page> Entries<P> {
@@ -201,16 +224,16 @@ impl<P: Page> Entries<P> {
         let was_sent = self.is_going.get_value();
         self.is_going.set_value(false);
         if !was_sent {
-            let is_same = now.address == stood.address;
-            if !is_same {
-                self.page.go_to(&now.address);
-            }
-            let common = if is_same { now.common(&stood) } else { 0 };
-            for thing in stood.over[common..].iter().rev() {
-                if is_same || thing.is_passing() {
+            let common = if now.address == stood.address {
+                let common = now.common(&stood);
+                for thing in stood.over[common..].iter().rev() {
                     self.page.close(*thing);
                 }
-            }
+                common
+            } else {
+                self.page.go_to(&now.address);
+                0
+            };
             for thing in &now.over[common..] {
                 self.page.open(*thing);
             }
