@@ -769,8 +769,17 @@ span.slide-layout {
   display: block;
 }
 
-.slide.is-active .slide-long {
+/* Sung already: only while it is written the length still matters. */
+.slide.is-active:not(.is-edited) .slide-long {
   display: none;
+}
+
+.slide.is-active .slide-long {
+  color: inherit;
+}
+
+.slide.is-active .slide-long[data-visible="true"] + .slide-live {
+  margin-left: 9px;
 }
 
 /* ── In Úprava the texts are fields on the slide ── */
@@ -1324,6 +1333,10 @@ select.slide-layout option {
   [data-shell="phone"] .step {
     display: flex;
     margin: 0;
+  }
+  [data-shell="phone"] .step .ws-button.ws-icon {
+    width: 44px;
+    height: 44px;
   }
   [data-shell="phone"] .song-title[data-edit="false"] {
     display: flex;

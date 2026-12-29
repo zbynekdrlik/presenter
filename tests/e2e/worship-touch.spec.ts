@@ -17,6 +17,7 @@ import {
   attachConsoleErrorCollector,
   deriveTestConfig,
   PHONE_390,
+  PHONE_LANDSCAPE,
   refreshDevData,
   startTestServer,
   stopServer,
@@ -77,7 +78,12 @@ async function openSong(browser: Browser, profile: BrowserContextOptions) {
   }, presentationId);
   await page.reload();
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
-  await page.waitForSelector('[data-role="slides"] [data-slide-id]', { state: "visible" });
+  // On a phone the song lies behind its row, so a person opens it first.
+  if (profile.isMobile) {
+    await page.locator('[data-role="global-search-query"]').fill("Touch Safe Song");
+    await page.locator('[data-role="search-result-item"][data-kind="presentation"]').first().tap();
+  }
+  await expect(cards(page).first()).toBeVisible();
   return { context, page, errors, sends };
 }
 
@@ -158,17 +164,24 @@ test("phone: a slide card answers a quick tap and a long press without zoom or t
   }
 });
 
-test("phone: the slide toolbar controls are 44 px", async ({ browser }) => {
-  const { context, page, errors } = await openSong(browser, PHONE_390);
+test("phone: the keys over the slides are 44 px", async ({ browser }) => {
+  // Upright the song's keys come with Úprava, on its side also the step of
+  // how many slides are in a row.
+  const upright = await openSong(browser, PHONE_390);
   try {
-    await assertMinTapTarget(
-      page.locator(
-        '[data-role="slide-columns-decrease"]:visible, [data-role="slide-columns-increase"]:visible, [data-role="add-slide"]:visible',
-      ),
-      44,
-    );
-    expect(errors).toEqual([]);
+    await upright.page.locator('[data-role="mode-toggle"][data-mode="edit"]').tap();
+    await assertMinTapTarget(upright.page.locator('[data-role="add-slide"]:visible'), 44);
+    expect(upright.errors).toEqual([]);
   } finally {
-    await context.close();
+    await upright.context.close();
+  }
+  const onItsSide = await openSong(browser, PHONE_LANDSCAPE);
+  try {
+    for (const role of ["slide-columns-decrease", "slide-columns-increase"]) {
+      await assertMinTapTarget(onItsSide.page.locator(`[data-role="${role}"]:visible`), 44);
+    }
+    expect(onItsSide.errors).toEqual([]);
+  } finally {
+    await onItsSide.context.close();
   }
 });
