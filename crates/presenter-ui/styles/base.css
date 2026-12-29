@@ -34,6 +34,14 @@ html {
   }
 }
 
+/* What a page asks is answered with a finger. */
+@media (pointer: coarse) {
+  .ws-dialog .ws-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 /* Bundled OFL fonts (#717), so the rig renders the same offline (fonts/OFL.txt).
    `url()` resolves against the bundled sheet's own place, `/ui-pkg/`. The names are
    those of `components/stream/style.rs::css_font_family`; with `swap` the fallback

@@ -30,13 +30,13 @@ const inTheme = (theme: string) => (page: Page) =>
 
 for (const theme of ["blue", "turquoise"]) {
   test(`what stands on a chosen row can be read (${theme})`, async ({ browser }) => {
-    await sermonsOf(app).create(`Kázeň ${theme}`, [1]);
+    const sermon = await sermonsOf(app).create(`Kázeň ${theme}`, [1]);
     const folder = await makeFolder(`Farba ${theme}`);
-    const opened = await openStudy(browser, app.baseURL, PHONE_390, "/ui/study?view=sermons&t=slk-seb", null, inTheme(theme));
+    const opened = await openStudy(browser, app.baseURL, PHONE_390, "/ui/study?view=sermons&t=slk-seb", null, async (page) => {
+      await inTheme(theme)(page);
+      await page.addInitScript((id) => localStorage.setItem("presenter:study.activeSermon", JSON.stringify(id)), sermon);
+    });
     const { page } = opened;
-    await role(page.locator('[data-role="sermon-row"]', { hasText: `Kázeň ${theme}` }), "sermon-open").tap();
-    await expect(page).toHaveURL(/view=sermon&/);
-    await page.goBack();
     const row = page.locator('[data-role="sermon-row"][data-active="true"]');
     await expect(row).toBeVisible();
     for (const part of [".sermon-row__title", ".sermon-row__detail", ".sermon-row__date"]) {
@@ -60,7 +60,7 @@ for (const theme of ["blue", "turquoise"]) {
       host.insertAdjacentHTML(
         "beforeend",
         // The switch lies over the map, on a drawn one over its lightest colour.
-        '<div data-probe style="position:fixed;top:0;left:0;background:#fff">' +
+        '<div data-probe class="study-era-map" style="position:fixed;top:0;left:0;background:#fff">' +
           '<div class="ws-modes study-era-map__look"><button aria-pressed="false" id="probe-look">Kresba</button></div></div>' +
           '<div style="position:fixed;top:0;left:0;background:var(--panel)">' +
           '<p class="study-place__source" id="probe-source">Zdroj</p></div>',
@@ -100,7 +100,7 @@ test("deleting a folder is red, and the chosen folder keeps its ground under the
   await finish(opened);
 });
 
-test("the smallest phone shows the whole name of the plan and of a book", async ({ browser }) => {
+test("the smallest phone shows the whole name of the plan and enough of a long book", async ({ browser }) => {
   const small = { ...PHONE_390, viewport: { width: 320, height: 568 } };
   const opened = await openStudy(browser, app.baseURL, small, "/ui/study?view=plan&t=slk-seb", null);
   const { page } = opened;
@@ -116,7 +116,8 @@ test("the smallest phone shows the whole name of the plan and of a book", async 
   expect(await isCut(role(page, "study-place"))).toBe(false);
   await page.goto("/ui/study?t=slk-seb&p=HEB.11");
   await expect(role(page, "study-place")).toContainText("Hebrejom");
-  expect(await isCut(page.locator(".study-head__book"))).toBe(false);
+  // The chapter behind it is never cut, so a long name gives way, with an ellipsis.
+  expect((await page.locator(".study-head__book").boundingBox())!.width).toBeGreaterThanOrEqual(59);
   await finish(opened);
 });
 

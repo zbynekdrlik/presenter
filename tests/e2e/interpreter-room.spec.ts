@@ -63,7 +63,7 @@ interface Opened {
 }
 
 async function open(browser: Browser, width: number, height: number, { scale = 1, theme = "blue", path = "/ui/interpreter" } = {}): Promise<Opened> {
-  const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, baseURL: app.baseURL });
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, baseURL: app.baseURL });
   await context.addInitScript(
     ([theme, scale]) => {
       localStorage.setItem("presenter:theme", JSON.stringify(theme));

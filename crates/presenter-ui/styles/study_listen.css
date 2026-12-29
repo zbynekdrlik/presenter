@@ -332,6 +332,11 @@
   font-size: 16px;
 }
 
+/* Shut, it still says what belongs into it. */
+.study-talk__form > .ws-field:disabled {
+  opacity: 0.8;
+}
+
 .study-talk__form > .ws-button {
   min-height: 46px;
   margin: 0 8px 8px 0;

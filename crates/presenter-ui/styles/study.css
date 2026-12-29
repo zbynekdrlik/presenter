@@ -1258,6 +1258,40 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
   }
 }
 
+/* The smallest phone: the name of the place comes before the room around the two keys. */
+@media (max-width: 339px) {
+  .study-head {
+    padding-left: 12px;
+  }
+
+  .study-head .ws-modes > button {
+    min-width: 48px;
+    padding: 0 5px;
+  }
+
+  .study-head .study-marks {
+    margin-left: 0;
+  }
+}
+
+/* Between a sermon and its slides the text is as narrow as on a phone, and so is the row
+   over it: the same rules as there. */
+@media (min-width: 1200px) and (max-width: 1599px) {
+  .study[data-pane="true"][data-beside="true"] .study-field[data-focused="false"] .study-field__clear,
+  .study[data-pane="true"][data-beside="true"] .study-field[data-focused="false"] .study-field__recent,
+  .study[data-pane="true"][data-beside="true"] .study-field[data-focused="true"] + .study-favs {
+    display: none;
+  }
+
+  .study[data-pane="true"][data-beside="true"] .study-field[data-focused="false"] .study-field__input {
+    padding: 0 10px;
+  }
+
+  .study[data-pane="true"][data-beside="true"] .study-favs > .study-fav {
+    min-width: 46px;
+  }
+}
+
 /* A phone on its side: one row up top, or the text gets 30 % of the screen. */
 @media (orientation: landscape) and (min-width: 560px) {
   body[data-shell="phone"] .study {

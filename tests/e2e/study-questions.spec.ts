@@ -87,6 +87,7 @@ test("a slow double tap on a folder's bin only asks", async ({ browser }) => {
     await expect(role(page, "bookmarks")).toHaveAttribute("data-state", "ready");
     await role(page, "bookmarks-folder").tap();
     await expect(role(page, "bookmark-folder")).toHaveCount(folders + 1);
+    await role(page, "bookmark-folder-delete").scrollIntoViewIfNeeded();
     const bin = (await role(page, "bookmark-folder-delete").boundingBox())!;
     const at = { x: 300, y: bin.y + bin.height / 2 };
     await slowDoubleTap(page, at);

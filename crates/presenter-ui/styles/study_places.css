@@ -144,7 +144,7 @@
   background: var(--over-map);
 }
 
-.study-era-map__look > button {
+.study .study-era-map__look > [aria-pressed="false"] {
   color: var(--soft);
 }
 
@@ -676,7 +676,7 @@
 
 .study-place__source {
   margin: 10px 4px 0;
-  color: var(--faint);
+  color: var(--muted);
   font-size: 12.5px;
 }
 
@@ -792,8 +792,9 @@
   border-left: 2px solid var(--cap);
 }
 
+/* The key with a parent's name is a finger high: it needs this room on both sides. */
 .study-tree__parent {
-  margin: 12px 0 6px;
+  margin: 12px 0;
   color: var(--muted);
   font-size: 14px;
 }

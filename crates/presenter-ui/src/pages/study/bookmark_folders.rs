@@ -17,7 +17,9 @@
 use leptos::prelude::*;
 use presenter_api::study::bookmarks::{
     AddFolder, DeleteFolder, Folder, FolderId, FolderName, ListFolders, RenameFolder,
+    FOLDER_NAME_MAX,
 };
+use wasm_bindgen::JsCast;
 
 use super::bookmarks::{BookmarkList, ListUi};
 use super::{nav, sermon_error, study_error, Study};
@@ -25,6 +27,7 @@ use crate::api::call::call;
 use crate::components::icon::{self, icon};
 use crate::state::study::StudySheet;
 use crate::state::study_bookmarks::{folder_delete_question, DEFAULT_FOLDER_NAME};
+use crate::utils::tap::is_from_keyboard;
 
 /// The folder reads: how many were asked, and the newest one that answered.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -106,39 +109,69 @@ pub(super) fn folder_name(s: Study, folder: Option<i64>) -> String {
     }
 }
 
-/// "Nový priečinok": a name, then the new folder is shown (empty).
-fn create(s: Study) {
-    s.talk.ask_name("Nový priečinok", "", move |name| {
+/// "Nový priečinok": a name, then the new folder is shown (empty). `refused`:
+/// why the server did not take `now`, as with a name in use.
+fn create(s: Study, now: &str, refused: &str) {
+    let title = "Nový priečinok";
+    let made = move |name: String| {
         leptos::task::spawn_local(async move {
-            match call(AddFolder, (), FolderName { name }).await {
+            match call(AddFolder, (), FolderName { name: name.clone() }).await {
                 Ok(made) => {
                     s.tell(format!("Priečinok „{}“ je vytvorený", made.name));
                     show(s, Some(made.id));
                 }
-                // A name in use: the server's own sentence.
+                Err(err) if can_ask_again(s) => create(s, &name, &sermon_error(&err)),
                 Err(err) => s.tell(sermon_error(&err)),
             }
         });
-    });
+    };
+    s.talk
+        .ask_name_again(FOLDER_NAME_MAX, title, now, refused, made);
 }
 
-fn rename(s: Study, folder: Folder) {
-    let now = folder.name.clone();
-    s.talk.ask_name("Premenovať priečinok", &now, move |name| {
+fn rename(s: Study, folder: Folder, now: &str, refused: &str) {
+    let title = "Premenovať priečinok";
+    let renamed = move |name: String| {
         if name == folder.name {
             return;
         }
-        let id = folder.id;
+        let folder = folder.clone();
         leptos::task::spawn_local(async move {
-            match call(RenameFolder, id, FolderName { name }).await {
+            match call(RenameFolder, folder.id, FolderName { name: name.clone() }).await {
                 Ok(renamed) => {
                     s.tell(format!("Priečinok sa volá „{}“", renamed.name));
                     load_folders(s);
                 }
+                Err(err) if can_ask_again(s) => rename(s, folder, &name, &sermon_error(&err)),
                 Err(err) => s.tell(sermon_error(&err)),
             }
         });
-    });
+    };
+    s.talk
+        .ask_name_again(FOLDER_NAME_MAX, title, now, refused, renamed);
+}
+
+/// The reader is still at the bookmarks, and nothing else was asked meanwhile.
+fn can_ask_again(s: Study) -> bool {
+    let sheet = s.route.try_with_untracked(|route| route.sheet);
+    matches!(sheet, Some(Some(StudySheet::Bookmarks(_)))) && !s.talk.is_asking()
+}
+
+/// Closes the list of folders before something is asked. The question gives the
+/// keyboard back to what had it, and the pressed row will be gone by then.
+fn leave_the_list(ui: ListUi, ev: &web_sys::MouseEvent) {
+    ui.menu.set(false);
+    if !is_from_keyboard(ev) {
+        return;
+    }
+    let key = crate::utils::window::document()
+        .query_selector("[data-role=\"bookmarks-folder\"]")
+        .ok()
+        .flatten()
+        .and_then(|key| key.dyn_into::<web_sys::HtmlElement>().ok());
+    if let Some(key) = key {
+        let _ = key.focus();
+    }
 }
 
 /// The bookmarks the folder holds now: the list on screen when it answered
@@ -223,9 +256,9 @@ pub(super) fn FolderMenu(ui: ListUi) -> impl IntoView {
                     type="button"
                     class="ws-row study-folders__row"
                     data-role="bookmark-folder-rename"
-                    on:click=move |_| {
-                        ui.menu.set(false);
-                        rename(s, renamed.clone());
+                    on:click=move |ev| {
+                        leave_the_list(ui, &ev);
+                        rename(s, renamed.clone(), &renamed.name, "");
                     }
                 >
                     {icon(icon::PENCIL)}
@@ -235,8 +268,8 @@ pub(super) fn FolderMenu(ui: ListUi) -> impl IntoView {
                     type="button"
                     class="ws-row study-folders__row study-link--delete"
                     data-role="bookmark-folder-delete"
-                    on:click=move |_| {
-                        ui.menu.set(false);
+                    on:click=move |ev| {
+                        leave_the_list(ui, &ev);
                         delete(s, deleted.clone());
                     }
                 >
@@ -270,9 +303,9 @@ pub(super) fn FolderMenu(ui: ListUi) -> impl IntoView {
                         type="button"
                         class="ws-row study-folders__row"
                         data-role="bookmark-folder-new"
-                        on:click=move |_| {
-                            ui.menu.set(false);
-                            create(s);
+                        on:click=move |ev| {
+                            leave_the_list(ui, &ev);
+                            create(s, "", "");
                         }
                     >
                         {icon(icon::PLUS)}

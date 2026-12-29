@@ -276,8 +276,16 @@ body .study textarea.saved-place__field {
   white-space: normal;
 }
 
-.study .study-folders__row[aria-pressed="true"] {
+.study .study-folders__row[aria-pressed="true"]:not(:disabled) {
   background: var(--chosen);
+}
+
+.study .study-folders__row[aria-pressed="true"] > i {
+  color: var(--soft);
+}
+
+.study .study-folders__row.study-link--delete:not(:disabled) {
+  color: var(--red);
 }
 
 .study .study-folders__row > span {
@@ -388,6 +396,10 @@ body .study textarea.saved-place__field {
   font-size: 14px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.sermon-row[data-active="true"] .sermon-row__detail {
+  color: var(--soft);
 }
 
 .sermon-row > .ws-icon {
