@@ -172,6 +172,10 @@ The full text of this rule is in `.claude/rules-reference/stream-graphics.md`, w
   `console.log`, NOT warn: the editor's preview iframe runs in open-source Chromium, which cannot
   decode H.264 (`canPlayType` "", `play()` rejects `NotSupportedError`, no console line of its
   own) — a warn there would red every zero-console editor spec.
+- **Music (`components/stream/music.rs`, #1185) belongs to the page, not to the element:** a new
+  `config_revision` rebuilds every scene, so an element's own player would begin anew at every edit.
+  The songs are `songs` of the playlist, apart from `items`. A `?preview=1` page has no player. A browser
+  outside OBS needs one click, or `--autoplay-policy=no-user-gesture-required`.
 - **Hidden page = the loop holds; a removed video drops its media (#868).** obs-browser calls
   `WasHidden(true)` for a source no view shows (also with `shutdown` off), so the OBS `pre` page
   is a HIDDEN page most of a 30 h session. It used to mount a new `<img>`/`<video>` per item
