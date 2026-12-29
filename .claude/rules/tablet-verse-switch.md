@@ -147,15 +147,16 @@ with another device's.
   `is-active` (an `applied` answer or a live event), never a tap, and a tap that fails does not deny
   it. The slide of the tablet's own last tap (`own_slide`) says more than the verse the line told of
   (`active_broadcast`), so without a line only one card is marked. It also keeps whether the slide
-  was empty: "Zmazať" must not turn red when another presentation is opened. Another device's change
-  clears it, also when only the answer to a refused tap told of that change
+  was empty, known from the tapped card (`TapAction::Show.is_empty`) and not looked up later, because
+  the slides are read again after each cut of the line. Another device's change clears it, also when only the answer to a refused tap told of that change
   (`TapFailure::OtherDevice { is_told }`). What the page knows about the newest change never goes down within one server
   start (a late refusal is no news).
 - **A touch meant for something else is never a verse** (`tablet-taps.spec.ts`): while "Viac" is open
   its key lies over the page (`tablet.css`), and `TapShield` is up for 350 ms after the menu or the
   list went away under the finger. wstack shrinks a pressed key with a `transform`, which would
   shrink the cover too (`position: fixed` is measured by it), so this key keeps its size. A test of a
-  cover waits until the shield is gone; otherwise it only sees the shield.
+  cover waits until the shield is gone; otherwise it only sees the shield. A finger that came down on
+  the shield makes no click also when it rises after the 350 ms (`components/talk.rs::Shield`).
 - **A live event or a read of the wall confirms a tap too**, also one already reported as a failure:
   its mark and message go. Otherwise a failure stays until the next tap. Clear works like a show.
 - **Every read that can repeat has a limit (8 s), and one list refresh runs at a time.** Over plain
