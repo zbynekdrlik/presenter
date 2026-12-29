@@ -3,12 +3,9 @@
 //! backend is visible up front instead of only being discovered when a live
 //! verse request silently fails to arrive mid-event (2026-07-26).
 //!
-//! Since #762 removed the bundled CLIProxyAPI proxy + Claude OAuth, the chip is
-//! backend-agnostic: it reads only the flat `connected`/`error` fields of
-//! `/ai/status` (there is no nested `proxy` object and no Claude login state).
-//! Three states: `ok` (connected), `unavailable` (a confirmed backend problem —
-//! unreachable, invalid model, exhausted budget/credit/key, #764), and
-//! `checking` (no confirmed answer yet, or polling failed twice in a row).
+//! What it shows: `ok`, `unavailable` (the AI does not answer, does not have our
+//! model or refuses the key), `last_call_failed` (it answers, one call did not
+//! work out, #784) and `checking` (not known).
 //!
 //! Placement (#875 H1): on a desktop inside the header's Pripojenia menu, right
 //! after `<ResolumeStatusChips />`, reporting its state through the optional
@@ -22,39 +19,12 @@ use presenter_api::assistant::{AiStatus, ReadAiStatus};
 
 const AI_STATUS_REFRESH_MS: u32 = 5_000;
 
-/// The server (`presenter-ai`, `status.rs`) prefixes a
-/// FOLD-WINDOW last-completion transport failure with this exact text (#764).
-/// The UI distinguishes it from a probe/connectivity outage on this prefix so
-/// an operator is told "posledné volanie zlyhalo" — not "AI nedostupná" — after
-/// a single failed request while the backend is still reachable (#784). Kept in
-/// sync by the `not_connected_*` tests below.
-const LAST_CALL_FAILED_PREFIX: &str = "posledné AI volanie zlyhalo";
-
-fn is_last_call_failed(error: &str) -> bool {
-    error.starts_with(LAST_CALL_FAILED_PREFIX)
-}
-
-/// Which chip state the poll result maps to. `None` (checking) covers both
-/// "the first poll hasn't answered yet" and "polling failed twice in a row" —
-/// both genuinely unknown, never a guessed failure. A `connected:false` splits
-/// two ways (#784): a fold-window LAST-CALL failure (backend reachable, one call
-/// failed) vs a genuine probe/connectivity/budget outage.
 pub(crate) fn ai_chip_state(status: Option<&AiStatus>) -> &'static str {
     match status {
         None => "checking",
-        Some(s) if !s.connected => {
-            // #784: a fold-window last-completion failure must NOT alarm the
-            // operator as a full outage — the backend is still reachable.
-            if s.error.as_deref().is_some_and(is_last_call_failed) {
-                "last_call_failed"
-            } else {
-                // A confirmed backend problem: unreachable endpoint, invalid
-                // model id, or a metered backend that 200s `/models` but 403s
-                // completions (exhausted budget / revoked key, #764).
-                "unavailable"
-            }
-        }
-        Some(_) => "ok",
+        Some(now) if now.connected => "ok",
+        Some(now) if now.last_call_failed => "last_call_failed",
+        Some(_) => "unavailable",
     }
 }
 
@@ -62,11 +32,7 @@ pub(crate) fn ai_chip_state(status: Option<&AiStatus>) -> &'static str {
 pub(crate) fn ai_chip_label(state: &str) -> &'static str {
     match state {
         "ok" => "AI: pripojené",
-        // #784: one failed request while the backend is reachable — softer than
-        // a full outage. The concrete excerpt rides in the tooltip.
         "last_call_failed" => "AI: posledné volanie zlyhalo",
-        // A confirmed outage (budget/credit/key/model/connectivity) — the
-        // concrete reason is in the tooltip (see `AiStatusChip`).
         "unavailable" => "AI nedostupná",
         _ => "AI: kontrolujem…",
     }
@@ -88,13 +54,9 @@ pub(crate) fn ai_chip_dot(state: &str) -> &'static str {
 pub(crate) fn ai_chip_tooltip(state: &str) -> &'static str {
     match state {
         "ok" => "AI je pripojená. Kliknutím otvoríš AI panel.",
-        // #784: last-call failure — the concrete excerpt is appended by the
-        // component when available (see `AiStatusChip`).
         "last_call_failed" => {
             "Posledné AI volanie zlyhalo, ale AI je dostupná. Kliknutím otvoríš AI panel."
         }
-        // Generic fallback when the concrete `error` string is not available
-        // (the component appends it when it is — see `AiStatusChip`).
         "unavailable" => "AI je nedostupná. Kliknutím otvoríš AI panel.",
         _ => "Zisťujem stav AI…",
     }
@@ -116,11 +78,8 @@ pub fn AiStatusChip(#[prop(optional)] report: Option<RwSignal<&'static str>>) ->
         Effect::new(move |_| report.set(state()));
     }
     let label = move || ai_chip_label(state());
-    // #764/#784: for a failure state, surface the concrete backend `error` in
-    // the tooltip so the operator sees WHY. `unavailable` (a confirmed outage)
-    // gets the "AI je nedostupná: …" framing; `last_call_failed` shows the
-    // server's already-Slovak "posledné AI volanie zlyhalo: …" excerpt as-is.
-    // Every other state keeps its fixed copy.
+    // Why it does not work (#764). The server's sentence about the last call is
+    // whole; the other ones are only the reason.
     let tooltip = move || {
         status.with(|s| {
             let st = ai_chip_state(s.as_ref());
@@ -158,42 +117,20 @@ pub fn AiStatusChip(#[prop(optional)] report: Option<RwSignal<&'static str>>) ->
 mod tests {
     use super::*;
 
-    /// A `/ai/status` response with the given flat `connected`/`error` — the
-    /// backend-agnostic shape since #762 (no `proxy`, no `requiresClaudeAuth`).
-    fn status(connected: bool, error: Option<&str>) -> AiStatus {
-        AiStatus {
-            connected,
-            error: error.map(str::to_string),
-            model_valid: true,
-        }
-    }
-
     #[test]
-    fn no_status_yet_is_checking() {
+    fn an_ai_that_answers_is_not_said_to_be_down_for_one_failed_call() {
+        let state = |connected, last_call_failed| {
+            ai_chip_state(Some(&AiStatus {
+                connected,
+                error: (!connected).then(|| "why".to_string()),
+                last_call_failed,
+                model_valid: true,
+            }))
+        };
+        assert_eq!(state(true, false), "ok");
+        assert_eq!(state(false, true), "last_call_failed");
+        assert_eq!(state(false, false), "unavailable");
         assert_eq!(ai_chip_state(None), "checking");
-    }
-
-    #[test]
-    fn connected_is_ok() {
-        let s = status(true, None);
-        assert_eq!(ai_chip_state(Some(&s)), "ok");
-    }
-
-    #[test]
-    fn not_connected_probe_outage_is_unavailable() {
-        // A genuine probe/connectivity/budget outage (no fold prefix) → the
-        // full-outage "AI nedostupná" state.
-        let s = status(false, Some("AI proxy unreachable"));
-        assert_eq!(ai_chip_state(Some(&s)), "unavailable");
-    }
-
-    #[test]
-    fn not_connected_last_call_failure_is_its_own_state() {
-        // #784: a fold-window last-completion transport failure (backend
-        // reachable, one call failed) must be the softer `last_call_failed`
-        // state — NOT the full-outage `unavailable` that says "AI down".
-        let s = status(false, Some("posledné AI volanie zlyhalo: budget exceeded"));
-        assert_eq!(ai_chip_state(Some(&s)), "last_call_failed");
     }
 
     #[test]

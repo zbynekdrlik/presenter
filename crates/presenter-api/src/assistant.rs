@@ -162,6 +162,8 @@ pub struct AiSettingsChange {
 pub struct AiStatus {
     pub connected: bool,
     pub error: Option<String>,
+    /// The AI answers, only its last call failed: `error` says why (#784).
+    pub last_call_failed: bool,
     /// Does the backend have the model of the settings (#661)? Said apart from
     /// `connected`, because only a wrong model fails a deploy (#675); `true`
     /// when its list could not be read.

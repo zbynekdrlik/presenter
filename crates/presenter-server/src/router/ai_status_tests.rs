@@ -55,7 +55,8 @@ async fn a_chat_refused_for_money_is_in_the_status_until_one_is_answered() {
     use_ai_at(&state, provider.uri()).await;
 
     chat(&state).await;
-    let error = format!("posledné AI volanie zlyhalo: AI odpovedala chybou 403 Forbidden: {refusal}");
+    let error =
+        format!("posledné AI volanie zlyhalo: AI odpovedala chybou 403 Forbidden: {refusal}");
     assert_eq!(
         read(&state, "/ai/status").await,
         json!({ "connected": false, "error": error, "lastCallFailed": true, "modelValid": true })

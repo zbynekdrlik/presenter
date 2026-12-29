@@ -471,7 +471,10 @@ async fn the_status_reads_the_providers_list() {
     served.serves("another/model").await;
     let status = served.ai.status().await;
     assert!(!status.connected && !status.model_valid);
-    assert_eq!(status.error.unwrap(), "poskytovateľ AI nemá model „test/model“ z nastavení");
+    assert_eq!(
+        status.error.unwrap(),
+        "poskytovateľ AI nemá model „test/model“ z nastavení"
+    );
     let request = &served.requests().await[0];
     assert_eq!(header(request, "authorization"), "Bearer sk-or-test");
 

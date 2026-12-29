@@ -270,6 +270,7 @@ pub(super) async fn check_status(
     Ok(AiStatus {
         connected: status.connected,
         error: status.error,
+        last_call_failed: status.last_call_failed,
         model_valid: status.model_valid,
     })
 }
