@@ -2,22 +2,23 @@ use leptos::prelude::*;
 use presenter_api::bible::console::BibleSlide;
 use presenter_api::bible::prepared::{ListAsk, ListPrepared, ReadPrepared};
 use presenter_api::bible::sermons::ReadTodaysSermons;
-use presenter_api::pages::{NetworkMode, ReadNetwork};
-use presenter_core::{BibleBroadcast, BiblePresentationId, BibleSlideId, LiveEvent, TimerState};
+use presenter_core::{BibleBroadcast, BiblePresentationId, BibleSlideId, LiveEvent};
 use wasm_bindgen::JsCast;
 
 use crate::api::call::{call, call_within};
-use crate::components::info_popover::InfoPopover;
-use crate::components::version_label::VersionLabel;
-use crate::live;
-use crate::state::sermon_list::sermon_badge;
-use crate::state::tablet::TabletContext;
+use crate::live::{self, line::LineState};
+use crate::state::tablet::{TabletContext, NOTHING_OPEN};
 use crate::state::wall_tap::TapAction;
-use crate::utils::sermon_clock::{length, LimitZone};
+use crate::utils::dom_attr::bool_attr;
+use crate::utils::window::window;
 
+mod bar;
+mod open_list;
 mod sermon_select;
 mod slide_list;
 mod wall_sender;
+use bar::TabletBar;
+use open_list::OpenList;
 use slide_list::SlideList;
 use wall_sender::WallSender;
 
@@ -81,8 +82,8 @@ pub fn TabletPage() -> impl IntoView {
         })
     };
     {
-        let (ws_connected, is_connected) = (ctx.ws_connected, line.is_connected());
-        Effect::new(move |_| ws_connected.set(is_connected.get()));
+        let (is_cut_off, state) = (ctx.is_cut_off, line.state());
+        Effect::new(move |_| is_cut_off.set(state.get() == LineState::Disconnected));
     }
     {
         let (ctx, connects) = (ctx.clone(), line.connects());
@@ -158,278 +159,37 @@ pub fn TabletPage() -> impl IntoView {
     expose_tablet_test_state(&ctx);
 
     view! {
-        <TabletTimerBar />
-        <TabletHeader />
+        <TabletBar />
         <main class="tablet-layout">
-            <TabletSidebar />
-            <TabletMain />
+            <OpenList />
+            <section class="tablet-main" data-role="slides">
+                <SlideList />
+            </section>
         </main>
         <TabletToast />
-        <span class="tablet__version-badge">
-            <VersionLabel />
-        </span>
     }
 }
 
-// ---------------------------------------------------------------------------
-// Sub-components
-// ---------------------------------------------------------------------------
-
-fn current_hhmm() -> String {
-    let d = js_sys::Date::new_0();
-    format!("{:02}:{:02}", d.get_hours(), d.get_minutes())
-}
-
-#[component]
-fn TabletTimerBar() -> impl IntoView {
-    let ctx = use_ctx!(TabletContext);
-    let clock = RwSignal::new(current_hhmm());
-
-    // Update wall clock every second
-    let interval = gloo_timers::callback::Interval::new(1_000, move || {
-        clock.set(current_hhmm());
-    });
-    interval.forget();
-
-    let elapsed_text = move || {
-        let timers = ctx.timers.get();
-        match timers {
-            Some(ref t) if t.preach_timer.state != TimerState::Idle => {
-                length(t.preach_timer.seconds_elapsed)
-            }
-            _ => "\u{2014}".to_string(), // em-dash
-        }
-    };
-
-    let state_label = move || {
-        let timers = ctx.timers.get();
-        match timers {
-            Some(ref t) => match t.preach_timer.state {
-                TimerState::Idle => "IDLE",
-                TimerState::Running => "RUNNING",
-                TimerState::Paused => "PAUSED",
-                TimerState::Completed => "DONE",
-            },
-            None => "IDLE",
-        }
-    };
-
-    let zone = move || {
-        let timers = ctx.timers.get();
-        timers
-            .map_or(LimitZone::None, |t| LimitZone::of(&t.preach_timer))
-            .word()
-    };
-
-    let (network_mode, set_network_mode) = leptos::prelude::signal(None::<NetworkMode>);
-    leptos::task::spawn_local(async move {
-        if let Ok(network) = call(ReadNetwork, (), ()).await {
-            let _ = set_network_mode.try_set(Some(network.mode));
-        }
-    });
-
-    view! {
-        <div class="tablet-timer-bar" data-zone=zone data-role="timer-bar">
-            <span class="tablet-timer-bar__clock" data-role="timer-clock">{move || clock.get()}</span>
-            <span class="tablet-timer-bar__elapsed" data-role="timer-elapsed">{elapsed_text}</span>
-            {move || network_mode.get().map(|mode| {
-                let (class, label) = match mode {
-                    NetworkMode::Local => ("network-indicator network-indicator--local", "LAN"),
-                    NetworkMode::Remote => ("network-indicator network-indicator--remote", "WAN"),
-                };
-                view! {
-                    <span class=class data-role="network-indicator">{label}</span>
-                }
-            })}
-            <span class="tablet-timer-bar__state" data-role="timer-state">{state_label}</span>
-            <InfoPopover network_mode=network_mode />
-        </div>
-    }
-}
-
-#[component]
-fn TabletHeader() -> impl IntoView {
-    let ctx = use_ctx!(TabletContext);
-    let wall = use_ctx!(WallSender);
-    let text_scale = ctx.text_scale;
-
-    let on_scale_input = {
-        let ctx = ctx.clone();
-        move |ev: web_sys::Event| {
-            let target = ev
-                .target()
-                .and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok());
-            if let Some(el) = target {
-                if let Ok(val) = el.value().parse::<u32>() {
-                    text_scale.set(val);
-                    apply_scale(val);
-                    ctx.persist_scale();
-                }
-            }
-        }
-    };
-
-    let on_clear = {
-        let ctx = ctx.clone();
-        move |_| wall.tap(&ctx, TapAction::Clear)
-    };
-    let (pending_tap, failed_tap) = (ctx.pending_tap, ctx.failed_tap);
-
-    view! {
-        <header class="tablet-header">
-            <h1>"Bible Tablet"</h1>
-            <div class="tablet-header__actions">
-                <button type="button" class="tablet-clear-btn"
-                    class:is-pending=move || pending_tap.get() == Some(TapAction::Clear)
-                    class:is-failed=move || failed_tap.get() == Some(TapAction::Clear)
-                    data-role="clear-bible"
-                    on:click=on_clear
-                >"Clear"</button>
-                <div class="tablet-scale">
-                    <label for="scale-slider">"Text size"</label>
-                    <input type="range" id="scale-slider" data-role="scale-slider"
-                        min="50" max="200" step="10"
-                        prop:value=move || text_scale.get().to_string()
-                        on:input=on_scale_input
-                    />
-                    <span data-role="scale-value">
-                        {move || format!("{}%", text_scale.get())}
-                    </span>
-                </div>
-            </div>
-        </header>
-    }
-}
-
-#[component]
-fn TabletSidebar() -> impl IntoView {
-    let ctx = use_ctx!(TabletContext);
-    let sidebar_open = ctx.sidebar_open;
-
-    let on_close = move |_| {
-        sidebar_open.set(false);
-    };
-
-    view! {
-        <aside
-            class="tablet-sidebar"
-            class:is-collapsed=move || !sidebar_open.get()
-        >
-            <button type="button" class="tablet-sidebar__close"
-                data-role="sidebar-close"
-                on:click=on_close
-            >"×"</button>
-            <section class="tablet-panel">
-                <h2>"Presentations"</h2>
-                <div class="tablet-list" data-role="presentation-list">
-                    <PresentationList />
-                </div>
-            </section>
-        </aside>
-    }
-}
-
-#[component]
-fn PresentationList() -> impl IntoView {
-    let ctx = use_ctx!(TabletContext);
-
-    view! {
-        {move || {
-            let presentations = ctx.presentations.get();
-            if presentations.is_empty() {
-                view! {
-                    <p class="tablet-slides__empty">"No Bible presentations available."</p>
-                }.into_any()
-            } else {
-                presentations.into_iter().map(|pres| {
-                    let pres_id = pres.id;
-                    let pres_name = pres.name.clone();
-                    let slide_count = pres.slide_count;
-                    let sermon_label = pres.sermon_date.map(sermon_badge);
-                    let is_active = move || ctx.current_presentation_id.get() == Some(pres_id);
-                    let on_click = {
-                        let pname = pres_name.clone();
-                        let ctx = ctx.clone();
-                        move |_| {
-                            let current = ctx.current_presentation_id.get_untracked();
-                            if current == Some(pres_id) {
-                                // Clicking same presentation closes sidebar
-                                ctx.sidebar_open.set(false);
-                                return;
-                            }
-                            ctx.current_presentation_id.set(Some(pres_id));
-                            ctx.current_presentation_name.set(pname.clone());
-                            ctx.sidebar_open.set(false);
-
-                            let ctx = ctx.clone();
-                            leptos::task::spawn_local(async move {
-                                load_presentation_slides(&ctx, pres_id).await;
-                            });
-                        }
-                    };
-                    view! {
-                        <div class="tablet-list-item">
-                            <button type="button" class="tablet-button"
-                                data-role="presentation-button"
-                                data-presentation-id=pres_id.to_string()
-                                data-active=move || if is_active() { "true" } else { "false" }
-                                on:click=on_click
-                            >
-                                <span class="tablet-button__label">{pres_name}</span>
-                                {sermon_label.map(|label| view! {
-                                    <span class="tablet-button__sermon" data-role="presentation-sermon">
-                                        {label}
-                                    </span>
-                                })}
-                                <span class="tablet-button__meta">{slide_count}</span>
-                            </button>
-                        </div>
-                    }
-                }).collect_view().into_any()
-            }
-        }}
-    }
-}
-
-#[component]
-fn TabletMain() -> impl IntoView {
-    let ctx = use_ctx!(TabletContext);
-    let sidebar_open = ctx.sidebar_open;
-
-    let on_sidebar_toggle = move |_| {
-        sidebar_open.set(true);
-    };
-
-    view! {
-        <section class="tablet-main">
-            <header class="tablet-main__header">
-                <button type="button" class="tablet-back-button"
-                    data-role="sidebar-toggle"
-                    on:click=on_sidebar_toggle
-                >"← Presentations"</button>
-                <h2 data-role="context-title">
-                    {move || ctx.current_presentation_name.get()}
-                </h2>
-            </header>
-            <div class="tablet-slides" data-role="slides">
-                <SlideList />
-            </div>
-        </section>
-    }
-}
-
+/// wstack's message with a time of ours: that a tap failed is said until the
+/// next one (#1009).
 #[component]
 fn TabletToast() -> impl IntoView {
     let ctx = use_ctx!(TabletContext);
-
+    let (message, variant) = (ctx.toast_message, ctx.toast_variant);
+    let is_seen = move || message.with(Option::is_some);
+    let is_bad = move || variant.with(|variant| variant == "error");
     view! {
-        <div class="tablet-toast" data-role="toast"
-            data-visible=move || {
-                if ctx.toast_message.get().is_some() { "true" } else { "false" }
-            }
-            data-variant=move || ctx.toast_variant.get()
+        <div
+            class="ws-message"
+            class:ws-seen=is_seen
+            class:ws-good=move || !is_bad()
+            class:ws-bad=is_bad
+            role="status"
+            data-role="toast"
+            data-visible=move || bool_attr(is_seen())
+            data-variant=move || variant.get()
         >
-            {move || ctx.toast_message.get().unwrap_or_default()}
+            {move || message.get().unwrap_or_default()}
         </div>
     }
 }
@@ -497,14 +257,14 @@ async fn load_presentation_slides(ctx: &TabletContext, presentation_id: BiblePre
             ctx.slides.set(detail.slides);
         }
         Err(e) => {
-            ctx.show_toast(&format!("Failed to load presentation: {e}"), "error");
+            ctx.show_toast(&e.user_text("Načítanie prezentácie"), "error");
         }
     }
 }
 
 fn trigger_slide(ctx: &TabletContext, wall: WallSender, slide_id: BibleSlideId) {
     let Some(presentation_id) = ctx.current_presentation_id.get_untracked() else {
-        ctx.show_toast("No presentation selected", "error");
+        ctx.show_toast("Nie je vybraná žiadna prezentácia", "error");
         return;
     };
     wall.tap(
@@ -577,8 +337,7 @@ async fn read_presentations(ctx: &TabletContext) {
     if let Some(cid) = current_id {
         if !fresh.iter().any(|p| p.id == cid) {
             ctx.current_presentation_id.set(None);
-            ctx.current_presentation_name
-                .set("Select a presentation".to_string());
+            ctx.current_presentation_name.set(NOTHING_OPEN.to_string());
             ctx.slides.set(Vec::new());
             return;
         }
@@ -667,7 +426,7 @@ fn inject_pwa_meta_tags() {
         (
             "meta",
             "",
-            &[("name", "theme-color"), ("content", "#0f172a")],
+            &[("name", "theme-color"), ("content", "#0e1726")],
         ),
     ];
 

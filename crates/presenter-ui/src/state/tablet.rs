@@ -8,6 +8,9 @@ use wasm_bindgen::{JsCast, UnwrapThrowExt};
 use crate::state::session;
 use crate::state::wall_tap::TapAction;
 
+/// Where the name of the open presentation is, while none is.
+pub const NOTHING_OPEN: &str = "Vyber prezentáciu";
+
 const DEFAULT_SCALE: u32 = 100;
 const SCALE_KEY: &str = "tablet-scale";
 
@@ -29,7 +32,8 @@ pub struct TabletContext {
     pub pending_tap: RwSignal<Option<TapAction>>,
     /// #1009: the last tap when it failed; kept until the next tap.
     pub failed_tap: RwSignal<Option<TapAction>>,
-    pub ws_connected: RwSignal<bool>,
+    /// Without a line to the server for so long that it is no short outage.
+    pub is_cut_off: RwSignal<bool>,
     pub timers: RwSignal<Option<TimersOverview>>,
 }
 
@@ -49,7 +53,7 @@ impl TabletContext {
         Self {
             presentations: RwSignal::new(Vec::new()),
             current_presentation_id: RwSignal::new(None),
-            current_presentation_name: RwSignal::new("Select a presentation".to_string()),
+            current_presentation_name: RwSignal::new(NOTHING_OPEN.to_string()),
             slides: RwSignal::new(Vec::new()),
             slides_cache: RwSignal::new(HashMap::new()),
             active_broadcast: RwSignal::new(None),
@@ -61,7 +65,7 @@ impl TabletContext {
             toast_message: RwSignal::new(None),
             toast_variant: RwSignal::new("info".to_string()),
             toast_timer_handle: RwSignal::new(None),
-            ws_connected: RwSignal::new(false),
+            is_cut_off: RwSignal::new(false),
             timers: RwSignal::new(None),
         }
     }

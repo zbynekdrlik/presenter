@@ -270,8 +270,8 @@ fn mark_on_wall(ctx: &TabletContext, action: &TapAction) {
 
 fn show_confirmation(ctx: &TabletContext, action: &TapAction) {
     let text = match action {
-        TapAction::Show { .. } => "Slide triggered",
-        TapAction::Clear => "Bible cleared",
+        TapAction::Show { .. } => "Na stene",
+        TapAction::Clear => "Verš je zo steny preč",
     };
     ctx.show_toast(text, "success");
 }
@@ -280,12 +280,12 @@ fn show_confirmation(ctx: &TabletContext, action: &TapAction) {
 /// made after all.
 fn show_failure(ctx: &TabletContext, action: TapAction, failure: &TapFailure) {
     let what = match action {
-        TapAction::Show { .. } => "Not shown",
-        TapAction::Clear => "Not cleared",
+        TapAction::Show { .. } => "Nie je na stene",
+        TapAction::Clear => "Stena sa nezmazala",
     };
     let why: &str = match failure {
-        TapFailure::NoAnswer => "no answer from the server, tap again",
-        TapFailure::OtherDevice => "Another device changed the wall",
+        TapFailure::NoAnswer => "server neodpovedá, ťukni znova",
+        TapFailure::OtherDevice => "medzitým ju zmenilo iné zariadenie",
         TapFailure::Rejected(message) => message,
     };
     ctx.failed_tap.set(Some(action));

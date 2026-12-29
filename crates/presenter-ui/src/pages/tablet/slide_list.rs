@@ -103,13 +103,13 @@ pub(super) fn SlideList() -> impl IntoView {
         <Show
             when=move || current_pid.get().is_some()
             fallback=|| view! {
-                <p class="tablet-slides__empty">"Select a presentation to view slides."</p>
+                <p class="tablet-empty">"Vyber prezentáciu a tu uvidíš jej verše."</p>
             }
         >
             <Show
                 when=move || !row_meta.get().is_empty()
                 fallback=|| view! {
-                    <p class="tablet-slides__empty">"No slides in this presentation."</p>
+                    <p class="tablet-empty">"V tejto prezentácii zatiaľ nič nie je."</p>
                 }
             >
                 <For
@@ -182,6 +182,14 @@ fn TabletSlideCard(slide_id: BibleSlideId, row_meta: Memo<Vec<SlideRowMeta>>) ->
             .then(move || view! { <p class="tablet-slide__translation" inner_html=html_escape_multiline(&value) /> })
     };
 
+    // Said in words as well as by the colour of the edge.
+    let state = move || match () {
+        () if is_failed() => "nie je na stene",
+        () if is_pending() => "posielam…",
+        () if is_active() => "na stene",
+        () => "",
+    };
+
     view! {
         <article
             class="tablet-slide"
@@ -201,6 +209,7 @@ fn TabletSlideCard(slide_id: BibleSlideId, row_meta: Memo<Vec<SlideRowMeta>>) ->
                     .get()
                     .then(|| view! { <p class="tablet-slide__gap" data-role="tablet-gap">"prázdny slajd"</p> })
             }}
+            <span class="tablet-slide__state" data-role="slide-state">{state}</span>
             {ref_view}
             <section class="tablet-slide__body">
                 {main_view}

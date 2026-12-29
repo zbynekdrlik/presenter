@@ -6,7 +6,6 @@ pub mod drag_rows;
 pub mod header;
 pub mod header_menus;
 pub(crate) mod icon;
-pub mod info_popover;
 pub mod interpreter;
 pub mod library_list;
 pub mod library_modal;

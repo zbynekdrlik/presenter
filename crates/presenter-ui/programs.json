@@ -1,6 +1,6 @@
 {
   "display": ["base", "stage", "stage_ambient", "stream_output"],
-  "tablet": ["base", "tablet"],
+  "tablet": ["base", "theme", "tablet"],
   "operator": [
     "base", "theme", "translation_list", "settings", "settings_lists",
     "nameplates", "frame", "songs", "verses", "timers", "assistant", "dialogs"
