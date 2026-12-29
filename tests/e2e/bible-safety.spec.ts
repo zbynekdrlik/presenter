@@ -351,6 +351,8 @@ test("the dialog for a prepared presentation takes the caret, and a click beside
   const dialog = role(page, "put-verses-dialog");
   await expect(role(page, "put-verses-name")).toBeFocused();
   await page.keyboard.type("Nedeľa");
+  // Whoever has typed a name is slower than the second click of a double click.
+  await expect(role(page, "tap-shield")).toBeHidden();
   await page.mouse.click(8, 400);
   await expect(dialog).toHaveAttribute("data-open", "true");
   await expect(role(page, "put-verses-name")).toHaveValue("Nedeľa");

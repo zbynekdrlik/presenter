@@ -258,6 +258,9 @@ test("Viac opens and closes via ✕, the backdrop, Escape and Back", async ({ br
     await expect(sheet).toHaveAttribute("data-open", "false");
 
     await toggle.tap();
+    // The second tap of a double tap on "Viac" does nothing, so a click beside
+    // the sheet counts only after that short while.
+    await expect(page.locator('[data-role="tap-shield"]')).toBeHidden();
     await page.mouse.click(10, 10);
     await expect(sheet).toHaveAttribute("data-open", "false");
 
