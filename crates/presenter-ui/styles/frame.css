@@ -217,7 +217,7 @@ body.operator[data-shell="phone"] {
 }
 
 /* AbleSet plays another song than the one shown (#1095). It hangs under the
-   bar while there is no room in it, and never takes a click. */
+   bar while there is no room in it, and there it takes no click. */
 .bar-warning {
   position: absolute;
   top: calc(100% + 8px);
@@ -247,6 +247,7 @@ body.operator[data-shell="phone"] {
     background: var(--hi);
     box-shadow: none;
     transform: none;
+    pointer-events: auto;
   }
 }
 
@@ -611,10 +612,9 @@ body.operator[data-shell="phone"] {
   height: 8px;
   margin: 0 8px;
   border-radius: 50%;
-  background: var(--red);
+  background: var(--warn);
 }
 
-/* Nothing to say while all is well. */
 .ws-dot[data-connected="true"] {
   background: var(--ok);
 }
@@ -773,8 +773,17 @@ body.operator[data-shell="phone"] {
   width: 44px;
 }
 
+/* The whole height answers a finger, the chosen one is drawn as before. */
+[data-shell="phone"] .ws-modes {
+  padding: 0 3px;
+}
+
 [data-shell="phone"] .ws-modes > button {
-  height: 38px;
+  height: 44px;
+  border: solid transparent;
+  border-width: 3px 0;
+  border-radius: 10px;
+  background-clip: padding-box;
 }
 
 [data-shell="phone"] .ws-row.ws-row {

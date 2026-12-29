@@ -92,8 +92,8 @@ pub fn BiblePage() -> impl IntoView {
     }
 }
 
-/// `body[data-bible-tab]`, and on a phone whether the prepared presentation
-/// lies over the lists.
+/// `body[data-bible-tab]`, and the name of the prepared presentation while
+/// Pripravené shows it.
 fn tell_the_style_sheet(ctx: AppContext, bs: BibleState) {
     let open = Memo::new(move |_| {
         let id = bs.active_presentation_id.get()?;
@@ -112,10 +112,8 @@ fn tell_the_style_sheet(ctx: AppContext, bs: BibleState) {
     Effect::new(move || ctx.prepared_name.set(open.get()));
     Effect::new(move || {
         let tab = bs.bible_tab.get();
-        let is_over = ctx.prepared_open.get() && ctx.prepared_name.with(Option::is_some);
         if let Some(body) = crate::utils::window::document_body() {
             let _ = body.set_attribute("data-bible-tab", &tab);
-            let _ = body.set_attribute("data-prepared", if is_over { "open" } else { "list" });
         }
     });
 }

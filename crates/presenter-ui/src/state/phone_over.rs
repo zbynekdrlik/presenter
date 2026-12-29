@@ -4,9 +4,12 @@
 
 use leptos::prelude::*;
 use presenter_core::{BiblePresentationId, PresentationId};
+use wasm_bindgen::JsCast;
 
 use crate::state::app_context::AppContext;
 use crate::state::page_history::{self, Over};
+use crate::state::phone_shell::watch_media;
+use crate::state::tap_shield;
 
 /// The lists and the song stand beside each other (the same in `songs.css`).
 const BESIDE: &str = "(orientation: landscape) and (min-width: 560px)";
@@ -15,16 +18,78 @@ const BESIDE: &str = "(orientation: landscape) and (min-width: 560px)";
 /// again, and `body[data-song]` always tells the style sheet. Which prepared
 /// presentation was open nobody remembers, so its list is there.
 pub fn install(ctx: AppContext) {
-    let song_open = ctx.song_open;
     let over = page_history::here();
-    song_open.set(over.song);
+    ctx.song_open.set(over.song);
     ctx.prepared_open.set(over.prepared);
-    Effect::new(move |_| {
-        if let Some(body) = crate::utils::window::document_body() {
-            let what = if song_open.get() { "open" } else { "list" };
-            let _ = body.set_attribute("data-song", what);
+    tell_the_style_sheet("data-song", move || ctx.song_open.get());
+    tell_the_style_sheet("data-prepared", move || is_prepared_over(ctx));
+    // Turned upright, it covers the lists.
+    watch_media(BESIDE, move |is_beside| {
+        if is_beside {
+            return;
+        }
+        let here = page_history::here();
+        let view = ctx.view.get_untracked();
+        if view == "worship" && ctx.song_open.get_untracked() {
+            lies_over(ctx, Over { song: true, ..here });
+        } else if view == "bible" && untrack(|| is_prepared_over(ctx)) {
+            lies_over(
+                ctx,
+                Over {
+                    prepared: true,
+                    ..here
+                },
+            );
         }
     });
+}
+
+/// It has a name only while Pripravené shows it.
+fn is_prepared_over(ctx: AppContext) -> bool {
+    ctx.prepared_open.get() && ctx.prepared_name.with(Option::is_some)
+}
+
+fn tell_the_style_sheet(name: &'static str, is_over: impl Fn() -> bool + 'static) {
+    Effect::new(move |was: Option<bool>| {
+        let is_over = is_over();
+        if was == Some(true) && !is_over {
+            leave_the_text();
+        }
+        if let Some(body) = crate::utils::window::document_body() {
+            let _ = body.set_attribute(name, if is_over { "open" } else { "list" });
+        }
+        is_over
+    });
+}
+
+/// A text is saved as its field is left, and not every browser says so for a
+/// field that is only hidden with its slide.
+fn leave_the_text() {
+    let field = crate::utils::window::document()
+        .active_element()
+        .filter(|field| matches!(field.closest("[data-slide-id]"), Ok(Some(_))))
+        .and_then(|field| field.dyn_into::<web_sys::HtmlElement>().ok());
+    if let Some(field) = field {
+        let _ = field.blur();
+    }
+}
+
+/// `over` covers the lists from now on: the phone's own Back takes it away, and
+/// a second tap of the same finger falls on nothing.
+fn lies_over(ctx: AppContext, over: Over) {
+    if !ctx.phone_shell.get_untracked() {
+        return;
+    }
+    tap_shield::raise(ctx);
+    if page_history::here() != over {
+        page_history::lay(over);
+    }
+}
+
+/// The operator went elsewhere before it came: into the sheet "Viac" or to
+/// another section.
+fn is_elsewhere(ctx: AppContext, section: &str) -> bool {
+    page_history::here().sheet || ctx.view.with_untracked(|view| view != section)
 }
 
 /// The operator asked for `song`. It lies over the lists once it is loaded:
@@ -53,21 +118,25 @@ pub fn song_shown(ctx: AppContext, song: PresentationId) {
     if ctx.song_open.get_untracked() || !ctx.phone_shell.get_untracked() {
         return;
     }
+    if is_elsewhere(ctx, "worship") {
+        return;
+    }
     ctx.song_open.set(true);
-    lay_over(Over {
-        song: true,
-        ..page_history::here()
-    });
+    open_over(
+        ctx,
+        Over {
+            song: true,
+            ..page_history::here()
+        },
+    );
 }
 
-fn lay_over(over: Over) {
+/// On its side a phone has room for both.
+fn open_over(ctx: AppContext, over: Over) {
     let window = crate::utils::window::window();
     let beside = window.match_media(BESIDE).ok().flatten();
     if !beside.is_some_and(|media| media.matches()) {
-        page_history::lay(Over {
-            sheet: false,
-            ..over
-        });
+        lies_over(ctx, over);
     }
 }
 
@@ -96,11 +165,17 @@ fn open_prepared(ctx: AppContext) {
     if ctx.prepared_open.get_untracked() || !ctx.phone_shell.get_untracked() {
         return;
     }
+    if is_elsewhere(ctx, "bible") {
+        return;
+    }
     ctx.prepared_open.set(true);
-    lay_over(Over {
-        prepared: true,
-        ..page_history::here()
-    });
+    open_over(
+        ctx,
+        Over {
+            prepared: true,
+            ..page_history::here()
+        },
+    );
 }
 
 /// Back to the lists of the section that is shown.

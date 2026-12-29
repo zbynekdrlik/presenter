@@ -17,11 +17,12 @@ use crate::api::call::call;
 use crate::api::ApiError;
 use crate::components::icon::{icon, SCREEN};
 use crate::components::slide_list_scroll::show_slide_soon;
-use crate::components::stage_follow::sync_to_stage;
+use crate::components::stage_follow::{follow_enabled, sync_to_stage};
 use crate::state::app_context::{save_baseline_to_storage, AppContext};
 use crate::state::bible_console::on_air_parts;
 use crate::state::operator::OperatorState;
 use crate::state::phone_over;
+use crate::state::song_load;
 use crate::utils::clock::time_of_day;
 use crate::utils::dom_attr::bool_attr;
 
@@ -315,14 +316,21 @@ pub fn StageStrip() -> impl IntoView {
     }
 }
 
-/// The song on the stage is the open one, at the slide that is on.
+/// The song on the stage is the open one, at the slide that is on. Without
+/// Sledovať it is picked like any other song.
 fn open_song_on_stage(ctx: AppContext, op: OperatorState) {
     let Some(stage) = ctx.on_now.song.get_untracked() else {
         return;
     };
-    sync_to_stage(ctx, op, &stage, true);
-    if let Some(song) = stage.presentation_id {
+    let Some(song) = stage.presentation_id else {
+        return;
+    };
+    if follow_enabled(ctx.ableset_status) {
+        sync_to_stage(ctx, op, &stage, true);
         phone_over::ask_for(ctx, song);
+    } else {
+        ctx.follow_landing.set_value(Some(song));
+        song_load::open(ctx, op, song, stage.active_entry_index);
     }
     if let Some(slide) = stage.current_slide_id {
         show_slide_soon(slide);

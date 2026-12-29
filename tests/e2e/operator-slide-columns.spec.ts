@@ -152,6 +152,46 @@ test("a phone: one slide under another upright, 2 per row on its side, and there
   }
 });
 
+/** The tools of the slides in Úprava that a finger or a mouse cannot press. */
+const toolsOutOfReach = (page: Page) =>
+  page.locator('[data-role="song"] article[data-slide-id]').first().evaluate((slide) => {
+    const head = slide.querySelector("header")!;
+    head.scrollIntoView({ block: "center" });
+    const tools = [...head.querySelectorAll("button, select, input")];
+    const covered = tools.filter((tool) => {
+      const { left, top, width, height } = tool.getBoundingClientRect();
+      const corners = [0.1, 0.9].map((at) => document.elementFromPoint(left + width * at, top + height / 2));
+      return !corners.every((found) => tool.contains(found));
+    });
+    return { count: tools.length, covered: covered.map((tool) => tool.getAttribute("aria-label")) };
+  });
+
+for (const [name, options, columns] of [
+  ["1366×768", { viewport: { width: 1366, height: 768 } }, "8"],
+  ["1024×768", { viewport: { width: 1024, height: 768 } }, "6"],
+  ["a phone on its side", { ...PHONE_LANDSCAPE, viewport: { width: 667, height: 375 } }, "2"],
+] as const) {
+  test(`${columns} per row at ${name}: every tool of a slide in Úprava can be pressed`, async ({ browser }) => {
+    const context = await browser.newContext(options);
+    const page = await context.newPage();
+    const consoleMessages = collectConsoleMessages(page);
+    try {
+      await openOperator(page);
+      await page.evaluate((columns) => localStorage.setItem("presenter:operatorSlideColumns", JSON.stringify(columns)), columns);
+      await page.reload();
+      await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
+      await openSong(page);
+      await expectColumns(page, Number(columns));
+      await page.locator('[data-role="mode-toggle"][data-mode="edit"]:visible').click();
+      await expect(page.locator('[data-role="song"] article[data-slide-id] header').first()).toBeVisible();
+      expect(await toolsOutOfReach(page)).toEqual({ count: 5, covered: [] });
+      expect(consoleMessages).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+}
+
 test("8 per row: Bible cards stay readable with no horizontal overflow", async ({
   page,
 }) => {

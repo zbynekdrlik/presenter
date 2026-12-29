@@ -840,13 +840,22 @@ span.slide-layout {
   box-shadow: inset 3px 0 0 var(--warn);
 }
 
+/* A narrow card has them in more rows: each can be pressed. */
 .slide-tools {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  height: 36px;
+  min-height: 36px;
   padding: 0 4px 0 10px;
   color: var(--on-field);
+  container-type: inline-size;
+}
+
+.slide-tools-end {
+  flex: none;
+  display: flex;
+  margin-left: auto;
 }
 
 .slide-pick {
@@ -913,7 +922,7 @@ span.slide-layout {
 }
 
 select.slide-layout {
-  flex: 1 1 0;
+  flex: 1 1 40px;
   min-width: 0;
   height: 28px;
   margin: 0 4px 0 0;
@@ -944,6 +953,24 @@ select.slide-layout option {
   border-radius: 6px;
   background: var(--live);
   color: var(--on-live);
+}
+
+@container (max-width: 125px) {
+  .slide-handle {
+    width: 25px;
+    margin: 0 0 0 4px;
+  }
+  .slide-tools .ws-button.ws-icon {
+    width: 25px;
+  }
+  select.slide-layout,
+  .slide-saved {
+    order: 1;
+  }
+  select.slide-layout {
+    flex-basis: 100%;
+    margin: 0;
+  }
 }
 
 .is-edited .slide-foot {
@@ -1159,8 +1186,10 @@ select.slide-layout option {
 }
 
 /* Its name is in the bar. */
+/* The keys go under the map of a long song where both have no room. */
 [data-shell="phone"] .song-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   padding: 4px 14px 6px;
 }
@@ -1173,10 +1202,11 @@ select.slide-layout option {
 
 [data-shell="phone"] .song-title {
   order: 1;
-  margin-left: 12px;
+  margin-left: auto;
+  padding-left: 12px;
 }
 
-[data-shell="phone"] .step {
+[data-shell="phone"] .song .step {
   display: none;
 }
 
@@ -1288,7 +1318,8 @@ select.slide-layout option {
 }
 
 [data-shell="phone"] .slide-tools {
-  height: 46px;
+  min-height: 46px;
+  padding: 0 2px 0 8px;
 }
 
 [data-shell="phone"] .slide-pick {
@@ -1330,7 +1361,7 @@ select.slide-layout option {
   [data-shell="phone"] .slides:not(.slides-in-one-column) {
     --in-row: var(--operator-slide-columns-choice, 2);
   }
-  [data-shell="phone"] .step {
+  [data-shell="phone"] .song .step {
     display: flex;
     margin: 0;
   }

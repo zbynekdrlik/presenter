@@ -102,6 +102,8 @@ pub struct AppContext {
     pub prepared_name: RwSignal<Option<String>>,
     pub prepared_asked_for: StoredValue<Option<BiblePresentationId>>,
     pub prepared_shown: StoredValue<Option<BiblePresentationId>>,
+    /// Taps fall on nothing for a moment (`state::tap_shield`).
+    pub tap_shield: RwSignal<bool>,
     pub stage_layouts: RwSignal<Vec<StageDisplayLayout>>,
     pub stage_monitor_baseline: RwSignal<Option<(usize, usize)>>,
     pub toast_message: RwSignal<Option<String>>,
@@ -143,6 +145,7 @@ impl AppContext {
             prepared_asked_for: StoredValue::new(None),
             prepared_shown: StoredValue::new(None),
             song_asked_for: StoredValue::new(None),
+            tap_shield: RwSignal::new(false),
             stage_layouts: RwSignal::new(Vec::new()),
             stage_monitor_baseline: RwSignal::new(load_baseline_from_storage()),
             toast_message: RwSignal::new(None),

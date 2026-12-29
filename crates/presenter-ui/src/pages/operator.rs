@@ -214,7 +214,7 @@ fn setup_keyboard_shortcuts(ctx: AppContext, op: OperatorState) {
             // Escape: close the "Viac" sheet, then modals, then search
             if key == crate::utils::keyboard::KEY_ESCAPE {
                 if op.more_sheet_open.get_untracked() {
-                    close_more_sheet(&op);
+                    close_more_sheet(ctx, &op);
                     ev.prevent_default();
                     return;
                 }

@@ -51,7 +51,7 @@ pub(crate) fn follow_navigation(
     may_navigate(follow_enabled(ableset_status), &mode.get_untracked(), false)
 }
 
-fn follow_enabled(ableset_status: RwSignal<Option<AbleSetStatusSnapshot>>) -> bool {
+pub(crate) fn follow_enabled(ableset_status: RwSignal<Option<AbleSetStatusSnapshot>>) -> bool {
     ableset_status
         .get_untracked()
         .map(|s| s.follow_enabled)
@@ -267,16 +267,13 @@ fn fetch_stage_song(
         let Some(open) = take_current_open(ctx, token, request, fetched.is_some()) else {
             return;
         };
-        let Some(song) = fetched else {
+        let follows = follow_enabled(ctx.ableset_status);
+        let may_open = may_navigate(follows, &ctx.mode.get_untracked(), open.forced);
+        let Some(song) = fetched.filter(|_| may_open) else {
+            // Not now, so not over a phone's lists later either.
+            ctx.song_asked_for.set_value(None);
             return;
         };
-        if !may_navigate(
-            follow_enabled(ctx.ableset_status),
-            &ctx.mode.get_untracked(),
-            open.forced,
-        ) {
-            return;
-        }
         ctx.song_to_start
             .update_value(crate::state::arrow_step::SongToStart::followed);
         song_load::select(ctx, pres_id);
