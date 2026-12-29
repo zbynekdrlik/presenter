@@ -66,7 +66,7 @@
   padding: 12px 10px 0;
 }
 
-.verse-field {
+.verse-ask {
   display: flex;
   align-items: center;
   height: 48px;
@@ -76,16 +76,16 @@
   color: var(--muted);
 }
 
-.verse-field:focus-within {
+.verse-ask:focus-within {
   box-shadow: 0 0 0 2px var(--accent);
 }
 
-.verse-field > .icon {
+.verse-ask > .icon {
   flex: none;
   margin-right: 10px;
 }
 
-.verse-field input {
+.verse-ask input {
   flex: 1;
   min-width: 0;
   height: 100%;
@@ -100,24 +100,24 @@
   appearance: none;
 }
 
-.verse-field input::placeholder {
+.verse-ask input::placeholder {
   color: var(--muted);
   font-weight: 400;
   opacity: 1;
 }
 
-.verse-field input::-webkit-search-cancel-button {
+.verse-ask input::-webkit-search-cancel-button {
   display: none;
 }
 
-.verse-field .ws-button.ws-icon {
+.verse-ask .ws-button.ws-icon {
   flex: none;
   color: var(--muted);
 }
 
 .verse-pick {
   display: grid;
-  grid-template-columns: minmax(0, 1.9fr) repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.9fr) minmax(56px, 1.1fr) minmax(0, 0.9fr) minmax(0, 0.9fr);
   grid-gap: 2px;
   margin-top: 8px;
   overflow: hidden;
@@ -191,6 +191,7 @@
   flex: none;
   width: 58px;
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .verse-tr button {
@@ -390,6 +391,17 @@
   min-height: 48px;
   padding-top: 6px;
   padding-bottom: 6px;
+}
+
+.heard .heard-text {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 2px;
+  color: var(--soft);
+  font: 400 12.5px/1.4 var(--ui);
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .heard .was-shown {
@@ -717,7 +729,6 @@
 
 .chapter button {
   min-width: 0;
-  max-width: 150px;
   margin: 0;
   padding: 6px 0 0;
   border: 0;
@@ -983,7 +994,7 @@
 
 @media (hover: hover) {
   .verse-tabs button:hover,
-  .verse-field .ws-button:hover,
+  .verse-ask .ws-button:hover,
   .chapter button:hover,
   .is-line:hover .slide-gap,
   .verse-older > summary:hover,
@@ -1025,13 +1036,15 @@
     padding-left: 8px;
   }
   body:not([data-shell="phone"]) .verse-tr b {
-    width: 50px;
+    width: 47px;
   }
   body:not([data-shell="phone"]) .verse-tr button {
-    padding: 0 7px;
+    padding: 0 6px;
+    font-size: 13px;
   }
   body:not([data-shell="phone"]) .verse-pick span {
     left: 9px;
+    font-size: 10.5px;
   }
   body:not([data-shell="phone"]) .verse-pick select {
     padding-left: 9px;
@@ -1054,7 +1067,7 @@
   body:not([data-shell="phone"]) .console {
     padding-top: 8px;
   }
-  body:not([data-shell="phone"]) .verse-field,
+  body:not([data-shell="phone"]) .verse-ask,
   body:not([data-shell="phone"]) .verse-keys button {
     height: 42px;
   }
@@ -1108,12 +1121,12 @@
   overflow: visible;
 }
 
-[data-shell="phone"] .verse-field {
+[data-shell="phone"] .verse-ask {
   height: 52px;
   border-radius: 12px;
 }
 
-[data-shell="phone"] .verse-field input {
+[data-shell="phone"] .verse-ask input {
   font-size: 18px;
 }
 
@@ -1203,6 +1216,11 @@
   background: var(--bar);
 }
 
+[data-shell="phone"][data-bible-tab="live"] .verses > .verse-bar > * {
+  margin-right: 0;
+  margin-left: 0;
+}
+
 [data-shell="phone"] .verse-bar .verse-error {
   padding: 0 2px 8px;
 }
@@ -1239,6 +1257,15 @@
   display: none;
 }
 
+[data-shell="phone"][data-view="bible"][data-prepared="open"] .bar-title {
+  flex-basis: calc(100% - 60px);
+}
+
+[data-shell="phone"][data-view="bible"][data-prepared="open"] .bar-modes {
+  order: 5;
+  margin: 4px auto 4px 0;
+}
+
 [data-shell="phone"] .verses .song-head {
   flex-wrap: wrap;
 }
@@ -1265,6 +1292,7 @@
   flex-direction: column;
   overflow-x: hidden;
   overflow-y: auto;
+  overflow-anchor: none;
   background: var(--bg);
   -webkit-overflow-scrolling: touch;
 }
@@ -1291,7 +1319,7 @@
   order: 1;
 }
 
-[data-shell="phone"][data-bible-tab="live"] .verse-field {
+[data-shell="phone"][data-bible-tab="live"] .verse-ask {
   order: 2;
   margin-top: 12px;
 }
@@ -1300,7 +1328,7 @@
   order: 3;
 }
 
-[data-shell="phone"][data-bible-tab="live"] .verse-tr {
+[data-shell="phone"][data-bible-tab="live"] .verse-trs {
   order: 4;
 }
 
@@ -1350,12 +1378,6 @@
   padding: 8px 2px 0;
 }
 
-[data-shell="phone"] .verse-ready > .ws-button {
-  display: block;
-  width: 100%;
-  margin-top: 10px;
-}
-
 [data-shell="phone"][data-bible-tab="live"] .verses .verses-found {
   order: 7;
   margin: 0;
@@ -1365,7 +1387,7 @@
 
 /* While a reference is typed: the field, what it means, and what else it may. */
 [data-shell="phone"][data-bible-tab="live"] .verses > [data-typing="true"] .verse-pick,
-[data-shell="phone"][data-bible-tab="live"] .verses > [data-typing="true"] .verse-tr,
+[data-shell="phone"][data-bible-tab="live"] .verses > [data-typing="true"] .verse-trs,
 [data-shell="phone"][data-bible-tab="live"] .verses > [data-typing="true"] ~ .song .song-head {
   order: 8;
 }
@@ -1438,7 +1460,7 @@
 }
 
 /* While somebody types, the keyboard has the bottom of the screen. */
-[data-shell="phone"]:has(.verse-field input:focus) .phone-tabs {
+[data-shell="phone"]:has(.verse-ask input:focus) .phone-tabs {
   display: none;
 }
 
@@ -1447,7 +1469,7 @@
   bottom: calc(142px + env(safe-area-inset-bottom));
 }
 
-[data-shell="phone"][data-view="bible"][data-bible-tab="live"]:has(.verse-field input:focus)
+[data-shell="phone"][data-view="bible"][data-bible-tab="live"]:has(.verse-ask input:focus)
   .operator__toast {
   bottom: calc(var(--kb-inset, 0px) + 84px);
 }
@@ -1488,14 +1510,42 @@
   [data-shell="phone"] .chapter {
     max-height: 90px;
   }
+  [data-shell="phone"] .verse-tabs button {
+    font-size: 13px;
+  }
+  /* Two in a row are too narrow for the name beside the text. */
+  [data-shell="phone"] .slides .slide.verse:not(.is-edited) {
+    flex-direction: column;
+  }
+  [data-shell="phone"] .slides .slide.verse:not(.is-edited) .slide-face {
+    flex: 1 0 auto;
+  }
+  [data-shell="phone"] .slides .slide.verse:not(.is-edited) .slide-foot {
+    flex-direction: row;
+    justify-content: flex-start;
+    width: auto;
+    height: 28px;
+    padding: 0 10px;
+    text-align: left;
+  }
+  [data-shell="phone"] .slides .slide.verse:not(.is-edited) .slide-foot > * {
+    margin: 0 8px 0 0;
+  }
+  [data-shell="phone"] .slides .slide.verse:not(.is-edited) .slide-part {
+    white-space: nowrap;
+  }
   /* The verse that is on stands in the one row of the bar. */
   [data-shell="phone"][data-view="bible"] .bar-title {
     display: none;
   }
+  [data-shell="phone"][data-view="bible"][data-prepared="open"] .bar-modes {
+    order: 0;
+    margin: 0;
+  }
   [data-shell="phone"][data-view="bible"] .bar .strip {
     order: 0;
     flex: 1 1 0;
-    margin: 0 8px 0 0;
+    margin: 0 8px;
   }
   [data-shell="phone"][data-view="bible"][data-bible-tab="live"] .operator__toast {
     bottom: calc(var(--kb-inset, 0px) + 74px);

@@ -136,8 +136,8 @@ fn run_clock(clock: RwSignal<f64>) {
     });
 }
 
-/// Which verse, when it was heard, who said it and in what words. A tap only
-/// makes it ready.
+/// Which verse, when it was heard, its text to check it by (the owner, #1043),
+/// who said it and in what words. A tap only makes it ready.
 fn suggestion_row(c: Console, item: SuggestionDto, now_ms: RwSignal<f64>) -> impl IntoView {
     let ctx = use_ctx!(AppContext);
     let target = suggestion_target(&item);
@@ -147,8 +147,10 @@ fn suggestion_row(c: Console, item: SuggestionDto, now_ms: RwSignal<f64>) -> imp
     let (who, source) = source_chip(&item);
     let detected_ms = item.detected_at.timestamp_millis() as f64;
     let ago = move || ago_label(detected_ms, now_ms.get());
-    // The verse itself stands beside once the row is tapped.
     let text = Some(item.text.clone()).filter(|text| !text.is_empty());
+    let text = text.map(|text| {
+        view! { <span class="heard-text" data-role="console-suggestion-text">{text}</span> }
+    });
     let was_shown = item.already_shown.then(|| {
         view! { <span class="was-shown">"už bolo na stene"</span> }
     });
@@ -167,12 +169,12 @@ fn suggestion_row(c: Console, item: SuggestionDto, now_ms: RwSignal<f64>) -> imp
             data-confidence=confidence
             data-already-shown=bool_attr(item.already_shown)
             aria-pressed=move || bool_attr(selected.get())
-            title=text
             on:click=move |_| aim_from(c, ctx, target.clone(), &translation)
         >
             <span>
                 <b data-role="console-row-label">{item.label.clone()}</b>
                 {was_shown}
+                {text}
                 <span class="why">
                     <span data-role="console-suggestion-source" data-source=source>{who}</span>
                     ": "

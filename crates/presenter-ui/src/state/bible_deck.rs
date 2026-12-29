@@ -117,16 +117,22 @@ pub struct Piece {
     pub is_live: bool,
 }
 
-/// The verses of the chapter `aim` lies in, `count` of them. `live` is what is
-/// on the wall, in whatever translation.
-pub fn pieces(aim: &PreviewTarget, count: u16, live: Option<&BibleReference>) -> Vec<Piece> {
-    let ready = span(aim.segment).unwrap_or((1, count));
+/// The verses of the chapter `aim` lies in, `count` of them. Ready are those of
+/// the slide that comes next; before it is read, those that are asked for.
+/// `live` is what is on the wall, in whatever translation.
+pub fn pieces(
+    aim: &PreviewTarget,
+    ready: Option<&BibleSlide>,
+    count: u16,
+    live: Option<&BibleReference>,
+) -> Vec<Piece> {
+    let ready = ready.and_then(verses_of).or_else(|| span(aim.segment));
     let live = live.filter(|live| {
         live.chapter == aim.segment.chapter && live.book_code.as_deref() == Some(&aim.book.code)
     });
     let piece = |verse| Piece {
         verse,
-        is_ready: (ready.0..=ready.1).contains(&verse),
+        is_ready: ready.is_some_and(|(first, last)| (first..=last).contains(&verse)),
         is_live: live.is_some_and(|live| (live.verse_start..=live.verse_end).contains(&verse)),
     };
     (1..=count).map(piece).collect()
@@ -367,24 +373,26 @@ mod tests {
         let on_wall = |book: &str, chapter| {
             BibleReference::new_with_code("Psalms", book, 19, chapter, 1, 2).expect("a reference")
         };
-        let marks = |aim: &PreviewTarget, live: Option<&BibleReference>| -> Vec<String> {
-            let mark = |piece: Piece| {
-                let ready = if piece.is_ready { "r" } else { "" };
-                let live = if piece.is_live { "L" } else { "" };
-                format!("{}{ready}{live}", piece.verse)
-            };
-            pieces(aim, 4, live).into_iter().map(mark).collect()
+        let mark = |piece: Piece| {
+            let ready = if piece.is_ready { "r" } else { "" };
+            let live = if piece.is_live { "L" } else { "" };
+            format!("{}{ready}{live}", piece.verse)
         };
+        let marks = |pieces: Vec<Piece>| -> Vec<String> { pieces.into_iter().map(mark).collect() };
         let verses = aim(Segment::verses(121, 2, 3));
         assert_eq!(
-            marks(&verses, Some(&on_wall("PSA", 121))),
+            marks(pieces(&verses, None, 4, Some(&on_wall("PSA", 121)))),
             ["1L", "2rL", "3r", "4"]
         );
         for other in [on_wall("PSA", 120), on_wall("PRO", 121)] {
-            assert_eq!(marks(&verses, Some(&other)), ["1", "2r", "3r", "4"]);
+            let bar = pieces(&verses, None, 4, Some(&other));
+            assert_eq!(marks(bar), ["1", "2r", "3r", "4"]);
         }
         let whole = aim(Segment::whole(121));
-        assert_eq!(marks(&whole, None), ["1r", "2r", "3r", "4r"]);
+        assert_eq!(marks(pieces(&whole, None, 4, None)), ["1", "2", "3", "4"]);
+        let next = slide("next", 3, 4);
+        let bar = pieces(&whole, Some(&next), 4, None);
+        assert_eq!(marks(bar), ["1", "2", "3r", "4r"]);
     }
 
     #[test]

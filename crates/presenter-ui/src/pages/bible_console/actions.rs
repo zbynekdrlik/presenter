@@ -12,6 +12,7 @@
 //! auto-repeat would show the verse.
 
 use leptos::prelude::*;
+use presenter_api::bible::console::BibleSlide;
 use presenter_core::bible::resolver::Step;
 
 use super::stepping::{apply_move, neighbour, Move};
@@ -21,6 +22,7 @@ use crate::components::icon::{icon, BACK, FORWARD};
 use crate::state::app_context::AppContext;
 use crate::state::bible_console_prepared::slide_name;
 use crate::state::bible_console_step::short_label;
+use crate::state::bible_grid::slide_verse_label;
 use crate::utils::dom_attr::bool_attr;
 
 #[component]
@@ -61,13 +63,14 @@ pub(in crate::pages) fn ConsoleActions() -> impl IntoView {
         }
         // A computer has the ready slide beside, a phone may have it out of
         // sight.
-        let what = c.phone.get().then(|| c.ready_name()).flatten();
-        let what = what.map(|what| format!(" {what}")).unwrap_or_default();
-        let part = match c.part() {
-            Some((at, of)) if of > 1 => format!(" {at}/{of}"),
-            _ => String::new(),
+        let what = if c.phone.get() {
+            c.ready_name()
+        } else {
+            let part = c.part().filter(|(_, of)| *of > 1);
+            part.map(|(at, of)| format!("{at} z {of}"))
         };
-        format!("Zobraziť{what}{part}")
+        let what = what.map(|what| format!(" {what}")).unwrap_or_default();
+        format!("Zobraziť{what}")
     };
 
     view! {
@@ -116,7 +119,7 @@ fn step_key(c: Console, step: Step) -> impl IntoView {
     let to = Memo::new(move |_| neighbour(c, step));
     let hint = move || {
         let to = match to.get()? {
-            Move::Slide(index) => format!("{}/{}", index + 1, c.part()?.1),
+            Move::Slide(index) => format!("{} z {}", index + 1, c.part()?.1),
             Move::Target(target) => short_label(&target),
         };
         Some(format!("{label}: {to}"))
@@ -149,8 +152,14 @@ impl Console {
 
     /// What the next show puts on the wall, by its name.
     fn ready_name(self) -> Option<String> {
-        if self.prepared.with(Option::is_some) {
-            return self.preview.with(|p| p.slide().map(slide_name));
+        let is_prepared = self.prepared.with(Option::is_some);
+        let name = |slide: &BibleSlide| match is_prepared {
+            true => slide_name(slide),
+            false => slide_verse_label(slide),
+        };
+        let ready = self.preview.with(|p| p.slide().map(name));
+        if ready.is_some() || is_prepared {
+            return ready;
         }
         self.target
             .with(|target| Some(target.as_ref()?.label.clone()))

@@ -654,7 +654,7 @@ test("a failed show says so inline and in a toast; nothing changes on the strip"
   }
 });
 
-test("while typing, the preview card carries its own Zobraziť (the iPhone keyboard may hide the bar)", async ({
+test("while typing, a tap on the ready verse shows it (the iPhone keyboard may hide the bar)", async ({
   browser,
 }) => {
   const { context, page, errors } = await openConsole(browser, PHONE_390);
@@ -664,10 +664,10 @@ test("while typing, the preview card carries its own Zobraziť (the iPhone keybo
     await field.tap();
     await field.pressSequentially("zid 11 1");
     await expect(page.locator('[data-role="console-preview"]')).toHaveAttribute("data-ready", "true");
-    const inline = page.locator('[data-role="console-preview-show"]');
-    await expect(inline).toBeVisible();
-    await assertMinTapTarget(inline, 44);
-    await inline.tap();
+    const ready = page.locator('[data-role="console-preview"] [data-role="slide-card"]');
+    await expect(ready).toBeInViewport({ ratio: 1 });
+    await assertMinTapTarget(ready, 44);
+    await ready.tap();
     await expect.poll(() => shows.length).toBe(1);
     expect(shows[0]).toMatchObject({ mainReference: "Hebrejom 11:1 (SEB)" });
     await expect(field).toBeFocused(); // the keyboard stays for the next reference

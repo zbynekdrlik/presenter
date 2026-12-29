@@ -80,7 +80,7 @@ impl Preview {
     }
 
     /// The slide ZOBRAZIŤ would send, while the preview is ready.
-    fn slide(&self) -> Option<&BibleSlide> {
+    pub(in crate::pages) fn slide(&self) -> Option<&BibleSlide> {
         match self {
             Self::Ready { slides, index, .. } => slides.get(*index),
             _ => None,
@@ -133,7 +133,6 @@ pub(in crate::pages) struct Console {
     main: Memo<Option<String>>,
     showing: RwSignal<bool>,
     show_error: RwSignal<Option<String>>,
-    field_focused: RwSignal<bool>,
     /// Desktop Enter: move focus to ZOBRAZIŤ once it is enabled (#819 rule).
     focus_show: RwSignal<bool>,
     /// ZOBRAZIŤ is enabled: the preview is ready and no show is in flight.
@@ -254,7 +253,6 @@ impl Console {
             main,
             showing,
             show_error: RwSignal::new(None),
-            field_focused: RwSignal::new(false),
             focus_show: RwSignal::new(false),
             can_show,
             structure,

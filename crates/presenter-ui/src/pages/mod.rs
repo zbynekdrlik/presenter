@@ -9,6 +9,7 @@ mod bible_prepared_list;
 mod bible_prepared_slides;
 mod bible_put;
 mod bible_settings;
+mod bible_translations;
 pub mod camera;
 pub mod guest;
 pub mod interpreter;

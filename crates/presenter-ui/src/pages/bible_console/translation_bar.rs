@@ -45,7 +45,7 @@ pub(super) fn TranslationBar() -> impl IntoView {
     });
 
     view! {
-        <div data-role="console-translations">
+        <div class="verse-trs" data-role="console-translations">
             <div class="verse-tr" data-row="main" role="group" aria-label="Preklad">
                 <b>"Preklad"</b>
                 <RowChips row=Row::Main open=open />

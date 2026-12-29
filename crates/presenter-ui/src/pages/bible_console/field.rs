@@ -74,7 +74,7 @@ pub(super) fn ConsoleField(console: Console) -> impl IntoView {
     };
 
     view! {
-        <div class="verse-field">
+        <div class="verse-ask">
             {icon(SEARCH)}
             <input
                 type="text"
@@ -93,8 +93,6 @@ pub(super) fn ConsoleField(console: Console) -> impl IntoView {
                     c.input.set(event_target_value(&ev));
                 }
                 on:keydown=on_keydown
-                on:focus=move |_| c.field_focused.set(true)
-                on:blur=move |_| c.field_focused.set(false)
             />
             <Show when=move || c.input.with(|text| !text.is_empty())>
                 <button

@@ -79,9 +79,11 @@ fn ChapterBar() -> impl IntoView {
             let book = structure.book(&target.book.code)?;
             book.verse_count(chapter)
         });
-        passage.with(|on| {
-            let live = on.as_ref().map(|on| &on.passage.reference);
-            pieces(&target, count.unwrap_or(0), live)
+        c.preview.with(|preview| {
+            passage.with(|on| {
+                let live = on.as_ref().map(|on| &on.passage.reference);
+                pieces(&target, preview.slide(), count.unwrap_or(0), live)
+            })
         })
     });
     let verses = Memo::new(move |_| all.with(Vec::len) as u16);
@@ -247,6 +249,12 @@ pub(super) fn VerseCard(card: Memo<Option<Card>>) -> impl IntoView {
             tap(c, ctx, &card);
         }
     };
+    // On a phone the keyboard stays for the next reference.
+    let on_press = move |ev: web_sys::MouseEvent| {
+        if ctx.phone_shell.get_untracked() && !editing.get_untracked() {
+            ev.prevent_default();
+        }
+    };
     // What is written into is what Zobraziť sends.
     let on_focus = move |_: web_sys::FocusEvent| {
         if editing.get_untracked() && !is_ready.get_untracked() {
@@ -272,9 +280,9 @@ pub(super) fn VerseCard(card: Memo<Option<Card>>) -> impl IntoView {
         }
     };
     let position = move || {
-        let (at, of) = part().filter(|(_, of)| *of > 1)?;
+        let (at, of) = part().filter(|(_, of)| *of > 1 && ctx.phone_shell.get())?;
         Some(view! {
-            <span class="slide-of" data-role="slide-position">{format!("{at}/{of}")}</span>
+            <span class="slide-of" data-role="slide-position">{format!("{at} z {of}")}</span>
         })
     };
     Some(view! {
@@ -288,6 +296,7 @@ pub(super) fn VerseCard(card: Memo<Option<Card>>) -> impl IntoView {
             data-slide-id=id.to_string()
             data-ready=move || bool_attr(is_ready.get())
             data-on-wall=move || bool_attr(on_wall.get())
+            on:mousedown=on_press
             on:click=on_click
             on:focusin=on_focus
         >
