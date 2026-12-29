@@ -552,7 +552,7 @@ test("Follow: a stage song that fails to load is opened on the next stage change
     await expect(
       page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first(),
       "and stays the selected song (so an arrow key sends what is shown)",
-    ).toHaveClass(/is-active/);
+    ).toHaveAttribute("data-active", "true");
 
     // The next stage change retries.
     await send("POST", "/stage/state", { presentationId: presIds[1], currentSlideId: slideIds[presIds[1]][1] });
@@ -587,7 +587,7 @@ test("Follow: the selection stays on the shown song while the stage song loads, 
     await send("POST", "/stage/state", { presentationId: presIds[1], currentSlideId: slideIds[presIds[1]][0] });
     await songRequested;
     await settle(page);
-    await expect(song3Row, "while song 2 loads, the shown song 3 stays selected").toHaveClass(/is-active/);
+    await expect(song3Row, "while song 2 loads, the shown song 3 stays selected").toHaveAttribute("data-active", "true");
 
     await send("POST", "/stage/state", { presentationId: presIds[2], currentSlideId: slideIds[presIds[2]][4] });
     await expect(
@@ -597,7 +597,7 @@ test("Follow: the selection stays on the shown song while the stage song loads, 
     releaseSong2();
     await landed(songAnswered);
     await settle(page);
-    await expect(song3Row, "song 3 is still selected after song 2 arrived").toHaveClass(/is-active/);
+    await expect(song3Row, "song 3 is still selected after song 2 arrived").toHaveAttribute("data-active", "true");
     await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`)).toBeAttached();
     await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[1]][0]}"]`)).not.toBeAttached();
     await page.unroute(`**/presentations/${presIds[1]}`);
@@ -660,7 +660,7 @@ test("Follow: a song clicked just before the stage changed does not replace the 
     await expect(
       page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 02" }).first(),
       "and selected",
-    ).toHaveClass(/is-active/);
+    ).toHaveAttribute("data-active", "true");
     await page.unroute(`**/presentations/${presIds[4]}`);
     expect(consoleMessages).toEqual([]);
   } finally {
@@ -1064,10 +1064,10 @@ test("a song that fails to load keeps the shown song selected", async ({ page })
   const failed = page.waitForResponse(`**/presentations/${presIds[4]}`);
   await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 05" }).first().click();
   await landed(failed);
-  await expect(song3Row, "the selection returns to the song still shown").toHaveClass(/is-active/);
+  await expect(song3Row, "the selection returns to the song still shown").toHaveAttribute("data-active", "true");
   await expect(
     page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 05" }).first(),
-  ).not.toHaveClass(/is-active/);
+  ).toHaveAttribute("data-active", "false");
   await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`)).toBeAttached();
   await page.unroute(`**/presentations/${presIds[4]}`);
   expect(consoleMessages).toEqual([]);
@@ -1380,7 +1380,7 @@ test("a failed open in a playlist keeps the shown occurrence for the next trigge
   await rows.nth(1).click();
   await landed(failed);
   // The selection (and with it the occurrence) is back on the shown entry.
-  await expect(rows.nth(2)).toHaveClass(/is-active/);
+  await expect(rows.nth(2)).toHaveAttribute("data-active", "true");
   // A slide of the shown song goes to the stage: it must carry song 3's occurrence, not song 5's.
   await page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][1]}"]`).click();
   await expect
@@ -1423,7 +1423,7 @@ test("Edit: a song clicked while a Follow ON open loads cancels that open, even 
     const failed = page.waitForResponse(`**/presentations/${presIds[4]}`);
     await page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 05" }).first().click();
     await landed(failed);
-    await expect(page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first()).toHaveClass(/is-active/);
+    await expect(page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first()).toHaveAttribute("data-active", "true");
     // ... so the Follow open is no longer wanted.
     releaseSong2();
     await landed(answered);
@@ -1457,7 +1457,7 @@ test("a search result that fails to load keeps the shown song selected", async (
     .first()
     .click();
   await landed(failed);
-  await expect(song3Row, "the selection returns to the song still shown").toHaveClass(/is-active/);
+  await expect(song3Row, "the selection returns to the song still shown").toHaveAttribute("data-active", "true");
   await expect(page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][0]}"]`)).toBeAttached();
   await page.unroute(`**/presentations/${presIds[5]}`);
   expect(consoleMessages).toEqual([]);
@@ -1558,7 +1558,7 @@ test("Follow: a stage song that starts loading while a clicked song fails still 
     const song5Failed = page.waitForResponse(`**/presentations/${presIds[4]}`);
     await song5[0].fulfill({ status: 200, contentType: "application/json", body: "not-json" });
     await landed(song5Failed);
-    await expect(page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first()).toHaveClass(/is-active/);
+    await expect(page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 03" }).first()).toHaveAttribute("data-active", "true");
     // ... and the Follow open that started during that load must still land.
     releaseSong2();
     await expect(
@@ -1600,12 +1600,12 @@ test("a failed click keeps the occurrence of the song actually shown, not of a c
   const song6Failed = page.waitForResponse(`**/presentations/${presIds[5]}`);
   await rows.nth(2).click();
   await landed(song6Failed);
-  await expect(rows.nth(0), "back on the song still shown").toHaveClass(/is-active/);
+  await expect(rows.nth(0), "back on the song still shown").toHaveAttribute("data-active", "true");
   const song5Answered = page.waitForResponse(`**/presentations/${presIds[4]}`);
   releaseSong5(); // too late: song 5 is no longer selected
   await landed(song5Answered);
   await settle(page);
-  await expect(rows.nth(0), "song 5's late answer changes nothing").toHaveClass(/is-active/);
+  await expect(rows.nth(0), "song 5's late answer changes nothing").toHaveAttribute("data-active", "true");
 
   await page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][1]}"]`).click();
   await expect
@@ -1712,7 +1712,7 @@ test("Follow: the occurrence the stage mirrored while a clicked song loaded is t
     const failed = page.waitForResponse(`**/presentations/${presIds[4]}`);
     await rows.nth(1).click();
     await landed(failed);
-    await expect(rows.nth(2)).toHaveClass(/is-active/);
+    await expect(rows.nth(2)).toHaveAttribute("data-active", "true");
     await page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][1]}"]`).click();
     await expect
       .poll(async () => {
@@ -1773,7 +1773,7 @@ test("Edit: a Follow ON open of the song that ends up shown never replaces it wi
     const song5Failed = page.waitForResponse(`**/presentations/${presIds[4]}`);
     await song5[0].fulfill({ status: 200, contentType: "application/json", body: "not-json" });
     await landed(song5Failed);
-    await expect(page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 13" }).first()).toHaveClass(/is-active/);
+    await expect(page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 13" }).first()).toHaveAttribute("data-active", "true");
 
     // The operator edits song 13's first slide; the save lands.
     const area = page.locator(`[data-role="slides"] [data-slide-id="${firstSlide}"] textarea`).first();
@@ -1860,7 +1860,7 @@ test("a double-click whose first load fails still shows the song", async ({ page
     page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[4]][0]}"]`),
     "the second load shows song 5",
   ).toBeAttached();
-  await expect(page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 05" }).first()).toHaveClass(/is-active/);
+  await expect(page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 05" }).first()).toHaveAttribute("data-active", "true");
   await page.unroute(`**/presentations/${presIds[4]}`);
   expect(consoleMessages).toEqual([]);
 });
@@ -1900,7 +1900,7 @@ test("a double-click whose second load fails fast while the first is slow still 
     page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[4]][0]}"]`),
     "the first load shows song 5",
   ).toBeAttached();
-  await expect(page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 05" }).first()).toHaveClass(/is-active/);
+  await expect(page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 05" }).first()).toHaveAttribute("data-active", "true");
   await page.unroute(`**/presentations/${presIds[4]}`);
   expect(consoleMessages).toEqual([]);
 });
@@ -2063,7 +2063,7 @@ test("a slow session song that fails after the operator opened another song leav
   await expect(
     page.locator('[data-role="presentation-item"]', { hasText: "Churn Song 05" }).first(),
     "the shown song 5 is selected",
-  ).toHaveClass(/is-active/);
+  ).toHaveAttribute("data-active", "true");
   await page.unroute(`**/presentations/${presIds[2]}`);
   expect(consoleMessages).toEqual([]);
 });
@@ -2091,7 +2091,7 @@ test("a re-click that fails while an earlier load of the same song hangs puts th
   const failed = page.waitForResponse(`**/presentations/${presIds[4]}`);
   await song5Row.click();
   await landed(failed);
-  await expect(song3Row, "back on the song still shown").toHaveClass(/is-active/);
+  await expect(song3Row, "back on the song still shown").toHaveAttribute("data-active", "true");
   expect(consoleMessages).toEqual([]);
 });
 
@@ -2125,7 +2125,7 @@ test("a failed re-click's occurrence survives a later failed click (#496)", asyn
   const song5Failed = page.waitForResponse(`**/presentations/${presIds[4]}`);
   await rows.nth(1).click();
   await landed(song5Failed);
-  await expect(rows.nth(2)).toHaveClass(/is-active/);
+  await expect(rows.nth(2)).toHaveAttribute("data-active", "true");
   await page.locator(`[data-role="slides"] [data-slide-id="${slideIds[presIds[2]][1]}"]`).click();
   await expect
     .poll(async () => {
@@ -2160,7 +2160,7 @@ test("a click failing soon after an earlier load of the same song hung still put
   await song5Row.click();
   await landed(failed);
   // Once the hung load stops counting (`STALE_LOAD_MS`), the failed click gives up after all.
-  await expect(song3Row, "back on the song still shown").toHaveClass(/is-active/, { timeout: 10_000 });
+  await expect(song3Row, "back on the song still shown").toHaveAttribute("data-active", "true", { timeout: 10_000 });
   expect(consoleMessages).toEqual([]);
 });
 

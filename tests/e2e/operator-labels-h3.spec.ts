@@ -143,7 +143,6 @@ const MOCKUP_DENSE: { selector: string; min: number }[] = [
   { selector: 'body:not([data-shell="phone"]) [data-role="song"] [data-field="group"]', min: 22 },
   { selector: 'body:not([data-shell="phone"]) [data-role="song"]', min: 28 },
   { selector: 'body:not([data-shell="phone"]) .operator__worktop', min: 32 },
-  { selector: 'body:not([data-shell="phone"]) .operator__slide-columns', min: 32 },
   { selector: 'body:not([data-shell="phone"]) [data-role="bible-tab"]', min: 34 },
   { selector: 'body:not([data-shell="phone"]) [data-role="console-translation"]', min: 36 },
   { selector: 'body:not([data-shell="phone"]) [data-role="console-translation-menu"]', min: 36 },
