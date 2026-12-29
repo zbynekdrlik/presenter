@@ -7,8 +7,7 @@
 //! sources, plus (#852 C1b) the listening microphones ("Počúvanie") — using
 //! Leptos signals + `on:*` handlers + the contract's requests
 //! (`presenter_api::devices`). A 5s interval polls live status (matching the old
-//! `STATUS_REFRESH_MS`), and a toast (the original `settings__toast` element)
-//! gives feedback. The server `/integrations/*` + `/settings/features`
+//! `STATUS_REFRESH_MS`); what it says and asks goes through `Talk`. The server `/integrations/*` + `/settings/features`
 //! contracts are unchanged.
 
 use chrono::{DateTime, Local, Utc};

@@ -86,12 +86,12 @@ pub(super) struct CardText<F: EditorForm> {
     /// The row's buttons.
     pub(super) edit_text: &'static str,
     pub(super) delete_text: &'static str,
-    /// The delete confirmation: these two around the item's label.
+    /// What the question adds before the item is deleted.
     pub(super) delete_warning: &'static str,
     /// The editor's message line while an update / a create is in flight.
     pub(super) saving: &'static str,
     pub(super) creating: &'static str,
-    /// Toasts after a successful update / create / delete.
+    /// Said after a successful update / create / delete.
     pub(super) updated: &'static str,
     pub(super) added: &'static str,
     pub(super) deleted: &'static str,

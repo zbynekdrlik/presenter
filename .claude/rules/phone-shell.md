@@ -74,7 +74,8 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
   there, and then taps fall on nothing for 350 ms (`state/tap_shield.rs`), or the second tap of a
   double tap would send a slide. A song that AbleSet opened stays under the lists for the same
   reason, and so does one that loads when the operator is already in "Viac" or in another section.
-  What lies over the page is written into the history entry (`state/page_history.rs`), so a reload keeps it. On its side a phone shows the
+  What lies over the page is written into the history entry (`state/page_history.rs`), so a reload keeps it,
+  and the entry says what it was made for: only that takes it away. On its side a phone shows the
   lists and the song beside each other and nothing lies over anything.
   A list needs `toBeInViewport` in a spec: `toBeVisible` passes for a row that is scrolled away (the
   songs had a height of 0 on every phone for months, #1144).
@@ -91,8 +92,16 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
   something in wstack's one `Message`, which owns how long it is seen; `ask`, `ask_with` and `ask_name` are the
   page's questions. Never `confirm()` or `prompt()`: they stop the whole page, also the line that brings what
   is on the wall. (Menovky, the stream editor, study and the interpreter still have them until they are drawn
-  anew.) A key of the page asks `talk.is_asking()` first. The message stands `--ws-bar` above the lower edge: a page
+  anew.) The answer is an `Arc`: a `Callback` belongs to the row that asked and is gone when the row is drawn
+  anew, and then the answer panics. A key of the page asks `talk.is_asking()` first. The message stands `--ws-bar` above the lower edge: a page
   whose own bar lies there says its height, so it is never over Zobraziť. A spec answers with `answer(page, yes)`.
+- **What comes or goes over the page with a press** (a dialog, a question, a name, the sheet, a song;
+  `operator-boxes.spec.ts`): a dialog opens only through `modal::open`, a question through `ctx.talk`. Then
+  `Talk::shield` lets a tap fall on nothing for 350 ms (or the second tap of a double tap answers the question
+  or sends a slide), on a phone each box has its history entry (`state/boxes.rs`; `history.back()` is not done
+  when it returns, so it compares and never counts), a held Enter presses nothing twice, and a button pressed
+  with a mouse gives the focus up, or Space would open the dialog again instead of going to the field. A spec
+  that presses by coordinates waits first until `tap-shield` is hidden.
 
 ## The page's frame and look (#1142, `docs/mockups/look-songs-v1.html`, approved 28.12.2026)
 

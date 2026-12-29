@@ -232,7 +232,7 @@ pub fn PresentationModals() -> impl IntoView {
                         data-role="presentation-edit-delete"
                         prop:disabled=move || op.submitting.get()
                         on:click=on_edit_delete
-                    >"Zmazať pieseň"</button>
+                    >"Zmazať"</button>
                     <button
                         type="button"
                         class="ws-button"

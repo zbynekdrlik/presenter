@@ -196,7 +196,7 @@ pub fn PlaylistModals() -> impl IntoView {
                         hidden=is_new
                         prop:disabled=move || op.submitting.get()
                         on:click=on_delete
-                    >"Zmazať playlist"</button>
+                    >"Zmazať"</button>
                     <button
                         type="button"
                         class="ws-button"

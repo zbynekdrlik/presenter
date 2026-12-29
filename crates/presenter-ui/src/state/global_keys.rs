@@ -12,10 +12,11 @@
 //!   nothing.
 //!
 //! Never taken (the browser keeps the key): any key while a dialog, a question
-//! or the "Viac" sheet is open; Space and Enter while a button or link has the
-//! focus, so Space presses Zhasnúť, ◀ / ▶ or a translation button like any
-//! button (review of 65eab96c). Arrows still step from a focused button, and `/`
-//! still goes to the field: after the desktop Enter the focus sits on Zobraziť.
+//! or the "Viac" sheet is open; Space, `/` and Enter while a button or link has
+//! the focus, so Space presses Zhasnúť, ◀ / ▶ or a translation button like any
+//! button (review of 65eab96c). Arrows still step from a focused button: after
+//! the desktop Enter the focus sits on Zobraziť. (A button pressed with a mouse
+//! gives the focus up as a dialog opens: `utils/keyboard.rs`.)
 //! The caller already returned for a key typed into a field.
 
 use crate::utils::keyboard::{KEY_ARROW_LEFT, KEY_ARROW_RIGHT};
@@ -62,7 +63,7 @@ pub fn global_key(scope: KeyScope<'_>, key: &str) -> GlobalKey {
     if scope.overlay_open {
         return GlobalKey::Nothing;
     }
-    if scope.focus == KeyFocus::Button && matches!(key, " " | "Enter") {
+    if scope.focus == KeyFocus::Button && matches!(key, " " | "/" | "Enter") {
         return GlobalKey::Nothing;
     }
     let arrow = match key {
@@ -102,7 +103,7 @@ mod tests {
     }
 
     #[test]
-    fn space_and_enter_on_a_focused_button_stay_with_the_button() {
+    fn space_and_slash_on_a_focused_button_stay_with_the_button() {
         for (view, live, tab) in [
             ("bible", true, true),
             ("bible", false, true),
@@ -113,20 +114,10 @@ mod tests {
                 focus: KeyFocus::Button,
                 ..scope(view, live, tab)
             };
-            for key in [" ", "Enter"] {
+            for key in [" ", "/", "Enter"] {
                 assert_eq!(global_key(s, key), GlobalKey::Nothing, "{view} {key:?}");
             }
         }
-    }
-
-    /// No button does anything with `/`.
-    #[test]
-    fn slash_goes_to_the_field_of_biblia_from_a_focused_button_too() {
-        let bible = KeyScope {
-            focus: KeyFocus::Button,
-            ..scope("bible", true, true)
-        };
-        assert_eq!(global_key(bible, "/"), GlobalKey::FocusConsole);
     }
 
     #[test]

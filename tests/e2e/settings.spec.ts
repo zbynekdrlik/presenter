@@ -533,7 +533,7 @@ test('migrated WASM settings page renders every card with a clean console', asyn
   // Version label is build-time injected and matches the backend /healthz.
   await assertVersionLabel(page, baseURL);
 
-  // A real save fires the toast (the migrated settings__toast element).
+  // A real save says so.
   await page.check('[data-role="ableset-enabled"]');
   await page.click('[data-role="ableset-submit"]');
   await expect(page.locator('[data-role="toast"]')).toHaveAttribute('data-visible', 'true', {
