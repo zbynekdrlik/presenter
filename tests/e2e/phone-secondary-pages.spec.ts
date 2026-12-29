@@ -192,6 +192,30 @@ for (const size of [
   });
 }
 
+test("AI on a phone on its side: what was asked ends where the answer does", async ({ page }) => {
+  const errors: string[] = [];
+  attachConsoleErrorCollector(page, errors);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.route("**/ai/conversation?*", (route) =>
+    route.fulfill({
+      json: {
+        messages: [
+          { role: "user", content: "Priprav verše o viere", actions: [] },
+          { role: "assistant", content: "Hotovo.", actions: [] },
+        ],
+      },
+    }),
+  );
+  await page.goto(new URL("/ui/operator/ai", baseURL).toString());
+  await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached" });
+  const right = async (speaker: string) => {
+    const box = (await page.locator(`[data-role="ai-message"][data-message-role="${speaker}"]`).boundingBox())!;
+    return box.x + box.width;
+  };
+  expect(Math.abs((await right("user")) - (await right("assistant")))).toBeLessThanOrEqual(1);
+  expect(errors).toEqual([]);
+});
+
 test("AI says that it is looking until it knows whether it is connected", async ({ page }) => {
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
@@ -222,7 +246,22 @@ for (const path of ["/ui/settings", "/ui/operator/settings"]) {
       await page.goto(new URL(path, baseURL).toString());
       await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached" });
       await expect(page.locator('[data-role="feature-companion-form"]')).toBeVisible();
-      expect(await smallTargets(page, ".settings-layout")).toEqual([]);
+      // The way back is a line of text: what a finger hits is higher than it.
+      const small = await smallTargets(page, ".settings-layout");
+      expect(small.filter((one) => !one.startsWith("settings-home"))).toEqual([]);
+      const home = page.locator('[data-role="settings-home"]');
+      if ((await home.count()) > 0) {
+        const hit = await home.evaluate((link) => {
+          const { left, right, top, bottom } = link.getBoundingClientRect();
+          const [x, y] = [(left + right) / 2, (top + bottom) / 2];
+          let rows = 0;
+          for (let at = Math.max(0, y - 40); at < y + 40; at += 1) {
+            if (document.elementFromPoint(x, at) === link) rows += 1;
+          }
+          return rows;
+        });
+        expect(hit).toBeGreaterThanOrEqual(40);
+      }
       const lowTicks = await page.evaluate(() =>
         [...document.querySelectorAll<HTMLElement>(".settings-layout label")]
           .filter((label) => label.querySelector('input[type="checkbox"]') && label.getClientRects().length > 0)
