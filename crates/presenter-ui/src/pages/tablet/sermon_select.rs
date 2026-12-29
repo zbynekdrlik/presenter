@@ -10,7 +10,7 @@ use presenter_api::bible::prepared::{PreparedRow, ReadPrepared};
 use presenter_core::BiblePresentationId;
 
 use crate::api::call::call_within;
-use crate::state::tablet::TabletContext;
+use crate::state::tablet::{Reading, TabletContext};
 
 /// Today's sermon if there is one in the list, else the first presentation.
 pub(super) fn initial_presentation<'a>(
@@ -61,6 +61,7 @@ pub(super) async fn reload_open_slides(ctx: &TabletContext, id: BiblePresentatio
     ctx.slides_cache
         .update(|cache| drop(cache.insert(id, detail.slides.clone())));
     if ctx.current_presentation_id.get_untracked() == Some(id) {
+        ctx.slides_read.set(Reading::Done);
         ctx.slides.set(detail.slides);
     }
 }

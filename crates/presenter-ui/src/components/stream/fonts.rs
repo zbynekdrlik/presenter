@@ -34,11 +34,11 @@ pub async fn refresh_font_css() -> bool {
         Ok(css) => css,
         // The page is being left, or the network is gone: no fault of the sheet.
         Err(e) if e.is_cut_off() => {
-            leptos::logging::log!("stream fonts: stylesheet not read: {e}");
+            leptos::logging::log!("stream fonts: stylesheet not read: {e:?}");
             return false;
         }
         Err(e) => {
-            leptos::logging::warn!("stream fonts: stylesheet not read: {e}");
+            leptos::logging::warn!("stream fonts: stylesheet not read: {e:?}");
             return false;
         }
     };

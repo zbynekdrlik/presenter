@@ -227,7 +227,7 @@ fn look<S: Kept>(s: S, key: S::Key, number: u64) {
         let answer = look.await;
         let error = answer.as_ref().err();
         if let Some(error) = error {
-            log!("{} {key}: could not look: {error}", S::WHAT);
+            log!("{} {key}: could not look: {error:?}", S::WHAT);
         }
         let there = There::of(answer.as_ref().map(Option::clone));
         let held = s.is_held(key);
@@ -248,7 +248,7 @@ fn answered<S: Kept>(
         Ok(answer) => (s.taken(key, sent, answer), None),
         Err(error) => {
             let outcome = SaveOutcome::of_error(&error);
-            log!("{} {key}: not stored ({outcome:?}): {error}", S::WHAT);
+            log!("{} {key}: not stored ({outcome:?}): {error:?}", S::WHAT);
             let held = s.is_held(key);
             let finish =
                 |saves: &mut Saves<S::Key, S::Text>| saves.finish(key, sent.token, outcome, held);

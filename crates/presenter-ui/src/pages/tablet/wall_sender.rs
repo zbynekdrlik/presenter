@@ -280,6 +280,10 @@ fn show_confirmation(ctx: &TabletContext, action: &TapAction) {
 /// made after all.
 fn show_failure(ctx: &TabletContext, action: TapAction, failure: &TapFailure) {
     let what = match action {
+        // Tapped once more while it is there.
+        TapAction::Show { slide_id, .. } if untrack(|| ctx.is_on_wall(slide_id)) => {
+            "Ťuknutie neprešlo"
+        }
         TapAction::Show { .. } => "Nie je na stene",
         TapAction::Clear => "Stena sa nezmazala",
     };

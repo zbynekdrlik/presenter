@@ -36,8 +36,8 @@ pub(super) fn ShownTodaySection(console: Console) -> impl IntoView {
             match answer {
                 Ok(list) => verses.set(list),
                 // A reload during the read: the next page reads again.
-                Err(err) if err.is_cut_off() => leptos::logging::log!("shown today: {err}"),
-                Err(err) => leptos::logging::warn!("shown today: {err}"),
+                Err(err) if err.is_cut_off() => leptos::logging::log!("shown today: {err:?}"),
+                Err(err) => leptos::logging::warn!("shown today: {err:?}"),
             }
         });
     });

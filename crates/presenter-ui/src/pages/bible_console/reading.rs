@@ -179,7 +179,7 @@ pub(super) fn setup_chapter(c: Console) {
                     is_short: read.warning.is_some(),
                 })),
                 Ok(_) => {}
-                Err(err) => leptos::logging::log!("chapter {key}: {err}"),
+                Err(err) => leptos::logging::log!("chapter {key}: {err:?}"),
             }
         });
     });

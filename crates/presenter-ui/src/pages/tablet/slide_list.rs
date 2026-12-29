@@ -12,8 +12,8 @@ use presenter_api::bible::console::BibleSlide;
 use presenter_core::BibleSlideId;
 
 use super::wall_sender::WallSender;
-use super::{html_escape_multiline, is_slide_active, trigger_slide};
-use crate::state::tablet::TabletContext;
+use super::{html_escape_multiline, trigger_slide};
+use crate::state::tablet::{Reading, TabletContext};
 use crate::state::wall_tap::TapAction;
 
 /// #693: per-row striping metadata derived once from the ordered slide list.
@@ -98,6 +98,12 @@ pub(super) fn SlideList() -> impl IntoView {
     let slides = ctx.slides;
     let current_pid = ctx.current_presentation_id;
     let row_meta = Memo::new(move |_| compute_row_meta(&slides.get()));
+    let read = ctx.slides_read;
+    let nothing = move || match read.get() {
+        Reading::Underway => "Načítavam…",
+        Reading::Done => "V tejto prezentácii zatiaľ nič nie je.",
+        Reading::Failed => "Slajdy sa nepodarilo načítať, skúšam to znova.",
+    };
 
     view! {
         <Show
@@ -108,9 +114,7 @@ pub(super) fn SlideList() -> impl IntoView {
         >
             <Show
                 when=move || !row_meta.get().is_empty()
-                fallback=|| view! {
-                    <p class="tablet-empty">"V tejto prezentácii zatiaľ nič nie je."</p>
-                }
+                fallback=move || view! { <p class="tablet-empty">{nothing}</p> }
             >
                 <For
                     each=move || row_meta.get()
@@ -128,8 +132,6 @@ pub(super) fn SlideList() -> impl IntoView {
 fn TabletSlideCard(slide_id: BibleSlideId, row_meta: Memo<Vec<SlideRowMeta>>) -> impl IntoView {
     let ctx = use_ctx!(TabletContext);
     let slides = ctx.slides;
-    let active_broadcast = ctx.active_broadcast;
-    let active_slide_id = ctx.active_slide_id;
     let wall = use_ctx!(WallSender);
 
     // #693: EVERY mutable value is read reactively by id (see `slide_field` /
@@ -144,12 +146,9 @@ fn TabletSlideCard(slide_id: BibleSlideId, row_meta: Memo<Vec<SlideRowMeta>>) ->
     let is_group_start = row_flag(row_meta, slide_id, |m| m.is_group_start, false);
     let is_gap = Memo::new(move |_| row_flag(row_meta, slide_id, |m| m.is_gap, false)());
 
-    let is_active = move || {
-        slides.with(|list| {
-            list.iter()
-                .find(|s| s.id == slide_id)
-                .is_some_and(|s| is_slide_active(s, active_broadcast.get().as_ref()))
-        }) || active_slide_id.get() == Some(slide_id)
+    let is_active = {
+        let ctx = ctx.clone();
+        Memo::new(move |_| ctx.is_on_wall(slide_id))
     };
 
     let on_click = {
@@ -158,12 +157,14 @@ fn TabletSlideCard(slide_id: BibleSlideId, row_meta: Memo<Vec<SlideRowMeta>>) ->
     };
 
     // #1009: pending / failed are about the TAP. Only `is-active` says what
-    // is on the wall, and only the server sets it.
+    // is on the wall, and only the server sets it; a tap that failed does not
+    // deny it.
     let is_tap = |tap: RwSignal<Option<TapAction>>, id: BibleSlideId| {
         move || tap.with(|tap| tap.as_ref().and_then(TapAction::slide_id) == Some(id))
     };
     let is_pending = is_tap(ctx.pending_tap, slide_id);
-    let is_failed = is_tap(ctx.failed_tap, slide_id);
+    let has_failed = is_tap(ctx.failed_tap, slide_id);
+    let is_failed = move || has_failed() && !is_active.get();
 
     let ref_view = move || {
         let value = main_ref();
@@ -186,7 +187,7 @@ fn TabletSlideCard(slide_id: BibleSlideId, row_meta: Memo<Vec<SlideRowMeta>>) ->
     let state = move || match () {
         () if is_failed() => "nie je na stene",
         () if is_pending() => "posielam…",
-        () if is_active() => "na stene",
+        () if is_active.get() => "na stene",
         () => "",
     };
 
@@ -197,7 +198,7 @@ fn TabletSlideCard(slide_id: BibleSlideId, row_meta: Memo<Vec<SlideRowMeta>>) ->
             class:tablet-slide--dark=is_dark
             class:tablet-slide--group-start=is_group_start
             class:tablet-slide--gap=move || is_gap.get()
-            class:is-active=is_active
+            class:is-active=move || is_active.get()
             class:is-pending=is_pending
             class:is-failed=is_failed
             data-role="tablet-slide"
