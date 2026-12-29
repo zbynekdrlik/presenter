@@ -463,7 +463,8 @@ body.framed[data-shell="phone"] {
   body.framed:not([data-shell="phone"]) .bar .ws-quiet {
     padding: 0 8px;
   }
-  body.framed:not([data-shell="phone"]) .bar .ws-quiet > svg {
+  /* The operator's bar has the search and the displays too. */
+  body[data-view]:not([data-shell="phone"]) .bar .ws-quiet > svg {
     display: none;
   }
   .bar-modes {

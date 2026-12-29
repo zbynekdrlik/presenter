@@ -56,6 +56,17 @@
   color: var(--red);
 }
 
+.ws-row:disabled {
+  opacity: 0.45;
+}
+
+.editor hr {
+  height: 1px;
+  margin: 8px 10px;
+  border: 0;
+  background: var(--line);
+}
+
 /* ── The bar ── */
 
 .other-live {
@@ -116,7 +127,9 @@
   margin-left: 8px;
 }
 
-[data-menu="output"] .ws-named {
+[data-menu="output"] > .ws-named {
+  width: 300px;
+  max-width: calc(100% - 20px);
   margin: 4px 10px 10px;
 }
 
@@ -137,6 +150,7 @@
 }
 
 .scenes-head {
+  position: relative;
   display: flex;
   align-items: center;
   min-height: 36px;
@@ -147,6 +161,7 @@
 .scenes-head h2 {
   flex: 1;
   min-width: 0;
+  white-space: nowrap;
 }
 
 .scene {
@@ -263,8 +278,17 @@ button.scene:disabled {
   white-space: nowrap;
 }
 
+/* Its menu is as wide as the list, or the list would cut it off. */
+.side .ws-menu {
+  position: static;
+}
+
+.side .ws-menu > .ws-panel {
+  right: 0;
+  left: 0;
+}
+
 .transition {
-  width: 250px;
   padding: 6px 10px 10px;
 }
 
@@ -892,6 +916,11 @@ button.scene:disabled {
 
 /* ── Typefaces ── */
 
+.page-of-one > .scenes-head,
+.page-of-one > .nothing {
+  padding-left: 0;
+}
+
 .family {
   padding: 14px 0;
 }
@@ -929,7 +958,7 @@ button.scene:disabled {
 
 @media (max-width: 1180px) {
   .area-scenes[data-active="true"] {
-    grid-template-columns: 232px minmax(0, 1fr) 300px;
+    grid-template-columns: 248px minmax(0, 1fr) 300px;
   }
   .work {
     padding: 16px;
@@ -1048,14 +1077,16 @@ button.scene:disabled {
   margin: 0;
 }
 
+/* Not to the edge, or half of each grip would be off the screen. */
 [data-shell="phone"] .canvas {
   display: block;
+  padding: 0 10px 10px;
   container-type: normal;
 }
 
 [data-shell="phone"] .canvas > .film {
   width: 100%;
-  border-radius: 0;
+  border-radius: 4px;
 }
 
 [data-shell="phone"] .other-live {
@@ -1113,11 +1144,11 @@ button.scene:disabled {
   }
   [data-shell="phone"] .canvas {
     display: grid;
+    padding: 0 6px;
     container-type: size;
   }
   [data-shell="phone"] .canvas > .film {
     width: min(100cqw, 177.77cqh);
-    border-radius: 6px;
   }
   [data-shell="phone"] [data-open="scene"] .props {
     flex: 0 0 320px;
