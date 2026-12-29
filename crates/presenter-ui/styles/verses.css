@@ -1207,11 +1207,16 @@
   width: 66px;
 }
 
+/* 44 px for a finger, 38 px of it filled: the chosen ones of the two rows do
+   not touch. */
 [data-shell="phone"] .verse-tr button {
   height: 44px;
   min-width: 44px;
   padding: 0 12px;
-  border-radius: 9px;
+  border: solid transparent;
+  border-width: 3px 0;
+  border-radius: 11px;
+  background-clip: padding-box;
   font-size: 15px;
 }
 
