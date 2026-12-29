@@ -113,7 +113,9 @@ SNV showed verse 14 of a chapter preview as "Nehemiáš 4:1-23 (ROH)" — since 
 (4bafbba3) a chapter loads with verse 1 and no end, while the old inputs mirrored the start verse
 into the end (#702), so a lone verse never carried a chapter label. The grid title
 (`state::bible_grid::passage_title`) spans the slides' metadata when their references differ.
-Pinned by `router/bible/resolve_reference_tests.rs` and the last two tests of
+`verseByVerse` (`compose_each_verse`) puts no two verses on one slide and composes each one as if it
+were asked for alone, so a card of the Bible page's chapter and the ready slide of the same verse are
+equal to the letter. Pinned by `router/bible/resolve_reference_tests.rs` and the last two tests of
 `bible-slide-char-count.spec.ts` (wall + `/stage`).
 
 ## The secondary reference names the SECONDARY book (#824)

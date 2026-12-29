@@ -57,9 +57,13 @@ NLT is read over the internet and everything else in the database. The server ha
 
 `GET {PRESENTER_NLT_API_URL}/api/passages?ref=<Book>.<ch>.<start>-<end>&version=NLT&key=<PRESENTER_NLT_API_KEY>`
 
+- **A chapter is asked for in whole fifties** (`whole_fifties`: 1-50, 51-100, …), whatever verses of it
+  are wanted: the whole chapter of the Bible page and every step in it are one request. The anonymous
+  key has 500 requests a day, and one a verse would spend them in a morning. A test's mock therefore
+  answers `1Jn.1.1-50`, never `1Jn.1.3-4`.
+
 - Limits: anonymous `TEST` key ≤50 verses/request, ≤500 requests/day; a
-  registered key ≤500 verses, ≤5000 requests. Ranges go out in ≤50-verse chunks
-  (`MAX_VERSES_PER_REQUEST`), a fetch is capped at 200 verses
+  registered key ≤500 verses, ≤5000 requests. A fetch is capped at 200 verses
   (`MAX_VERSES_PER_FETCH`, Psalm 119 = 176), 10 s timeout per request.
 - **The API CLAMPS instead of failing**: `1Jn.1.12-15` answers verse 10 (the
   chapter's last), a missing chapter answers the book's last chapter. Every page
@@ -68,7 +72,7 @@ NLT is read over the internet and everything else in the database. The server ha
 - An unknown book abbreviation answers 200 with an EMPTY page → `NoVerses`.
   Book abbreviations (`books.rs`) were checked live: the API wants `1Thes`/`2Thes`
   and `1Jn`/`2Jn`/`3Jn`, not the OSIS `1Thess`/`1John`.
-- Cache: bounded LRU of chunks (256), keyed by (book_code, chapter, start, end),
+- Cache: bounded LRU of chunks (256 fifties), keyed by (book_code, chapter, start, end),
   in memory only; a failed request is never cached.
 - Fail fast: after a `Timeout`/`Network` failure the client answers
   `RemoteBibleError::Backoff` for 30 s (`UNREACHABLE_BACKOFF`) without asking the

@@ -91,6 +91,27 @@ pub(crate) fn compose_passage(
     Ok(frame.slides)
 }
 
+/// Every verse on slides of its own, each as it is when asked for alone.
+pub(crate) fn compose_each_verse(
+    of: &Verses<'_>,
+    character_limit: u32,
+) -> Result<Vec<BiblePresentationSlide>, SlideValidationError> {
+    let mut slides = Vec::new();
+    for passage in of.verses {
+        let alone = Verses {
+            verses: std::slice::from_ref(passage),
+            ..*of
+        };
+        let verse = passage.reference.verse_start;
+        let named = Named::Passage(verse, verse);
+        slides.extend(compose_passage(&alone, named, character_limit)?);
+    }
+    for (order, slide) in (0..).zip(&mut slides) {
+        slide.order = order;
+    }
+    Ok(slides)
+}
+
 /// Everything the slides of one passage share besides their text.
 struct Frame<'a> {
     of: &'a Verses<'a>,

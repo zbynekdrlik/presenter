@@ -90,6 +90,10 @@ pub struct PassageAsk {
     /// None = to the end of the chapter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verse_end: Option<u16>,
+    /// Every verse on slides of its own, each as it is when asked for alone:
+    /// the chapter around a passage, to read and to pick from.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub verse_by_verse: bool,
     /// None = the one of the preferences.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub character_limit: Option<u32>,

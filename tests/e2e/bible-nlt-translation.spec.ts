@@ -37,7 +37,7 @@ let baseURL = "";
 /** Query strings of every request the mock NLT API received. */
 const nltRequests: URLSearchParams[] = [];
 /** Refs the mock answers with HTTP 500 (an NLT API outage). */
-const FAILING_REFS = new Set(["1Jn.1.4-6", "1Jn.1.7-9"]);
+const FAILING_REFS = new Set(["1Jn.2.1-50", "1Jn.3.1-50"]);
 
 /**
  * A mock API page for `ref=<Book>.<chapter>.<start>[-<end>]`: the live
@@ -164,11 +164,11 @@ function translationButton(page: Page, kind: "main" | "secondary", code: string)
   );
 }
 
-/** Pick the translations, then look 1 John/Ján 1:<start>-<end> up in the console. */
+/** Pick the translations, then look the verses of 1 John/Ján up in the console. */
 async function loadFirstJohn(
   page: Page,
   translations: { main: string; secondary: string },
-  verses: { start: number; end: number },
+  passage: string,
 ): Promise<void> {
   await translationButton(page, "main", translations.main).click();
   await expect(page.locator('[data-role="bible-console"]')).toHaveAttribute(
@@ -180,7 +180,7 @@ async function loadFirstJohn(
   await expect(secondary).toHaveAttribute("aria-pressed", "true");
   await page
     .locator('[data-role="console-field"]')
-    .fill(`1jn 1:${verses.start}-${verses.end}`);
+    .fill(`1jn ${passage}`);
 }
 
 test("NLT as secondary translation: parsed NLT lines and the English '(NLT)' reference", async ({
@@ -197,7 +197,7 @@ test("NLT as secondary translation: parsed NLT lines and the English '(NLT)' ref
   await loadFirstJohn(
     page,
     { main: "slk-seb", secondary: "eng-nlt" },
-    { start: 1, end: 3 },
+    "1:1-3",
   );
 
   const card = page.locator('[data-role="slide-card"]').first();
@@ -213,10 +213,11 @@ test("NLT as secondary translation: parsed NLT lines and the English '(NLT)' ref
   await expect(translation).not.toContainText("footnote");
   await expect(translation).not.toContainText("Mock Heading");
 
-  // The server fetched the passage from the (mock) NLT API, anonymous key.
+  // The server fetched the verses from the (mock) NLT API in one request for
+  // the whole fifty they lie in, with the anonymous key.
   const asked = nltRequests.some(
     (query) =>
-      query.get("ref") === "1Jn.1.1-3" &&
+      query.get("ref") === "1Jn.1.1-50" &&
       query.get("version") === "NLT" &&
       query.get("key") === "TEST",
   );
@@ -234,7 +235,7 @@ test("NLT API down: the SEB slides still load and a toast says the NLT is unavai
   await loadFirstJohn(
     page,
     { main: "slk-seb", secondary: "eng-nlt" },
-    { start: 4, end: 6 },
+    "2:4-6",
   );
 
   const toast = page.locator('[data-role="toast"]');
@@ -244,7 +245,7 @@ test("NLT API down: the SEB slides still load and a toast says the NLT is unavai
   await expect(toast).not.toContainText("Verše sa nenačítali");
   const card = page.locator('[data-role="slide-card"]').first();
   await expect(card.locator(".operator__slide-reference").first()).toHaveText(
-    /1:4-6 \(SEB\)$/,
+    /2:4-6 \(SEB\)$/,
   );
   await expect(card.locator(".operator__slide-text--main")).toContainText(
     "4. ",
@@ -255,7 +256,7 @@ test("NLT API down: the SEB slides still load and a toast says the NLT is unavai
   await expect(
     card.locator(".operator__slide-reference--secondary"),
   ).toHaveCount(0);
-  expect(nltRequests.some((query) => query.get("ref") === "1Jn.1.4-6")).toBe(
+  expect(nltRequests.some((query) => query.get("ref") === "1Jn.2.1-50")).toBe(
     true,
   );
 
@@ -289,7 +290,7 @@ test("a stored NLT main with the API down: the preview's toast carries the serve
   await expect(translationButton(page, "main", "eng-nlt")).toHaveAttribute("aria-pressed", "true");
 
   const answered = page.waitForResponse((res) => new URL(res.url()).pathname === "/bible/resolve");
-  await page.locator('[data-role="console-field"]').fill("1jn 1:7-9");
+  await page.locator('[data-role="console-field"]').fill("1jn 3:7-9");
   expect((await answered).status()).toBe(502);
   await expect(page.locator('[data-role="bible-console"]')).toHaveAttribute(
     "data-preview-state",
@@ -299,7 +300,7 @@ test("a stored NLT main with the API down: the preview's toast carries the serve
     "Náhľad sa nenačítal: HTTP 502: NLT nedostupné",
     { timeout: 15_000 },
   );
-  expect(nltRequests.some((query) => query.get("ref") === "1Jn.1.7-9")).toBe(true);
+  expect(nltRequests.some((query) => query.get("ref") === "1Jn.3.1-50")).toBe(true);
   expect(failedLoads).toHaveLength(1);
 
   expect(consoleMessages).toEqual([]);
