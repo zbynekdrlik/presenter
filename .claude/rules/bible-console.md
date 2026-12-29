@@ -182,9 +182,8 @@ paths:
   loaded, a show on its way, the end of the book) and never move the song; Space or `/` focus the
   field (prevented, nothing typed). Only on the Live tab (`[data-bible-panel=live][data-visible=true]`),
   in Live and Edit mode alike. Piesne keeps ←/→ = song slides and Space = header search in Live
-  mode; other sections: Space = header search, arrows nothing. Never taken: any key while a modal
-  or the Viac sheet is open (`overlay_open`: `op.dialog`, `more_sheet_open`, the "Upraviť
-  prezentáciu" dialog), and Space / `/` / Enter while a button, link or `role="button"` has the
+  mode; other sections: Space = header search, arrows nothing. Never taken: any key while a dialog,
+  a question or the Viac sheet is open (`overlay_open`), and Space / `/` / Enter while a button, link or `role="button"` has the
   focus (`KeyFocus::Button`): Space presses Zhasnúť, ◀ / ▶, a translation button like any button
   (review of 65eab96c, a swallowed Space jumped to the field). Arrows still step from a focused
   button: after the desktop Enter the focus sits on Zobraziť. Pinned by `bible-console.spec.ts`

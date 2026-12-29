@@ -106,7 +106,7 @@ pub fn CompanionCard() -> impl IntoView {
                     </label>
                     <button
                         type="submit"
-                        class="ws-button go"
+                        class="ws-button ws-main"
                         data-role="feature-submit"
                         prop:disabled=move || busy.get()
                     >"Uložiť"</button>

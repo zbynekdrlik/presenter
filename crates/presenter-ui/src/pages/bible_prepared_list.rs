@@ -20,7 +20,7 @@ use super::bible_card::shown_now;
 use crate::api::call::call;
 use crate::components::drag_rows::{handle_of, slot_under};
 use crate::components::icon::{icon, BIN, HANDLE, PENCIL};
-use crate::components::modal::Dialog;
+use crate::components::modal::{self, Dialog};
 use crate::components::nameplates::order::{drop_marker, reorder_one_step, reorder_to_slot};
 use crate::state::app_context::AppContext;
 use crate::state::bible::{BibleState, PresentationDrag};
@@ -79,11 +79,6 @@ pub(super) fn open_presentation(bs: BibleState, ctx: AppContext, id: BiblePresen
     phone_over::ask_for_prepared(ctx, id);
 }
 
-fn toast(ctx: &AppContext, variant: &str, message: String) {
-    ctx.toast_variant.set(variant.to_string());
-    ctx.toast_message.set(Some(message));
-}
-
 /// Show `ids` as the new order at once, keep the moved card's handle focused,
 /// and store the order. PUTs go one at a time; an order chosen while one is
 /// on its way waits, and only the newest waiting one goes next.
@@ -118,7 +113,7 @@ fn save_order(
                     break;
                 }
                 Err(e) => {
-                    toast(&ctx, "error", format!("Poradie sa neuložilo: {e}"));
+                    ctx.talk.bad(format!("Poradie sa neuložilo: {e}"));
                     bs.presentation_order_waiting.set(None);
                     break;
                 }
@@ -220,7 +215,7 @@ pub(crate) fn PresentationList() -> impl IntoView {
 fn PresentationCard(presentation: PreparedRow) -> impl IntoView {
     let bs = use_ctx!(BibleState);
     let ctx = use_ctx!(AppContext);
-    let dialog = use_ctx!(OperatorState).dialog;
+    let op = use_ctx!(OperatorState);
     let drag = bs.presentation_drag;
     let id = presentation.id;
     let name = presentation.name;
@@ -250,7 +245,7 @@ fn PresentationCard(presentation: PreparedRow) -> impl IntoView {
         is_active() && slides.with(|all| all.iter().any(|slide| shown_now(ctx, slide)))
     });
     let on_open = move |_| open_presentation(bs, ctx, id);
-    let on_edit = move |_| dialog.set(Some(Dialog::Prepared(id)));
+    let on_edit = move |_| modal::open(op, Dialog::Prepared(id));
     let on_down = move |ev: PointerEvent| {
         if ev.button() != PRIMARY_BUTTON {
             return;
@@ -403,8 +398,8 @@ fn ArchivedCard(presentation: PreparedRow) -> impl IntoView {
             let (name, ctx) = (name.clone(), ctx);
             leptos::task::spawn_local(async move {
                 match call(RestorePrepared, id, ()).await {
-                    Ok(()) => toast(&ctx, "success", format!("Obnovené: {name}")),
-                    Err(e) => toast(&ctx, "error", format!("Obnovenie zlyhalo: {e}")),
+                    Ok(()) => ctx.talk.good(format!("Obnovené: {name}")),
+                    Err(e) => ctx.talk.bad(format!("Obnovenie zlyhalo: {e}")),
                 }
                 reload_presentation_lists(bs).await;
             });
@@ -413,27 +408,25 @@ fn ArchivedCard(presentation: PreparedRow) -> impl IntoView {
     let on_delete = {
         let name = name.clone();
         move |_: MouseEvent| {
-            let question = format!("Natrvalo zmazať „{name}“? Toto sa nedá vrátiť.");
-            let confirmed = crate::utils::window::window()
-                .confirm_with_message(&question)
-                .unwrap_or(false);
-            if !confirmed {
-                return;
-            }
-            let (name, ctx) = (name.clone(), ctx);
-            leptos::task::spawn_local(async move {
-                match call(DeletePrepared, id, ()).await {
-                    Ok(()) => {
-                        if bs.active_presentation_id.get_untracked() == Some(id) {
-                            bs.active_presentation_id.set(None);
-                            bs.active_presentation_slides.set(Vec::new());
+            let question = format!("Natrvalo zmazať „{name}“?");
+            let name = name.clone();
+            ctx.talk
+                .ask_with(question, "Toto sa nedá vrátiť.", "Zmazať", move || {
+                    let name = name.clone();
+                    leptos::task::spawn_local(async move {
+                        match call(DeletePrepared, id, ()).await {
+                            Ok(()) => {
+                                if bs.active_presentation_id.get_untracked() == Some(id) {
+                                    bs.active_presentation_id.set(None);
+                                    bs.active_presentation_slides.set(Vec::new());
+                                }
+                                ctx.talk.good(format!("Zmazané: {name}"));
+                            }
+                            Err(e) => ctx.talk.bad(format!("Mazanie zlyhalo: {e}")),
                         }
-                        toast(&ctx, "success", format!("Zmazané: {name}"));
-                    }
-                    Err(e) => toast(&ctx, "error", format!("Mazanie zlyhalo: {e}")),
-                }
-                reload_presentation_lists(bs).await;
-            });
+                        reload_presentation_lists(bs).await;
+                    });
+                });
         }
     };
 

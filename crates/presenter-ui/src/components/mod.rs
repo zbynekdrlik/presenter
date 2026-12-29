@@ -44,7 +44,7 @@ pub mod stage_text_mode_picker;
 pub mod stream;
 pub mod stream_editor;
 pub mod surface_nav;
+pub mod talk;
 pub mod timer_panel;
-pub mod toast;
 pub mod translation_list;
 pub mod version_label;

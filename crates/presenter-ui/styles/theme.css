@@ -33,16 +33,19 @@
   /* The preacher's own text among the verses. */
   --own: #c2b6a2;
   --own-deep: #33302a;
-  /* A message; what lies over the page, and the page under it. */
-  --said-ok: #14532d;
-  --said-bad: #8f1620;
-  --lifted: 0 16px 48px rgba(0, 0, 0, 0.5);
-  --behind: rgba(2, 6, 16, 0.66);
 }
 
-/* The one key of a form that does what the form is for. */
-.ws-button.go,
-.ws-button.go:hover:not(:disabled) {
-  background: var(--accent);
-  color: var(--on-accent);
+/* A tap that has just opened or closed something falls on nothing the second time
+   (`state/tap_shield.rs`): over the dialogs and the messages of wstack. */
+.tap-shield {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1500;
+}
+
+.tap-shield[hidden] {
+  display: none;
 }

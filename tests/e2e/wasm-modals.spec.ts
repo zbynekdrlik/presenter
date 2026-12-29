@@ -177,14 +177,11 @@ test.describe("WASM Operator Modals", () => {
       { timeout: 5_000 },
     );
 
-    // The modal must be in "create" mode: title says "Nová knižnica" and
-    // there is no "Zmazať knižnicu" button (nothing exists yet to delete).
+    // The dialog makes a new one: it says so, and there is no "Zmazať
+    // knižnicu" button (nothing exists yet to delete).
     await expect(
-      page.locator('[data-role="library-edit-modal"]'),
-    ).toHaveAttribute("data-mode", "create");
-    await expect(page.locator('[data-role="library-edit-title"]')).toHaveText(
-      "Nová knižnica",
-    );
+      page.getByRole("dialog", { name: "Nová knižnica" }),
+    ).toBeVisible();
     await expect(
       page.locator('[data-role="library-edit-delete"]'),
     ).toBeHidden();

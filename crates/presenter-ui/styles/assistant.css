@@ -57,6 +57,10 @@
   padding-bottom: 16px;
 }
 
+.talk-settings .ws-named {
+  margin-bottom: 16px;
+}
+
 .talk-settings[hidden] {
   display: none;
 }

@@ -7,8 +7,7 @@
 //! sources, plus (#852 C1b) the listening microphones ("Počúvanie") — using
 //! Leptos signals + `on:*` handlers + the contract's requests
 //! (`presenter_api::devices`). A 5s interval polls live status (matching the old
-//! `STATUS_REFRESH_MS`), and a toast (the original `settings__toast` element)
-//! gives feedback. The server `/integrations/*` + `/settings/features`
+//! `STATUS_REFRESH_MS`); what it says and asks goes through `Talk`. The server `/integrations/*` + `/settings/features`
 //! contracts are unchanged.
 
 use chrono::{DateTime, Local, Utc};
@@ -33,7 +32,7 @@ mod row_status;
 mod trash;
 mod video_sources;
 
-use crate::components::toast::hide_after_last_message;
+use crate::components::talk::{Talk, TalkParts};
 use ableton::AbletonCard;
 use ai_spend::AiSpendCard;
 use android::AndroidCard;
@@ -48,8 +47,6 @@ use video_sources::VideoSourcesCard;
 /// How often live status (resolume/android/osc/ableset) is refreshed, matching
 /// the former `STATUS_REFRESH_MS` constant in the JS blob.
 pub(super) const STATUS_REFRESH_MS: u32 = 5_000;
-/// Toast auto-hide delay, matching the JS blob's 4200ms.
-const TOAST_HIDE_MS: u32 = 4_200;
 
 /// In the head of a section: how many of what it has.
 fn count_badge(
@@ -92,26 +89,6 @@ pub(super) fn format_timestamp(at: DateTime<Utc>) -> String {
     at.format("%d.%m.%Y %H:%M:%S").to_string()
 }
 
-/// Shared toast handle threaded into every card. `RwSignal` is `Copy + Send +
-/// Sync`, so this passes cleanly into Leptos `For`/event closures (a plain
-/// closure prop is neither `Send` nor `Sync`). Mirrors the old `showToast`
-/// helper: shows a message + variant; `hide_after_last_message` hides it after
-/// `TOAST_HIDE_MS`.
-#[derive(Clone, Copy)]
-pub(super) struct ToastHandle {
-    message: RwSignal<String>,
-    visible: RwSignal<bool>,
-    state: RwSignal<String>,
-}
-
-impl ToastHandle {
-    pub(super) fn show(self, msg: &str, variant: &str) {
-        self.state.set(variant.to_string());
-        self.message.set(msg.to_string());
-        self.visible.set(true);
-    }
-}
-
 /// Settings page — configuration for all integrations.
 ///
 /// Renders in two contexts (#462):
@@ -138,20 +115,10 @@ pub fn SettingsPage(#[prop(optional)] embedded: bool) -> impl IntoView {
         });
     }
 
-    // ── Toast state (shared across every card) ──────────────────────────────
-    let toast = ToastHandle {
-        message: RwSignal::new(String::new()),
-        visible: RwSignal::new(false),
-        state: RwSignal::new(String::from("info")),
-    };
-    hide_after_last_message(toast.message, toast.visible, TOAST_HIDE_MS);
-
-    // The standalone page is the sole owner of `data-role="toast"`. When embedded
-    // in the operator shell, the operator already renders its own
-    // `data-role="toast"`, so use a distinct role here — otherwise operator E2E
-    // selectors (`[data-role="toast"]`) match BOTH and hit a strict-mode
-    // violation (#462).
-    let toast_role = if embedded { "settings-toast" } else { "toast" };
+    // In the operator's page the messages and questions are that page's own.
+    if !embedded {
+        provide_context(Talk::default());
+    }
 
     view! {
         <div class="settings-layout">
@@ -170,23 +137,16 @@ pub fn SettingsPage(#[prop(optional)] embedded: bool) -> impl IntoView {
             <main class="settings__main">
                 <CompanionCard />
                 <PreferencesCard />
-                <ResolumeCard toast=toast />
-                <AndroidCard toast=toast />
-                <ListenCard toast=toast />
-                <AbletonCard toast=toast />
-                <VideoSourcesCard toast=toast />
+                <ResolumeCard />
+                <AndroidCard />
+                <ListenCard />
+                <AbletonCard />
+                <VideoSourcesCard />
                 <AiSpendCard />
-                <TrashCard toast=toast />
+                <TrashCard />
             </main>
-            <div
-                class="settings__toast"
-                data-role=toast_role
-                data-visible=move || if toast.visible.get() { "true" } else { "false" }
-                data-state=move || toast.state.get()
-            >
-                {move || toast.message.get()}
-            </div>
         </div>
+        {(!embedded).then(|| view! { <TalkParts /> })}
     }
 }
 

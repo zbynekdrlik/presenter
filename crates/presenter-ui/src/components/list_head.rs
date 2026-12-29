@@ -3,7 +3,7 @@
 use leptos::prelude::*;
 
 use super::icon::{icon, DOTS, PLUS};
-use super::modal::Dialog;
+use super::modal::{self, Dialog};
 use crate::state::operator::OperatorState;
 
 /// "Knižnice" or "Playlisty", with the buttons for all of them and for a new one.
@@ -24,7 +24,7 @@ pub fn list_head(
     kind: Kind,
     how_many: impl Fn() -> usize + Send + Sync + 'static,
 ) -> impl IntoView {
-    let open = move |dialog| op.dialog.set(Some(dialog));
+    let open = move |dialog| modal::open(op, dialog);
     view! {
         <header class="list-head">
             <h2>{kind.title}</h2>

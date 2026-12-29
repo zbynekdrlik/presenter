@@ -34,7 +34,7 @@ a class without CSS. The status and badge modifiers are built in code
 - A section is its name and what it is for on the left, its content on the right (from 1000 px of
   width; narrower, one above the other). Sections are parted by a line, not by frames; what belongs
   together lies on one surface (`--panel`), its rows parted by lines.
-- Buttons, fields and one-of-a-few choices are the parts of wstack-look: `ws-button` (`go` = what
+- Buttons, fields and one-of-a-few choices are the parts of wstack-look: `ws-button` (`ws-main` = what
   the form is for, `ws-quiet` = in a row, `settings__delete` = takes something away), `ws-field`,
   `ws-modes`. Something that is on or off is a `ws-button` with ONE label, `aria-pressed` and
   `data-state="on|off"` („Aktívny", `video-source-active`). No look of a button in the settings'
@@ -273,7 +273,6 @@ by `CardItem::key`) with unit tests for this.
 
 ## Toast timing (#875)
 
-Every toast's timer restarts on each message: the operator `Toast` owns its own, settings and the
-stream editor call `toast::hide_after_last_message` once where the signals are made. Never a
-`Timeout…forget()` per call. On prod, „Hľadať" (the old "Scan") on the video sources card is a read-only way to
-raise a settings toast (it only GETs the status).
+The settings speak through `ctx.talk` like the rest of the operator; how long a message is seen is wstack's
+(longer for more words, at least 3.5 s, from the start for each new one). On prod, „Hľadať" (the old "Scan") on the video sources card is a read-only way to
+raise a message (it only GETs the status).

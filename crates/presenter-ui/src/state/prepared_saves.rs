@@ -90,12 +90,12 @@ impl Kept for PreparedSaves {
     fn changed(self, at: PreparedAt, step: &Step<SlideText>, error: Option<&ApiError>) {
         let is_refused = matches!(step.end, Some(End::Refused(_)));
         if step.is_overtaken {
-            self.ctx.show_toast(OVERTAKEN, "error");
+            self.ctx.talk.bad(OVERTAKEN);
         } else if matches!(step.end, Some(End::Gone)) {
-            self.ctx.show_toast(DELETED, "error");
+            self.ctx.talk.bad(DELETED);
         } else if let Some(error) = error.filter(|_| is_refused) {
             let text = error.user_text("Uloženie slajdu");
-            self.ctx.show_toast(&text, "error");
+            self.ctx.talk.bad(text);
         }
         self.note(at, step.end.as_ref());
         if step.end.is_some() {
@@ -113,7 +113,7 @@ impl Kept for PreparedSaves {
                 leptos::logging::log!("prepared slide {at}: stored; shown now");
                 self.show_now(at);
             } else {
-                self.ctx.show_toast(NOT_YET, "error");
+                self.ctx.talk.bad(NOT_YET);
             }
         }
     }
@@ -307,7 +307,7 @@ impl PreparedSaves {
         // Later nobody expects the wall to change any more.
         let give_up = move || {
             self.stop_waiting();
-            self.ctx.show_toast(NOT_YET, "error");
+            self.ctx.talk.bad(NOT_YET);
         };
         let until = Timeout::new(SHOW_WITHIN_MS, give_up);
         self.bs.prepared_waits_until.set_value(Some(until));
@@ -350,7 +350,7 @@ impl PreparedSaves {
             });
             // What is on the wall the card says itself.
             if let Err(error) = answer {
-                self.ctx.show_toast(&not_shown(&error), "error");
+                self.ctx.talk.bad(not_shown(&error));
             }
         });
     }

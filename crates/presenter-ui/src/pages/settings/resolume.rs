@@ -8,6 +8,7 @@
 //! ([`row_key`]), never on the live status, so the 5 s poll updates the badge in
 //! place and never rebuilds a row or touches an open editor.
 
+use crate::components::talk::Talk;
 use leptos::prelude::*;
 use presenter_api::devices::walls::{
     AddWall, DeleteWall, EditWall, ListWalls, ReloadClips, ResolumeConnectionSnapshot, TestWall,
@@ -18,12 +19,12 @@ use presenter_core::{ResolumeHostDraft, ResolumeHostId};
 use super::connection_form::{
     ConnectionForm, ConnectionSpec, DraftValues, Submission, SAVING_TITLE, UNSAVED_TITLE,
 };
+use super::count_badge;
 use super::host_editor::EditorSpec;
 use super::list_card::{CardItem, CardText, ListCard, RowParts};
 use super::row_status::{
     latency_text, resolume_state, resolume_warning, state_label, updated_created, HostWarning,
 };
-use super::{count_badge, ToastHandle};
 use crate::api::call::call;
 use crate::api::ApiError;
 use presenter_core::words::{counted, plural};
@@ -53,7 +54,7 @@ static TEXT: CardText<ConnectionForm> = CardText {
     fallback_name: "toto pripojenie",
     edit_text: "Upraviť",
     delete_text: "Odstrániť",
-    delete_question: ("Odstrániť „", "“? Presenter sa naň prestane pripájať."),
+    delete_warning: "Presenter sa naň prestane pripájať.",
     saving: "Ukladám zmeny…",
     creating: "Pridávam pripojenie…",
     updated: "Pripojenie Resolume je uložené.",
@@ -139,8 +140,9 @@ impl CardItem for Wall {
 }
 
 #[component]
-pub fn ResolumeCard(toast: ToastHandle) -> impl IntoView {
-    let card = ListCard::<Wall>::new(toast, &TEXT);
+pub fn ResolumeCard() -> impl IntoView {
+    let talk = use_ctx!(Talk);
+    let card = ListCard::<Wall>::new(talk, &TEXT);
 
     let test_host = move |id: ResolumeHostId| {
         leptos::task::spawn_local(async move {
@@ -148,13 +150,13 @@ pub fn ResolumeCard(toast: ToastHandle) -> impl IntoView {
                 Ok(result) => {
                     if result.success {
                         let latency = latency_text(result.latency_ms);
-                        toast.show(&format!("Pripojenie funguje ({latency})"), "success");
+                        talk.good(format!("Pripojenie funguje ({latency})"));
                     } else {
                         let err = result.error.unwrap_or_else(|| "neznáma chyba".to_string());
-                        toast.show(&format!("Pripojenie zlyhalo: {err}"), "error");
+                        talk.bad(format!("Pripojenie zlyhalo: {err}"));
                     }
                 }
-                Err(err) => toast.show(&format!("Test zlyhal: {err}"), "error"),
+                Err(err) => talk.bad(format!("Test zlyhal: {err}")),
             }
             card.fetch().await;
         });
@@ -172,13 +174,13 @@ pub fn ResolumeCard(toast: ToastHandle) -> impl IntoView {
         leptos::task::spawn_local(async move {
             match call(ReloadClips, id, ()).await {
                 Ok(result) if result.success => {
-                    toast.show(&mapping_refreshed_message(&result.missing_clips), "success");
+                    talk.good(mapping_refreshed_message(&result.missing_clips));
                 }
                 Ok(result) => {
                     let err = result.error.unwrap_or_else(|| "neznáma chyba".to_string());
-                    toast.show(&format!("Načítanie klipov zlyhalo: {err}"), "error");
+                    talk.bad(format!("Načítanie klipov zlyhalo: {err}"));
                 }
-                Err(err) => toast.show(&format!("Načítanie klipov zlyhalo: {err}"), "error"),
+                Err(err) => talk.bad(format!("Načítanie klipov zlyhalo: {err}")),
             }
             mapping_refreshing.set(false);
             card.fetch().await;

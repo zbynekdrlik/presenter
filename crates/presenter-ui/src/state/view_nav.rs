@@ -40,16 +40,14 @@ pub fn view_from_path(pathname: &str) -> String {
         .to_string()
 }
 
-/// Switch the operator view: the signal, the session key and a history entry,
-/// so Back returns to the previous section (`pages/operator.rs` popstate).
-/// A tap on the section already shown adds no history entry.
+/// Switch the operator view. Back returns to the section before
+/// (`state::page_history` follows the signal).
 pub fn set_view(view: RwSignal<String>, next: &str) {
     if view.get_untracked() == next {
         return;
     }
     view.set(next.to_string());
     crate::state::session::set("view", next);
-    crate::state::page_history::go(&view_path(next));
 }
 
 #[cfg(test)]

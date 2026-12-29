@@ -30,17 +30,17 @@ pub fn AiSettingsPanel(open: RwSignal<bool>, saved: Callback<()>) -> impl IntoVi
         leptos::task::spawn_local(async move {
             match call(ChangeAiSettings, (), change).await {
                 Ok(()) => {
-                    ctx.show_toast("Nastavenie AI uložené", "success");
+                    ctx.talk.good("Nastavenie AI uložené");
                     saved.run(());
                 }
-                Err(err) => ctx.show_toast(&format!("Uloženie zlyhalo: {err}"), "error"),
+                Err(err) => ctx.talk.bad(format!("Uloženie zlyhalo: {err}")),
             }
         });
     };
     let field =
         move |role, caption, kind, placeholder: Signal<&'static str>, value: RwSignal<String>| {
             view! {
-                <label class="ask-field">
+                <label class="ws-named">
                     <span>{caption}</span>
                     <input
                         type=kind
@@ -72,7 +72,7 @@ pub fn AiSettingsPanel(open: RwSignal<bool>, saved: Callback<()>) -> impl IntoVi
             {field("ai-api-url", "Adresa API", "text", said("https://openrouter.ai/api/v1"), address)}
             {field("ai-api-key", "Kľúč API", "password", of_the_key, key)}
             {field("ai-model", "Model", "text", said("google/gemini-3.8-flash"), model)}
-            <button type="button" class="ws-button go" data-role="ai-save-settings" on:click=save>
+            <button type="button" class="ws-button ws-main" data-role="ai-save-settings" on:click=save>
                 "Uložiť nastavenie"
             </button>
         </form>

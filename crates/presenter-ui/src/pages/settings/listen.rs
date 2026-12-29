@@ -5,17 +5,18 @@
 //! no microphone to set up: which source feeds a channel is Dante patching. All
 //! copy is Slovak.
 
+use crate::components::talk::Talk;
 use leptos::prelude::*;
 use presenter_api::listening::{ReadListening, SwitchRecorder};
 use presenter_core::listen::recorder::{RecorderStatus, RecorderToggle, RECORDING_RETENTION_DAYS};
 use presenter_core::listen::status::ListenStatus;
 
+use super::count_badge;
 use super::list_card::failure_text;
 use super::list_sync::ResponseOrder;
 use super::listen_mics::Mics;
 use super::listen_transcription::Transcription;
 use super::video_sources::is_stale;
-use super::{count_badge, ToastHandle};
 use crate::api::call::call;
 
 /// The health poll: fast enough to watch a level move; a quiet GET (#850 O1).
@@ -150,7 +151,7 @@ fn set_switch(switch_ref: NodeRef<leptos::html::Input>, checked: bool) {
 /// The recorder switch: a toast and a fresh status. Once it is answered the box shows what the server stored; when it fails, the state
 /// from before the click.
 fn recorder_switch<R>(
-    toast: ToastHandle,
+    talk: Talk,
     switching: RwSignal<bool>,
     switch_ref: NodeRef<leptos::html::Input>,
     refresh: R,
@@ -165,19 +166,16 @@ where
             match call(SwitchRecorder, (), RecorderToggle { enabled }).await {
                 Ok(setting) => {
                     set_switch(switch_ref, setting.enabled_for.is_some());
-                    toast.show(
-                        if enabled {
-                            "Nahrávanie je zapnuté na dnešný deň."
-                        } else {
-                            "Nahrávanie je vypnuté."
-                        },
-                        "success",
-                    );
+                    talk.good(if enabled {
+                        "Nahrávanie je zapnuté na dnešný deň."
+                    } else {
+                        "Nahrávanie je vypnuté."
+                    });
                 }
                 Err(err) => {
                     set_switch(switch_ref, !enabled);
                     let message = failure_text("Nahrávanie sa nepodarilo prepnúť.", &err);
-                    toast.show(&message, "error");
+                    talk.bad(message);
                 }
             }
             switching.set(false);
@@ -188,7 +186,8 @@ where
 
 /// The Počúvanie card.
 #[component]
-pub fn ListenCard(toast: ToastHandle) -> impl IntoView {
+pub fn ListenCard() -> impl IntoView {
+    let talk = use_ctx!(Talk);
     let status = RwSignal::new(None::<ListenStatus>);
     let section = NodeRef::<leptos::html::Section>::new();
     let refresh = start_status_poll(status, section);
@@ -202,7 +201,7 @@ pub fn ListenCard(toast: ToastHandle) -> impl IntoView {
     });
     let switching = RwSignal::new(false);
     let switch_ref = NodeRef::<leptos::html::Input>::new();
-    let on_switch = recorder_switch(toast, switching, switch_ref, refresh);
+    let on_switch = recorder_switch(talk, switching, switch_ref, refresh);
     let mics = Signal::derive(move || status.with(|s| Some(s.as_ref()?.mics.len())));
 
     view! {
@@ -228,7 +227,7 @@ pub fn ListenCard(toast: ToastHandle) -> impl IntoView {
             <p class="settings__list-meta settings__list-meta--muted" data-role="listen-recorder-state">
                 {move || recorder.with(|r| recorder_state_line(r.as_ref()))}
             </p>
-            <Transcription status=status toast=toast refresh=Callback::new(move |()| refresh()) />
+            <Transcription status=status refresh=Callback::new(move |()| refresh()) />
         </section>
     }
 }

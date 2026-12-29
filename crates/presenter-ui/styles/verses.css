@@ -227,20 +227,21 @@
   height: 16px;
 }
 
-/* All the translations, on <body> beside their row (`popover_place`). */
+/* All the translations, on <body> beside their row (`popover_place`): over the
+   page and its menus, under a dialog and a message. */
 .verse-all-behind {
   position: fixed;
   top: 0;
   right: 0;
   bottom: 0;
   left: 0;
-  z-index: 1100;
+  z-index: 990;
   touch-action: none;
 }
 
 .verse-all {
   position: fixed;
-  z-index: 1101;
+  z-index: 991;
   box-sizing: border-box;
   overflow-y: auto;
   border-radius: 14px;
@@ -1564,13 +1565,12 @@
 }
 
 /* A message never covers the keys. */
-[data-shell="phone"][data-view="bible"][data-bible-tab="live"] .operator__toast {
-  bottom: calc(142px + env(safe-area-inset-bottom));
+[data-shell="phone"][data-view="bible"][data-bible-tab="live"] {
+  --ws-bar: 130px;
 }
 
-[data-shell="phone"][data-view="bible"][data-bible-tab="live"]:has(.verse-ask input:focus)
-  .operator__toast {
-  bottom: calc(var(--kb-inset, 0px) + 84px);
+[data-shell="phone"][data-view="bible"][data-bible-tab="live"]:has(.verse-ask input:focus) {
+  --ws-bar: 72px;
 }
 
 /* On its side: the choice on the left, what is ready on the right. */
@@ -1668,8 +1668,8 @@
     flex: 1 1 0;
     margin: 0 8px;
   }
-  [data-shell="phone"][data-view="bible"][data-bible-tab="live"] .operator__toast {
-    bottom: calc(var(--kb-inset, 0px) + 74px);
+  [data-shell="phone"][data-view="bible"][data-bible-tab="live"] .ws-message.ws-message {
+    bottom: calc(74px + var(--ws-below, 0px));
   }
 }
 

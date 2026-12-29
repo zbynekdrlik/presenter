@@ -6,7 +6,7 @@ use wasm_bindgen::JsCast;
 use super::icon::{icon, DOTS_DOWN};
 use super::list_head::{list_head, Kind};
 use crate::components::catalog_open::open_playlist;
-use crate::components::modal::Dialog;
+use crate::components::modal::{self, Dialog};
 use crate::components::presentation_list_drag::{carries_song, dragged_song};
 use crate::state::app_context::AppContext;
 use crate::state::catalog::Opened;
@@ -92,7 +92,7 @@ fn row(ctx: AppContext, op: OperatorState, playlist: Playlist) -> impl IntoView 
                 data-playlist-id=id.to_string()
                 aria-label="Upraviť playlist"
                 title="Upraviť playlist"
-                on:click=move |_| op.dialog.set(Some(Dialog::Playlist(id)))
+                on:click=move |_| modal::open(op, Dialog::Playlist(id))
             >
                 {icon(DOTS_DOWN)}
             </button>

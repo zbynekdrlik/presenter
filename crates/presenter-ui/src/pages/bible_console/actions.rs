@@ -102,11 +102,6 @@ pub(in crate::pages) fn ConsoleActions() -> impl IntoView {
                 }
                 on:pointerdown=|ev: web_sys::PointerEvent| ev.prevent_default()
                 on:mousedown=|ev: web_sys::MouseEvent| ev.prevent_default()
-                on:keydown=|ev: web_sys::KeyboardEvent| {
-                    if ev.repeat() && matches!(ev.key().as_str(), "Enter" | " ") {
-                        ev.prevent_default();
-                    }
-                }
                 on:click=move |ev| show(c, ctx, &ev)
             >
                 <span data-length=length>{label}</span>

@@ -19,9 +19,9 @@ use presenter_core::listen::transcription::{
 
 use super::list_card::failure_text;
 use super::row_status::state_label;
-use super::ToastHandle;
 use crate::api::call::call;
 use crate::api::ApiError;
+use crate::components::talk::Talk;
 
 const MS_PER_MINUTE: u64 = 60_000;
 
@@ -135,7 +135,7 @@ fn parse_cap(text: &str) -> Option<u32> {
 struct Section {
     status: RwSignal<Option<ListenStatus>>,
     busy: RwSignal<bool>,
-    toast: ToastHandle,
+    talk: Talk,
     /// The card's poll, fetched anew after every write: a poll sent before the
     /// write and answered after it is dropped, never shown over the answer.
     refresh: Callback<()>,
@@ -177,7 +177,7 @@ impl Section {
             Ok(answer) => self.apply(answer),
             Err(err) => {
                 self.restore();
-                self.toast.show(&failure_text(failed, &err), "error");
+                self.talk.bad(failure_text(failed, &err));
             }
         }
         self.busy.set(false);
@@ -194,7 +194,7 @@ impl Section {
         leptos::task::spawn_local(async move {
             let answer = call(SetTranscription, (), setting).await;
             if answer.is_ok() {
-                self.toast.show("Prepis mikrofónov je uložený.", "success");
+                self.talk.good("Prepis mikrofónov je uložený.");
             }
             self.finish(answer, "Prepis mikrofónov sa nepodarilo uložiť.");
         });
@@ -211,7 +211,7 @@ impl Section {
                     SessionMode::Off => "Prepis mikrofónov je dnes zastavený.",
                     SessionMode::Auto => "Prepis beží automaticky, keď niekto hovorí do mikrofónu.",
                 };
-                self.toast.show(text, "success");
+                self.talk.good(text);
             }
             self.finish(answer, "Voľbu prepisu sa nepodarilo uložiť.");
         });
@@ -227,7 +227,7 @@ impl Section {
                     DAILY_CAP_MINUTES_RANGE.start(),
                     DAILY_CAP_MINUTES_RANGE.end()
                 );
-                self.toast.show(&text, "error");
+                self.talk.bad(text);
             }
         }
     }
@@ -259,13 +259,12 @@ fn mode_button(
 #[component]
 pub(super) fn Transcription(
     status: RwSignal<Option<ListenStatus>>,
-    toast: ToastHandle,
     refresh: Callback<()>,
 ) -> impl IntoView {
     let section = Section {
         status,
         busy: RwSignal::new(false),
-        toast,
+        talk: use_ctx!(Talk),
         refresh,
         switch_ref: NodeRef::new(),
         cap_ref: NodeRef::new(),

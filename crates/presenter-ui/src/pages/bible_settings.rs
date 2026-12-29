@@ -53,12 +53,12 @@ pub(super) fn BibleSettings() -> impl IntoView {
             let previous = previous.map(|preferences| preferences.character_limit);
             match call(SavePreferences, (), draft).await {
                 Ok(()) => {
-                    ctx.show_toast("Nastavenie uložené", "success");
+                    ctx.talk.good("Nastavenie uložené");
                     if previous != Some(limit) {
                         offer_repack(repack_offer, limit).await;
                     }
                 }
-                Err(err) => ctx.show_toast(&format!("Uloženie zlyhalo: {err}"), "error"),
+                Err(err) => ctx.talk.bad(format!("Uloženie zlyhalo: {err}")),
             }
             let _ = saves_done.try_update(|n| *n += 1);
         });
@@ -156,11 +156,11 @@ fn RepackKey(offer: RwSignal<Option<RepackOffer>>) -> impl IntoView {
                         report.character_limit,
                         all.len()
                     );
-                    ctx.show_toast(&said, "success");
+                    ctx.talk.good(said);
                     let _ = offer.try_set(None);
                     reload_presentation_lists(bs).await;
                 }
-                Err(err) => ctx.show_toast(&err.user_text("Úprava prezentácií"), "error"),
+                Err(err) => ctx.talk.bad(err.user_text("Úprava prezentácií")),
             }
             let _ = busy.try_set(false);
         });

@@ -41,8 +41,16 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
   (844×390, coarse) is a phone; a short desktop window (fine pointer) is not — the spec pins both.
   Safari < 14 has no `MediaQueryList.addEventListener`: keep the `addListener` fallback.
 - **Navigation** = `PhoneTabBar` + `state::view_nav` (`VIEWS` is the ONE Slovak label source for
-  both navs, Menovky included, `set_view` adds no history entry for the shown section, popstate reads
-  `view_from_path`). The burger is gone; never bring back an overlay menu.
+  both navs, Menovky included). The burger is gone; never bring back an overlay menu.
+- **The tab's history has one owner** (`state/page_history.rs`, #1142): nobody else calls `pushState`, `back`
+  or `go`. Each thing over a phone's page (the song, a prepared presentation, "Viac", each dialog and question)
+  has an entry of its own, and an entry says what lies there on it. Whoever opens or closes something only sets
+  its signal; the owner compares the entry with the page (`next_step`) and brings it there, also after a turn of
+  the phone and after a reload. Three ways of doing it by hand before that lost an open song, left a dead Back
+  and brought a deleted song back as an empty page. After Back or Forward the entry is right and the page follows
+  it (`Entries::show`). The operator's page says what lies over it in `state/phone_over.rs` (`impl Page`); on a
+  computer nothing does, but `go_to` closes the dialog and the question there too, or they stay over the wrong
+  section. Known: Forward to a song does nothing on a phone on its side.
 - **16 px fields** come from `@media (pointer: coarse) { input, select, textarea { font-size:
   max(16px, 1em) !important } }` in `operator_frame.css` — every surface, every new field.
   `!important` because the fields' own class rules are more specific.
@@ -74,21 +82,31 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
   there, and then taps fall on nothing for 350 ms (`state/tap_shield.rs`), or the second tap of a
   double tap would send a slide. A song that AbleSet opened stays under the lists for the same
   reason, and so does one that loads when the operator is already in "Viac" or in another section.
-  What lies over the page is written into the history entry (`state/page_history.rs`), so a reload keeps it. On its side a phone shows the
-  lists and the song beside each other and nothing lies over anything.
+  A reload keeps it, because the entry of the history has it. On its side a phone shows the lists and the song
+  beside each other and nothing lies over anything.
   A list needs `toBeInViewport` in a spec: `toBeVisible` passes for a row that is scrolled away (the
   songs had a height of 0 on every phone for months, #1144).
 - **Biblia the same way:** an open prepared presentation lies over its lists (`state/phone_over.rs` has
   both, `body[data-prepared]`), and leaving Pripravené forgets one still on its way. Nobody remembers
-  which one was open: after a reload, or when it was deleted, `prepared_gone` clears the entry, or the
-  next one would open before its slides and without the shield.
+  which one was open: after a reload, or when it was deleted, its list is there.
 - **ONE scroller under a finger (#941).** A scroller with nothing to scroll inside one that scrolls
   latches the finger: on SNV's data the page "froze" over a sermon's slides until a reload. The suite's
   headless Chromium passes the scroll on anyway, so a spec looks for a second scroller itself
   (`bible-prepared-phone.spec.ts`), never only drags. Reproduce on SNV read-only with
   MCP Playwright (abort every non-GET) and CDP `Input.dispatchTouchEvent`.
-- **Toasts (#875):** the `Toast` component owns the lifetime (one restarting 3.5 s timer), callers only
-  set the message. On the phone's Biblia it sits above the bar with Zobraziť, never over its keys.
+- **What the page says and asks is `ctx.talk`** (`components/talk.rs`, #1142): `good` / `bad` / `plain` say
+  something in wstack's one `Message`, which owns how long it is seen; `ask`, `ask_with` and `ask_name` are the
+  page's questions. Never `confirm()` or `prompt()`: they stop the whole page, also the line that brings what
+  is on the wall. (Menovky, the stream editor, study and the interpreter still have them until they are drawn
+  anew.) The answer is an `Arc`: a `Callback` belongs to the row that asked and is gone when the row is drawn
+  anew, and then the answer panics. A key of the page asks `talk.is_asking()` first. The message stands `--ws-bar` above the lower edge: a page
+  whose own bar lies there says its height, so it is never over Zobraziť. A spec answers with `answer(page, yes)`.
+- **What comes or goes over the page with a press** (a dialog, a question, a name, the sheet, a song;
+  `operator-boxes.spec.ts`): a dialog opens only through `modal::open`, a question through `ctx.talk`. Then
+  `Talk::shield` lets a tap fall on nothing for 350 ms (or the second tap of a double tap answers the question
+  or sends a slide; a change of the section alone raises it not, the next tap is for another tab), a held Enter presses nothing twice, and a button pressed
+  with a mouse gives the focus up, or Space would open the dialog again instead of going to the field. A spec
+  that presses by coordinates waits first until `tap-shield` is hidden.
 
 ## The page's frame and look (#1142, `docs/mockups/look-songs-v1.html`, approved 28.12.2026)
 
@@ -105,7 +123,7 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
   (`DIRECT_VIEWS`), the menus Stránky / Obrazovky / Pripojenia, the search (it gives way first), the
   stage's layout and text, Naživo / Úprava, Nastavenia. The version stands at the end of Pripojenia
   and of the phone's sheet "Viac", not over the page.
-- **Menus** are mounted only on a computer, panels hidden with `hidden`, never unmounted, so the
+- **Menus** (wstack's `Menu`) are mounted only on a computer; what is in them stays in the page, so the
   chips ask once and Pripojenia reads them through their `report` signals (`summarize`: a host in
   `error`, AI `unavailable` or a lost server = "Odpojené: <names>" with a red dot; a first question
   or a failed last call is no outage). One open at a time; Escape (focus back on the button), a press
@@ -113,9 +131,12 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
 - **Every section button keeps `data-role="view-toggle"` + `data-view`**, also those in Stránky and
   Nastavenia, so the DOM order stays `VIEWS`' order. Specs open a section with `openView(page, id)`
   from `support.ts`, never by clicking a menu item; `headerMenu(page, id)` gives a menu's parts.
-- **A dialog** is a `DialogBox` (`components/modal.rs`, `dialogs.css`): name and cross on top, `go` =
-  what it is for, `bad` = what cannot be taken back, away from the rest. A tap beside it closes only a
-  list (`beside_closes`), never something half written. Its content stays mounted while it is closed.
+- **A dialog** is a `DialogBox` (`components/modal.rs`), which holds wstack's `Dialog`: it keeps the focus, gives it
+  back, closes on Escape and lies over another one. `ws-main` = what it is for, `ws-bad` = what cannot be taken
+  back, at the far end of its `ws-foot`; on a question both, and last. A tap beside it closes only a list
+  (`beside_closes`), never something half written. Its content stays mounted while it is closed. The field it begins
+  with has `data-ws-first`, on a phone only where writing is all there is to do (`first_on_a_computer`).
+  `dialogs.css` has only what no part of wstack knows.
 - **What is on now** (`components/stage_now.rs`): on Piesne and Biblia at the bottom of the left
   column (`SongNow` with the mirror, `VerseNow`), on the other sections the count and Zmazať in the
   bar, on a phone the strip. Exactly ONE copy is mounted (specs locate `clear-slide`, `stage-monitor`
@@ -141,11 +162,9 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
   (`cargo rustc --target wasm32-unknown-unknown --bin operator`, `wasm-bindgen`) behind a small proxy
   that serves the page and `styles/` from the tree and everything else from a CI-built server.
 - **"Viac" sheet** (`components/more_sheet.rs`): mounted once in the phone shell, toggled by
-  `data-open`. Opening pushes a same-URL history entry; ✕, the backdrop and Escape close at once
-  and go back once (a double tap must not leave the page), then the shield (`state/tap_shield.rs`)
-  takes the double tap's second tap (the sheet is gone by then, the slide under it would go to the wall);
-  a real Back closes through `operator.rs`'s popstate; a reload with it open drops its entry. Stage controls mount per open: a closed sheet keeps no half-answered
-  confirm.
+  `data-open`. ✕, a tap beside it, Escape and Back close it, and the shield (`state/tap_shield.rs`) takes the
+  second tap of a double tap (the sheet is gone by then, the slide under it would go to the wall). A page loaded
+  again has it closed. Stage controls mount per open: a closed sheet keeps no half-answered confirm.
 - **The chips move** between the desktop header and the sheet when a window or an iPad crosses
   768 px, so `<Show>` disposes a mounted copy. A timer that outlives its component reads disposed
   signals and PANICS (`get_untracked`), and a stacked one doubles the polls. A poller in a
