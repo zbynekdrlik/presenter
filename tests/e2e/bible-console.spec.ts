@@ -342,7 +342,7 @@ for (const viewport of [
       expect(show.x).toBeLessThan(next.x);
       await expect(field).toHaveCSS("font-size", "18px");
       await expect(field).toHaveCSS("border-top-width", "2px");
-      await expect(field).toHaveCSS("border-top-color", "rgb(59, 130, 246)");
+      await expect(field).toHaveCSS("border-top-color", "rgb(100, 166, 254)");
       const labels = page.locator(".console-translations__label");
       await expect(labels).toHaveText(["Hlavný preklad", "Druhý preklad"]);
       // "žiadny" leads the second row; the main translation is filled blue.
@@ -357,7 +357,7 @@ for (const viewport of [
       expect(secondRowTexts[0]).toBe("žiadny");
       await expect(
         page.locator('[data-role="console-translation"][data-kind="main"][data-translation="slk-seb"]'),
-      ).toHaveCSS("background-color", "rgb(59, 130, 246)");
+      ).toHaveCSS("background-color", "rgb(100, 166, 254)");
 
       // Nothing to select over an empty grid (#875).
       await expect(page.locator('[data-role="bible-selection"]')).toHaveCount(0);
@@ -571,7 +571,7 @@ test("alternatives and fixes: 'jan 3 16' offers 1 Ján, 'zid 14' offers Hebrejom
     await expect(chip).toHaveAttribute("aria-pressed", "true");
     // A chosen alternative is outlined; only "Táto bohoslužba" fills its chip.
     await expect(chip).toHaveCSS("outline-style", "solid");
-    await expect(chip).toHaveCSS("background-color", "rgb(29, 58, 95)");
+    await expect(chip).toHaveCSS("background-color", "rgb(26, 49, 79)");
 
     const field = page.locator('[data-role="console-field"]');
     await field.fill("zid 14");

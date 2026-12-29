@@ -195,7 +195,7 @@ test("menus open one at a time, overlay the page and close on Escape, outside pr
   expect(errors).toEqual([]);
 });
 
-test("a Resolume host that is down is named by the closed Pripojenia button, with a red dot", async ({
+test("a Resolume host that is down is named by the closed Pripojenia button, with an orange dot", async ({
   page,
   request,
 }) => {
@@ -221,7 +221,8 @@ test("a Resolume host that is down is named by the closed Pripojenia button, wit
     await expect(connections.panel).toBeHidden();
     await expect(connections.toggle).toContainText(`Odpojené: ${label}`);
     const dot = connections.toggle.locator(".status-dot");
-    await expect(dot).toHaveCSS("background-color", "rgb(255, 107, 120)");
+    // Red means only "it is on the wall".
+    await expect(dot).toHaveCSS("background-color", "rgb(221, 176, 73)");
     // Still one row, nothing covered, with the longer label.
     expect((await rowFacts(page)).height).toBeLessThanOrEqual(56);
     await expect.poll(() => overlappingControls(page)).toEqual([]);
