@@ -47,7 +47,7 @@ function biblePanel(page: import("@playwright/test").Page) {
   return page.locator('[data-view-panel="bible"]');
 }
 
-/** A button of the console's translation bar (`kind` = main | secondary, "" = žiadny). */
+/** A button of the console's translation bar (`kind` = main | secondary, "" = Žiadny). */
 function translationButton(
   page: import("@playwright/test").Page,
   kind: "main" | "secondary",
@@ -56,6 +56,30 @@ function translationButton(
   return page.locator(
     `[data-role="console-translation"][data-kind="${kind}"][data-translation="${code}"]`,
   );
+}
+
+/** What can be written on a verse's card: the role of the field and its name. */
+const WRITTEN = [
+  ["slide-main-edit", "Hlavný text"],
+  ["slide-translation-edit", "Preklad"],
+  ["slide-main-ref", "Odkaz hlavného textu"],
+  ["slide-translation-ref", "Odkaz prekladu"],
+] as const;
+const WRITTEN_NAMES = WRITTEN.map(([, name]) => name).sort();
+
+/** The names of every field of a card. */
+async function fieldNames(card: import("@playwright/test").Locator) {
+  const names = await card
+    .locator("textarea, input")
+    .evaluateAll((fields) => fields.map((field) => field.getAttribute("aria-label")));
+  return names.sort();
+}
+
+/** Puts the ready verses into a new prepared presentation. */
+async function putIntoNew(page: import("@playwright/test").Page, name: string) {
+  await page.locator('[data-role="put-verses"]').click();
+  await page.locator('[data-role="put-verses-name"]').fill(name);
+  await page.locator('[data-role="presentation-add"]').click();
 }
 
 /** Clear any active Bible broadcast before tests that need clean state. */
@@ -91,40 +115,6 @@ test.describe("WASM Operator Bible Tests", () => {
       const bibleTab = page.locator('button:has-text("Biblia")').first();
       await expect(bibleTab).toBeVisible();
     }
-  });
-
-  test("body gets operator--bible class when in bible view", async ({
-    page,
-  }) => {
-    await navigateToBible(page);
-
-    const hasBibleClass = await page.evaluate(() =>
-      document.body.classList.contains("operator--bible"),
-    );
-    expect(hasBibleClass).toBe(true);
-  });
-
-  test("operator--bible class removed when leaving bible view", async ({
-    page,
-  }) => {
-    await navigateToBible(page);
-
-    // Switch to worship view
-    const worshipButton = page.locator(
-      '[data-role="view-toggle"][data-view="worship"]',
-    );
-    if ((await worshipButton.count()) > 0) {
-      await worshipButton.click();
-      await page.waitForFunction(
-        () => document.body.getAttribute("data-view") === "worship",
-        { timeout: 5_000 },
-      );
-    }
-
-    const hasBibleClass = await page.evaluate(() =>
-      document.body.classList.contains("operator--bible"),
-    );
-    expect(hasBibleClass).toBe(false);
   });
 
   test("bible sub-tabs are visible (Live, Prepared, Settings)", async ({
@@ -177,7 +167,7 @@ test.describe("WASM Operator Bible Tests", () => {
   // Live tab: the console's translation buttons (#850 B2c replaced the selects)
   // -----------------------------------------------------------------------
 
-  test("translation buttons are visible: a main row and a second row with žiadny", async ({
+  test("translation buttons are visible: a main row and a second row with Žiadny", async ({
     page,
   }) => {
     await navigateToBible(page);
@@ -191,7 +181,7 @@ test.describe("WASM Operator Bible Tests", () => {
     const none = bar.locator(
       '[data-role="console-translation"][data-kind="secondary"][data-translation=""]',
     );
-    await expect(none).toHaveText("žiadny");
+    await expect(none).toHaveText("Žiadny");
     // Exactly one main translation is on.
     await expect(main.and(page.locator('[aria-pressed="true"]'))).toHaveCount(1);
   });
@@ -253,56 +243,6 @@ test.describe("WASM Operator Bible Tests", () => {
   });
 
   // -----------------------------------------------------------------------
-  // Slide selection
-  // -----------------------------------------------------------------------
-
-  test("slide selection toggles on click", async ({ page }) => {
-    await navigateToBible(page);
-
-    // Load a passage
-    await selectPassage(page, "jan 1");
-
-    await page.waitForFunction(
-      () => document.querySelectorAll('[data-role="slide-card"]').length > 0,
-      { timeout: 15_000 },
-    );
-
-    // Click select zone on first slide
-    const firstSelectZone = page
-      .locator('[data-role="slide-select-zone"]')
-      .first();
-    await firstSelectZone.click();
-
-    // Should be selected (is-selected class)
-    const firstCard = page.locator('[data-role="slide-card"]').first();
-    await expect(firstCard).toHaveClass(/is-selected/);
-
-    // Selection count should update
-    const selectionCount = page.locator('[data-role="selection-count"]');
-    await expect(selectionCount).toHaveText("Vybrané: 1");
-  });
-
-  test("select all selects all slides", async ({ page }) => {
-    await navigateToBible(page);
-
-    // Load a passage
-    await selectPassage(page, "jan 1");
-
-    await page.waitForFunction(
-      () => document.querySelectorAll('[data-role="slide-card"]').length > 0,
-      { timeout: 15_000 },
-    );
-
-    const totalSlides = await page.locator('[data-role="slide-card"]').count();
-
-    // Click "Select all"
-    await page.locator('[data-role="select-all-slides"]').click();
-
-    const selectionCount = page.locator('[data-role="selection-count"]');
-    await expect(selectionCount).toHaveText(`Vybrané: ${totalSlides}`);
-  });
-
-  // -----------------------------------------------------------------------
   // Edit mode
   // -----------------------------------------------------------------------
 
@@ -338,75 +278,27 @@ test.describe("WASM Operator Bible Tests", () => {
     await liveButton.click();
 
     // Textareas should be gone, content should show
-    await page.waitForSelector(".operator__slide-bodies--bible", {
-      timeout: 5_000,
-    });
+    await expect(page.locator('[data-role="slide-main-edit"]')).toHaveCount(0);
+    await expect(
+      biblePanel(page).locator('[data-role="slides"] [data-role="slide-trigger-zone"]').first(),
+    ).toBeVisible();
   });
 
-  test("slide cards use legacy content classes (operator__slide-bodies--bible)", async ({
+  test("a verse's card holds its text and, below it, which verse it is", async ({
     page,
   }) => {
     await navigateToBible(page);
-
-    // Load a passage
-    await selectPassage(page, "jan 1");
-
-    await page.waitForFunction(
-      () => document.querySelectorAll('[data-role="slide-card"]').length > 0,
-      { timeout: 15_000 },
-    );
-
-    const firstCard = page.locator('[data-role="slide-card"]').first();
-
-    // Verify legacy class structure
-    const bodiesSection = firstCard.locator(
-      ".operator__slide-bodies.operator__slide-bodies--bible",
-    );
-    await expect(bodiesSection).toBeVisible();
-
-    const mainText = firstCard.locator(
-      ".operator__slide-text.operator__slide-text--main",
-    );
-    await expect(mainText).toBeVisible();
-
-    // Desktop = the mockup v3 card (#875 section 3, like Piesne): the text
-    // top left in regular weight (the phone keeps its centred bold text).
-    const textAlign = await mainText.evaluate(
-      (el) => window.getComputedStyle(el).textAlign,
-    );
-    expect(textAlign).toBe("left");
-
-    const fontWeight = await mainText.evaluate(
-      (el) => window.getComputedStyle(el).fontWeight,
-    );
-    expect(parseInt(fontWeight)).toBe(400);
-  });
-
-  test("slide cards show reference footer when reference exists", async ({
-    page,
-  }) => {
-    await navigateToBible(page);
-
     await selectPassage(page, "jan 1:1");
 
-    await page.waitForFunction(
-      () => document.querySelectorAll('[data-role="slide-card"]').length > 0,
-      { timeout: 15_000 },
-    );
-
-    // Check that at least one slide has a reference footer
-    const footers = page.locator(
-      '[data-role="slide-card"] .operator__slide-footer .operator__slide-reference',
-    );
-    const footerCount = await footers.count();
-    expect(footerCount).toBeGreaterThan(0);
-
-    // Reference should have small italic styling
-    const firstFooter = footers.first();
-    const fontStyle = await firstFooter.evaluate(
-      (el) => window.getComputedStyle(el).fontStyle,
-    );
-    expect(fontStyle).toBe("italic");
+    const card = page.locator('[data-role="slide-card"][data-ready="true"]').first();
+    const text = card.locator('[data-role="slide-trigger-zone"] .slide-main');
+    const name = card.locator('[data-role="slide-caption"]');
+    await expect(text).toBeVisible();
+    await expect(name).toHaveText("Ján 1:1");
+    expect(await text.evaluate((el) => getComputedStyle(el).textAlign)).toBe("left");
+    const textBox = (await text.boundingBox())!;
+    const nameBox = (await name.boundingBox())!;
+    expect(nameBox.y).toBeGreaterThanOrEqual(textBox.y + textBox.height);
   });
 
   test("edit mode shows labeled textareas and reference inputs", async ({
@@ -427,63 +319,15 @@ test.describe("WASM Operator Bible Tests", () => {
     );
     await editButton.click();
 
-    // Wait for editor section
-    await page.waitForSelector(".operator__slide-editor--bible", {
-      timeout: 5_000,
-    });
-
     const firstCard = page.locator('[data-role="slide-card"]').first();
-
-    // Editor section should use legacy class
-    const editorSection = firstCard.locator(
-      ".operator__slide-editor.operator__slide-editor--bible",
-    );
-    await expect(editorSection).toBeVisible();
-
-    // Labels should be visible
-    const mainLabel = editorSection
-      .locator("label span")
-      .filter({ hasText: "Hlavný text" })
-      .first();
-    await expect(mainLabel).toBeVisible();
-
-    const transLabel = editorSection
-      .locator("label span")
-      .filter({ hasText: "Preklad" })
-      .first();
-    await expect(transLabel).toBeVisible();
-
-    // Reference inputs should exist in editor grid
-    const mainRefInput = firstCard.locator('[data-role="slide-main-ref"]');
-    await expect(mainRefInput).toBeVisible();
-
-    const transRefInput = firstCard.locator(
-      '[data-role="slide-translation-ref"]',
-    );
-    await expect(transRefInput).toBeVisible();
-
-    // Editor grid should use 2-column layout
-    const editorGrid = firstCard.locator(".operator__slide-editor-grid");
-    const gridDisplay = await editorGrid.evaluate(
-      (el) => window.getComputedStyle(el).display,
-    );
-    expect(gridDisplay).toBe("grid");
-
-    // Header with trigger button should be visible
-    const triggerBtn = firstCard.locator(
-      ".operator__slide-header .operator__list-action--primary",
-    );
-    await expect(triggerBtn).toBeVisible();
-    await expect(triggerBtn).toHaveText("Zobraziť");
-
-    // Checkbox should be present in the DOM (may be visually hidden by custom label styling)
-    const checkbox = firstCard.locator(
-      '.operator__slide-header input[data-role="slide-select"]',
-    );
-    await expect(checkbox).toHaveCount(1);
+    for (const [role, label] of WRITTEN) {
+      const field = firstCard.locator(`[data-role="${role}"]`);
+      await expect(field).toBeVisible();
+      await expect(field).toHaveAccessibleName(label);
+    }
   });
 
-  test("translation text has blue italic styling with secondary class", async ({
+  test("the second translation stands under the first and is quieter", async ({
     page,
   }) => {
     await navigateToBible(page);
@@ -495,28 +339,16 @@ test.describe("WASM Operator Bible Tests", () => {
       "aria-pressed",
       "true",
     );
+    await selectPassage(page, "jan 1:1");
 
-    // Load a passage
-    await selectPassage(page, "jan 1");
-
-    await page.waitForFunction(
-      () => document.querySelectorAll('[data-role="slide-card"]').length > 0,
-      { timeout: 15_000 },
-    );
-
-    // Check for translation text with proper class
-    const transText = page
-      .locator(
-        ".operator__slide-text--translation.operator__slide-text--secondary",
-      )
-      .first();
-
-    if ((await transText.count()) > 0) {
-      const fontStyle = await transText.evaluate(
-        (el) => window.getComputedStyle(el).fontStyle,
-      );
-      expect(fontStyle).toBe("italic");
-    }
+    const card = page.locator('[data-role="slide-card"][data-ready="true"]').first();
+    const first = card.locator(".slide-main");
+    const second = card.locator(".slide-translation");
+    await expect(second).toBeVisible();
+    const firstBox = (await first.boundingBox())!;
+    expect((await second.boundingBox())!.y).toBeGreaterThanOrEqual(firstBox.y + firstBox.height);
+    const color = (el: Element) => getComputedStyle(el).color;
+    expect(await second.evaluate(color)).not.toBe(await first.evaluate(color));
   });
 
   // -----------------------------------------------------------------------
@@ -586,42 +418,13 @@ test.describe("WASM Operator Bible Tests", () => {
 
     const firstCard = page.locator('[data-role="slide-card"]').first();
 
-    // Main Reference and Translation Reference inputs should be visible
-    const mainRefInput = firstCard.locator('[data-role="slide-main-ref"]');
-    await expect(mainRefInput).toBeVisible();
-    await expect(mainRefInput).toHaveAttribute("data-field", "main-ref");
-
-    const transRefInput = firstCard.locator(
-      '[data-role="slide-translation-ref"]',
-    );
-    await expect(transRefInput).toBeVisible();
-    await expect(transRefInput).toHaveAttribute(
-      "data-field",
-      "translation-ref",
-    );
-
-    // Labels should include "Odkaz hlavného textu" and "Odkaz prekladu"
-    const editorSection = firstCard.locator(".operator__slide-editor--bible");
-    const mainRefLabel = editorSection
-      .locator("label span")
-      .filter({ hasText: "Odkaz hlavného textu" });
-    await expect(mainRefLabel).toBeVisible();
-
-    const transRefLabel = editorSection
-      .locator("label span")
-      .filter({ hasText: "Odkaz prekladu" });
-    await expect(transRefLabel).toBeVisible();
-
-    // There should be NO "Pódium" or "Skupina" fields
-    const stageLabel = editorSection
-      .locator("label span")
-      .filter({ hasText: /^Pódium$/ });
-    expect(await stageLabel.count()).toBe(0);
-
-    const groupLabel = editorSection
-      .locator("label span")
-      .filter({ hasText: /^Skupina$/ });
-    expect(await groupLabel.count()).toBe(0);
+    for (const [role, label] of WRITTEN) {
+      const field = firstCard.locator(`[data-role="${role}"]`);
+      await expect(field).toBeVisible();
+      await expect(field).toHaveAccessibleName(label);
+    }
+    // A verse has no text for the stage and no part of a song.
+    expect(await fieldNames(firstCard)).toEqual(WRITTEN_NAMES);
 
     // Cleanup
     await page.evaluate(
@@ -652,9 +455,7 @@ test.describe("WASM Operator Bible Tests", () => {
     });
 
     const liveCard = page.locator('[data-role="slide-card"]').first();
-    const liveEditor = liveCard.locator(".operator__slide-editor--bible");
-    const liveLabels = await liveEditor.locator("label span").allTextContents();
-    const liveFieldSet = liveLabels.map((l) => l.trim()).sort();
+    expect(await fieldNames(liveCard)).toEqual(WRITTEN_NAMES);
 
     // Create a presentation with slides via API
     const presResponse = await page.evaluate(async (url: string) => {
@@ -714,16 +515,7 @@ test.describe("WASM Operator Bible Tests", () => {
     });
 
     const prepCard = page.locator('[data-role="slide-card"]').first();
-    const prepEditor = prepCard.locator(".operator__slide-editor--bible");
-    const prepLabels = await prepEditor.locator("label span").allTextContents();
-    const prepFieldSet = prepLabels.map((l) => l.trim()).sort();
-
-    // Both tabs should have identical field sets
-    expect(prepFieldSet).toEqual(liveFieldSet);
-    expect(prepFieldSet).toContain("Hlavný text");
-    expect(prepFieldSet).toContain("Preklad");
-    expect(prepFieldSet).toContain("Odkaz hlavného textu");
-    expect(prepFieldSet).toContain("Odkaz prekladu");
+    expect(await fieldNames(prepCard)).toEqual(WRITTEN_NAMES);
 
     // Cleanup
     await page.evaluate(
@@ -873,11 +665,10 @@ test.describe("WASM Operator Bible Tests", () => {
       .locator('[data-role="presentation-card"]')
       .count();
 
-    // Handle the prompt dialog for presentation name
-    page.once("dialog", (dialog) => dialog.accept("Test Presentation"));
-
-    // Click create
+    // The dialog asks for its name.
     await bp.locator('[data-role="presentation-create"]').click();
+    await page.locator('[data-role="modal-presentation-name"]').fill("Test Presentation");
+    await page.locator('[data-role="modal-save"]').click();
 
     // Wait for new presentation to appear
     await page.waitForFunction(
@@ -1015,26 +806,18 @@ test.describe("WASM Operator Bible Tests", () => {
     const countBefore = await presCards.count();
     const lastPres = presCards.last();
     await lastPres.click();
-    await expect(lastPres).toHaveClass(/is-active/, { timeout: 5_000 });
+    await expect(lastPres.locator('[data-role="presentation-open"]')).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
 
     // Open the presentation edit modal
     await lastPres.locator('[data-role="presentation-edit"]').click();
-    await page.waitForFunction(
-      () => {
-        const m = document.querySelector('[data-role="presentation-modal"]');
-        return m && getComputedStyle(m).display !== "none";
-      },
-      { timeout: 5_000 },
-    );
+    await expect(page.locator('[data-role="presentation-modal"]')).toBeVisible();
 
     // #874: the dialog archives instead of deleting (no confirm needed: the
-    // presentation can be restored). Click via JS to avoid overlay hit-test issues.
-    await page.evaluate(() => {
-      const btn = document.querySelector(
-        '[data-role="modal-archive"]',
-      ) as HTMLButtonElement;
-      btn?.click();
-    });
+    // presentation can be restored).
+    await page.locator('[data-role="modal-archive"]').click();
 
     // Wait for card count to decrease
     await page.waitForFunction(
@@ -1056,34 +839,40 @@ test.describe("WASM Operator Bible Tests", () => {
   // Add slides to presentation
   // -----------------------------------------------------------------------
 
-  test("add selected slides to presentation", async ({ page }) => {
+  test("the ready verses go to the end of a prepared presentation", async ({ page }) => {
     await navigateToBible(page);
+    const put = page.locator('[data-role="put-verses"]');
+    await expect(put).toBeDisabled();
+    await selectPassage(page, "jan 1:1");
+    const verse = await page
+      .locator('[data-role="slide-card"][data-ready="true"] .slide-main')
+      .textContent();
 
-    // Load a passage
-    await selectPassage(page, "jan 1");
+    const name = `Verše ${Date.now()}`;
+    await putIntoNew(page, name);
+    const toast = page.locator('[data-role="toast"]');
+    await expect(toast).toContainText("slajd pridaný");
+    await expect(page.locator('[data-role="put-verses-dialog"]')).toBeHidden();
 
-    await page.waitForFunction(
-      () => document.querySelectorAll('[data-role="slide-card"]').length > 0,
-      { timeout: 15_000 },
-    );
+    // Another one, into the same presentation: it goes to its end.
+    await selectPassage(page, "jan 3:16");
+    await put.click();
+    await page
+      .locator('[data-role="presentation-add-existing"]', { hasText: name })
+      .click();
+    await expect(page.locator('[data-role="put-verses-dialog"]')).toBeHidden();
 
-    // Select all slides
-    await page.locator('[data-role="select-all-slides"]').click();
-
-    // Handle the prompt dialog for new presentation name
-    page.once("dialog", (dialog) => dialog.accept("Test Slides Pres"));
-
-    // Click "Add to new presentation" — creates a new presentation and appends slides
-    await page.locator('[data-role="presentation-add"]').click();
-
-    // Should show success toast
-    await page.waitForFunction(
-      () => {
-        const toast = document.querySelector('[data-role="toast"]');
-        return toast && toast.textContent?.includes("Pridané snímky");
-      },
-      { timeout: 10_000 },
-    );
+    const stored: { id: string; name: string }[] = await (
+      await page.request.get(`${app.baseURL}/bible/presentations`)
+    ).json();
+    const made = stored.find((row) => row.name === name)!;
+    const { slides } = await (
+      await page.request.get(`${app.baseURL}/bible/presentations/${made.id}`)
+    ).json();
+    expect(slides).toHaveLength(2);
+    expect(slides[0].bibleMain).toBe(verse);
+    expect(slides[1].bibleMainReference).toContain("3:16");
+    await page.request.delete(`${app.baseURL}/bible/presentations/${made.id}`);
   });
 
   // -----------------------------------------------------------------------
@@ -1178,9 +967,9 @@ test.describe("WASM Operator Bible Tests", () => {
     const slidesColumn = bp.locator('[data-role="slides"]');
     await expect(slidesColumn).toBeVisible();
 
-    const emptyState = slidesColumn.locator(".operator__slides-empty");
+    const emptyState = slidesColumn.locator(".song-none");
     await expect(emptyState).toBeVisible();
-    await expect(emptyState).toHaveText("Načítaj verše a zobrazia sa tu snímky.");
+    await expect(emptyState).toHaveText("Napíš odkaz alebo vyber knihu a kapitolu.");
   });
 
   test("prepared tab slides column shows empty state", async ({ page }) => {
@@ -1191,7 +980,7 @@ test.describe("WASM Operator Bible Tests", () => {
     await page.locator('[data-role="bible-tab"][data-tab="prepared"]').click();
 
     const slidesColumn = bp.locator('[data-role="slides"]');
-    const emptyState = slidesColumn.locator(".operator__slides-empty");
+    const emptyState = slidesColumn.locator(".song-none");
     await expect(emptyState).toHaveText(
       "Vyber prezentáciu vľavo.",
     );
@@ -1201,29 +990,19 @@ test.describe("WASM Operator Bible Tests", () => {
   // Two-column layout
   // -----------------------------------------------------------------------
 
-  test("two-column layout renders catalog and slides side-by-side at 361px (mockup v3 frame, #875)", async ({
+  test("two-column layout renders catalog and slides side-by-side (#1142)", async ({
     page,
   }) => {
     await navigateToBible(page);
     const bp = biblePanel(page);
 
-    // Wait for the operator--bible class on body (set reactively, may lag behind data-view)
-    await page.waitForFunction(
-      () => document.body.classList.contains("operator--bible"),
-      { timeout: 5_000 },
-    );
-
-    // bp IS the .operator__panel--bible element (data-view-panel="bible")
     const catalog = bp.locator('[data-role="catalog"]');
     const slidesColumn = bp.locator('[data-role="slides-column"]');
 
     await expect(catalog).toBeVisible();
     await expect(slidesColumn).toBeVisible();
 
-    // The Piesne frame: a 360 px column + its 1 px line (#875 mockup v3).
-    await assertTwoColumnLayout(bp, catalog, slidesColumn, {
-      expectedLeftWidth: 361,
-    });
+    await assertTwoColumnLayout(bp, catalog, slidesColumn, { expectedLeftWidth: 304 });
   });
 
   // -----------------------------------------------------------------------
@@ -1384,9 +1163,8 @@ test.describe("WASM Operator Bible Tests", () => {
     const mainEdit = page.locator('[data-role="slide-main-edit"]').first();
     await mainEdit.fill("EDITED TEXT FOR TRIGGER TEST");
 
-    // Click the Trigger button (inside the edit header, NOT the trigger zone)
-    const triggerBtn = page.locator('[data-role="slide-trigger"]').first();
-    await triggerBtn.click();
+    // A card that is written in is the ready one: Zobraziť sends it.
+    await page.locator('[data-role="console-show"]').click();
 
     // Verify success toast
     await page.waitForFunction(
@@ -1410,35 +1188,21 @@ test.describe("WASM Operator Bible Tests", () => {
     await clearBroadcast();
   });
 
-  test("triggering from trigger zone does not toggle selection", async ({
-    page,
-  }) => {
+  test("a tap on a verse shows it and makes the next one ready", async ({ page }) => {
     await navigateToBible(page);
-
-    // Load a passage
-    await selectPassage(page, "jan 1");
-
-    await page.waitForFunction(
-      () => document.querySelectorAll('[data-role="slide-card"]').length > 0,
-      { timeout: 15_000 },
-    );
-
-    // Click trigger zone on first slide
-    const firstTrigger = page
-      .locator('[data-role="slide-trigger-zone"]')
-      .first();
-    await firstTrigger.click();
-
-    // Slide should NOT be selected (trigger zone is separate from select zone)
-    const firstCard = page.locator('[data-role="slide-card"]').first();
-    // Use poll to ensure state has settled after click
-    await expect
-      .poll(
-        async () =>
-          firstCard.evaluate((el) => el.classList.contains("is-selected")),
-        { timeout: 3_000 },
-      )
-      .toBe(false);
+    await clearBroadcast();
+    await selectPassage(page, "jan 1:1");
+    // The whole chapter is there to tap on.
+    const card = (verse: string) =>
+      page.locator('[data-role="slides"] [data-role="slide-card"]').filter({
+        has: page.locator('[data-role="slide-caption"]', { hasText: new RegExp(`^Ján 1:${verse}$`) }),
+      });
+    await expect(card("3")).toBeVisible();
+    await card("3").click();
+    await expect(card("3")).toHaveAttribute("data-on-wall", "true");
+    await expect(card("4")).toHaveAttribute("data-ready", "true");
+    await expect(card("3")).toHaveAttribute("data-ready", "false");
+    await clearBroadcast();
   });
 
   // Clear broadcast button was removed from Bible UI (user clears via stage preview).
@@ -1447,16 +1211,6 @@ test.describe("WASM Operator Bible Tests", () => {
   // -----------------------------------------------------------------------
   // Bible search
   // -----------------------------------------------------------------------
-
-  // -----------------------------------------------------------------------
-  // Loaded passages history
-  // -----------------------------------------------------------------------
-
-  // NOTE: "loading a passage adds it to history" and "clicking history item
-  // sets reference inputs" tests were removed because the LoadedPassagesHistory
-  // component (bible_controls.rs) is defined but never mounted in any view.
-  // The history UI is dead code — these tests can never pass.
-  // TODO: Re-add tests when the history component is integrated into the Bible page.
 
   // -----------------------------------------------------------------------
   // Delete slide from prepared presentation
@@ -1714,20 +1468,9 @@ test.describe("WASM Operator Bible Tests", () => {
       { timeout: 5_000 },
     );
 
-    // 3. Select all slides
-    await page.locator('[data-role="select-all-slides"]').click();
-
-    // 4. Click "Add to new presentation" — handle name prompt, then creates + appends
-    page.once("dialog", (dialog) => dialog.accept("Full Workflow Pres"));
-    await page.locator('[data-role="presentation-add"]').click();
-
-    await page.waitForFunction(
-      () => {
-        const toast = document.querySelector('[data-role="toast"]');
-        return toast && toast.textContent?.includes("Pridané snímky");
-      },
-      { timeout: 10_000 },
-    );
+    // 3. What is ready goes into a new presentation
+    await putIntoNew(page, "Full Workflow Pres");
+    await expect(page.locator('[data-role="toast"]')).toContainText("pridan");
 
     // 5. Switch to Prepared tab and select the newly created presentation
     await page.locator('[data-role="bible-tab"][data-tab="prepared"]').click();
@@ -2135,8 +1878,8 @@ test.describe("WASM Operator Bible Tests", () => {
     await selectPassage(page, "jan 1");
 
     // Check that slide text uses pre-wrap, not ellipsis
-    const slideText = page.locator(".operator__slide-card--bible .operator__slide-text").first();
-    if ((await slideText.count()) > 0) {
+    const slideText = page.locator('[data-role="slide-card"] .slide-main').first();
+    {
       const styles = await slideText.evaluate((el) => {
         const cs = window.getComputedStyle(el);
         return {
@@ -2204,12 +1947,12 @@ test.describe("WASM Operator Bible Tests", () => {
     // Textareas use field-sizing: content — they auto-size to their text.
     // Main textarea with verses should be taller than an empty one.
     const mainTextarea = page
-      .locator(".operator--bible .operator__slide-editor textarea[data-field='main']")
+      .locator('[data-role="slide-main-edit"]')
       .first();
     const transTextarea = page
-      .locator(".operator--bible .operator__slide-editor textarea[data-field='translation']")
+      .locator('[data-role="slide-translation-edit"]')
       .first();
-    if ((await mainTextarea.count()) > 0) {
+    {
       const mainHeight = await mainTextarea.evaluate((el) => el.getBoundingClientRect().height);
       // Main textarea with verse text should be at least 30px (visible)
       expect(mainHeight).toBeGreaterThan(30);
@@ -2240,25 +1983,26 @@ test.describe("Bible workflow fixes (issue #256)", () => {
     const consoleMessages: string[] = [];
     attachConsoleErrorCollector(page, consoleMessages);
     const names: string[] = [];
-    page.on("dialog", (dialog) => {
-      const name = `Toast ${Date.now()}`;
-      names.push(name);
-      void dialog.accept(name);
-    });
     await navigateToBible(page);
     await page.locator('[data-role="bible-tab"][data-tab="prepared"]').click();
-    const create = biblePanel(page).locator('[data-role="presentation-create"]');
+    const create = async () => {
+      const name = `Toast ${Date.now()}`;
+      names.push(name);
+      await biblePanel(page).locator('[data-role="presentation-create"]').click();
+      await page.locator('[data-role="modal-presentation-name"]').fill(name);
+      await page.locator('[data-role="modal-save"]').click();
+    };
     const toast = page.locator('[data-role="toast"]');
 
-    await create.click();
+    await create();
     await expect(toast).toHaveAttribute("data-visible", "true");
     await expect(toast).toHaveAttribute("data-visible", "false");
 
     // The second toast outlives the moment the first one would have ended.
-    await create.click();
+    await create();
     await expect(toast).toHaveAttribute("data-visible", "true");
     await page.waitForTimeout(2_500);
-    await create.click();
+    await create();
     await expect(toast).toContainText(names[2]);
     await page.waitForTimeout(2_000);
     await expect(toast).toHaveAttribute("data-visible", "true");

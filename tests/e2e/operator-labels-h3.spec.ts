@@ -7,10 +7,8 @@
  *     (data — library, song and book names, layout names — is not a label);
  *   - every button, select and field is at least 40 px tall, except the header row
  *     (its controls fit the 40 px row), the controls lying ON the stage preview
- *     picture (H2), the dense Piesne rows + work-area top row of mockup v3 and
- *     the two Biblia rows section 3 draws smaller (34 px sub-tabs, 36 px
- *     translation buttons, #850 B2c) — `MOCKUP_DENSE`; the main actions (show on
- *     the wall, clear the wall) are 48 px.
+ *     picture (H2) and the areas the approved pictures draw smaller
+ *     (`MOCKUP_DENSE`, #1142); Zobraziť is at least 42 px.
  * The Stage Text select (API layouts only) offers Originál / Preklad / Oboje.
  *
  * Also asserts zero browser console errors/warnings per
@@ -134,18 +132,18 @@ function englishIn(texts: string[]): string[] {
 /** Where the approved pictures draw smaller controls than 40 px (desktop only,
  *  a mouse): the lists of Piesne (rows 34 px, their buttons 28 px), the keys
  *  under the mirror, the song's name row, the pieces of its map, the tools and
- *  the part of a slide in Úprava (#1142); on Biblia the 32 px stepper, 34 px
- *  sub-tabs and 36 px translation buttons (#850 B2c). Each area keeps its own
- *  floor, so a control shrinking below it still fails. */
+ *  the part of a slide in Úprava; Biblia the same way (#1142): its left side
+ *  30 px, the verses of the chapter, a slide's keys and references. Each area
+ *  keeps its own floor, so a control shrinking below it still fails. */
 const MOCKUP_DENSE: { selector: string; min: number }[] = [
   { selector: 'body:not([data-shell="phone"]) [data-view-panel="worship"] [data-role="catalog"]', min: 28 },
   { selector: 'body:not([data-shell="phone"]) [data-role="song-map"]', min: 18 },
   { selector: 'body:not([data-shell="phone"]) [data-role="song"] [data-field="group"]', min: 22 },
   { selector: 'body:not([data-shell="phone"]) [data-role="song"]', min: 28 },
-  { selector: 'body:not([data-shell="phone"]) .operator__worktop', min: 32 },
-  { selector: 'body:not([data-shell="phone"]) [data-role="bible-tab"]', min: 34 },
-  { selector: 'body:not([data-shell="phone"]) [data-role="console-translation"]', min: 36 },
-  { selector: 'body:not([data-shell="phone"]) [data-role="console-translation-menu"]', min: 36 },
+  { selector: 'body:not([data-shell="phone"]) [data-view-panel="bible"] [data-role="catalog"]', min: 30 },
+  { selector: 'body:not([data-shell="phone"]) [data-role="topic-map"]', min: 18 },
+  { selector: 'body:not([data-shell="phone"]) .slide-ref', min: 22 },
+  { selector: 'body:not([data-shell="phone"]) [data-role="slides-column"]', min: 28 },
 ];
 
 /** Visible buttons / selects / fields below `min` px, outside the header row,
@@ -243,7 +241,7 @@ for (const viewport of VIEWPORTS) {
     expect(errors).toEqual([]);
   });
 
-  test(`Biblia at ${size}: Slovak sentence-case labels, 40 px controls, 48 px main actions`, async ({
+  test(`Biblia at ${size}: Slovak sentence-case labels, controls of the approved sizes`, async ({
     page,
   }) => {
     const errors: string[] = [];
@@ -256,19 +254,17 @@ for (const viewport of VIEWPORTS) {
     await expect(tab("live")).toHaveText("Naživo");
     await expect(tab("prepared")).toHaveText("Pripravené");
     await expect(tab("settings")).toHaveText("Nastavenie");
-    await expect(page.locator(".console-translations__label", { hasText: "Hlavný preklad" })).toBeVisible();
-    await expect(page.locator(".console-translations__label", { hasText: "Druhý preklad" })).toBeVisible();
+    await expect(page.locator('[data-role="console-translations"] [data-row] > b')).toHaveText([
+      "Preklad",
+      "Pod ním",
+    ]);
     await expect(
       page.locator('[data-role="console-translation"][data-kind="secondary"][data-translation=""]'),
-    ).toHaveText("žiadny");
+    ).toHaveText("Žiadny");
     await expect(page.locator('[data-role="console-field"]')).toHaveAttribute("placeholder", "Odkaz alebo slová\u2026");
     // The desktop header keeps its song search on Biblia (mockup v3, #875);
     // the console is the only verse search (#850 B2c).
     await expect(page.locator('[data-role="global-search-query"]')).toHaveCount(1);
-    // The mockup-sized rows (exempt from the 40 px rule) keep the mockup's sizes.
-    expect(await heightOf(page, '[data-role="bible-tab"]')).toBeGreaterThanOrEqual(33.5);
-    expect(await heightOf(page, '[data-role="console-translation"]')).toBeGreaterThanOrEqual(35.5);
-
     expect(await uppercaseElements(page)).toEqual([]);
     expect(englishIn(await labelTexts(page, DATA))).toEqual([]);
     expect(await smallControls(page, 40)).toEqual([]);
@@ -280,17 +276,18 @@ for (const viewport of VIEWPORTS) {
     expect(await smallControls(page, 40)).toEqual([]);
     await page.keyboard.press("Escape");
     await expect(page.locator('[data-role="translation-list"]')).toHaveCount(0);
-    // Show a verse: the main action and the one that clears it are 48 px.
+    // Show a verse, then clear the wall.
     await page.locator('[data-role="console-field"]').fill("John 3:16");
     await expect(page.locator('[data-role="bible-console"]')).toHaveAttribute("data-preview-ready", "true");
-    expect(await heightOf(page, '[data-role="console-show"]')).toBeGreaterThanOrEqual(47.5);
+    expect(await heightOf(page, '[data-role="console-show"]')).toBeGreaterThanOrEqual(42);
     await page.locator('[data-role="console-show"]').click();
-    const clearLive = page.locator('[data-role="console-clear-live"]');
-    await expect(clearLive).toBeVisible();
-    expect(await heightOf(page, '[data-role="console-clear-live"]')).toBeGreaterThanOrEqual(47.5);
+    const onAir = page.locator('[data-role="console-on-air"]');
+    await expect(onAir).toHaveAttribute("data-active", "true");
+    expect(await uppercaseElements(page)).toEqual([]);
+    expect(englishIn(await labelTexts(page, DATA))).toEqual([]);
     expect(await smallControls(page, 40)).toEqual([]);
-    await clearLive.click();
-    await expect(page.locator('[data-role="console-on-air"]')).toHaveText("Na stene: nič");
+    await page.locator('[data-role="clear-slide"]').click();
+    await expect(onAir).toHaveText("Na stene nie je nič");
     const row = await headerRowFits(page);
     expect(row.height).toBeLessThanOrEqual(56);
     expect(row.outside).toEqual([]);

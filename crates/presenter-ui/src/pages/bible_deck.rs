@@ -230,6 +230,7 @@ pub(super) fn VerseCard(card: Memo<Option<Card>>) -> impl IntoView {
     // Its place may change, its text does not: another text is another slide.
     let slide = card.get_untracked()?.slide;
     let id = slide.id;
+    let is_empty = slide.is_empty();
     let loaded = text_of(&slide);
     let fields = CardFields::new(untrack(|| text_of(&c.as_written(&slide))));
     Effect::new(move |_| keep_written(c, id, fields, &loaded));
@@ -267,6 +268,13 @@ pub(super) fn VerseCard(card: Memo<Option<Card>>) -> impl IntoView {
     let face = move || {
         if editing.get() {
             fields.written(false, Callback::new(|()| {})).into_any()
+        } else if is_empty {
+            view! {
+                <span class="slide-gap" data-role="empty-slide">
+                    "Prázdny slajd, verš zo steny zmizne"
+                </span>
+            }
+            .into_any()
         } else {
             fields.shown().into_any()
         }
@@ -288,6 +296,7 @@ pub(super) fn VerseCard(card: Memo<Option<Card>>) -> impl IntoView {
     Some(view! {
         <article
             class="slide verse"
+            class:is-line=is_empty
             class:is-ready=is_ready
             class:is-active=on_wall
             class:is-loading=move || is_ready.get() && c.is_showing()

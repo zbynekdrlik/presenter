@@ -23,10 +23,11 @@ import http from "http";
 import type { AddressInfo } from "net";
 import {
   deriveTestConfig,
+  readyReferences,
   refreshDevData,
+  type ServerHandle,
   startTestServer,
   stopServer,
-  type ServerHandle,
 } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
@@ -200,18 +201,15 @@ test("NLT as secondary translation: parsed NLT lines and the English '(NLT)' ref
     "1:1-3",
   );
 
-  const card = page.locator('[data-role="slide-card"]').first();
-  await expect(
-    card.locator(".operator__slide-reference--secondary"),
-  ).toHaveText("1 John 1:1-3 (NLT)", { timeout: 15_000 });
-  await expect(card.locator(".operator__slide-reference").first()).toHaveText(
-    /\(SEB\)$/,
-  );
-  const translation = card.locator(".operator__slide-text--translation");
-  await expect(translation).toContainText("1. Mock NLT verse 1 continues.");
+  const card = page.locator('[data-role="slide-card"][data-ready="true"]');
+  const translation = card.locator(".slide-translation");
+  await expect(translation).toContainText("1. Mock NLT verse 1 continues.", { timeout: 15_000 });
   await expect(translation).toContainText("3. Mock NLT verse 3 continues.");
   await expect(translation).not.toContainText("footnote");
   await expect(translation).not.toContainText("Mock Heading");
+  const references = await readyReferences(page);
+  expect(references.second).toBe("1 John 1:1-3 (NLT)");
+  expect(references.main).toMatch(/\(SEB\)$/);
 
   // The server fetched the verses from the (mock) NLT API in one request for
   // the whole fifty they lie in, with the anonymous key.
@@ -243,19 +241,12 @@ test("NLT API down: the SEB slides still load and a toast says the NLT is unavai
   // The degraded-load warning, not the failed-load toast.
   await expect(toast).toContainText("sekundárny preklad vynechaný");
   await expect(toast).not.toContainText("Verše sa nenačítali");
-  const card = page.locator('[data-role="slide-card"]').first();
-  await expect(card.locator(".operator__slide-reference").first()).toHaveText(
-    /2:4-6 \(SEB\)$/,
-  );
-  await expect(card.locator(".operator__slide-text--main")).toContainText(
-    "4. ",
-  );
-  await expect(card.locator(".operator__slide-text--translation")).toHaveCount(
-    0,
-  );
-  await expect(
-    card.locator(".operator__slide-reference--secondary"),
-  ).toHaveCount(0);
+  const card = page.locator('[data-role="slide-card"][data-ready="true"]');
+  await expect(card.locator(".slide-main")).toContainText("4. ");
+  await expect(card.locator(".slide-translation")).toHaveCount(0);
+  const references = await readyReferences(page);
+  expect(references.main).toMatch(/2:4-6 \(SEB\)$/);
+  expect(references.second).toBe("");
   expect(nltRequests.some((query) => query.get("ref") === "1Jn.2.1-50")).toBe(
     true,
   );

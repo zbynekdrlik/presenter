@@ -14,6 +14,7 @@
 
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import {
+  readyReferences,
   selectPassage,
   useTestServer,
 } from "./support";
@@ -73,16 +74,20 @@ async function loadFirstJohn(page: Page): Promise<void> {
 /**
  * Every card's main and translation text is within `limit` characters, its
  * badges say so, and the texts carry the `<verse><letter>. ` part labels.
- * Returns the part labels of the main texts, in card order.
+ * Returns the part labels of the main texts, in card order. `last` names the
+ * chapter's last verse.
  */
-async function expectCardsWithin(page: Page, limit: number): Promise<string[]> {
+async function expectCardsWithin(page: Page, limit: number, last: string): Promise<string[]> {
+  // The rest of the chapter comes after what was asked for.
+  const lastVerse = page.locator('[data-role="slide-caption"]', { hasText: last });
+  await expect(lastVerse.first()).toBeVisible();
   const cards = page.locator('[data-view-panel="bible"] [data-role="slide-card"]');
   const count = await cards.count();
   const labels: string[] = [];
   for (let index = 0; index < count; index += 1) {
     const card = cards.nth(index);
     for (const field of ["main", "translation"] as const) {
-      const text = card.locator(`.operator__slide-text--${field}`);
+      const text = card.locator(`.slide-${field}`);
       // A translation part can be empty (fewer words than parts): no text, no badge.
       if (field === "translation" && (await text.count()) === 0) continue;
       expect(await charCount(text)).toBeLessThanOrEqual(limit);
@@ -90,7 +95,7 @@ async function expectCardsWithin(page: Page, limit: number): Promise<string[]> {
         card.locator(`[data-role="slide-char-count"][data-field="${field}"]`),
       ).toHaveAttribute("data-over", "false");
     }
-    const main = (await card.locator(".operator__slide-text--main").textContent()) ?? "";
+    const main = (await card.locator(".slide-main").textContent()) ?? "";
     labels.push(main.split(". ")[0]);
   }
   return labels;
@@ -109,19 +114,18 @@ test("each slide card shows the character count of its main and translation text
   await setCharacterLimit(2000);
   await loadFirstJohn(page);
 
-  const card = page.locator('[data-role="slide-card"]').first();
-  await expect(
-    card.locator(".operator__slide-reference--secondary"),
-  ).toHaveText(/1:1-3 \(KJV\)$/);
+  const card = page.locator('[data-role="slide-card"][data-ready="true"]');
+  await expect(card.locator(".slide-translation")).toBeVisible();
+  expect((await readyReferences(page)).second).toMatch(/1:1-3 \(KJV\)$/);
   const mainBadge = card.locator(
     '[data-role="slide-char-count"][data-field="main"]',
   );
   const translationBadge = card.locator(
     '[data-role="slide-char-count"][data-field="translation"]',
   );
-  const mainChars = await charCount(card.locator(".operator__slide-text--main"));
+  const mainChars = await charCount(card.locator(".slide-main"));
   const translationChars = await charCount(
-    card.locator(".operator__slide-text--translation"),
+    card.locator(".slide-translation"),
   );
   expect(mainChars).toBeGreaterThan(0);
   expect(translationChars).toBeGreaterThan(0);
@@ -144,10 +148,10 @@ test("a verse longer than the character limit is split into parts within it", as
 
   const cards = page.locator('[data-view-panel="bible"] [data-role="slide-card"]');
   await expect.poll(async () => cards.count()).toBeGreaterThan(3);
-  const labels = await expectCardsWithin(page, 50);
+  const labels = await expectCardsWithin(page, 50, "1 Ján 1:10");
   expect(labels.slice(0, 2)).toEqual(["1a", "1b"]);
   for (const label of labels) {
-    expect(label).toMatch(/^[1-3][a-z]+$/);
+    expect(label).toMatch(/^\d+[a-z]+$/);
   }
 
   expect(consoleMessages).toEqual([]);
@@ -160,11 +164,11 @@ test("the longest verse at the owner's limit of 300 gives parts of at most 300",
   await setCharacterLimit(300);
   await loadPassage(page, "est 8:9");
 
-  const cards = page.locator('[data-view-panel="bible"] [data-role="slide-card"]');
-  await expect.poll(async () => cards.count()).toBeGreaterThan(1);
-  const labels = await expectCardsWithin(page, 300);
-  expect(labels[0]).toBe("9a");
-  expect(labels.every((label) => /^9[a-z]$/.test(label))).toBe(true);
+  const labels = await expectCardsWithin(page, 300, "Ester 8:17");
+  const parts = labels.filter((label) => label.startsWith("9"));
+  expect(parts.length).toBeGreaterThan(1);
+  expect(parts[0]).toBe("9a");
+  expect(parts.every((label) => /^9[a-z]$/.test(label))).toBe(true);
 
   expect(consoleMessages).toEqual([]);
 });

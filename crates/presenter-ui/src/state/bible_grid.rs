@@ -1,7 +1,6 @@
-//! The desktop Bible work area in the mockup v3 look (#875, section
-//! "3 · Biblia v rovnakom rámci"): the title row's passage name, each card's
-//! caption and which card is on the wall. Pure, host-tested; the views live in
-//! `pages/bible_slides.rs`.
+//! What a verse is called at the right of Biblia: the title's passage, each
+//! card's caption, and which card is on the wall. Pure, host-tested; the views
+//! live in `pages/bible_deck.rs`.
 
 use presenter_api::bible::console::BibleSlide;
 use presenter_core::bible::sermon::translation_short_code;

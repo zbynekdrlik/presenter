@@ -63,7 +63,15 @@ async function lookUp(page: Page, text: string, reference: string): Promise<void
   await expect(consoleRoot(page)).toHaveAttribute("data-preview-reference", reference);
 }
 
+/** The slide that goes to the wall next. */
+const readyCard = (page: Page) => page.locator('[data-role="slide-card"][data-ready="true"]');
 const showButton = (page: Page) => page.locator('[data-role="console-show"]');
+/** What is on the wall: on a phone the strip in the bar, on a computer under the lists. */
+const onAir = (page: Page) => page.locator('[data-role="console-on-air"]');
+const clearKey = (page: Page) => page.locator('[data-role="clear-slide"]');
+
+const expectNoVerseOnWall = (page: Page) =>
+  expect(onAir(page)).toHaveAttribute("data-active", "false");
 
 function collectPosts(page: Page, path: string): unknown[] {
   const bodies: unknown[] = [];
@@ -95,16 +103,16 @@ test("phone: 'zid 11 1' → one tap on Zobraziť puts Hebrejom 11:1 on the wall 
     const preview = page.locator('[data-role="console-preview"]');
     await expect(preview).toHaveAttribute("data-ready", "true");
     await expect(preview).toHaveAttribute("data-reference", "Hebrejom 11:1 (SEB)");
-    await expect(page.locator('[data-role="console-preview-main"]')).toContainText("Viera");
-    // On a phone the console IS the Live tab: no old inputs, no slide grid.
-    await expect(page.locator('[data-role="slide-card"]').first()).toBeHidden();
-    await expect(page.locator('[data-role="console-on-air"]')).toHaveAttribute("data-live", "false");
+    // On a phone the ready slide stands under the choice, with no chapter beside.
+    const cards = page.locator('[data-role="slide-card"]');
+    await expect(cards).toHaveCount(1);
+    await expect(preview.locator('[data-role="slide-card"] .slide-main')).toContainText("Viera");
+    await expectNoVerseOnWall(page);
 
     await page.locator('[data-role="console-show"]').tap(); // the one tap (1 field + 1 tap)
     await expect.poll(() => shows.length).toBe(1);
     expect(shows[0]).toMatchObject({ mainReference: "Hebrejom 11:1 (SEB)", bookCode: "HEB" });
-    const onAir = page.locator('[data-role="console-on-air"]');
-    await expect(onAir).toHaveAttribute("data-live", "true");
+    await expect(onAir(page)).toHaveAttribute("data-active", "true");
     await expect(page.locator('[data-role="console-on-air-reference"]')).toHaveText("Hebrejom 11:1");
     await expect(page.locator('[data-role="console-on-air-codes"]')).toContainText("SEB");
     const active = await (await request.get(new URL("/bible/active-slide", app.baseURL).toString())).json();
@@ -288,7 +296,7 @@ for (const viewport of [
   { width: 1280, height: 720 },
   { width: 1920, height: 1080 },
 ]) {
-  test(`desktop ${viewport.width}×${viewport.height}: the console is the whole Live tab (mockup v3) and shows on the wall`, async ({
+  test(`desktop ${viewport.width}×${viewport.height}: what is written and chosen stands at the left, its chapter at the right, and it goes to the wall`, async ({
     browser,
   }) => {
     const { context, page, errors } = await openConsole(browser, { viewport });
@@ -314,7 +322,8 @@ for (const viewport of [
       const field = page.locator('[data-role="console-field"]');
       await expect(field).toBeFocused();
 
-      // Mockup v3 section 3: sub-tabs, field, Hlavný / Druhý preklad rows, ◀ Zobraziť ▶.
+      // The approved picture (#1142): the tabs, the field, the four choices,
+      // the two rows of translations and ‹ Zobraziť › under each other.
       const box = async (selector: string) => {
         const found = await page.locator(selector).first().boundingBox();
         if (!found) throw new Error(`${selector} has no box`);
@@ -322,57 +331,54 @@ for (const viewport of [
       };
       const tabs = await box('[data-role="bible-tab"][data-tab="live"]');
       const fieldBox = await box('[data-role="console-field"]');
+      const pick = await box('[data-role="console-pick-book"]');
       const mainRow = await box('[data-role="console-translation"][data-kind="main"]');
       const secondRow = await box('[data-role="console-translation"][data-kind="secondary"]');
       const show = await box('[data-role="console-show"]');
       const prev = await box('[data-role="console-prev"]');
       const next = await box('[data-role="console-next"]');
-      expect(Math.round(tabs.height)).toBe(34);
-      expect(Math.round(fieldBox.height)).toBe(52);
-      expect(Math.round(mainRow.height)).toBe(36);
-      expect(Math.round(secondRow.height)).toBe(36);
-      expect(Math.round(show.height)).toBe(48);
-      expect(Math.round(prev.width)).toBe(48);
-      expect(Math.round(next.width)).toBe(48);
+      expect(Math.round(tabs.height)).toBe(30);
+      expect(Math.round(mainRow.height)).toBe(30);
+      expect(Math.round(secondRow.height)).toBe(30);
+      expect(fieldBox.height).toBeGreaterThanOrEqual(42);
+      expect(show.height).toBeGreaterThanOrEqual(42);
+      expect(prev.width).toBeGreaterThanOrEqual(44);
+      expect(next.width).toBeGreaterThanOrEqual(44);
+      expect(show.width).toBeGreaterThan(prev.width + next.width);
       expect(tabs.y).toBeLessThan(fieldBox.y);
-      expect(fieldBox.y).toBeLessThan(mainRow.y);
+      expect(fieldBox.y).toBeLessThan(pick.y);
+      expect(pick.y).toBeLessThan(mainRow.y);
       expect(mainRow.y).toBeLessThan(secondRow.y);
       expect(secondRow.y).toBeLessThan(show.y);
       expect(prev.x).toBeLessThan(show.x);
       expect(show.x).toBeLessThan(next.x);
-      await expect(field).toHaveCSS("font-size", "18px");
-      await expect(field).toHaveCSS("border-top-width", "2px");
-      await expect(field).toHaveCSS("border-top-color", "rgb(100, 166, 254)");
-      const labels = page.locator(".console-translations__label");
-      await expect(labels).toHaveText(["Hlavný preklad", "Druhý preklad"]);
-      // "žiadny" leads the second row; the main translation is filled blue.
-      const secondRowTexts = await page
-        .locator('[data-role="console-translation"][data-kind="secondary"]')
-        .evaluateAll((els) =>
-          els
-            .map((el) => ({ text: el.textContent?.trim(), x: el.getBoundingClientRect().x }))
-            .sort((a, b) => a.x - b.x)
-            .map((el) => el.text),
-        );
-      expect(secondRowTexts[0]).toBe("žiadny");
+      await expect(field).toHaveCSS("font-size", "17px");
+      await expect(page.locator('[data-role="console-translations"] [data-row] > b')).toHaveText([
+        "Preklad",
+        "Pod ním",
+      ]);
+      // "Žiadny" leads the second row; the chosen translation is filled.
+      await expect(
+        page.locator('[data-role="console-translation"][data-kind="secondary"]').first(),
+      ).toHaveText("Žiadny");
       await expect(
         page.locator('[data-role="console-translation"][data-kind="main"][data-translation="slk-seb"]'),
-      ).toHaveCSS("background-color", "rgb(100, 166, 254)");
+      ).toHaveCSS("background-color", "rgb(26, 49, 79)");
 
-      // Nothing to select over an empty grid (#875).
-      await expect(page.locator('[data-role="bible-selection"]')).toHaveCount(0);
+      // Nothing is ready: nothing to add to a prepared presentation.
+      const slides = page.locator('[data-view-panel="bible"] [data-role="slides"]');
+      await expect(slides).toHaveText("Napíš odkaz alebo vyber knihu a kapitolu.");
+      await expect(page.locator('[data-role="put-verses"]')).toBeHidden();
 
-      // Look the verse up and send it: the grid holds it, the wall gets it.
+      // Look the verse up and send it: its card is there, the wall gets it.
       const shows = collectPosts(page, "/bible/trigger-slide");
       await lookUp(page, "zid 11 1", "Hebrejom 11:1 (SEB)");
-      await expect(page.locator('[data-role="bible-selection"]')).toBeVisible();
-      await expect(page.locator('[data-role="slide-card"]').first()).toContainText(
-        "Hebrejom 11:1 (SEB)",
-      );
+      await expect(page.locator('[data-role="put-verses"]')).toBeEnabled();
+      await expect(readyCard(page)).toContainText("Hebrejom 11:1");
       await showButton(page).click();
       await expect.poll(() => shows.length).toBe(1);
       expect(shows[0]).toMatchObject({ mainReference: "Hebrejom 11:1 (SEB)", source: "console" });
-      await expect(page.locator('[data-role="console-on-air"]')).toContainText("Hebrejom 11:1");
+      await expect(onAir(page)).toContainText("Hebrejom 11:1");
       await expect
         .poll(async () => {
           const res = await page.request.get(new URL("/bible/active-slide", app.baseURL).toString());
@@ -452,7 +458,7 @@ test("desktop: the grid never keeps an older verse a card tap could send", async
   try {
     const cards = page.locator('[data-role="slide-card"]');
     await lookUp(page, "zid 11 1", "Hebrejom 11:1 (SEB)");
-    await expect(cards.first()).toContainText("Hebrejom 11:1 (SEB)");
+    await expect(cards.first()).toContainText("Hebrejom 11:1");
 
     // A reference that does not exist: nothing of Hebrews stays on offer.
     const field = page.locator('[data-role="console-field"]');
@@ -472,14 +478,17 @@ test("desktop: the grid never keeps an older verse a card tap could send", async
     await expect(consoleRoot(page)).toHaveAttribute("data-preview-state", "loading");
     await expect(cards).toHaveCount(0);
     release();
-    await expect(cards.first()).toContainText("Rimanom 8:28 (SEB)");
+    await expect(readyCard(page)).toContainText("Rimanom 8:28");
+    // Its chapter follows, and nothing of Hebrews with it.
+    await expect(cards.first()).toContainText("Rimanom 8:1");
+    await expect(cards.filter({ hasText: "Hebrejom" })).toHaveCount(0);
     expect(errors).toEqual([]);
   } finally {
     await context.close();
   }
 });
 
-test("a long passage shows part by part: Zobraziť 1/n, then 2/n", async ({ browser }) => {
+test("a long passage shows part by part, and the key says which verses go next", async ({ browser }) => {
   const { context, page, errors } = await openConsole(browser, PHONE_390);
   try {
     const shows = collectPosts(page, "/bible/trigger-slide");
@@ -488,11 +497,19 @@ test("a long passage shows part by part: Zobraziť 1/n, then 2/n", async ({ brow
     await expect(preview).toHaveAttribute("data-ready", "true");
     const count = Number(await preview.getAttribute("data-slide-count"));
     expect(count).toBeGreaterThan(1);
-    await expect(showButton(page)).toHaveText(`Zobraziť 1/${count}`);
+    const verses = () => readyCard(page).locator('[data-role="slide-caption"]').textContent();
+    const position = readyCard(page).locator('[data-role="slide-position"]');
+    await expect(position).toHaveText(`1 z ${count}`);
+    const firstVerses = await verses();
+    expect(firstVerses).toMatch(/^Ján 3:16/);
+    await expect(showButton(page)).toHaveText(`Zobraziť ${firstVerses}`);
     await showButton(page).tap();
     // #850 B2b: after a show the primary button offers the next part.
-    await expect(showButton(page)).toHaveText(`Ďalší: 3:16-21 2/${count}`);
     await expect(preview).toHaveAttribute("data-slide-index", "2");
+    await expect(position).toHaveText(`2 z ${count}`);
+    const nextVerses = await verses();
+    expect(nextVerses).not.toBe(firstVerses);
+    await expect(showButton(page)).toHaveText(`Zobraziť ${nextVerses}`);
     await showButton(page).tap();
     await expect.poll(() => shows.length).toBe(2);
     // Every part carries the passage's reference; the text is what moves on.
@@ -505,22 +522,52 @@ test("a long passage shows part by part: Zobraziť 1/n, then 2/n", async ({ brow
   }
 });
 
-test("Zhasnúť appears only while a verse is on the wall and clears it", async ({ browser, request }) => {
+test("the key beside what is on the wall clears it", async ({ browser, request }) => {
   const { context, page, errors } = await openConsole(browser, PHONE_390);
   try {
     const clears = collectPosts(page, "/bible/clear");
-    const clear = page.locator('[data-role="console-clear-live"]');
-    await expect(clear).toHaveCount(0);
     await lookUp(page, "zid 11 1", "Hebrejom 11:1 (SEB)");
     await showButton(page).tap();
-    await expect(clear).toBeVisible();
-    await assertMinTapTarget(clear, 44);
-    await clear.tap();
+    await expect(onAir(page)).toHaveAttribute("data-active", "true");
+    await assertMinTapTarget(clearKey(page), 44);
+    await clearKey(page).tap();
     await expect.poll(() => clears.length).toBe(1);
-    await expect(page.locator('[data-role="console-on-air"]')).toHaveText("Na stene: nič");
-    await expect(clear).toHaveCount(0);
+    await expectNoVerseOnWall(page);
     const active = await (await request.get(new URL("/bible/active-slide", app.baseURL).toString())).json();
     expect(active).toBeNull();
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+test("a verse over a song: Len verš takes the verse away, the song stays on the stage", async ({
+  browser,
+  request,
+}) => {
+  const { context, page, errors } = await openConsole(browser, { viewport: { width: 1280, height: 800 } });
+  try {
+    const verseOnly = page.locator('[data-role="console-clear-live"]');
+    await lookUp(page, "zid 11 1", "Hebrejom 11:1 (SEB)");
+    await showButton(page).click();
+    await expect(onAir(page)).toHaveAttribute("data-active", "true");
+    await expect(verseOnly).toHaveCount(0);
+
+    await page.locator('[data-role="bar"] [data-role="view-toggle"][data-view="worship"]').click();
+    const worship = page.locator('[data-view-panel="worship"]');
+    await worship.locator('[data-role="library-item"]').first().click();
+    await worship.locator('[data-role="presentation-item"]').first().click();
+    await worship.locator("[data-slide-id]").first().click();
+    await page.locator('[data-role="bar"] [data-role="view-toggle"][data-view="bible"]').click();
+
+    const cleared = collectPosts(page, "/stage/clear");
+    await verseOnly.click();
+    await expectNoVerseOnWall(page);
+    await expect(page.locator('[data-role="tally"]')).toHaveAttribute("data-live", "true");
+    expect(cleared).toHaveLength(0);
+    const stage = await (await request.get(new URL("/stage/snapshot", app.baseURL).toString())).json();
+    expect(stage.current).toBeTruthy();
+    expect((await request.post(new URL("/stage/clear", app.baseURL).toString(), { data: {} })).ok()).toBeTruthy();
     expect(errors).toEqual([]);
   } finally {
     await context.close();
@@ -569,8 +616,7 @@ test("alternatives and fixes: 'jan 3 16' offers 1 Ján, 'zid 14' offers Hebrejom
       "1 Ján 3:16 (SEB)",
     );
     await expect(chip).toHaveAttribute("aria-pressed", "true");
-    // A chosen alternative is outlined; only "Táto bohoslužba" fills its chip.
-    await expect(chip).toHaveCSS("outline-style", "solid");
+    // The chosen one is filled, as everything chosen is.
     await expect(chip).toHaveCSS("background-color", "rgb(26, 49, 79)");
 
     const field = page.locator('[data-role="console-field"]');
@@ -600,7 +646,7 @@ test("two devices: a show or a clear from elsewhere reaches this phone's on-air 
     });
     await expect(page.locator('[data-role="console-on-air-reference"]')).toHaveText("Ján 3:16");
     await request.post(new URL("/bible/clear", app.baseURL).toString(), { data: {} });
-    await expect(page.locator('[data-role="console-on-air"]')).toHaveText("Na stene: nič");
+    await expectNoVerseOnWall(page);
     expect(errors).toEqual([]);
   } finally {
     await context.close();
@@ -619,13 +665,13 @@ test("a phone whose socket died without a word has the verse a moment later", as
     const line = await routeLive(page, "operator");
     await page.goto("/ui/operator/bible");
     await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
-    await expect(page.locator('[data-role="console-on-air"]')).toHaveText("Na stene: nič");
+    await expectNoVerseOnWall(page);
 
     await goDeaf(line); // the suspended socket hears nothing
     await request.post(new URL("/bible/trigger-slide", app.baseURL).toString(), {
       data: { mainText: "Viera je podstatou", mainReference: "Hebrejom 11:1 (SEB)" },
     });
-    await expect(page.locator('[data-role="console-on-air"]')).toHaveText("Na stene: nič");
+    await expectNoVerseOnWall(page);
     // Nobody touches the phone: a socket that says nothing is replaced.
     await expect(page.locator('[data-role="console-on-air-reference"]')).toHaveText("Hebrejom 11:1", {
       timeout: 15_000,
@@ -646,7 +692,7 @@ test("a failed show says so inline and in a toast; nothing changes on the strip"
     await showButton(page).tap();
     await expect(page.locator('[data-role="console-show-error"]')).toContainText("Verš sa nezobrazil");
     await expect(page.locator('[data-role="toast"]')).toHaveAttribute("data-visible", "true");
-    await expect(page.locator('[data-role="console-on-air"]')).toHaveAttribute("data-live", "false");
+    await expectNoVerseOnWall(page);
     await expect(showButton(page)).toBeEnabled();
     expect(errors).toEqual([]);
   } finally {
@@ -721,14 +767,13 @@ test("desktop: Space on a focused button presses that button, the window keys le
     const field = page.locator('[data-role="console-field"]');
     await lookUp(page, "zid 11 1", "Hebrejom 11:1 (SEB)");
     await showButton(page).click();
-    const clearLive = page.locator('[data-role="console-clear-live"]');
-    await expect(clearLive).toBeVisible();
+    await expect(onAir(page)).toHaveAttribute("data-active", "true");
 
-    // Zhasnúť with the keyboard: the wall clears, the focus does not jump.
-    await clearLive.focus();
+    // Clearing with the keyboard: the wall clears, the focus does not jump.
+    await clearKey(page).focus();
     await page.keyboard.press("Space");
     await expect.poll(() => clears.length).toBe(1);
-    await expect(page.locator('[data-role="console-on-air"]')).toHaveText("Na stene: nič");
+    await expectNoVerseOnWall(page);
     await expect(field).not.toBeFocused();
 
     // A translation button: Space picks it and keeps the focus; "/" does nothing.
@@ -765,7 +810,7 @@ test("desktop: a translation switch re-resolves the console's verse in the grid"
     );
     await expect(consoleRoot(page)).toHaveAttribute("data-preview-reference", "Židom 11:1 (ROH)");
     await expect(page.locator('[data-role="console-field"]')).toHaveValue("zid 11 1");
-    await expect(page.locator('[data-role="slide-card"]').first()).toContainText("Židom 11:1");
+    await expect(readyCard(page)).toContainText("Židom 11:1");
     expect(errors).toEqual([]);
   } finally {
     await context.close();
@@ -788,7 +833,7 @@ test("a tapped alternative ends with its input: the same text typed again is the
   }
 });
 
-test("a split verse: Zhasnúť appears away from where Zobraziť was", async ({
+test("a split verse: the key that clears the wall is far from Zobraziť", async ({
   browser,
 }) => {
   const { context, page, errors } = await openConsole(browser, { ...PHONE_390, viewport: { width: 390, height: 844 } });
@@ -798,10 +843,9 @@ test("a split verse: Zhasnúť appears away from where Zobraziť was", async ({
     await page.locator('[data-role="console-field"]').blur();
     const before = await showButton(page).boundingBox();
     await showButton(page).tap();
-    const clear = page.locator('[data-role="console-clear-live"]');
-    await expect(clear).toBeVisible();
-    const clearBox = await clear.boundingBox();
-    // A second tap where Zobraziť was can never hit Zhasnúť.
+    await expect(onAir(page)).toHaveAttribute("data-active", "true");
+    const clearBox = await clearKey(page).boundingBox();
+    // A second tap where Zobraziť was can never clear the wall.
     expect((clearBox?.y ?? 0) + (clearBox?.height ?? 0)).toBeLessThan((before?.y ?? 0) - 48);
     expect(errors).toEqual([]);
   } finally {
@@ -818,7 +862,7 @@ test("a visible phone whose socket dropped knows the wall again on reconnect", a
     const line = await routeLive(page, "operator");
     await page.goto("/ui/operator/bible");
     await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
-    await expect(page.locator('[data-role="console-on-air"]')).toHaveText("Na stene: nič");
+    await expectNoVerseOnWall(page);
 
     const dying = await goDeaf(line);
     await request.post(new URL("/bible/trigger-slide", app.baseURL).toString(), {
@@ -881,13 +925,13 @@ test("desktop: the keyboard steps a split passage, the focus stays on Zobraziť"
     await field.press("Enter");
     await expect(showButton(page)).toBeFocused();
     await page.keyboard.press("Space");
-    await expect(showButton(page)).toHaveText(`Ďalší: 11:1-20 2/${count}`);
+    await expect(showButton(page)).toHaveText(`Zobraziť 2 z ${count}`);
     await expect(showButton(page)).toBeFocused();
     await page.keyboard.press("Space");
-    await expect(showButton(page)).toHaveText(`Ďalší: 11:1-20 3/${count}`);
+    await expect(showButton(page)).toHaveText(`Zobraziť 3 z ${count}`);
     await expect(showButton(page)).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(showButton(page)).toHaveText(`Ďalší: 11:1-20 4/${count}`);
+    await expect(showButton(page)).toHaveText(`Zobraziť 4 z ${count}`);
     expect(shows).toHaveLength(3);
     expect(errors).toEqual([]);
   } finally {
@@ -945,7 +989,6 @@ test("phone: the first verse on the wall moves neither the field nor Zobraziť",
     const fieldBefore = await field.boundingBox();
     const showBefore = await showButton(page).boundingBox();
     await showButton(page).tap();
-    await expect(page.locator('[data-role="console-clear-live"]')).toBeVisible();
     await expect(page.locator('[data-role="console-on-air-codes"]')).toContainText("+");
     expect((await field.boundingBox())?.y).toBe(fieldBefore?.y);
     expect((await showButton(page).boundingBox())?.y).toBe(showBefore?.y);
@@ -955,7 +998,7 @@ test("phone: the first verse on the wall moves neither the field nor Zobraziť",
   }
 });
 
-test("a verse sent past the console, by Companion or the AI, is on the strip with Zhasnúť", async ({
+test("a verse sent past the console, by Companion or the AI, is on the strip and can be cleared there", async ({
   browser,
   request,
 }) => {
@@ -965,7 +1008,6 @@ test("a verse sent past the console, by Companion or the AI, is on the strip wit
     const first = { translation: "slk-seb", book: "Hebrejom", chapter: 11, verseStart: 1 };
     expect((await request.post(trigger, { data: first })).ok()).toBeTruthy();
     await expect(page.locator('[data-role="console-on-air-reference"]')).toHaveText("Hebrejom 11:1");
-    await expect(page.locator('[data-role="console-clear-live"]')).toBeVisible();
 
     // The next one replaces it, also over a verse the console itself showed.
     await lookUp(page, "zid 11 1", "Hebrejom 11:1 (SEB)");
@@ -979,8 +1021,8 @@ test("a verse sent past the console, by Companion or the AI, is on the strip wit
     await page.reload();
     await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
     await expect(page.locator('[data-role="console-on-air-reference"]')).toHaveText("Hebrejom 11:3");
-    await page.locator('[data-role="console-clear-live"]').tap();
-    await expect(page.locator('[data-role="console-on-air"]')).toHaveText("Na stene: nič");
+    await clearKey(page).tap();
+    await expectNoVerseOnWall(page);
     expect(errors).toEqual([]);
   } finally {
     await context.close();
@@ -1072,13 +1114,12 @@ test("a clear that overtakes the show's answer leaves the strip empty", async ({
     await showButton(page).tap();
     await expect.poll(() => reachedServer).toBe(true);
     expect((await request.post(new URL("/bible/clear", app.baseURL).toString(), { data: {} })).ok()).toBeTruthy();
-    const onAir = page.locator('[data-role="console-on-air"]');
-    await expect(onAir).toHaveText("Na stene: nič");
+    await expectNoVerseOnWall(page);
     const answered = page.waitForResponse("**/bible/trigger-slide");
     release();
     await answered;
     await expect(showButton(page)).not.toHaveText("Zobrazujem…");
-    await expect(onAir).toHaveAttribute("data-live", "false");
+    await expectNoVerseOnWall(page);
     expect(errors).toEqual([]);
   } finally {
     await context.close();
@@ -1094,7 +1135,7 @@ test("a show while the socket is dead reaches the strip with the next one", asyn
     const line = await routeLive(page, "operator");
     await page.goto("/ui/operator/bible");
     await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
-    await expect(page.locator('[data-role="console-on-air"]')).toHaveText("Na stene: nič");
+    await expectNoVerseOnWall(page);
     await lookUp(page, "zid 11 1", "Hebrejom 11:1 (SEB)");
 
     await goDeaf(line);
@@ -1103,14 +1144,13 @@ test("a show while the socket is dead reaches the strip with the next one", asyn
     await expect(page.locator('[data-role="console-on-air-reference"]')).toHaveText("Hebrejom 11:1", {
       timeout: 15_000,
     });
-    await expect(page.locator('[data-role="console-clear-live"]')).toBeVisible();
     expect(errors).toEqual([]);
   } finally {
     await context.close();
   }
 });
 
-test("Ďalší: after a show the field clears and one tap shows the next verse (S6)", async ({ browser }) => {
+test("after a show the field clears and one tap shows the next verse (S6)", async ({ browser }) => {
   const { context, page, errors } = await openConsole(browser, PHONE_390);
   try {
     const shows = collectPosts(page, "/bible/trigger-slide");
@@ -1118,13 +1158,13 @@ test("Ďalší: after a show the field clears and one tap shows the next verse (
     await lookUp(page, "zid 11 1", "Hebrejom 11:1 (SEB)");
     await showButton(page).tap();
     await expect(page.locator('[data-role="console-field"]')).toHaveValue("");
-    await expect(showButton(page)).toHaveText("Ďalší: 11:2");
+    await expect(showButton(page)).toHaveText("Zobraziť Hebrejom 11:2");
     await expect(preview).toHaveAttribute("data-reference", "Hebrejom 11:2 (SEB)");
     await expect(preview).toHaveAttribute("data-ready", "true");
     await showButton(page).tap(); // next verse = 1 tap
     await expect.poll(() => shows.length).toBe(2);
     expect(shows[1]).toMatchObject({ mainReference: "Hebrejom 11:2 (SEB)" });
-    await expect(showButton(page)).toHaveText("Ďalší: 11:3");
+    await expect(showButton(page)).toHaveText("Zobraziť Hebrejom 11:3");
     expect(errors).toEqual([]);
   } finally {
     await context.close();
@@ -1139,8 +1179,8 @@ test("◀ / ▶ move only the preview, across a chapter end, never past the book
     const prev = page.locator('[data-role="console-prev"]');
     const next = page.locator('[data-role="console-next"]');
     await lookUp(page, "zid 11 1", "Hebrejom 11:1 (SEB)");
-    await expect(prev).toHaveText("◀ 10:39");
-    await expect(next).toHaveText("11:2 ▶");
+    await expect(prev).toHaveAttribute("title", "Predošlý verš: 10:39");
+    await expect(next).toHaveAttribute("title", "Ďalší verš: 11:2");
     await assertMinTapTarget(page.locator('[data-role="console-bar"] button'), 44);
     await next.tap();
     await expect(preview).toHaveAttribute("data-reference", "Hebrejom 11:2 (SEB)");
@@ -1162,7 +1202,7 @@ test("a verse list is walked verse by verse, then the verse after it", async ({ 
   const { context, page, errors } = await openConsole(browser, PHONE_390);
   try {
     await lookUp(page, "mt 5:3.5.7", "Matúš 5:3 (SEB)");
-    for (const nextLabel of ["Ďalší: 5:5", "Ďalší: 5:7", "Ďalší: 5:8"]) {
+    for (const nextLabel of ["Zobraziť Matúš 5:5", "Zobraziť Matúš 5:7", "Zobraziť Matúš 5:8"]) {
       await expect(page.locator('[data-role="console-preview"]')).toHaveAttribute("data-ready", "true");
       await showButton(page).tap();
       await expect(showButton(page)).toHaveText(nextLabel);
@@ -1199,11 +1239,12 @@ test("desktop: Enter, Enter, Space walks verse by verse, the focus stays on the 
     await field.press("Enter");
     await expect(showButton(page)).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(showButton(page)).toHaveText("Ďalší: 11:2");
     await expect(consoleRoot(page)).toHaveAttribute("data-preview-reference", "Hebrejom 11:2 (SEB)");
+    await expect(readyCard(page)).toContainText("Hebrejom 11:2");
+    await expect(showButton(page)).toHaveText("Zobraziť");
     await expect(showButton(page)).toBeFocused();
     await page.keyboard.press("Space");
-    await expect(showButton(page)).toHaveText("Ďalší: 11:3");
+    await expect(readyCard(page)).toContainText("Hebrejom 11:3");
     await expect(showButton(page)).toBeFocused();
     expect(shows).toMatchObject([
       { mainReference: "Hebrejom 11:1 (SEB)" },
@@ -1254,10 +1295,10 @@ test("a translation switch keeps the stepped verse and the next verse after a sh
     await expect(consoleRoot(page)).toHaveAttribute("data-preview-reference", "Židom 11:2 (ROH)");
 
     await showButton(page).tap();
-    await expect(showButton(page)).toHaveText("Ďalší: 11:3");
+    await expect(showButton(page)).toHaveText("Zobraziť Židom 11:3");
     await page.locator('[data-role="console-translation"][data-kind="main"][data-translation="slk-seb"]').tap();
     await expect(consoleRoot(page)).toHaveAttribute("data-preview-reference", "Hebrejom 11:3 (SEB)");
-    await expect(showButton(page)).toHaveText("Ďalší: 11:3");
+    await expect(showButton(page)).toHaveText("Zobraziť Hebrejom 11:3");
     await expect(consoleRoot(page)).toHaveAttribute("data-preview-ready", "true");
     await showButton(page).tap();
     await expect.poll(() => shows.length).toBe(2);
@@ -1285,7 +1326,7 @@ test("a next verse that did not load: the primary button tries again, one more t
     await showButton(page).tap();
     await expect(consoleRoot(page)).toHaveAttribute("data-preview-reference", "Hebrejom 11:2 (SEB)");
     expect(shows).toHaveLength(1);
-    await expect(showButton(page)).toHaveText("Ďalší: 11:2");
+    await expect(showButton(page)).toHaveText("Zobraziť Hebrejom 11:2");
     await showButton(page).tap();
     await expect.poll(() => shows.length).toBe(2);
     expect(errors).toEqual([]);
@@ -1304,7 +1345,7 @@ test("the end of the book says so and sends the last verse only once", async ({ 
     await expect(showButton(page)).toHaveAttribute("aria-disabled", "true");
     await showButton(page).tap({ force: true });
     await page.locator('[data-role="console-prev"]').tap();
-    await expect(showButton(page)).toHaveText("Ďalší: 13:24");
+    await expect(showButton(page)).toHaveText("Zobraziť Hebrejom 13:24");
     expect(shows).toHaveLength(1);
     expect(errors).toEqual([]);
   } finally {
@@ -1343,7 +1384,7 @@ test("a verse typed after the end of a book shows as usual", async ({ browser })
     await showButton(page).tap();
     await expect(showButton(page)).toHaveText("Koniec knihy");
     await lookUp(page, "zid 11 1", "Hebrejom 11:1 (SEB)");
-    await expect(showButton(page)).toHaveText("Zobraziť");
+    await expect(showButton(page)).toHaveText("Zobraziť Hebrejom 11:1");
     await showButton(page).tap();
     await expect.poll(() => shows.length).toBe(2);
     expect(shows[1]).toMatchObject({ mainReference: "Hebrejom 11:1 (SEB)" });
@@ -1375,9 +1416,10 @@ test("the translation bar: one tap switches the main and the line below, and is 
 
     await lookUp(page, "zid 11 1", "Hebrejom 11:1 (SEB)");
     await page.locator('[data-role="console-translation"][data-kind="secondary"][data-translation="eng-kjv"]').tap();
-    await expect(page.locator('[data-role="console-preview-secondary"]')).toContainText("faith");
+    const under = page.locator('[data-role="console-preview"] .slide-translation');
+    await expect(under).toContainText("faith");
     await page.locator('[data-role="console-translation"][data-kind="secondary"][data-translation=""]').tap();
-    await expect(page.locator('[data-role="console-preview-secondary"]')).toHaveCount(0);
+    await expect(under).toHaveCount(0);
 
     await page.locator('[data-role="console-translation"][data-kind="main"][data-translation="slk-sevp"]').tap();
     await expect

@@ -920,6 +920,16 @@
   margin: 0 0 0 14px;
 }
 
+.is-line.is-ready .slide-gap {
+  color: var(--accent);
+}
+
+.is-line.is-ready .slide-gap::before,
+.is-line.is-ready .slide-gap::after {
+  height: 2px;
+  background: var(--accent);
+}
+
 .is-line.is-active .slide-gap {
   color: var(--red);
 }
@@ -981,8 +991,8 @@
 
 .slide-keys .slide-handle,
 .slide-keys .ws-button.ws-icon {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   margin: 0;
   color: inherit;
 }

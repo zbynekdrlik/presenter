@@ -1,5 +1,5 @@
 /**
- * #1024 (owner 2.12.2026): "Návrhy AI" must stay visible while the operator
+ * #1024 (owner 2.12.2026): the verses heard from the microphones must stay visible while the operator
  * types a verse — that is exactly when he needs the hint. The suggestion list
  * is put into what the server tells the page when it connects, so no mic and
  * no fake Soniox are needed here; the hearing itself
@@ -108,7 +108,7 @@ for (const [name, profile] of [
   ["phone 390", PHONE_390],
   ["desktop 1280", DESKTOP],
 ] as const) {
-  test(`${name}: Návrhy AI stay while the field has text; a tap previews, only Zobraziť shows`, async ({
+  test(`${name}: what was heard stays while the field has text; a tap previews, only Zobraziť shows`, async ({
     browser,
     request,
   }) => {
@@ -117,7 +117,7 @@ for (const [name, profile] of [
       const section = page.locator('[data-role="console-suggested"]');
       const card = page.locator('[data-role="console-suggestion"]').first();
       await expect(section).toBeVisible();
-      await expect(card.locator(".console-row__label")).toHaveText("Ján 3:16");
+      await expect(card.locator('[data-role="console-row-label"]')).toHaveText("Ján 3:16");
       const triggers: Request[] = [];
       page.on("request", (req) => {
         if (req.method() === "POST" && new URL(req.url()).pathname.startsWith("/bible/trigger")) {
@@ -132,7 +132,7 @@ for (const [name, profile] of [
       await expect(root).toHaveAttribute("data-preview-ready", "true");
       await expect(root).toHaveAttribute("data-preview-reference", /^Hebrejom 11:1/);
       await expect(section).toBeVisible();
-      await expect(section).toContainText("Návrhy AI");
+      await expect(section).toContainText("Počuté z mikrofónov");
       await expect(card).toBeVisible();
       await field.fill("zid 11 1");
       await expect(section).toBeVisible();
@@ -181,7 +181,7 @@ test("desktop: a card heard over 30 min ago folds under Staršie návrhy, the sw
     await expect(folded).toBeHidden();
     await older.locator("summary").click();
     await expect(folded).toBeVisible();
-    await expect(folded.locator(".console-row__label")).toHaveText("Rimanom 8:28");
+    await expect(folded.locator('[data-role="console-row-label"]')).toHaveText("Rimanom 8:28");
     await expect(folded.locator('[data-role="console-suggestion-source"]')).toHaveText("tlmočník");
     await expect(folded.locator('[data-role="console-suggestion-when"]')).toHaveText("pred 40 min");
 

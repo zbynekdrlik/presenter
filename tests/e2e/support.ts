@@ -38,23 +38,16 @@ export async function openView(page: Page, view: string): Promise<void> {
  * Look a passage up the way an operator does since #850 B2c: type it into the
  * verse console on Biblia's Live tab (any spelling the resolver reads, e.g.
  * "jan 1", "zid 11 1", "Ján 3:16-18"), then wait until the console's preview
- * is ready for it and its slides are in the grid (on screen on a desktop; a
- * phone hides the grid on the Live tab). The console is the only
- * way in (the book list and the chapter / verse fields are gone).
+ * is ready for it and its slide is on the page: on a computer among the slides
+ * of its chapter, on a phone under the choice.
  */
 export async function selectPassage(page: Page, query: string): Promise<void> {
   const root = page.locator('[data-bible-panel="live"] [data-role="bible-console"]');
   await expect(root).toHaveAttribute("data-books-translation", /.+/, { timeout: 30_000 });
   await root.locator('[data-role="console-field"]').fill(query);
   await expect(root).toHaveAttribute("data-preview-ready", "true");
-  const card = page.locator('[data-view-panel="bible"] [data-role="slide-card"]').first();
-  // A phone's Live tab IS the console: the slide grid is hidden there by design
-  // (#850 B2c, bible_console.css "Phone shell"), its cards are only in the DOM.
-  if ((await page.locator("body").getAttribute("data-shell")) === "phone") {
-    await expect(card).toBeAttached();
-  } else {
-    await expect(card).toBeVisible();
-  }
+  const ready = '[data-view-panel="bible"] [data-role="slide-card"][data-ready="true"]';
+  await expect(page.locator(ready)).toBeVisible();
 }
 
 /** The desktop header menus (#875 H1): `pages` (Stránky), `screens` (Obrazovky), `connections` (Pripojenia). */
@@ -939,4 +932,17 @@ export async function touchDrag(
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await cdp.detach();
   }
+}
+
+/** The two references of the ready verse, read from its fields in Úprava. */
+export async function readyReferences(page: Page) {
+  const mode = (name: string) =>
+    page.locator(`[data-role="mode-toggle"][data-mode="${name}"]`);
+  await mode("edit").click();
+  const card = page.locator('[data-role="slide-card"][data-ready="true"]').first();
+  const main = await card.locator('[data-role="slide-main-ref"]').inputValue();
+  const second = await card.locator('[data-role="slide-translation-ref"]').inputValue();
+  await mode("live").click();
+  await expect(card.locator('[data-role="slide-trigger-zone"]')).toBeVisible();
+  return { main, second };
 }

@@ -45,11 +45,11 @@ pub(super) fn SuggestedSection(console: Console) -> impl IntoView {
     let split = Memo::new(move |_| items.with(|list| split_recent(list, now_ms.get())));
     let older_count = move || split.with(|(_, older)| older.len());
     let line = move || demand.with(|d| demand_line(d, &me.get_value()));
+    // Also while something is typed: that is when the hint helps (the owner, #1024).
     view! {
         <section
             data-role="console-suggested"
             data-tips=move || if tips_on.get() { "on" } else { "off" }
-            hidden=move || c.input.with(|text| !text.is_empty())
         >
             <header class="list-head">
                 <h2>

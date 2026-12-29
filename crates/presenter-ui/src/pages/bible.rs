@@ -123,6 +123,12 @@ fn tell_the_style_sheet(ctx: AppContext, bs: BibleState) {
 #[component]
 fn TabKeys() -> impl IntoView {
     let tab = use_ctx!(BibleState).bible_tab;
+    let ctx = use_ctx!(AppContext);
+    let choose = move |id: &str| {
+        // A presentation still on its way does not open over another tab.
+        ctx.prepared_asked_for.set_value(None);
+        tab.set(id.to_string());
+    };
     let key = move |(id, label): (&'static str, &'static str)| {
         let is_on = move || tab.with(|now| now == id);
         view! {
@@ -132,7 +138,7 @@ fn TabKeys() -> impl IntoView {
                 data-tab=id
                 data-active=move || bool_attr(is_on())
                 aria-pressed=move || bool_attr(is_on())
-                on:click=move |_| tab.set(id.to_string())
+                on:click=move |_| choose(id)
             >
                 {label}
             </button>

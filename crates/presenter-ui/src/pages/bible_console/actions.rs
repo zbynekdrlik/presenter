@@ -152,13 +152,13 @@ impl Console {
 
     /// What the next show puts on the wall, by its name.
     fn ready_name(self) -> Option<String> {
-        let is_prepared = self.prepared.with(Option::is_some);
-        let name = |slide: &BibleSlide| match is_prepared {
-            true => slide_name(slide),
-            false => slide_verse_label(slide),
+        // The preacher's own text and an empty slide have no verses to name.
+        let name = |slide: &BibleSlide| match slide_verse_label(slide) {
+            verses if verses.is_empty() => slide_name(slide),
+            verses => verses,
         };
         let ready = self.preview.with(|p| p.slide().map(name));
-        if ready.is_some() || is_prepared {
+        if ready.is_some() || self.prepared.with(Option::is_some) {
             return ready;
         }
         self.target

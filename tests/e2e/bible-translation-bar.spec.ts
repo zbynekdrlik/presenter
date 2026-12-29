@@ -64,7 +64,7 @@ async function openConsole(browser: Browser, profile: BrowserContextOptions) {
 }
 
 const row = (page: Page, kind: "main" | "secondary") =>
-  page.locator(`.console-translations__row[data-row="${kind}"]`);
+  page.locator(`[data-role="console-translations"] [data-row="${kind}"]`);
 const chips = (page: Page, kind: "main" | "secondary") =>
   row(page, kind).locator('[data-role="console-translation"]');
 const menu = (page: Page, kind: "main" | "secondary") =>
@@ -81,7 +81,7 @@ const option = (page: Page, kind: "main" | "secondary", code: string) =>
 async function assertRowsFit(page: Page): Promise<void> {
   await page.evaluate(() => document.fonts.ready);
   const report = await page.evaluate(() => {
-    const rows = Array.from(document.querySelectorAll<HTMLElement>(".console-translations__row"));
+    const rows = Array.from(document.querySelectorAll<HTMLElement>(".verse-tr"));
     return rows.map((r) => {
       const buttons = Array.from(r.querySelectorAll<HTMLElement>("button"));
       const tops = buttons.map((b) => Math.round(b.getBoundingClientRect().top));
@@ -101,7 +101,7 @@ async function assertRowsFit(page: Page): Promise<void> {
     expect(r.outside, `${r.row}: past the row`).toEqual([]);
   }
   const column = await page
-    .locator(".operator__catalog--bible")
+    .locator('[data-view-panel="bible"] [data-role="catalog"]')
     .evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(column, "the Biblia column scrolls sideways").toBeLessThanOrEqual(0);
   await assertNoHorizontalOverflow(page);
@@ -130,7 +130,7 @@ for (const [name, profile, cap] of [
       await expect(chips(page, "secondary")).toHaveCount(Math.min(2, cap - 1) + 1);
       // ▾ never looks selected.
       await expect(menu(page, "main")).not.toHaveAttribute("aria-pressed", /.*/);
-      const tap = profile === DESKTOP_NARROW || profile === DESKTOP_WIDE ? 36 : 44;
+      const tap = profile === DESKTOP_NARROW || profile === DESKTOP_WIDE ? 30 : 44;
       await assertMinTapTarget(row(page, "main").locator("button"), tap);
       await assertRowsFit(page);
       const heightBefore = await row(page, "main").evaluate((el) => el.getBoundingClientRect().height);
@@ -238,7 +238,7 @@ async function assertListOnTop(page: Page, kind: "main" | "secondary"): Promise<
     const list = document.querySelector<HTMLElement>(
       `[data-role="translation-list"][data-kind="${kind}"]`,
     );
-    const pane = list?.closest<HTMLElement>(".console-translations__popover");
+    const pane = list?.closest<HTMLElement>(".verse-all");
     if (!list || !pane) return { error: "no list / popover" };
     const box = pane.getBoundingClientRect();
     const covered: string[] = [];
@@ -286,7 +286,7 @@ async function tapLastOption(page: Page, kind: "main" | "secondary", phone: bool
   const last = options.last();
   const code = await last.getAttribute("data-translation");
   const point = await last.evaluate((el) => {
-    const pane = el.closest<HTMLElement>(".console-translations__popover");
+    const pane = el.closest<HTMLElement>(".verse-all");
     if (pane) pane.scrollTop = pane.scrollHeight;
     const r = el.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };

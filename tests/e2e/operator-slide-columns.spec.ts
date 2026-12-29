@@ -185,7 +185,7 @@ test("8 per row: Bible cards stay readable with no horizontal overflow", async (
   expect(overflow.length).toBeGreaterThan(0);
   expect(overflow.every((extra) => extra <= 1)).toBe(true);
   // A card's text is still on screen inside its card.
-  const box = await cards.first().locator(".operator__slide-text--main").boundingBox();
+  const box = await cards.first().locator(".slide-main").boundingBox();
   expect(box?.width ?? 0).toBeGreaterThan(40);
 
   expect(consoleMessages).toEqual([]);
