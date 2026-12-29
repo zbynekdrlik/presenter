@@ -1,46 +1,110 @@
-//! A phone held upright shows the lists, and over the whole of them what a tap
-//! opened: a song on Piesne, a prepared presentation on Biblia. Back returns to
-//! the lists. A phone on its side has room for both, a desktop too.
+//! What lies over the operator's page on a phone. Held upright, a phone shows the
+//! lists, and over the whole of them what a tap opened: a song on Piesne, a
+//! prepared presentation on Biblia. A phone on its side has room for both, a
+//! computer too. Over all that come the sheet "Viac", a dialog, a question.
+//!
+//! The phone's own Back closes them one by one (`state::page_history`). Whoever
+//! opens or closes one here only says so in its signal.
 
 use leptos::prelude::*;
 use presenter_core::{BiblePresentationId, PresentationId};
 use wasm_bindgen::JsCast;
 
 use crate::state::app_context::AppContext;
-use crate::state::page_history::{self, Over, Thing};
+use crate::state::operator::OperatorState;
+use crate::state::page_history::{self, Page, Thing};
 use crate::state::phone_shell::watch_media;
+use crate::state::session;
+use crate::state::view_nav::{view_from_path, view_path};
 
 /// The lists and the song stand beside each other (the same in `songs.css`).
 const BESIDE: &str = "(orientation: landscape) and (min-width: 560px)";
 
-/// The song that lay over the lists before the page was loaded again does so
-/// again, and `body[data-song]` always tells the style sheet. Which prepared
-/// presentation was open nobody remembers, so its list is there
-/// ([`prepared_gone`]).
-pub fn install(ctx: AppContext) {
-    went_to(ctx, page_history::here());
-    tell_the_style_sheet("data-song", move || ctx.song_open.get());
-    tell_the_style_sheet("data-prepared", move || is_prepared_over(ctx));
-    // Turned upright, it covers the lists.
-    watch_media(BESIDE, move |is_beside| {
-        if is_beside {
-            return;
-        }
-        let view = ctx.view.get_untracked();
-        if view == "worship" && ctx.song_open.get_untracked() {
-            lies_over(ctx, Thing::Song);
-        } else if view == "bible" && untrack(|| is_prepared_over(ctx)) {
-            lies_over(ctx, Thing::Prepared);
-        }
-    });
+#[derive(Clone, Copy)]
+struct OperatorsPage {
+    ctx: AppContext,
+    op: OperatorState,
+    /// There is room for the lists and the song.
+    is_beside: RwSignal<bool>,
 }
 
-/// The tab is on an entry of its history that says `over`. A presentation that
-/// is not there any more does not lie over the lists.
-pub fn went_to(ctx: AppContext, over: Over) {
-    ctx.song_open.set(over.song);
-    let is_there = ctx.prepared_name.with_untracked(Option::is_some);
-    ctx.prepared_open.set(over.prepared && is_there);
+impl Page for OperatorsPage {
+    fn address(self) -> String {
+        self.ctx.view.with(|view| view_path(view))
+    }
+
+    fn over(self) -> Vec<Thing> {
+        let ctx = self.ctx;
+        let mut over = Vec::new();
+        if !ctx.phone_shell.get() {
+            return over;
+        }
+        if !self.is_beside.get() {
+            match ctx.view.get().as_str() {
+                "worship" if ctx.song_open.get() => over.push(Thing::Song),
+                "bible" if is_prepared_over(ctx) => over.push(Thing::Prepared),
+                _ => {}
+            }
+        }
+        if ctx.sheet_open.get() {
+            over.push(Thing::Sheet);
+        }
+        let boxes = usize::from(self.op.dialog.with(Option::is_some)) + ctx.talk.asked() as usize;
+        over.extend(std::iter::repeat_n(Thing::Box, boxes));
+        over
+    }
+
+    fn go_to(self, address: &str) {
+        let view = view_from_path(address);
+        session::set("view", &view);
+        self.ctx.view.set(view);
+    }
+
+    fn close(self, thing: Thing) {
+        match thing {
+            Thing::Song => close_song(self.ctx),
+            Thing::Prepared => prepared_gone(self.ctx),
+            Thing::Sheet => self.ctx.sheet_open.set(false),
+            Thing::Box if self.ctx.talk.take_back() => {}
+            Thing::Box => self.op.dialog.set(None),
+        }
+    }
+
+    /// Which prepared presentation was open nobody remembers after the page is
+    /// loaded again, so its list is there.
+    fn open(self, thing: Thing) {
+        let ctx = self.ctx;
+        match thing {
+            Thing::Song if ctx.selected_presentation_id.with_untracked(Option::is_some) => {
+                ctx.song_open.set(true);
+            }
+            Thing::Prepared if ctx.prepared_name.with_untracked(Option::is_some) => {
+                ctx.prepared_open.set(true);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// `body[data-song]` and `body[data-prepared]` always tell the style sheet what
+/// is open.
+pub fn install(ctx: AppContext, op: OperatorState) {
+    let is_beside = RwSignal::new(false);
+    watch_media(BESIDE, move |beside| is_beside.set(beside));
+    let page = OperatorsPage { ctx, op, is_beside };
+    page_history::follow(page);
+    tell_the_style_sheet("data-song", move || ctx.song_open.get());
+    tell_the_style_sheet("data-prepared", move || is_prepared_over(ctx));
+    // What came or went under a finger does not take the second tap of a double
+    // tap. A dialog on a computer lies over the page too.
+    let over = Memo::new(move |_| page.over());
+    Effect::new(move |was: Option<()>| {
+        over.get();
+        op.dialog.track();
+        if was.is_some() {
+            ctx.talk.shield.raise();
+        }
+    });
 }
 
 /// It has a name only while Pripravené shows it.
@@ -73,22 +137,10 @@ fn leave_the_text() {
     }
 }
 
-/// `thing` covers the lists from now on: the phone's own Back takes it away, and
-/// a second tap of the same finger falls on nothing.
-fn lies_over(ctx: AppContext, thing: Thing) {
-    if !ctx.phone_shell.get_untracked() {
-        return;
-    }
-    ctx.talk.shield.raise();
-    if !page_history::here().has(thing) {
-        page_history::lay(thing);
-    }
-}
-
 /// The operator went elsewhere before it came: into the sheet "Viac" or to
 /// another section.
 fn is_elsewhere(ctx: AppContext, section: &str) -> bool {
-    page_history::here().sheet || ctx.view.with_untracked(|view| view != section)
+    ctx.sheet_open.get_untracked() || ctx.view.with_untracked(|view| view != section)
 }
 
 /// The operator asked for `song`. It lies over the lists once it is loaded:
@@ -121,16 +173,6 @@ pub fn song_shown(ctx: AppContext, song: PresentationId) {
         return;
     }
     ctx.song_open.set(true);
-    open_over(ctx, Thing::Song);
-}
-
-/// On its side a phone has room for both.
-fn open_over(ctx: AppContext, thing: Thing) {
-    let window = crate::utils::window::window();
-    let beside = window.match_media(BESIDE).ok().flatten();
-    if !beside.is_some_and(|media| media.matches()) {
-        lies_over(ctx, thing);
-    }
 }
 
 /// The same for a prepared presentation of Biblia.
@@ -163,32 +205,24 @@ fn open_prepared(ctx: AppContext) {
         return;
     }
     ctx.prepared_open.set(true);
-    open_over(ctx, Thing::Prepared);
 }
 
 /// Back to the lists of the section that is shown.
 pub fn close(ctx: AppContext) {
     match ctx.view.get_untracked().as_str() {
         "worship" => close_song(ctx),
-        "bible" if ctx.prepared_open.get_untracked() => prepared_gone(ctx),
+        "bible" => prepared_gone(ctx),
         _ => {}
     }
 }
 
 pub fn close_song(ctx: AppContext) {
-    if !ctx.song_open.get_untracked() {
-        return;
-    }
     ctx.song_open.set(false);
-    page_history::take_away(Thing::Song);
 }
 
-/// No prepared presentation is shown any more: the page was loaded again, it was
-/// deleted elsewhere, or another tab of Biblia is there. The next one is to come
-/// as the first did, with its slides.
+/// No prepared presentation is shown any more: it was deleted elsewhere, or
+/// another tab of Biblia is there. The next one is to come as the first did, with
+/// its slides.
 pub fn prepared_gone(ctx: AppContext) {
     ctx.prepared_open.set(false);
-    if page_history::here().prepared {
-        page_history::take_away(Thing::Prepared);
-    }
 }

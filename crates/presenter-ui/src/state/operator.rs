@@ -40,8 +40,6 @@ pub struct OperatorState {
     pub catalog_libraries_height: RwSignal<f64>,
     /// #944, desktop: the most the playlist list may take (px), per browser.
     pub catalog_playlists_height: RwSignal<f64>,
-    /// #850 §6.3: the phone header's "Viac" sheet is open.
-    pub more_sheet_open: RwSignal<bool>,
     /// What the open dialog asks for is on its way.
     pub submitting: RwSignal<bool>,
     pub dragging_slide_id: RwSignal<Option<SlideId>>,
@@ -175,7 +173,6 @@ impl OperatorState {
             )),
             catalog_libraries_height: RwSignal::new(catalog_libraries_height),
             catalog_playlists_height: RwSignal::new(catalog_playlists_height),
-            more_sheet_open: RwSignal::new(false),
             submitting: RwSignal::new(false),
             dragging_slide_id: RwSignal::new(None),
             skip_click_trigger: RwSignal::new(None),

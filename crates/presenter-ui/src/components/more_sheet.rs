@@ -1,7 +1,6 @@
 //! The sheet "Viac" of a phone's bar (#850): the stage (its layout with a
 //! question first), the connections, the other surfaces and Nastavenia. It
-//! closes on ✕, a tap beside it, Escape and the phone's own Back: it has an
-//! entry in the history (`state::page_history`) and every close takes it away.
+//! closes on ✕, a tap beside it, Escape and the phone's own Back.
 //!
 //! Mounted once and only shown or hidden, so the chips keep what they know and
 //! ask once (a computer has its own copies in the bar). The stage controls mount
@@ -20,63 +19,29 @@ use crate::components::surface_nav::SurfaceNav;
 use crate::components::talk::role_of;
 use crate::components::version_label::VersionLabel;
 use crate::state::app_context::AppContext;
-use crate::state::operator::OperatorState;
-use crate::state::page_history::{self, Thing};
 use crate::state::view_nav::{label_of, set_view};
 use crate::utils::dom_attr::bool_attr;
 
-pub fn open_more_sheet(op: &OperatorState) {
-    if op.more_sheet_open.get_untracked() {
-        return;
-    }
-    op.more_sheet_open.set(true);
-    page_history::lay(Thing::Sheet);
+/// The page's history has an entry for it, and no tap falls through it as it
+/// comes or goes (`state::phone_over`).
+pub fn open_more_sheet(ctx: AppContext) {
+    ctx.sheet_open.set(true);
 }
 
-/// Close it and take its entry away. Closed at once, not when the browser has
-/// gone back: a double tap on ✕ must not go back twice and leave the page.
-pub fn close_more_sheet(ctx: AppContext, op: &OperatorState) {
-    if op.more_sheet_open.get_untracked() {
-        hide(ctx, op);
-        drop_entry();
-    }
-}
-
-/// The shield takes the second tap, which would otherwise send the slide
-/// underneath to the wall.
-fn hide(ctx: AppContext, op: &OperatorState) {
-    op.more_sheet_open.set(false);
-    ctx.talk.shield.raise();
-}
-
-fn drop_entry() {
-    if page_history::here().sheet {
-        page_history::take_away(Thing::Sheet);
-    }
-}
-
-/// A section picked in the sheet takes the place of the sheet's entry.
-fn go_to(ctx: AppContext, op: &OperatorState, view: &str) {
-    if ctx.view.with_untracked(|now| now == view) {
-        return close_more_sheet(ctx, op);
-    }
-    hide(ctx, op);
-    set_view(ctx.view, view);
+fn close(ctx: AppContext) {
+    ctx.sheet_open.set(false);
 }
 
 #[component]
 pub fn MoreSheet() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
-    let op = use_ctx!(OperatorState);
-    let open = op.more_sheet_open;
-    // Loaded again with the sheet open, the page comes back without it.
-    drop_entry();
+    let open = ctx.sheet_open;
     let phone = ctx.phone_shell;
 
     // A window or tablet leaving the phone width takes the sheet with it.
     Effect::new(move |_| {
         if !phone.get() {
-            close_more_sheet(ctx, &op);
+            close(ctx);
         }
     });
 
@@ -85,7 +50,7 @@ pub fn MoreSheet() -> impl IntoView {
             <Dialog
                 name="Viac"
                 open=open
-                close=move || close_more_sheet(ctx, &op)
+                close=move || close(ctx)
                 closes="Zavrieť"
                 cross=vec![role_of("more-sheet-close")]
                 beside=true
@@ -113,7 +78,10 @@ pub fn MoreSheet() -> impl IntoView {
                         aria-current=move || {
                             ctx.view.with(|view| view == SETTINGS_VIEW).then_some("page")
                         }
-                        on:click=move |_| go_to(ctx, &op, SETTINGS_VIEW)
+                        on:click=move |_| {
+                            close(ctx);
+                            set_view(ctx.view, SETTINGS_VIEW);
+                        }
                     >
                         <span>{label_of(SETTINGS_VIEW)}</span>
                         {icon(of_section(SETTINGS_VIEW))}

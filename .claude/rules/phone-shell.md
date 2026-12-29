@@ -41,8 +41,14 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
   (844×390, coarse) is a phone; a short desktop window (fine pointer) is not — the spec pins both.
   Safari < 14 has no `MediaQueryList.addEventListener`: keep the `addListener` fallback.
 - **Navigation** = `PhoneTabBar` + `state::view_nav` (`VIEWS` is the ONE Slovak label source for
-  both navs, Menovky included, `set_view` adds no history entry for the shown section, popstate reads
-  `view_from_path`). The burger is gone; never bring back an overlay menu.
+  both navs, Menovky included). The burger is gone; never bring back an overlay menu.
+- **The tab's history has one owner** (`state/page_history.rs`, #1142): nobody else calls `pushState`, `back`
+  or `go`. Each thing over a phone's page (the song, a prepared presentation, "Viac", each dialog and question)
+  has an entry of its own, and an entry says what lies there on it. Whoever opens or closes something only sets
+  its signal; the owner compares the entry with the page (`next_step`) and brings it there, also after a turn of
+  the phone and after a reload. Three ways of doing it by hand before that lost an open song, left a dead Back
+  and brought a deleted song back as an empty page. The operator's page says what lies over it in
+  `state/phone_over.rs` (`impl Page`).
 - **16 px fields** come from `@media (pointer: coarse) { input, select, textarea { font-size:
   max(16px, 1em) !important } }` in `operator_frame.css` — every surface, every new field.
   `!important` because the fields' own class rules are more specific.
@@ -74,15 +80,13 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
   there, and then taps fall on nothing for 350 ms (`state/tap_shield.rs`), or the second tap of a
   double tap would send a slide. A song that AbleSet opened stays under the lists for the same
   reason, and so does one that loads when the operator is already in "Viac" or in another section.
-  What lies over the page is written into the history entry (`state/page_history.rs`), so a reload keeps it,
-  and the entry says what it was made for: only that takes it away. On its side a phone shows the
-  lists and the song beside each other and nothing lies over anything.
+  A reload keeps it, because the entry of the history has it. On its side a phone shows the lists and the song
+  beside each other and nothing lies over anything.
   A list needs `toBeInViewport` in a spec: `toBeVisible` passes for a row that is scrolled away (the
   songs had a height of 0 on every phone for months, #1144).
 - **Biblia the same way:** an open prepared presentation lies over its lists (`state/phone_over.rs` has
   both, `body[data-prepared]`), and leaving Pripravené forgets one still on its way. Nobody remembers
-  which one was open: after a reload, or when it was deleted, `prepared_gone` clears the entry, or the
-  next one would open before its slides and without the shield.
+  which one was open: after a reload, or when it was deleted, its list is there.
 - **ONE scroller under a finger (#941).** A scroller with nothing to scroll inside one that scrolls
   latches the finger: on SNV's data the page "froze" over a sermon's slides until a reload. The suite's
   headless Chromium passes the scroll on anyway, so a spec looks for a second scroller itself
@@ -98,8 +102,7 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
 - **What comes or goes over the page with a press** (a dialog, a question, a name, the sheet, a song;
   `operator-boxes.spec.ts`): a dialog opens only through `modal::open`, a question through `ctx.talk`. Then
   `Talk::shield` lets a tap fall on nothing for 350 ms (or the second tap of a double tap answers the question
-  or sends a slide), on a phone each box has its history entry (`state/boxes.rs`; `history.back()` is not done
-  when it returns, so it compares and never counts), a held Enter presses nothing twice, and a button pressed
+  or sends a slide), a held Enter presses nothing twice, and a button pressed
   with a mouse gives the focus up, or Space would open the dialog again instead of going to the field. A spec
   that presses by coordinates waits first until `tap-shield` is hidden.
 
@@ -157,11 +160,9 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
   (`cargo rustc --target wasm32-unknown-unknown --bin operator`, `wasm-bindgen`) behind a small proxy
   that serves the page and `styles/` from the tree and everything else from a CI-built server.
 - **"Viac" sheet** (`components/more_sheet.rs`): mounted once in the phone shell, toggled by
-  `data-open`. Opening pushes a same-URL history entry; ✕, a tap beside it and Escape close at once
-  and go back once (a double tap must not leave the page), then the shield (`state/tap_shield.rs`)
-  takes the double tap's second tap (the sheet is gone by then, the slide under it would go to the wall);
-  a real Back closes through `operator.rs`'s popstate; a reload with it open drops its entry. Stage controls mount per open: a closed sheet keeps no half-answered
-  confirm.
+  `data-open`. ✕, a tap beside it, Escape and Back close it, and the shield (`state/tap_shield.rs`) takes the
+  second tap of a double tap (the sheet is gone by then, the slide under it would go to the wall). A page loaded
+  again has it closed. Stage controls mount per open: a closed sheet keeps no half-answered confirm.
 - **The chips move** between the desktop header and the sheet when a window or an iPad crosses
   768 px, so `<Show>` disposes a mounted copy. A timer that outlives its component reads disposed
   signals and PANICS (`get_untracked`), and a stacked one doubles the polls. A poller in a

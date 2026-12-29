@@ -158,10 +158,10 @@ fn Sermon() -> impl IntoView {
                 </small>
             </div>
             <div class="timer-keys">
-                <button type="button" class="ws-button" class:go=move || !runs()
+                <button type="button" class="ws-button" class:ws-main=move || !runs()
                     data-command="start_preach" data-role="preach-start"
                     on:click=key(TimerCommand::StartPreach)>"Spustiť"</button>
-                <button type="button" class="ws-button" class:go=runs
+                <button type="button" class="ws-button" class:ws-main=runs
                     data-command="pause_preach" data-role="preach-pause"
                     on:click=key(TimerCommand::PausePreach)>"Pozastaviť"</button>
                 <button type="button" class="ws-button"

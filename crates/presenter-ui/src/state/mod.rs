@@ -13,7 +13,6 @@ pub mod bible_corrections;
 pub mod bible_deck;
 pub mod bible_grid;
 pub mod bible_translations;
-pub mod boxes;
 pub mod catalog;
 pub mod choice;
 pub mod global_keys;

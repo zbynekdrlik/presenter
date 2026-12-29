@@ -92,6 +92,8 @@ pub struct AppContext {
     /// The song a Follow open just showed: its slide list lands on the stage
     /// slide, every other newly shown song opens at the top (#271, #853).
     pub follow_landing: StoredValue<Option<PresentationId>>,
+    /// On a phone the sheet "Viac" is open (`components::more_sheet`).
+    pub sheet_open: RwSignal<bool>,
     /// On a phone the open song lies over the lists (`state::phone_over`).
     pub song_open: RwSignal<bool>,
     /// The song that is to lie there once it is loaded.
@@ -138,6 +140,7 @@ impl AppContext {
             song_to_start: StoredValue::new(arrow_step::SongToStart::default()),
             follow_pending: StoredValue::new(None),
             follow_landing: StoredValue::new(None),
+            sheet_open: RwSignal::new(false),
             song_open: RwSignal::new(false),
             prepared_open: RwSignal::new(false),
             prepared_name: RwSignal::new(None),

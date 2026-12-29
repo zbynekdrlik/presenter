@@ -27,14 +27,11 @@ use crate::pages::bible::BiblePage;
 use crate::pages::settings::SettingsPage;
 use crate::state::app_context::AppContext;
 use crate::state::arrow_step::{arrow_target, StageSlide};
-use crate::state::boxes::Boxes;
 use crate::state::global_keys::{global_key, GlobalKey, KeyScope};
 use crate::state::operator::OperatorState;
-use crate::state::page_history;
 use crate::state::phone_over;
 use crate::state::show_slide::show_slide;
 use crate::state::song_load;
-use crate::state::view_nav::view_from_path;
 
 /// True from the first time `view` is `name`, for the rest of the page's life.
 fn opened_once(view: RwSignal<String>, name: &'static str) -> Memo<bool> {
@@ -60,8 +57,7 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
     setup_body_attributes(ctx);
     // #850 §6.1: phone or desktop shell (`body[data-shell]`).
     crate::state::phone_shell::install_phone_shell(ctx.phone_shell);
-    phone_over::install(ctx);
-    let boxes = Boxes::install(ctx, op);
+    phone_over::install(ctx, op);
     crate::state::keyboard_inset::install_keyboard_inset();
 
     // Reactive body attribute sync
@@ -96,9 +92,6 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
 
     // Keyboard shortcuts
     setup_keyboard_shortcuts(ctx, op);
-
-    // Popstate listener for browser back/forward (GAP 7)
-    setup_popstate_listener(ctx, op, boxes);
 
     // Expose test helpers
     crate::utils::test_helpers::expose_globals(&ctx, &op);
@@ -216,7 +209,7 @@ fn setup_keyboard_shortcuts(ctx: AppContext, op: OperatorState) {
 
             // What lies over the page takes its own Escape (wstack).
             let is_covered = op.dialog.get_untracked().is_some()
-                || op.more_sheet_open.get_untracked()
+                || ctx.sheet_open.get_untracked()
                 || ctx.talk.is_asking();
             if key == crate::utils::keyboard::KEY_ESCAPE
                 && !is_covered
@@ -303,23 +296,6 @@ fn focus(selector: &str) {
     if let Some(el) = element(selector) {
         let _ = el.focus();
     }
-}
-
-/// Back and Forward: the section from the address, and what lies over it.
-fn setup_popstate_listener(ctx: AppContext, op: OperatorState, boxes: Boxes) {
-    let handler =
-        Closure::<dyn Fn(web_sys::PopStateEvent)>::new(move |ev: web_sys::PopStateEvent| {
-            let view = view_from_path(&crate::utils::window::current_pathname());
-            ctx.view.set(view.clone());
-            crate::state::session::set("view", &view);
-            let over = page_history::read(&ev.state());
-            op.more_sheet_open.set(over.sheet);
-            phone_over::went_to(ctx, over);
-            boxes.went_to(over);
-        });
-    let window = crate::utils::window::window();
-    let _ = window.add_event_listener_with_callback("popstate", handler.as_ref().unchecked_ref());
-    handler.forget();
 }
 
 fn navigate_slides(ctx: AppContext, forward: bool) {
