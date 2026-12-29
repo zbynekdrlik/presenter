@@ -355,8 +355,8 @@ test("an open sheet leaves with the phone width; a closed one keeps no half-answ
           });
         }),
     );
-    expect(underSecondTap).toBe("more-sheet-shield");
-    await expect(page.locator('[data-role="more-sheet-shield"]')).toBeHidden();
+    expect(underSecondTap).toBe("tap-shield");
+    await expect(page.locator('[data-role="tap-shield"]')).toBeHidden();
 
     // A reload with the sheet open leaves no entry that makes Back seem dead.
     await toggle.tap();

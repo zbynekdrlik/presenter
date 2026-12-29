@@ -108,6 +108,8 @@ const middle = async (of: Locator) => {
 
 /** As a hand does it: the second press comes where the first one was. */
 async function pressTwice(page: Page, on: Locator, tap = false): Promise<void> {
+  // Whoever has just opened something looks at it first.
+  await expect(role(page, "tap-shield")).toBeHidden();
   const { x, y } = await middle(on);
   const press = () => (tap ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
   await press();
