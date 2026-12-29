@@ -6,8 +6,7 @@ use presenter_api::library::songs::{
 use presenter_core::{LibraryId, PresentationId};
 use wasm_bindgen::JsCast;
 
-use super::icon::{icon, CARET};
-use super::modal::{confirm, submit, Dialog, DialogBox};
+use super::modal::{first_on_a_computer, submit, Dialog, DialogBox};
 use crate::api::call::{call, upload};
 use crate::state::app_context::AppContext;
 use crate::state::catalog::Catalog;
@@ -82,15 +81,18 @@ pub fn PresentationModals() -> impl IntoView {
     let on_edit_delete = move |_| {
         let Some(id) = edited() else { return };
         let name = name_of(catalog, id).unwrap_or_default();
-        if !confirm(&format!("Zmazať pieseň „{name}“?")) {
-            return;
-        }
-        submit(ctx, op, "Pieseň sa nezmazala", async move {
-            call(DeleteSong, id, ()).await?;
-            song_load::close_deleted(ctx, id);
-            catalog.read_again().await;
-            Ok("Pieseň zmazaná".to_string())
-        });
+        ctx.talk.ask(
+            format!("Zmazať pieseň „{name}“?"),
+            "Zmazať",
+            move || {
+                submit(ctx, op, "Pieseň sa nezmazala", async move {
+                    call(DeleteSong, id, ()).await?;
+                    song_load::close_deleted(ctx, id);
+                    catalog.read_again().await;
+                    Ok("Pieseň zmazaná".to_string())
+                });
+            },
+        );
     };
 
     let on_copy = move |_| {
@@ -103,7 +105,7 @@ pub fn PresentationModals() -> impl IntoView {
         let (Some(id), Some(target_library_id)) =
             (edited(), copy_target.get_untracked().or_else(first))
         else {
-            ctx.show_toast("Nie je kam kopírovať: žiadna iná knižnica", "error");
+            ctx.talk.bad("Nie je kam kopírovať: žiadna iná knižnica");
             return;
         };
         submit(ctx, op, "Kopírovanie zlyhalo", async move {
@@ -177,15 +179,15 @@ pub fn PresentationModals() -> impl IntoView {
             role="presentation-edit-modal"
             open=Signal::derive(is_edit_open)
             title="Upraviť pieseň"
-            title_role="presentation-edit-title"
         >
-            <form class="ask-form" data-role="presentation-edit-form" on:submit=on_edit_save>
-                <label class="ask-field">
+            <form data-role="presentation-edit-form" on:submit=on_edit_save>
+                <label class="ws-named">
                     <span>"Názov piesne"</span>
                     <input
                         type="text"
                         class="ws-field"
                         data-role="presentation-edit-name"
+                        data-ws-first=first_on_a_computer(ctx)
                         autocomplete="off"
                         required
                         minlength="1"
@@ -196,9 +198,9 @@ pub fn PresentationModals() -> impl IntoView {
                 </label>
                 // #570: copy this song into another library.
                 <div class="ask-with" data-role="presentation-copy-row">
-                    <label class="ask-field">
+                    <label class="ws-named">
                         <span>"Kopírovať do knižnice"</span>
-                        <div class="ask-select">
+                        <div class="ws-select">
                             <select
                                 class="ws-field"
                                 data-role="presentation-copy-target"
@@ -213,7 +215,6 @@ pub fn PresentationModals() -> impl IntoView {
                                     }
                                 />
                             </select>
-                            {icon(CARET)}
                         </div>
                     </label>
                     <button
@@ -224,10 +225,10 @@ pub fn PresentationModals() -> impl IntoView {
                         on:click=on_copy
                     >"Kopírovať"</button>
                 </div>
-                <footer class="ask-foot">
+                <footer class="ws-foot">
                     <button
                         type="button"
-                        class="ws-button bad"
+                        class="ws-button ws-bad"
                         data-role="presentation-edit-delete"
                         prop:disabled=move || op.submitting.get()
                         on:click=on_edit_delete
@@ -240,7 +241,7 @@ pub fn PresentationModals() -> impl IntoView {
                     >"Zrušiť"</button>
                     <button
                         type="submit"
-                        class="ws-button go"
+                        class="ws-button ws-main"
                         data-role="presentation-edit-save"
                         prop:disabled=move || op.submitting.get()
                     >"Uložiť"</button>
@@ -253,13 +254,14 @@ pub fn PresentationModals() -> impl IntoView {
             open=Signal::derive(is_create_open)
             title="Nová pieseň"
         >
-            <div class="ask-form" data-role="presentation-create-form">
-                <label class="ask-field" hidden=move || create_step.get() == Step::Paste>
+            <div data-role="presentation-create-form">
+                <label class="ws-named" hidden=move || create_step.get() == Step::Paste>
                     <span>"Názov piesne"</span>
                     <input
                         type="text"
                         class="ws-field"
                         data-role="presentation-create-name"
+                        data-ws-first=first_on_a_computer(ctx)
                         autocomplete="off"
                         maxlength="160"
                         placeholder="Nová pieseň"
@@ -305,14 +307,14 @@ pub fn PresentationModals() -> impl IntoView {
                     hidden=move || create_step.get() != Step::Paste
                 >
                     <textarea
-                        class="ask-text"
+                        class="ws-field ask-text"
                         data-role="presentation-create-paste-text"
                         rows="10"
                         placeholder="Sem vlož text piesne…"
                         prop:value=move || paste_text.get()
                         on:input=move |ev| paste_text.set(event_target_value(&ev))
                     ></textarea>
-                    <footer class="ask-foot">
+                    <footer class="ws-foot">
                         <button
                             type="button"
                             class="ws-button"
@@ -321,7 +323,7 @@ pub fn PresentationModals() -> impl IntoView {
                         >"Späť"</button>
                         <button
                             type="button"
-                            class="ws-button go"
+                            class="ws-button ws-main"
                             data-role="presentation-create-paste-confirm"
                             prop:disabled=move || op.submitting.get()
                             on:click=on_paste_confirm
@@ -340,7 +342,7 @@ pub fn PresentationModals() -> impl IntoView {
                         accept=".pro"
                         node_ref=import_file
                     />
-                    <footer class="ask-foot">
+                    <footer class="ws-foot">
                         <button
                             type="button"
                             class="ws-button"
@@ -349,7 +351,7 @@ pub fn PresentationModals() -> impl IntoView {
                         >"Späť"</button>
                         <button
                             type="button"
-                            class="ws-button go"
+                            class="ws-button ws-main"
                             data-role="presentation-create-import-confirm"
                             prop:disabled=move || op.submitting.get()
                             on:click=on_import_confirm

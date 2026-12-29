@@ -8,14 +8,16 @@
 //! per open, so a closed sheet never keeps a half-answered question.
 
 use leptos::prelude::*;
+use wstack_look::page::Dialog;
 
 use crate::components::ai_status::AiStatusChip;
 use crate::components::header_menus::SETTINGS_VIEW;
-use crate::components::icon::{icon, of_section, CROSS};
+use crate::components::icon::{icon, of_section};
 use crate::components::resolume_status::ResolumeStatusChips;
 use crate::components::stage_layout_select::StageLayoutSelect;
 use crate::components::stage_text_mode_picker::StageTextModePicker;
 use crate::components::surface_nav::SurfaceNav;
+use crate::components::talk::role_of;
 use crate::components::version_label::VersionLabel;
 use crate::state::app_context::AppContext;
 use crate::state::operator::OperatorState;
@@ -79,7 +81,6 @@ pub fn MoreSheet() -> impl IntoView {
     // Loaded again with the sheet open, the page comes back without it.
     drop_entry();
     let phone = ctx.phone_shell;
-    let close = move |_| close_more_sheet(ctx, &op);
 
     // A window or tablet leaving the phone width takes the sheet with it.
     Effect::new(move |_| {
@@ -91,26 +92,17 @@ pub fn MoreSheet() -> impl IntoView {
     view! {
         <div class="more-sheet-shield" data-role="more-sheet-shield" hidden=move || !shield.get()></div>
         <Show when=move || phone.get()>
-            <div
-                class="more-sheet"
-                data-role="more-sheet"
-                data-open=move || bool_attr(open.get())
-                aria-hidden=move || bool_attr(!open.get())
+            <Dialog
+                name="Viac"
+                open=open
+                close=move || close_more_sheet(ctx, &op)
+                closes="Zavrieť"
+                cross=vec![role_of("more-sheet-close")]
+                beside=true
+                sheet=true
+                attr:data-role="more-sheet"
+                attr:data-open=move || bool_attr(open.get())
             >
-                <div class="more-sheet__backdrop" data-role="more-sheet-backdrop" on:click=close></div>
-                <section class="more-sheet__panel" role="dialog" aria-label="Viac">
-                    <header>
-                        <h2>"Viac"</h2>
-                        <button
-                            type="button"
-                            class="ws-button ws-quiet ws-icon"
-                            data-role="more-sheet-close"
-                            aria-label="Zavrieť"
-                            on:click=close
-                        >
-                            {icon(CROSS)}
-                        </button>
-                    </header>
                     <Show when=move || open.get()>
                         <div>
                             <StageLayoutSelect confirm=true />
@@ -138,8 +130,7 @@ pub fn MoreSheet() -> impl IntoView {
                         </button>
                         <span class="menu-version"><VersionLabel /></span>
                     </div>
-                </section>
-            </div>
+            </Dialog>
         </Show>
     }
 }

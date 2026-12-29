@@ -296,7 +296,7 @@ fn Ask(talk: Talk) -> impl IntoView {
             ></textarea>
             <button
                 type="button"
-                class="ws-button go"
+                class="ws-button ws-main"
                 data-role="ai-send"
                 on:click=move |_| send()
                 prop:disabled=move || talk.waits.get() || text.with(|text| text.trim().is_empty())

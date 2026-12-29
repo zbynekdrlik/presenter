@@ -1,21 +1,23 @@
 //! The three menus in a computer's bar (#875): Stránky (the sections without a
 //! button of their own, and the study page), Obrazovky (the other surfaces, each
-//! in a new tab) and Pripojenia (the server, Resolume and AI). One menu is open
-//! at a time; Escape, a press outside and picking an item close it.
+//! in a new tab) and Pripojenia (the server, Resolume and AI). How a menu opens
+//! and closes is wstack's.
 //!
 //! Mounted only on a desktop (`header.rs`): the phone shell keeps its tab bar
 //! and "Viac" sheet, and the chips must exist once, or their polls double
-//! (`.claude/rules/phone-shell.md`). Panels are hidden, never unmounted, so the
+//! (`.claude/rules/phone-shell.md`). What is in a menu stays in the page, so the
 //! chips keep polling and the Pripojenia button reads their state while closed.
 
+use leptos::attr::any_attribute::IntoAnyAttribute;
+use leptos::attr::custom::custom_attribute;
 use leptos::prelude::*;
 use presenter_api::devices::walls::ResolumeConnectionState;
-use wasm_bindgen::JsCast;
+use wstack_look::page::Menu;
 
 use crate::components::ai_status::AiStatusChip;
-use crate::components::icon::{icon, CARET};
 use crate::components::resolume_status::{HostLink, ResolumeStatusChips};
 use crate::components::surface_nav::SurfaceNav;
+use crate::components::talk::role_of;
 use crate::state::app_context::AppContext;
 use crate::state::view_nav::{set_view, VIEWS};
 use crate::utils::dom_attr::bool_attr;
@@ -87,107 +89,32 @@ pub(crate) fn health_state(health: &Health) -> &'static str {
     }
 }
 
-/// Close the open menu on Escape (focus back on its button) and on a press
-/// outside every menu. Removed when the menus unmount (a window crossing to
-/// the phone shell).
-fn close_on_escape_and_outside(open: RwSignal<Option<&'static str>>) {
-    let escape = window_event_listener_untyped("keydown", move |ev| {
-        let Some(key) = ev.dyn_ref::<web_sys::KeyboardEvent>().map(|k| k.key()) else {
-            return;
-        };
-        if key != "Escape" {
-            return;
-        }
-        let Some(id) = open.try_get_untracked().flatten() else {
-            return;
-        };
-        open.set(None);
-        let selector = format!("[data-role=\"header-menu-toggle\"][data-menu=\"{id}\"]");
-        if let Ok(Some(button)) = crate::utils::window::document().query_selector(&selector) {
-            if let Ok(button) = button.dyn_into::<web_sys::HtmlElement>() {
-                let _ = button.focus();
-            }
-        }
-    });
-    let outside = window_event_listener_untyped("pointerdown", move |ev| {
-        if open.try_get_untracked().flatten().is_none() {
-            return;
-        }
-        let inside = ev
-            .target()
-            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-            .and_then(|el| el.closest("[data-role=\"header-menu\"]").ok().flatten())
-            .is_some();
-        if !inside {
-            open.set(None);
-        }
-    });
-    on_cleanup(move || {
-        escape.remove();
-        outside.remove();
-    });
-}
-
-/// A picked item (a link or a button) closes its menu; a status chip that is
-/// only text does not.
-fn close_on_item(ev: leptos::ev::MouseEvent, open: RwSignal<Option<&'static str>>) {
-    let on_item = ev
-        .target()
-        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-        .and_then(|el| el.closest("a, button").ok().flatten())
-        .is_some();
-    if on_item {
-        open.set(None);
-    }
-}
-
 #[component]
 fn HeaderMenu(
     id: &'static str,
-    open: RwSignal<Option<&'static str>>,
     label: ViewFn,
     /// `data-state` of the button (Pripojenia: ok / checking / down).
-    #[prop(optional, into)]
-    state: Option<Signal<&'static str>>,
+    #[prop(default = Signal::stored("idle"), into)]
+    state: Signal<&'static str>,
     /// The section shown is one of this menu's items.
-    #[prop(optional, into)]
-    active: Option<Signal<bool>>,
-    #[prop(optional, into)] title: Option<Signal<String>>,
+    #[prop(default = Signal::stored(false), into)]
+    active: Signal<bool>,
+    #[prop(optional, into)] title: Signal<String>,
     children: Children,
 ) -> impl IntoView {
-    let is_open = move || open.get() == Some(id);
-    let toggle = move |_| {
-        open.update(|current| *current = if *current == Some(id) { None } else { Some(id) });
-    };
-    let panel_id = format!("header-menu-{id}");
+    let button = vec![
+        role_of("header-menu-toggle"),
+        custom_attribute("data-menu", id).into_any_attr(),
+        custom_attribute("data-state", move || state.get()).into_any_attr(),
+        custom_attribute("data-active", move || bool_attr(active.get())).into_any_attr(),
+        custom_attribute("title", move || title.get()).into_any_attr(),
+    ];
     view! {
-        <div class="menu" data-role="header-menu" data-menu=id data-open=move || bool_attr(is_open())>
-            <button
-                type="button"
-                class="ws-button ws-quiet"
-                data-role="header-menu-toggle"
-                data-menu=id
-                data-state=move || state.map(|s| s.get()).unwrap_or("idle")
-                data-active=move || bool_attr(active.is_some_and(|a| a.get()))
-                aria-expanded=move || bool_attr(is_open())
-                aria-controls=panel_id.clone()
-                title=move || title.map(|t| t.get()).unwrap_or_default()
-                on:click=toggle
-            >
-                {label.run()}
-                {icon(CARET)}
-            </button>
-            <div
-                class="menu-panel"
-                id=panel_id
-                data-role="header-menu-panel"
-                data-menu=id
-                hidden=move || !is_open()
-                on:click=move |ev| close_on_item(ev, open)
-            >
+        <Menu label=label button_attrs=button attr:data-role="header-menu" attr:data-menu=id>
+            <div data-role="header-menu-panel" data-menu=id>
                 {children()}
             </div>
-        </div>
+        </Menu>
     }
 }
 
@@ -195,9 +122,6 @@ fn HeaderMenu(
 #[component]
 pub fn HeaderMenus(version: RwSignal<String>) -> impl IntoView {
     let ctx = use_ctx!(AppContext);
-    let open = RwSignal::new(None::<&'static str>);
-    close_on_escape_and_outside(open);
-
     let hosts = RwSignal::new(Vec::<HostLink>::new());
     let ai_state = RwSignal::new("checking");
     // A page that is only starting has no line yet either; that is not a loss.
@@ -234,7 +158,6 @@ pub fn HeaderMenus(version: RwSignal<String>) -> impl IntoView {
         <div class="bar-menus" data-role="header-menus">
             <HeaderMenu
                 id="pages"
-                open=open
                 active=pages_active
                 label=ViewFn::from(|| view! { <span>"Stránky"</span> })
             >
@@ -245,14 +168,12 @@ pub fn HeaderMenus(version: RwSignal<String>) -> impl IntoView {
             </HeaderMenu>
             <HeaderMenu
                 id="screens"
-                open=open
                 label=ViewFn::from(|| view! { <span>"Obrazovky"</span> })
             >
                 <SurfaceNav />
             </HeaderMenu>
             <HeaderMenu
                 id="connections"
-                open=open
                 state=Signal::derive(move || health.with(health_state))
                 title=health_text
                 label=ViewFn::from(move || view! {

@@ -6,7 +6,7 @@ use presenter_core::LibraryId;
 
 use super::catalog_open::open_library;
 use super::icon::{icon, STAR};
-use super::modal::{confirm, submit, ticked, Dialog, DialogBox};
+use super::modal::{first_on_a_computer, submit, ticked, Dialog, DialogBox};
 use crate::api::call::call;
 use crate::state::app_context::AppContext;
 use crate::state::operator::OperatorState;
@@ -83,21 +83,24 @@ pub fn LibraryModals() -> impl IntoView {
             return;
         };
         let name = name_of(id).unwrap_or_default();
-        if !confirm(&format!("Zmazať knižnicu „{name}“?")) {
-            return;
-        }
-        submit(ctx, op, "Knižnica sa nezmazala", async move {
-            call(DeleteLibrary, id, ()).await?;
-            catalog.read_again().await;
-            Ok("Knižnica zmazaná".to_string())
-        });
+        ctx.talk.ask(
+            format!("Zmazať knižnicu „{name}“?"),
+            "Zmazať",
+            move || {
+                submit(ctx, op, "Knižnica sa nezmazala", async move {
+                    call(DeleteLibrary, id, ()).await?;
+                    catalog.read_again().await;
+                    Ok("Knižnica zmazaná".to_string())
+                });
+            },
+        );
     };
 
     let star = move |id: LibraryId, favorite: bool| {
         leptos::task::spawn_local(async move {
             match call(SetFavorite, id, Favorite { favorite }).await {
                 Ok(()) => catalog.read_again().await,
-                Err(err) => ctx.show_toast(&format!("Chyba: {err}"), "error"),
+                Err(err) => ctx.talk.bad(format!("Chyba: {err}")),
             }
         });
     };
@@ -151,16 +154,15 @@ pub fn LibraryModals() -> impl IntoView {
             role="library-edit-modal"
             open=Signal::derive(edits)
             title=Signal::derive(move || if is_new() { "Nová knižnica" } else { "Upraviť knižnicu" })
-            title_role="library-edit-title"
-            mode=Signal::derive(move || if is_new() { "create" } else { "edit" })
         >
-            <form class="ask-form" data-role="library-edit-form" on:submit=on_save>
-                <label class="ask-field">
+            <form data-role="library-edit-form" on:submit=on_save>
+                <label class="ws-named">
                     <span>"Názov knižnice"</span>
                     <input
                         type="text"
                         class="ws-field"
                         data-role="library-edit-name"
+                        data-ws-first=first_on_a_computer(ctx)
                         autocomplete="off"
                         required
                         minlength="1"
@@ -169,7 +171,7 @@ pub fn LibraryModals() -> impl IntoView {
                         on:input=move |ev| name.set(event_target_value(&ev))
                     />
                 </label>
-                <label class="ask-tick">
+                <label class="ws-tick">
                     <input
                         type="checkbox"
                         data-role="library-edit-favorite"
@@ -178,10 +180,10 @@ pub fn LibraryModals() -> impl IntoView {
                     />
                     <span>"Zobraziť v zozname vľavo"</span>
                 </label>
-                <footer class="ask-foot">
+                <footer class="ws-foot">
                     <button
                         type="button"
-                        class="ws-button bad"
+                        class="ws-button ws-bad"
                         data-role="library-edit-delete"
                         hidden=is_new
                         prop:disabled=move || op.submitting.get()
@@ -195,7 +197,7 @@ pub fn LibraryModals() -> impl IntoView {
                     >"Zrušiť"</button>
                     <button
                         type="submit"
-                        class="ws-button go"
+                        class="ws-button ws-main"
                         data-role="library-edit-save"
                         prop:disabled=move || op.submitting.get()
                     >"Uložiť"</button>

@@ -555,7 +555,7 @@ test("a prepared slide's text that did not reach the server goes out again, and 
   await expect(card.locator(".slide-main")).toHaveText("Verš 1, opravený");
   // The wall would get the text from before.
   await card.click();
-  await expect(page.locator(".operator__toast")).toContainText("ešte neuložil");
+  await expect(page.locator('[data-role="toast"]')).toContainText("ešte neuložil");
   expect(shown).toEqual([]);
   // Another presentation, and back: the text is still there.
   const other = await newPrepared("Iná na Biblii");
@@ -660,7 +660,7 @@ test("a prepared slide somebody else rewrote meanwhile stays theirs", async ({ b
     bibleTranslationReference: "",
   });
   // Its own next try looks first.
-  await expect(page.locator(".operator__toast")).toContainText("niekto iný", { timeout: 10_000 });
+  await expect(page.locator('[data-role="toast"]')).toContainText("niekto iný", { timeout: 10_000 });
   await expect(preparedField(page, slides[0].id)).toHaveValue("Moje slová");
   expect((await readPrepared(id)).slides[0].bibleMain).toBe("Slová kolegu");
   await close(operator, ...CUT_OFF);

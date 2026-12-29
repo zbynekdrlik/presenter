@@ -25,7 +25,7 @@ pub fn timer_state_label(state: TimerState) -> &'static str {
 fn send(ctx: AppContext, command: TimerCommand) {
     leptos::task::spawn_local(async move {
         if let Err(err) = call(CommandTimers, (), command).await {
-            ctx.show_toast(&format!("Časovač sa nezmenil: {err}"), "error");
+            ctx.talk.bad(format!("Časovač sa nezmenil: {err}"));
         }
     });
 }
@@ -54,9 +54,10 @@ fn Countdown() -> impl IntoView {
         let origin = crate::utils::window::window().location().origin();
         let url = format!("{}{OVERLAY}", origin.unwrap_or_default());
         if copy_to_clipboard(&url) {
-            ctx.show_toast("Adresa časovača skopírovaná", "success");
+            ctx.talk.good("Adresa časovača skopírovaná");
         } else {
-            ctx.show_toast(&format!("Nepodarilo sa skopírovať. Adresa: {url}"), "error");
+            ctx.talk
+                .bad(format!("Nepodarilo sa skopírovať. Adresa: {url}"));
         }
     };
     view! {

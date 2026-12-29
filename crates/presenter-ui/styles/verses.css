@@ -1559,13 +1559,12 @@
 }
 
 /* A message never covers the keys. */
-[data-shell="phone"][data-view="bible"][data-bible-tab="live"] .operator__toast {
-  bottom: calc(142px + env(safe-area-inset-bottom));
+[data-shell="phone"][data-view="bible"][data-bible-tab="live"] {
+  --ws-bar: 130px;
 }
 
-[data-shell="phone"][data-view="bible"][data-bible-tab="live"]:has(.verse-ask input:focus)
-  .operator__toast {
-  bottom: calc(var(--kb-inset, 0px) + 84px);
+[data-shell="phone"][data-view="bible"][data-bible-tab="live"]:has(.verse-ask input:focus) {
+  --ws-bar: 72px;
 }
 
 /* On its side: the choice on the left, what is ready on the right. */
@@ -1663,8 +1662,8 @@
     flex: 1 1 0;
     margin: 0 8px;
   }
-  [data-shell="phone"][data-view="bible"][data-bible-tab="live"] .operator__toast {
-    bottom: calc(var(--kb-inset, 0px) + 74px);
+  [data-shell="phone"][data-view="bible"][data-bible-tab="live"] .ws-message.ws-message {
+    bottom: calc(74px + var(--ws-below, 0px));
   }
 }
 

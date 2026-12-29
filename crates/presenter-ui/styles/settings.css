@@ -321,42 +321,6 @@ body.settings {
   font-size: 13px;
 }
 
-/* ── A message ── */
-
-.settings__toast {
-  position: fixed;
-  right: 24px;
-  bottom: 24px;
-  z-index: 40;
-  max-width: 420px;
-  box-sizing: border-box;
-  padding: 11px 16px;
-  border-radius: 10px;
-  background: var(--line);
-  box-shadow: var(--lifted);
-  color: var(--text);
-  font: 500 14px/20px var(--ui);
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(12px);
-  transition:
-    opacity 0.16s ease-out,
-    transform 0.16s ease-out;
-}
-
-.settings__toast[data-visible="true"] {
-  opacity: 1;
-  transform: none;
-}
-
-.settings__toast[data-state="success"] {
-  background: var(--said-ok);
-}
-
-.settings__toast[data-state="error"] {
-  background: var(--said-bad);
-}
-
 /* ── The names of the clips (#697) ── */
 
 .settings__legend {
@@ -513,11 +477,6 @@ body.settings {
     width: 22px;
     height: 22px;
   }
-  .settings__toast {
-    right: 12px;
-    left: 12px;
-    max-width: none;
-  }
   /* Its name above what it means: beside each other they made the page 393 px
      wide on a 360 px phone (#819). */
   .settings__legend dl > div {
@@ -533,16 +492,5 @@ body.settings {
 @media (max-width: 359px) {
   .settings-layout .ws-modes {
     flex-wrap: wrap;
-  }
-}
-
-/* In the operator's page the tabs of a phone are under a message. */
-[data-shell="phone"] .settings__toast {
-  bottom: calc(76px + env(safe-area-inset-bottom));
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .settings__toast {
-    transition: none;
   }
 }

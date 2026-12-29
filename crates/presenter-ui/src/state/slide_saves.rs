@@ -88,7 +88,7 @@ impl Kept for SlideSaves {
 
     fn changed(self, at: SlideAt, step: &Step<SlideTexts>, _: Option<&ApiError>) {
         if step.is_overtaken {
-            self.ctx.show_toast(OVERTAKEN, "error");
+            self.ctx.talk.bad(OVERTAKEN);
         }
         let status = match &step.end {
             Some(End::Stored(_)) => {

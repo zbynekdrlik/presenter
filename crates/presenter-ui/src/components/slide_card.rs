@@ -317,10 +317,9 @@ fn tools(song: SongView, at: PresentationId, id: SlideId, index: usize) -> impl 
     };
     let on_delete = move |_| {
         let question = format!("Zmazať slajd {}?", index + 1);
-        let window = crate::utils::window::window();
-        if window.confirm_with_message(&question).unwrap_or(false) {
+        ctx.talk.ask(question, "Zmazať", move || {
             song.change(at, call(DeleteSlide, (at, id), ()));
-        }
+        });
     };
     view! {
         <header class="slide-tools">

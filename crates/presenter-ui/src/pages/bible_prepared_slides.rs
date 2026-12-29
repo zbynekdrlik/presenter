@@ -57,11 +57,11 @@ impl Cards {
                 Ok(answer) => {
                     self.saves.take(number, answer);
                     if let Some(told) = told {
-                        self.ctx.show_toast(told, "success");
+                        self.ctx.talk.good(told);
                     }
                 }
                 Err(err) => {
-                    self.ctx.show_toast(&err.user_text(what), "error");
+                    self.ctx.talk.bad(err.user_text(what));
                     self.saves.read_again(id);
                 }
             }
@@ -94,14 +94,15 @@ impl Cards {
             return;
         };
         let holds_text = self.held(slide, |_, slide| !slide.is_empty());
-        let sure = || {
-            crate::utils::window::window()
-                .confirm_with_message("Zmazať tento slajd?")
-                .unwrap_or(false)
-        };
-        if holds_text.unwrap_or(false) && !sure() {
-            return;
+        if holds_text.unwrap_or(false) {
+            let sure = move || self.delete_now(id, slide);
+            self.ctx.talk.ask("Zmazať tento slajd?", "Zmazať", sure);
+        } else {
+            self.delete_now(id, slide);
         }
+    }
+
+    fn delete_now(self, id: BiblePresentationId, slide: BibleSlideId) {
         let delete = async move {
             let rest = call(DeleteSlide, (id, slide), ()).await?;
             self.saves.forget(PreparedAt {

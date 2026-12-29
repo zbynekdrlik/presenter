@@ -10,6 +10,7 @@
 //! The scene UI + all write actions live in `components/stream_editor`. The
 //! areas sit in Scény / Menovky / Písma tabs (#829, `editor_tabs.rs`).
 
+use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
 use presenter_core::{LiveEvent, StreamShowState};
 
@@ -25,11 +26,22 @@ use crate::components::stream_editor::editor_tabs::{
 use crate::components::stream_editor::output_manage::OutputManage;
 use crate::components::stream_editor::output_select::{initial_output_slug, OutputSelect};
 use crate::components::stream_editor::{show_editor_toast, StreamEditorCtx, TOAST_HIDE_MS};
-use crate::components::toast::hide_after_last_message;
 use crate::components::version_label::VersionLabel;
 use crate::live;
 use crate::state::on_now::OnNow;
 use crate::state::saves::run::again;
+
+/// Hides a `visible` + `message` toast `hide_ms` after its LAST message: every
+/// new message restarts the one timer (#875).
+fn hide_after_last_message(message: RwSignal<String>, visible: RwSignal<bool>, hide_ms: u32) {
+    Effect::new(move |previous: Option<Option<Timeout>>| {
+        drop(previous);
+        message.track();
+        visible
+            .get()
+            .then(|| Timeout::new(hide_ms, move || visible.set(false)))
+    });
+}
 
 /// The `/ui/stream` operator editor page.
 #[component]

@@ -9,7 +9,7 @@ use crate::components::catalog_resizer::{CatalogResizer, LibraryResizer};
 use crate::components::header::Header;
 use crate::components::library_list::LibraryList;
 use crate::components::library_modal::LibraryModals;
-use crate::components::more_sheet::{close_more_sheet, MoreSheet};
+use crate::components::more_sheet::MoreSheet;
 use crate::components::nameplates::operator_view::OperatorNameplates;
 use crate::components::phone_tab_bar::PhoneTabBar;
 use crate::components::playlist_list::PlaylistList;
@@ -20,8 +20,8 @@ use crate::components::search::SearchResults;
 use crate::components::slide_list::SlideList;
 use crate::components::stage_follow::setup_follow_on_live;
 use crate::components::stage_now::SongNow;
+use crate::components::talk::TalkParts;
 use crate::components::timer_panel::TimerPanel;
-use crate::components::toast::Toast;
 use crate::pages::ai::AiPage;
 use crate::pages::bible::BiblePage;
 use crate::pages::settings::SettingsPage;
@@ -53,6 +53,7 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
     // Provide context for all child components
     provide_context(ctx);
     provide_context(op);
+    provide_context(ctx.talk);
 
     // Set body attributes
     setup_body_attributes(ctx);
@@ -162,10 +163,10 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
         </main>
         <PhoneTabBar />
         <MoreSheet />
-        <Toast />
         <LibraryModals />
         <PlaylistModals />
         <PresentationModals />
+        <TalkParts />
     }
 }
 
@@ -211,25 +212,19 @@ fn setup_keyboard_shortcuts(ctx: AppContext, op: OperatorState) {
         Closure::<dyn Fn(web_sys::KeyboardEvent)>::new(move |ev: web_sys::KeyboardEvent| {
             let key = ev.key();
 
-            // Escape: close the "Viac" sheet, then modals, then search
-            if key == crate::utils::keyboard::KEY_ESCAPE {
-                if op.more_sheet_open.get_untracked() {
-                    close_more_sheet(ctx, &op);
-                    ev.prevent_default();
-                    return;
-                }
-                if op.dialog.get_untracked().is_some() {
-                    op.dialog.set(None);
-                    ev.prevent_default();
-                    return;
-                }
-                if op.search_open.get_untracked() {
-                    op.search_open.set(false);
-                    op.search_query.set(String::new());
-                    ctx.search_results.set(Vec::new());
-                    ev.prevent_default();
-                    return;
-                }
+            // What lies over the page takes its own Escape (wstack).
+            let is_covered = op.dialog.get_untracked().is_some()
+                || op.more_sheet_open.get_untracked()
+                || ctx.talk.is_asking();
+            if key == crate::utils::keyboard::KEY_ESCAPE
+                && !is_covered
+                && op.search_open.get_untracked()
+            {
+                op.search_open.set(false);
+                op.search_query.set(String::new());
+                ctx.search_results.set(Vec::new());
+                ev.prevent_default();
+                return;
             }
 
             // Don't process shortcuts when in input fields (except Escape above)
@@ -247,8 +242,7 @@ fn setup_keyboard_shortcuts(ctx: AppContext, op: OperatorState) {
                 live: ctx.mode.get_untracked() == "live",
                 bible_live_tab: element("[data-bible-panel='live'][data-visible='true']").is_some(),
                 focus: crate::utils::keyboard::focus_kind(),
-                overlay_open: op.dialog.get_untracked().is_some()
-                    || op.more_sheet_open.get_untracked()
+                overlay_open: is_covered
                     // #921: the open list of all translations takes the keys too.
                     || element("[data-role='console-translation-list']").is_some(),
             };

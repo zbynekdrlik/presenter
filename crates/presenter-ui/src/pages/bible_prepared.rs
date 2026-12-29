@@ -9,7 +9,7 @@ use super::bible_prepared_list::{
 };
 use crate::api::call::call;
 use crate::components::icon::{icon, PLUS};
-use crate::components::modal::{submit, Dialog, DialogBox};
+use crate::components::modal::{first_on_a_computer, submit, Dialog, DialogBox};
 use crate::state::app_context::AppContext;
 use crate::state::bible::BibleState;
 use crate::state::operator::OperatorState;
@@ -104,13 +104,14 @@ pub(super) fn PreparedDialog() -> impl IntoView {
                 if is_new() { "Nová prezentácia" } else { "Upraviť prezentáciu" }
             })
         >
-            <form class="ask-form" on:submit=on_save>
-                <label class="ask-field">
+            <form on:submit=on_save>
+                <label class="ws-named">
                     <span>"Názov"</span>
                     <input
                         type="text"
                         class="ws-field"
                         data-role="modal-presentation-name"
+                        data-ws-first=first_on_a_computer(ctx)
                         autocomplete="off"
                         maxlength="120"
                         required
@@ -118,7 +119,7 @@ pub(super) fn PreparedDialog() -> impl IntoView {
                         on:input=move |ev| name.set(event_target_value(&ev))
                     />
                 </label>
-                <footer class="ask-foot">
+                <footer class="ws-foot">
                     <button
                         type="button"
                         class="ws-button aside-key"
@@ -140,7 +141,7 @@ pub(super) fn PreparedDialog() -> impl IntoView {
                     </button>
                     <button
                         type="submit"
-                        class="ws-button go"
+                        class="ws-button ws-main"
                         data-role="modal-save"
                         prop:disabled=move || op.submitting.get()
                     >

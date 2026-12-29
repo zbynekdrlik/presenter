@@ -7,6 +7,7 @@
 
 import { test, expect } from "@playwright/test";
 import {
+  answer,
   assertTwoColumnLayout,
   attachConsoleErrorCollector,
   selectPassage,
@@ -1312,13 +1313,11 @@ test.describe("WASM Operator Bible Tests", () => {
     // Switch to edit mode so delete buttons are visible
     await page.locator('[data-role="mode-toggle"][data-mode="edit"]').click();
 
-    // Handle confirm dialog
-    page.once("dialog", (dialog) => dialog.accept());
-
     // Click delete on first slide
     const deleteBtn = page.locator('[data-role="slide-delete"]').first();
     await expect(deleteBtn).toBeVisible({ timeout: 5_000 });
     await deleteBtn.click();
+    await answer(page, true);
 
     // Wait for slide count to decrease
     await page.waitForFunction(

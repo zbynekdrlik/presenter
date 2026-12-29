@@ -8,7 +8,7 @@ import {
   type Locator,
   type Page,
 } from "@playwright/test";
-import { useTestServer } from "./support";
+import { answer, useTestServer } from "./support";
 
 test.describe.configure({ mode: "serial", timeout: 180_000 });
 
@@ -238,13 +238,13 @@ test("archive instead of delete: archive, restore, delete for good", async ({ pa
   await expect(archivedCard).toBeVisible();
 
   // Delete for good asks first; a cancel keeps it.
-  page.once("dialog", (dialog) => dialog.dismiss());
   await archivedCard.locator('[data-role="archived-delete"]').click();
+  await answer(page, false);
   await expect(archivedCard).toBeVisible();
   expect((await request.get(url(`/bible/presentations/${sermon}`))).status()).toBe(200);
 
-  page.once("dialog", (dialog) => dialog.accept());
   await archivedCard.locator('[data-role="archived-delete"]').click();
+  await answer(page, true);
   await expect(archivedCard).toHaveCount(0);
   await expect
     .poll(async () => (await request.get(url(`/bible/presentations/${sermon}`))).status())

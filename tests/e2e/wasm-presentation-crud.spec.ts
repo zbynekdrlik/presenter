@@ -7,6 +7,7 @@
 import path from "path";
 import { test, expect } from "@playwright/test";
 import {
+  answer,
   attachConsoleErrorCollector,
   REPO_ROOT,
   useTestServer,
@@ -310,13 +311,9 @@ Multiple lines here`;
       { timeout: 5_000 },
     );
 
-    // Set up dialog handler
-    page.once("dialog", async (dialog) => {
-      await dialog.accept();
-    });
-
     // Click delete
     await page.locator('[data-role="presentation-edit-delete"]').click();
+    await answer(page, true);
 
     // Modal should close
     await page.waitForFunction(
@@ -373,13 +370,9 @@ Multiple lines here`;
     const nameInput = page.locator('[data-role="presentation-edit-name"]');
     const originalName = await nameInput.inputValue();
 
-    // Set up dialog handler to DISMISS
-    page.once("dialog", async (dialog) => {
-      await dialog.dismiss();
-    });
-
     // Click delete
     await page.locator('[data-role="presentation-edit-delete"]').click();
+    await answer(page, false);
 
     // Modal should remain open (dialog was dismissed)
     await page

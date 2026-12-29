@@ -6,7 +6,7 @@ use presenter_core::playlist::PlaylistEntryKind;
 use presenter_core::{Playlist, PlaylistEntry, PlaylistEntryId, PresentationId};
 
 use super::icon::{icon, CROSS, PENCIL, PLUS};
-use super::modal::{ask_for_name, Dialog};
+use super::modal::Dialog;
 use super::presentation_list_drag::{
     drag_ended, drag_entry, drag_song, render_list_spacer, DropOn, Target,
 };
@@ -41,9 +41,9 @@ pub fn PresentationList() -> impl IntoView {
             op.dialog.set(Some(Dialog::NewSong));
             return;
         };
-        if let Some(name) = ask_for_name("Názov oddeľovača:") {
+        ctx.talk.ask_name("Nový oddeľovač", "", move |name| {
             ctx.change_playlist(playlist, |entries| entries.push(Entry::separator(name)));
-        }
+        });
     };
 
     let rows = move || {
@@ -270,9 +270,9 @@ impl EntryRow {
                 on:dragleave=move |ev| drop_on.left(&ev)
                 on:drop=move |ev| drop_on.dropped(&ev)
             >
-                <span>{name}</span>
+                <span>{name.clone()}</span>
                 {is_edit.then(|| view! {
-                    {self.rename_separator()}
+                    {self.rename_separator(name.clone())}
                     {self.remove()}
                 })}
             </li>
@@ -324,7 +324,7 @@ impl EntryRow {
         }
     }
 
-    fn rename_separator(self) -> impl IntoView {
+    fn rename_separator(self, now: String) -> impl IntoView {
         let Self { id, drop_on, .. } = self;
         view! {
             <button
@@ -336,10 +336,10 @@ impl EntryRow {
                 title="Premenovať oddeľovač"
                 on:click=move |ev: leptos::ev::MouseEvent| {
                     ev.stop_propagation();
-                    if let Some(name) = ask_for_name("Premenovať oddeľovač:") {
+                    drop_on.ctx.talk.ask_name("Premenovať oddeľovač", &now, move |name| {
                         let rename = move |entries: &mut Vec<Entry>| rename_separator(entries, id, &name);
                         drop_on.ctx.change_playlist(drop_on.playlist, rename);
-                    }
+                    });
                 }
             >
                 {icon(PENCIL)}

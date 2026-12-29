@@ -53,6 +53,14 @@ export async function selectPassage(page: Page, query: string): Promise<void> {
 }
 
 /** The desktop header menus (#875 H1): `pages` (Stránky), `screens` (Obrazovky), `connections` (Pripojenia). */
+/** The question the page asks before it takes something away. */
+export async function answer(page: Page, yes: boolean): Promise<void> {
+  const question = page.locator('[data-role="question"]');
+  await expect(question).toHaveAttribute("data-open", "true");
+  await question.locator(`[data-role="${yes ? "question-yes" : "question-no"}"]`).click();
+  await expect(question).toHaveAttribute("data-open", "false");
+}
+
 export function headerMenu(page: Page, id: "pages" | "screens" | "connections") {
   return {
     toggle: page.locator(`[data-role="header-menu-toggle"][data-menu="${id}"]`),

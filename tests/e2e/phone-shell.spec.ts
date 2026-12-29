@@ -258,7 +258,7 @@ test("Viac opens and closes via ✕, the backdrop, Escape and Back", async ({ br
     await expect(sheet).toHaveAttribute("data-open", "false");
 
     await toggle.tap();
-    await page.locator('[data-role="more-sheet-backdrop"]').click({ position: { x: 10, y: 10 } });
+    await page.mouse.click(10, 10);
     await expect(sheet).toHaveAttribute("data-open", "false");
 
     await toggle.tap();

@@ -33,16 +33,4 @@
   /* The preacher's own text among the verses. */
   --own: #c2b6a2;
   --own-deep: #33302a;
-  /* A message; what lies over the page, and the page under it. */
-  --said-ok: #14532d;
-  --said-bad: #8f1620;
-  --lifted: 0 16px 48px rgba(0, 0, 0, 0.5);
-  --behind: rgba(2, 6, 16, 0.66);
-}
-
-/* The one key of a form that does what the form is for. */
-.ws-button.go,
-.ws-button.go:hover:not(:disabled) {
-  background: var(--accent);
-  color: var(--on-accent);
 }

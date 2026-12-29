@@ -76,7 +76,7 @@ fn send_ready(c: Console, ctx: AppContext) {
                 if c.target_key.get_untracked().as_deref() == Some(key.as_str()) {
                     c.show_error.set(Some(message.clone()));
                 }
-                ctx.show_toast(&message, "error");
+                ctx.talk.bad(message);
             }
         }
         c.showing.set(false);

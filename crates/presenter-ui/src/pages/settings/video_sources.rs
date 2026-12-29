@@ -1,10 +1,9 @@
 //! NDI video-sources card for the settings page (#347).
 
+use crate::components::talk::Talk;
 use leptos::prelude::*;
 
-use super::ToastHandle;
 use crate::api::call::call;
-use crate::components::modal::confirm;
 use presenter_api::devices::cameras::{
     ActivateCamera, AddCamera, CameraStatus, DeactivateCameras, DeleteCamera, ListCameras,
     ReadCameras, VideoSourceState,
@@ -126,7 +125,8 @@ pub(crate) fn status_hint(
 }
 
 #[component]
-pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
+pub fn VideoSourcesCard() -> impl IntoView {
+    let talk = use_ctx!(Talk);
     let sources = RwSignal::new(Vec::<VideoSource>::new());
     // `None` until the first poll answers — see `header_badge_label`.
     let ndi_available = RwSignal::new(None::<bool>);
@@ -209,9 +209,9 @@ pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
                     ndi_available.set(Some(status.ndi_available));
                     discovered.set(status.discovered);
                     statuses.set(status.sources);
-                    toast.show(&format!("Nájdené zdroje NDI: {count}"), "info");
+                    talk.plain(format!("Nájdené zdroje NDI: {count}"));
                 }
-                Err(err) => toast.show(&format!("Hľadanie zlyhalo: {err}"), "error"),
+                Err(err) => talk.bad(format!("Hľadanie zlyhalo: {err}")),
             }
         });
     };
@@ -236,7 +236,7 @@ pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
         // chips' `Memo` subscribes through).
         let already = sources.with_untracked(|list| list.iter().any(|s| s.ndi_name == ndi_name));
         if already {
-            toast.show("Tento zdroj NDI už je pridaný", "error");
+            talk.bad("Tento zdroj NDI už je pridaný");
             return;
         }
         adding.set(true);
@@ -250,9 +250,9 @@ pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
                         sources.set(list);
                     }
                     poll_status();
-                    toast.show("Zdroj je pridaný", "success");
+                    talk.good("Zdroj je pridaný");
                 }
-                Err(err) => toast.show(&format!("Zdroj sa nepodarilo pridať. {err}"), "error"),
+                Err(err) => talk.bad(format!("Zdroj sa nepodarilo pridať. {err}")),
             }
             adding.set(false);
         });
@@ -261,7 +261,7 @@ pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
     let add_typed_source = move |_| {
         let ndi_name = new_ndi_name.get_untracked().trim().to_string();
         if ndi_name.is_empty() {
-            toast.show("Zadaj názov NDI", "error");
+            talk.bad("Zadaj názov NDI");
             return;
         }
         create_source(ndi_name, true);
@@ -273,8 +273,8 @@ pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
             // Also after an error: a source that could not start is the active one.
             refresh();
             match switched {
-                Ok(_) => toast.show("Zdroj je aktívny", "success"),
-                Err(err) => toast.show(&format!("Chyba: {err}"), "error"),
+                Ok(_) => talk.good("Zdroj je aktívny"),
+                Err(err) => talk.bad(format!("Chyba: {err}")),
             }
         });
     };
@@ -284,25 +284,24 @@ pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
             match call(DeactivateCameras, (), ()).await {
                 Ok(()) => {
                     refresh();
-                    toast.show("Zdroje sú vypnuté", "success");
+                    talk.good("Zdroje sú vypnuté");
                 }
-                Err(err) => toast.show(&format!("Chyba: {err}"), "error"),
+                Err(err) => talk.bad(format!("Chyba: {err}")),
             }
         });
     };
 
     let delete_source = move |id: VideoSourceId| {
-        if !confirm("Odstrániť tento zdroj videa?") {
-            return;
-        }
-        leptos::task::spawn_local(async move {
-            match call(DeleteCamera, id, ()).await {
-                Ok(()) => {
-                    refresh();
-                    toast.show("Zdroj je odstránený", "success");
+        talk.ask("Odstrániť tento zdroj videa?", "Odstrániť", move || {
+            leptos::task::spawn_local(async move {
+                match call(DeleteCamera, id, ()).await {
+                    Ok(()) => {
+                        refresh();
+                        talk.good("Zdroj je odstránený");
+                    }
+                    Err(err) => talk.bad(format!("Chyba: {err}")),
                 }
-                Err(err) => toast.show(&format!("Chyba: {err}"), "error"),
-            }
+            });
         });
     };
 
@@ -475,7 +474,7 @@ pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
                         <button type="button" class="ws-button" data-role="video-source-scan" on:click=scan>"Hľadať"</button>
                     </div>
                 </div>
-                <button type="button" class="ws-button go" data-role="video-source-add"
+                <button type="button" class="ws-button ws-main" data-role="video-source-add"
                     on:click=add_typed_source>"+ Pridať zdroj"</button>
             </div>
         </section>

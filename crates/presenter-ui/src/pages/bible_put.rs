@@ -42,17 +42,10 @@ pub(super) fn PutVersesDialog() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
     let op = use_ctx!(OperatorState);
     let name = RwSignal::new(String::new());
-    let field = NodeRef::<leptos::html::Input>::new();
     let is_open = move || op.dialog.get() == Some(Dialog::PutVerses);
     Effect::new(move |_| {
         if is_open() {
             name.set(String::new());
-            // After the render: a field of a closed dialog takes no focus.
-            request_animation_frame(move || {
-                if let Some(field) = field.try_get_untracked().flatten() {
-                    let _ = field.focus();
-                }
-            });
         }
     });
 
@@ -124,15 +117,15 @@ pub(super) fn PutVersesDialog() -> impl IntoView {
             title="Pridať do pripravenej"
             beside_closes=Signal::derive(move || name.with(|name| name.trim().is_empty()))
         >
-            <form class="ask-form" on:submit=on_new>
+            <form on:submit=on_new>
                 <div class="ask-with">
-                    <label class="ask-field">
+                    <label class="ws-named">
                         <span>"Do novej prezentácie"</span>
                         <input
                             type="text"
                             class="ws-field"
                             data-role="put-verses-name"
-                            node_ref=field
+                            data-ws-first=""
                             autocomplete="off"
                             maxlength="120"
                             placeholder="Názov"
@@ -142,7 +135,7 @@ pub(super) fn PutVersesDialog() -> impl IntoView {
                     </label>
                     <button
                         type="submit"
-                        class="ws-button go"
+                        class="ws-button ws-main"
                         data-role="presentation-add"
                         prop:disabled=move || {
                             op.submitting.get() || name.with(|name| name.trim().is_empty())

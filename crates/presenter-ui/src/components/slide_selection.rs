@@ -308,7 +308,7 @@ fn paste_copy(
         let pasted = change_slides(ctx, op, song, call(PasteSlides, song, ask)).await;
         match pasted {
             Err(err) if !err.is_refused_write() && !err.is_conflict() => {
-                ctx.show_toast("Vloženie zlyhalo — skús znova", "error");
+                ctx.talk.bad("Vloženie zlyhalo — skús znova");
             }
             // The rest is only for the song the paste was made in: another one
             // open by now may have its own slides in the clipboard.
@@ -318,14 +318,14 @@ fn paste_copy(
             Err(err) if err.is_refused_write() => {
                 op.clipboard.set(None);
                 stop_choosing(op);
-                ctx.show_toast("Tieto slajdy už neexistujú", "error");
+                ctx.talk.bad("Tieto slajdy už neexistujú");
             }
             // The slide they should have gone before is gone: the operator
             // chooses the place again in the song as it is now (#558).
             Err(_) => {
                 if read_again(ctx, op, song).await {
                     let told = "Miesto vloženia sa zmenilo — obnovené, skús znova";
-                    ctx.show_toast(told, "error");
+                    ctx.talk.bad(told);
                 }
             }
         }
@@ -370,7 +370,7 @@ fn paste_cut(
     let Some(slide_ids) = cut_splice_order(&current_slide_ids(ctx), &cut, gap) else {
         clear_selection_and_clipboard(op);
         op.paste_in_flight.set(false);
-        ctx.show_toast("Tieto slajdy už neexistujú", "error");
+        ctx.talk.bad("Tieto slajdy už neexistujú");
         return;
     };
     let change = call(OrderSlides, song, SlideOrder { slide_ids });
@@ -379,7 +379,7 @@ fn paste_cut(
             Ok(()) if is_shown(ctx, song) => clear_selection_and_clipboard(op),
             Ok(()) => {}
             // The slides stay where they were, still marked.
-            Err(_) => ctx.show_toast("Presun zlyhal — skús znova", "error"),
+            Err(_) => ctx.talk.bad("Presun zlyhal — skús znova"),
         }
         op.paste_in_flight.set(false);
     });
@@ -442,6 +442,8 @@ pub(super) fn setup_clipboard_keyboard(ctx: AppContext, op: OperatorState) {
             if ctx.mode.get_untracked() == "live"
                 || ctx.view.get_untracked() != "worship"
                 || ctx.selected_presentation.get_untracked().is_none()
+                || op.dialog.get_untracked().is_some()
+                || ctx.talk.is_asking()
             {
                 return;
             }

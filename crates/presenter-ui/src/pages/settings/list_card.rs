@@ -26,9 +26,9 @@ use super::host_editor::{
     TriggerLock,
 };
 use super::list_sync::ResponseOrder;
-use super::{ToastHandle, STATUS_REFRESH_MS};
+use super::STATUS_REFRESH_MS;
 use crate::api::ApiError;
-use crate::components::modal::confirm;
+use crate::components::talk::Talk;
 
 /// One item of a list card, plus the API calls that list, save and delete it.
 // `async fn` in a crate-private trait: the futures run on `spawn_local` and never
@@ -87,7 +87,7 @@ pub(super) struct CardText<F: EditorForm> {
     pub(super) edit_text: &'static str,
     pub(super) delete_text: &'static str,
     /// The delete confirmation: these two around the item's label.
-    pub(super) delete_question: (&'static str, &'static str),
+    pub(super) delete_warning: &'static str,
     /// The editor's message line while an update / a create is in flight.
     pub(super) saving: &'static str,
     pub(super) creating: &'static str,
@@ -133,7 +133,7 @@ pub(super) struct ListCard<T: CardItem> {
     items: RwSignal<Vec<T>>,
     editor: ListEditor<T::Form, T::Id>,
     order: ResponseOrder,
-    toast: ToastHandle,
+    talk: Talk,
     text: &'static CardText<T::Form>,
 }
 
@@ -147,12 +147,12 @@ impl<T: CardItem> Copy for ListCard<T> {}
 
 impl<T: CardItem> ListCard<T> {
     /// The card's state; loads the list and starts the 5 s status poll.
-    pub(super) fn new(toast: ToastHandle, text: &'static CardText<T::Form>) -> Self {
+    pub(super) fn new(talk: Talk, text: &'static CardText<T::Form>) -> Self {
         let card = Self {
             items: RwSignal::new(Vec::new()),
             editor: ListEditor::new(text.form),
             order: ResponseOrder::default(),
-            toast,
+            talk,
             text,
         };
         card.reload();
@@ -182,7 +182,7 @@ impl<T: CardItem> ListCard<T> {
             return;
         }
         if self.editor.forget_missing(list.iter().map(T::id)) {
-            self.toast.show(self.text.removed_elsewhere, "info");
+            self.talk.plain(self.text.removed_elsewhere);
         }
         self.items.set(list);
     }
@@ -216,14 +216,14 @@ impl<T: CardItem> ListCard<T> {
             match T::save(updating, submission).await {
                 Ok(()) => {
                     self.fetch().await;
-                    self.toast
-                        .show(if creating { text.added } else { text.updated }, "success");
+                    self.talk
+                        .good(if creating { text.added } else { text.updated });
                     self.editor.finish_save(&ticket, None);
                 }
                 Err(err) => {
                     let message = failure_text(text.save_failed, &err);
                     if !self.editor.finish_save(&ticket, Some(&message)) {
-                        self.toast.show(&message, "error");
+                        self.talk.bad(message);
                     }
                 }
             }
@@ -239,21 +239,20 @@ impl<T: CardItem> ListCard<T> {
                     .map(|item| item.label().to_string())
             })
             .unwrap_or_else(|| self.text.fallback_name.to_string());
-        let (before, after) = self.text.delete_question;
-        if !confirm(&format!("{before}{name}{after}")) {
-            return;
-        }
-        leptos::task::spawn_local(async move {
-            match T::delete(id.clone()).await {
-                Ok(()) => {
-                    self.editor.discard_if_open_on(&id);
-                    self.fetch().await;
-                    self.toast.show(self.text.deleted, "success");
+        let question = format!("Odstrániť „{name}“?");
+        let warning = self.text.delete_warning;
+        self.talk.ask_with(question, warning, "Odstrániť", move || {
+            let id = id.clone();
+            leptos::task::spawn_local(async move {
+                match T::delete(id.clone()).await {
+                    Ok(()) => {
+                        self.editor.discard_if_open_on(&id);
+                        self.fetch().await;
+                        self.talk.good(self.text.deleted);
+                    }
+                    Err(err) => self.talk.bad(failure_text(self.text.delete_failed, &err)),
                 }
-                Err(err) => self
-                    .toast
-                    .show(&failure_text(self.text.delete_failed, &err), "error"),
-            }
+            });
         });
     }
 

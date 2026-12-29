@@ -128,14 +128,14 @@ impl DropOn {
     fn add(self, song: Option<PresentationId>, next: Option<PlaylistEntryId>) {
         let Self { ctx, playlist, .. } = self;
         let Some(song) = song else {
-            ctx.show_toast("Pretiahnutý prvok neobsahuje pieseň", "error");
+            ctx.talk.bad("Pretiahnutý prvok neobsahuje pieseň");
             return;
         };
         leptos::task::spawn_local(async move {
             let add = |entries: &mut Vec<Entry>| insert_before(entries, next, Entry::song(song));
             match ctx.catalog.change_entries(playlist, add).await {
-                Ok(()) => ctx.show_toast("Pieseň pridaná do playlistu", "success"),
-                Err(err) => ctx.show_toast(&format!("Chyba: {err}"), "error"),
+                Ok(()) => ctx.talk.good("Pieseň pridaná do playlistu"),
+                Err(err) => ctx.talk.bad(format!("Chyba: {err}")),
             }
         });
     }

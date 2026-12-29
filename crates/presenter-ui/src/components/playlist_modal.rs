@@ -6,7 +6,7 @@ use presenter_core::PlaylistId;
 
 use super::catalog_open::open_playlist;
 use super::icon::{icon, STAR};
-use super::modal::{confirm, submit, ticked, Dialog, DialogBox};
+use super::modal::{first_on_a_computer, submit, ticked, Dialog, DialogBox};
 use crate::api::call::call;
 use crate::state::app_context::AppContext;
 use crate::state::operator::OperatorState;
@@ -88,14 +88,17 @@ pub fn PlaylistModals() -> impl IntoView {
             return;
         };
         let name = now(id).map(|(name, _)| name).unwrap_or_default();
-        if !confirm(&format!("Zmazať playlist „{name}“?")) {
-            return;
-        }
-        submit(ctx, op, "Playlist sa nezmazal", async move {
-            call(DeletePlaylist, id, ()).await?;
-            catalog.read_again().await;
-            Ok("Playlist zmazaný".to_string())
-        });
+        ctx.talk.ask(
+            format!("Zmazať playlist „{name}“?"),
+            "Zmazať",
+            move || {
+                submit(ctx, op, "Playlist sa nezmazal", async move {
+                    call(DeletePlaylist, id, ()).await?;
+                    catalog.read_again().await;
+                    Ok("Playlist zmazaný".to_string())
+                });
+            },
+        );
     };
 
     let show_on_the_left = move |id: PlaylistId, show: bool| {
@@ -106,7 +109,7 @@ pub fn PlaylistModals() -> impl IntoView {
         leptos::task::spawn_local(async move {
             match call(EditPlaylist, id, edit).await {
                 Ok(_) => catalog.read_again().await,
-                Err(err) => ctx.show_toast(&format!("Chyba: {err}"), "error"),
+                Err(err) => ctx.talk.bad(format!("Chyba: {err}")),
             }
         });
     };
@@ -159,16 +162,15 @@ pub fn PlaylistModals() -> impl IntoView {
             role="playlist-edit-modal"
             open=Signal::derive(edits)
             title=Signal::derive(move || if is_new() { "Nový playlist" } else { "Upraviť playlist" })
-            title_role="playlist-edit-title"
-            mode=Signal::derive(move || if is_new() { "create" } else { "edit" })
         >
-            <form class="ask-form" data-role="playlist-edit-form" on:submit=on_save>
-                <label class="ask-field">
+            <form data-role="playlist-edit-form" on:submit=on_save>
+                <label class="ws-named">
                     <span>"Názov playlistu"</span>
                     <input
                         type="text"
                         class="ws-field"
                         data-role="playlist-edit-name"
+                        data-ws-first=first_on_a_computer(ctx)
                         autocomplete="off"
                         required
                         minlength="1"
@@ -177,7 +179,7 @@ pub fn PlaylistModals() -> impl IntoView {
                         on:input=move |ev| name.set(event_target_value(&ev))
                     />
                 </label>
-                <label class="ask-tick">
+                <label class="ws-tick">
                     <input
                         type="checkbox"
                         data-role="playlist-edit-dashboard"
@@ -186,10 +188,10 @@ pub fn PlaylistModals() -> impl IntoView {
                     />
                     <span>"Zobraziť v zozname vľavo"</span>
                 </label>
-                <footer class="ask-foot">
+                <footer class="ws-foot">
                     <button
                         type="button"
-                        class="ws-button bad"
+                        class="ws-button ws-bad"
                         data-role="playlist-edit-delete"
                         hidden=is_new
                         prop:disabled=move || op.submitting.get()
@@ -203,7 +205,7 @@ pub fn PlaylistModals() -> impl IntoView {
                     >"Zrušiť"</button>
                     <button
                         type="submit"
-                        class="ws-button go"
+                        class="ws-button ws-main"
                         data-role="playlist-edit-save"
                         prop:disabled=move || op.submitting.get()
                     >"Uložiť"</button>

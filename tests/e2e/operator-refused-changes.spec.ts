@@ -4,7 +4,7 @@
  * replace a newer one, and what is being typed survives slides that are ordered anew.
  */
 import { test, expect, type Page, type Request, type Route } from "@playwright/test";
-import { attachConsoleErrorCollector, useTestServer } from "./support";
+import { answer, attachConsoleErrorCollector, useTestServer } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
@@ -85,9 +85,9 @@ test("a library that could not be deleted is not said to be deleted", async ({ p
   const { id } = await libraryOf("_E2E Nezmazaná", []);
   await openOperator(page);
   await refuse(page, "DELETE", `**/libraries/${id}`);
-  page.once("dialog", (dialog) => dialog.accept());
   await library(page, id).locator("xpath=..").locator('[data-role="library-edit"]').click();
   await page.locator('[data-role="library-edit-delete"]').click();
+  await answer(page, true);
   await expectRefusalSaid(page);
   await expect(library(page, id)).toBeAttached();
 });
@@ -112,8 +112,8 @@ test("a slide that could not be deleted is said to be still there", async ({ pag
   await openOperator(page);
   await openSong(page, id, songs[0]);
   await refuse(page, "DELETE", `**/presentations/${songs[0].id}/slides/*`);
-  page.once("dialog", (dialog) => dialog.accept());
   await cards(page).first().locator('[data-action="delete"]').click();
+  await answer(page, true);
   await expectRefusalSaid(page);
   await expect(cards(page)).toHaveCount(3);
 });
@@ -197,8 +197,8 @@ test("the last slide keeps its own text when another one goes while the cursor i
   page.on("request", (request) => {
     if (request.method() === "PATCH") written.push(request.postData() ?? "");
   });
-  page.once("dialog", (dialog) => dialog.accept());
   await cards(page).first().locator('[data-action="delete"]').click();
+  await answer(page, true);
   await expect.poll(() => held !== undefined).toBe(true);
 
   // The answer builds the list again under the cursor: the third card goes, the second one shows
