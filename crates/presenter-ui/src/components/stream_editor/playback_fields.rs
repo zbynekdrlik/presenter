@@ -201,7 +201,7 @@ fn load_status(status: StatusState, url: String, polls: u32) {
                 return;
             }
         };
-        let poll = should_poll(&playlist);
+        let poll = should_poll(&playlist, polls);
         let _ = status.playlist.try_set(Some(playlist));
         if poll {
             // Not when the form is gone, or somebody asked anew.
