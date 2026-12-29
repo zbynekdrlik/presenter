@@ -1462,6 +1462,18 @@ test("the translation bar: one tap switches the main and the line below, and is 
     await expect(mainChips.last()).toHaveAttribute("aria-pressed", "true");
     await assertMinTapTarget(page.locator('[data-role="console-translation"]'), 44);
     await page.locator('[data-role="console-translation"][data-kind="main"][data-translation="slk-seb"]').tap();
+    // The chosen one of each row is filled: two fills, not one block of both rows.
+    const fills = await page.locator('[data-role="console-translation"][aria-pressed="true"]').evaluateAll((chips) =>
+      chips.map((chip) => {
+        const { top, bottom } = chip.getBoundingClientRect();
+        const style = getComputedStyle(chip);
+        const inside = style.backgroundClip === "padding-box";
+        const edge = (width: string) => (inside ? Number.parseFloat(width) : 0);
+        return { top: top + edge(style.borderTopWidth), bottom: bottom - edge(style.borderBottomWidth) };
+      }),
+    );
+    expect(fills).toHaveLength(2);
+    expect(fills[1].top - fills[0].bottom).toBeGreaterThanOrEqual(4);
 
     await lookUp(page, "zid 11 1", "Hebrejom 11:1 (SEB)");
     await page.locator('[data-role="console-translation"][data-kind="secondary"][data-translation="eng-kjv"]').tap();
