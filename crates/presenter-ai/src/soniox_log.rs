@@ -9,11 +9,13 @@ use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
 use presenter_kit::Account;
 use reqwest::Client;
 use serde::Deserialize;
+use serde_json::Value;
 
 /// Soniox refuses a longer time in one question.
 const LONGEST: TimeDelta = TimeDelta::days(31);
 /// The most requests that one answer holds.
 const PAGE: &str = "1000";
+const NOT_THE_SAME: &str = "Soniox's usage log is not what it was";
 /// A full page takes up to five seconds.
 const ANSWER: Duration = Duration::from_secs(30);
 
@@ -35,9 +37,10 @@ pub struct SonioxLog {
     url: String,
 }
 
+/// The entries as they came: others write into the same log.
 #[derive(Deserialize)]
 struct Page {
-    usage_logs: Vec<Entry>,
+    usage_logs: Vec<Value>,
     #[serde(default)]
     next_page_cursor: Option<String>,
 }
@@ -45,7 +48,6 @@ struct Page {
 #[derive(Deserialize)]
 struct Entry {
     uuid: String,
-    client_reference_id: String,
     model: String,
     end_time: DateTime<Utc>,
     cost_usd: String,
@@ -59,31 +61,29 @@ impl SonioxLog {
         Ok(Self { http, account, url })
     }
 
-    /// The account's own requests that ended from `from` on and before `to`.
-    /// The log holds everybody's who has the same project, and reaches 91 days
-    /// back.
+    /// The account's own requests that ended from `from` on, and up to when it
+    /// asked: `to`, or as far as one question reaches. The log holds everybody's
+    /// who has the same project, and reaches 91 days back.
     pub async fn charged(
         &self,
         from: DateTime<Utc>,
         to: DateTime<Utc>,
-    ) -> anyhow::Result<Vec<Charged>> {
+    ) -> anyhow::Result<(Vec<Charged>, DateTime<Utc>)> {
+        let end = to.min(from + LONGEST);
         let mut found = Vec::new();
-        let mut start = from;
-        while start < to {
-            let end = to.min(start + LONGEST);
-            let mut cursor = None;
-            loop {
-                let page = self.page(start, end, cursor.as_deref()).await?;
-                found.extend(page.usage_logs.into_iter().filter_map(|of| self.own(of)));
-                let next = page.next_page_cursor.filter(|next| !next.is_empty());
-                if next.is_none() || next == cursor {
-                    break;
-                }
-                cursor = next;
+        let mut cursor = None;
+        loop {
+            let page = self.page(from, end, cursor.as_deref()).await?;
+            for entry in page.usage_logs {
+                found.extend(self.own(entry)?);
             }
-            start = end;
+            let next = page.next_page_cursor.filter(|next| !next.is_empty());
+            if next.is_none() || next == cursor {
+                break;
+            }
+            cursor = next;
         }
-        Ok(found)
+        Ok((found, end))
     }
 
     async fn page(
@@ -106,20 +106,26 @@ impl SonioxLog {
             let told: String = body.chars().take(200).collect();
             anyhow::bail!("Soniox answered {status}: {told}");
         }
-        serde_json::from_str(&body).context("Soniox's usage log is not what it was")
+        serde_json::from_str(&body).context(NOT_THE_SAME)
     }
 
-    fn own(&self, entry: Entry) -> Option<Charged> {
-        let after_holder = entry
-            .client_reference_id
-            .strip_prefix(&self.account.holder)?;
-        Some(Charged {
-            purpose: after_holder.strip_prefix(' ')?.to_string(),
+    /// `None` for somebody else's. One of ours that is not understood is an
+    /// error, or its price would be missing and nobody would know.
+    fn own(&self, entry: Value) -> anyhow::Result<Option<Charged>> {
+        let name = entry["client_reference_id"].as_str().unwrap_or_default();
+        let after_holder = name.strip_prefix(&self.account.holder);
+        let Some(purpose) = after_holder.and_then(|rest| rest.strip_prefix(' ')) else {
+            return Ok(None);
+        };
+        let purpose = purpose.to_string();
+        let entry: Entry = serde_json::from_value(entry).context(NOT_THE_SAME)?;
+        Ok(Some(Charged {
+            purpose,
             id: entry.uuid,
             model: entry.model,
             ended: entry.end_time,
             cost_usd: entry.cost_usd.parse().ok(),
-        })
+        }))
     }
 }
 
@@ -184,7 +190,8 @@ mod tests {
             .await;
         let log = log(&server);
         let charged = log.charged(day("2026-12-20"), day("2026-12-21")).await;
-        let charged = charged.unwrap();
+        let (charged, read_to) = charged.unwrap();
+        assert_eq!(read_to, day("2026-12-21"));
         let told: Vec<_> = (charged.iter())
             .map(|of| (of.id.as_str(), of.purpose.as_str(), of.cost_usd))
             .collect();
@@ -211,7 +218,7 @@ mod tests {
             .await;
         let log = log(&server);
         let charged = log.charged(day("2026-12-20"), day("2026-12-21")).await;
-        assert_eq!(charged.unwrap().len(), 1);
+        assert_eq!(charged.unwrap().0.len(), 1);
 
         // Ours has to be understood, or its price would be missing silently.
         let ours = json!({ "uuid": "y", "client_reference_id": "presenter snv talk" });
@@ -226,25 +233,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_long_time_is_asked_in_parts() {
+    async fn one_question_reaches_31_days() {
         let server = MockServer::start().await;
-        for (from, to) in [
-            ("2026-10-01", "2026-11-01"),
-            ("2026-11-01", "2026-12-02"),
-            ("2026-12-02", "2026-12-20"),
-        ] {
-            Mock::given(query_param("start_time", format!("{from}T00:00:00.000Z")))
-                .and(query_param("end_time", format!("{to}T00:00:00.000Z")))
-                .respond_with(page(&[entry(from, "presenter snv talk", "1")], None))
-                .expect(1)
-                .mount(&server)
-                .await;
-        }
+        Mock::given(query_param("start_time", "2026-10-01T00:00:00.000Z"))
+            .and(query_param("end_time", "2026-11-01T00:00:00.000Z"))
+            .respond_with(page(&[entry("a", "presenter snv talk", "1")], None))
+            .expect(1)
+            .mount(&server)
+            .await;
         let log = log(&server);
         let charged = log.charged(day("2026-10-01"), day("2026-12-20")).await;
-        assert_eq!(charged.unwrap().len(), 3);
-        let nothing = log.charged(day("2026-12-20"), day("2026-12-20")).await;
-        assert_eq!(nothing.unwrap(), []);
+        let (charged, read_to) = charged.unwrap();
+        assert_eq!((charged.len(), read_to), (1, day("2026-11-01")));
     }
 
     #[tokio::test]

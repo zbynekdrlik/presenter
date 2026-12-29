@@ -1,7 +1,9 @@
 //! Soniox's prices, read once an hour out of its log (#1187): a hall writes its
 //! requests into the ledger of the paid calls, the development adds up its month.
+//! Whoever shows the sums asks [`SonioxSpend::is_behind`]: without the log they
+//! look whole and are not.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use chrono::{DateTime, Datelike, Days, Local, TimeDelta, Utc};
@@ -14,22 +16,29 @@ use presenter_study::SpeechConfig;
 const REACH: TimeDelta = TimeDelta::days(90);
 /// Read again each time: a request may come into the log after its end.
 const AGAIN: TimeDelta = TimeDelta::hours(2);
+const EVERY: TimeDelta = TimeDelta::hours(1);
+/// A log that was not read is asked again after this.
+const RETRY: Duration = Duration::from_secs(600);
+/// Two readings failed: the sums lack what was paid since.
+const BEHIND: TimeDelta = TimeDelta::hours(3);
 
 pub(crate) struct SonioxSpend {
     log: SonioxLog,
     kept: Kept,
+    /// Up to here the log was read since the start.
+    read_to: Mutex<Option<DateTime<Utc>>>,
     failures: FailureStreak,
 }
 
 enum Kept {
-    Ledger {
-        repository: Repository,
-        /// Up to here the log was read since the start.
-        read_to: Mutex<Option<DateTime<Utc>>>,
-    },
-    /// The development's month. Its database is SNV's at every deploy, so what
-    /// it writes there is gone with the next one.
-    Month(Mutex<Option<f64>>),
+    Ledger(Repository),
+    /// The development's month in USD. Its database is SNV's at every deploy, so
+    /// what it writes there is gone with the next one.
+    Month(Mutex<f64>),
+}
+
+fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
+    of.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl SonioxSpend {
@@ -45,32 +54,45 @@ impl SonioxSpend {
         let kept = if is_development {
             Kept::Month(Mutex::default())
         } else {
-            let read_to = Mutex::default();
-            Kept::Ledger {
-                repository,
-                read_to,
-            }
+            Kept::Ledger(repository)
         };
         Ok(Some(Arc::new(Self {
             log: SonioxLog::at(&soniox.api_url, account)?,
             kept,
+            read_to: Mutex::default(),
             failures: FailureStreak::new(),
         })))
     }
 
     pub(crate) fn follow(self: &Arc<Self>) {
-        every(self, Duration::from_secs(3600), |spend| async move {
-            spend.look().await;
+        every(self, RETRY, |spend| async move {
+            if spend.is_older_than(EVERY, Utc::now()) {
+                spend.look().await;
+            }
         });
     }
 
-    /// The development's month in USD; `None` before the log was read and at a
-    /// hall.
+    /// The newest prices are missing.
+    pub(crate) fn is_behind(&self) -> bool {
+        self.is_older_than(BEHIND, Utc::now())
+    }
+
+    fn is_older_than(&self, age: TimeDelta, now: DateTime<Utc>) -> bool {
+        lock(&self.read_to).is_none_or(|read_to| now - read_to >= age)
+    }
+
+    /// The development's month in USD; `None` before the log was read in this
+    /// month, and at a hall.
     pub(crate) fn month_usd(&self) -> Option<f64> {
-        match &self.kept {
-            Kept::Month(usd) => *usd.lock().unwrap_or_else(PoisonError::into_inner),
-            Kept::Ledger { .. } => None,
-        }
+        self.month_usd_at(Utc::now())
+    }
+
+    fn month_usd_at(&self, now: DateTime<Utc>) -> Option<f64> {
+        let Kept::Month(usd) = &self.kept else {
+            return None;
+        };
+        let read_to = (*lock(&self.read_to))?;
+        (read_to >= month_start(now)).then(|| *lock(usd))
     }
 
     pub(crate) async fn look(&self) {
@@ -89,32 +111,41 @@ impl SonioxSpend {
 
     /// Gives how many requests it found that were not known.
     async fn read(&self, now: DateTime<Utc>) -> anyhow::Result<u64> {
-        let oldest = now - REACH;
         match &self.kept {
             Kept::Month(usd) => {
-                let charged = self.log.charged(month_start(now), now).await?;
-                let sum = charged.iter().filter_map(|of| of.cost_usd).sum();
-                *usd.lock().unwrap_or_else(PoisonError::into_inner) = Some(sum);
-                Ok(charged.len() as u64)
+                let (mut from, mut found, mut sum) = (month_start(now), 0, 0.0);
+                while from < now {
+                    let (charged, read_to) = self.log.charged(from, now).await?;
+                    found += charged.len() as u64;
+                    sum += charged.iter().filter_map(|of| of.cost_usd).sum::<f64>();
+                    from = read_to;
+                }
+                *lock(usd) = sum;
+                *lock(&self.read_to) = Some(now);
+                Ok(found)
             }
-            Kept::Ledger {
-                repository,
-                read_to,
-            } => {
-                let last = *read_to.lock().unwrap_or_else(PoisonError::into_inner);
-                let last = match last {
-                    Some(last) => last,
-                    None => newest(repository).await?.unwrap_or(oldest),
-                };
-                let from = (last - AGAIN).max(oldest);
-                let calls: Vec<_> = (self.log.charged(from, now).await?.into_iter())
-                    .map(call)
-                    .collect();
-                let new = repository.add_ai_calls(&calls).await?;
-                *read_to.lock().unwrap_or_else(PoisonError::into_inner) = Some(now);
-                Ok(new)
-            }
+            Kept::Ledger(repository) => self.write_down(repository, now).await,
         }
+    }
+
+    /// Part by part, the oldest first: a refusal loses nothing that was read.
+    async fn write_down(&self, repository: &Repository, now: DateTime<Utc>) -> anyhow::Result<u64> {
+        let oldest = now - REACH;
+        let last = *lock(&self.read_to);
+        let last = match last {
+            Some(last) => last,
+            None => newest(repository).await?.unwrap_or(oldest),
+        };
+        let mut from = (last - AGAIN).max(oldest);
+        let mut new = 0;
+        while from < now {
+            let (charged, read_to) = self.log.charged(from, now).await?;
+            let calls: Vec<_> = charged.into_iter().map(call).collect();
+            new += repository.add_ai_calls(&calls).await?;
+            *lock(&self.read_to) = Some(read_to);
+            from = read_to;
+        }
+        Ok(new)
     }
 }
 

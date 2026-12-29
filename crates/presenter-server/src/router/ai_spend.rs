@@ -56,11 +56,17 @@ async fn ask(server: Option<&Peer>) -> Option<SiteSpend> {
 
 async fn own_spend(state: &AppState, config: &SpendConfig) -> anyhow::Result<SiteSpend> {
     let site = config.site.clone();
+    let soniox = state.soniox_spend();
     if config.is_development() {
+        // What both keys cost. The other part is told also when Soniox's is not
+        // known, and that it is not all.
+        let ai = state.ai().await?.key_month_usd().await;
+        let voice = soniox.map(|soniox| soniox.month_usd());
         return Ok(SiteSpend {
             site,
             rows: Vec::new(),
-            key_month_usd: development_month(state).await?,
+            key_month_usd: ai.map(|ai| ai + voice.flatten().unwrap_or_default()),
+            lacks_voice: voice == Some(None),
         });
     }
     let today = Local::now().date_naive();
@@ -73,17 +79,8 @@ async fn own_spend(state: &AppState, config: &SpendConfig) -> anyhow::Result<Sit
         site,
         rows: rows.into_iter().map(purpose).collect(),
         key_month_usd: None,
+        lacks_voice: soniox.is_some_and(|soniox| soniox.is_behind()),
     })
-}
-
-/// What both keys of the development cost this month. A part that is not known
-/// is not left out: half a sum would look like the whole.
-async fn development_month(state: &AppState) -> anyhow::Result<Option<f64>> {
-    let ai = state.ai().await?.key_month_usd().await;
-    let Some(soniox) = state.soniox_spend() else {
-        return Ok(ai);
-    };
-    Ok(ai.zip(soniox.month_usd()).map(|(ai, soniox)| ai + soniox))
 }
 
 fn purpose(row: AiSpend) -> PurposeSpend {

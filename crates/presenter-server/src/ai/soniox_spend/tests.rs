@@ -62,7 +62,12 @@ async fn a_hall_writes_each_of_its_requests_once() {
     let server = fake_log().await;
     let repository = Repository::connect_in_memory().await.unwrap();
     let spend = spend_of(&server, "snv", repository.clone()).unwrap();
+    assert!(spend.is_behind(), "nothing was read yet");
     spend.look().await;
+    assert!(!spend.is_behind());
+    let now = Utc::now();
+    assert!(!spend.is_older_than(EVERY, now), "not again at once");
+    assert!(spend.is_older_than(EVERY, now + EVERY));
     let first = asked_from(&server).await;
     assert!(first.len() > 1, "all that the log holds, in parts");
     assert!(Utc::now() - first[0] > TimeDelta::days(89));
@@ -130,6 +135,8 @@ async fn the_development_adds_up_its_month_and_writes_nothing() {
     assert_eq!(spend.month_usd(), None, "not read yet");
     spend.look().await;
     assert_eq!(spend.month_usd(), Some(0.5));
+    let next_month = Utc::now() + TimeDelta::days(32);
+    assert_eq!(spend.month_usd_at(next_month), None, "of another month");
     assert_eq!(repository.ai_spend("2026-01").await.unwrap(), []);
 }
 
@@ -140,6 +147,7 @@ async fn a_log_that_does_not_answer_changes_nothing() {
     let spend = spend_of(&server, "snv", repository.clone()).unwrap();
     spend.look().await;
     assert_eq!(repository.ai_spend("2026-01").await.unwrap(), []);
+    assert!(spend.is_behind());
     let mut speech = ServerConfig::for_tests("").study.talks.speech;
     speech.account = None;
     let none = SonioxSpend::new(&speech, repository, false).unwrap();
