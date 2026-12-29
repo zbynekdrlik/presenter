@@ -5,7 +5,7 @@
  * at once; the chapters come from the server.
  */
 import { test, expect, type Browser, type Locator, type Page } from "@playwright/test";
-import { attachConsoleErrorCollector, useTestServer } from "./support";
+import { attachConsoleErrorCollector, slowDoubleTap, useTestServer } from "./support";
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -111,6 +111,22 @@ async function open(browser: Browser, width: number, height: number, { scale = 1
   return { page, name, finish };
 }
 
+/** Every word of the text stands whole on its line. */
+const wordsAreWhole = (of: Locator) =>
+  of.evaluate((el) => {
+    const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const broken: string[] = [];
+    for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+      for (const word of node.textContent!.matchAll(/[^\s\u00a0:–-]+/g)) {
+        const range = document.createRange();
+        range.setStart(node, word.index);
+        range.setEnd(node, word.index + word[0].length);
+        if (new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top))).size > 1) broken.push(word[0]);
+      }
+    }
+    return broken;
+  });
+
 const tapWord = (page: Page) => page.locator('[data-role="transcript-sentence"]').last().locator("span").nth(2).tap();
 
 async function read(page: Page, nth = 1): Promise<Locator> {
@@ -153,10 +169,10 @@ const contrast = (of: Locator) =>
 for (const theme of ["blue", "turquoise"]) {
   test(`every text of the place he read last can be read (${theme})`, async ({ browser }) => {
     const { page, finish } = await open(browser, 1024, 768, { theme });
-    await read(page, 1);
+    await read(page, 2);
     await role(page, "interpreter-reader-back").tap();
     const row = page.locator('[data-role="interpreter-place"][data-state="reading"]');
-    for (const name of ["interpreter-place-label", "interpreter-place-no-translation", "interpreter-place-when", "interpreter-place-heard"]) {
+    for (const name of ["interpreter-place-label", "interpreter-place-translation", "interpreter-place-when", "interpreter-place-heard", "interpreter-place-note"]) {
       expect(await contrast(role(row, name)), name).toBeGreaterThanOrEqual(4.5);
     }
     await finish();
@@ -208,6 +224,28 @@ for (const [width, height, scale] of [[1024, 768, 1], [844, 390, 1], [1366, 1024
   });
 }
 
+for (const [width, height] of [[1024, 768], [1180, 820]] as const) {
+  test(`the numbers and names stay in sight beside the sentence of a word (${width}×${height})`, async ({ browser }) => {
+    const { page, finish } = await open(browser, width, height);
+    await tapWord(page);
+    await expect(role(page, "interpreter-word-sk")).toBeInViewport();
+    const line = (await role(page, "interpreter-status").boundingBox())!;
+    const numbers = (await role(page, "interpreter-numbers-items").boundingBox())!;
+    expect(numbers.y + numbers.height).toBeLessThanOrEqual(line.y);
+    await finish();
+  });
+}
+
+test("on an upright tablet the words keep their room beside everything else, also in large letters", async ({ browser }) => {
+  const { page, finish } = await open(browser, 768, 1024, { scale: 2 });
+  await tapWord(page);
+  await expect(role(page, "interpreter-word")).toBeVisible();
+  const list = (await role(page, "transcript-list").boundingBox())!;
+  // Two lines of them.
+  expect(list.height).toBeGreaterThanOrEqual(2 * 2 * 24 * 1.38);
+  await finish();
+});
+
 for (const [width, height, scale, whole] of [[1024, 768, 1, 3], [1366, 1024, 1, 4], [1366, 1024, 2, 3], [1180, 820, 1, 3]] as const) {
   test(`the names of the places stand whole, ${whole} of them (${width}×${height}, ${scale})`, async ({ browser }) => {
     const { page, finish } = await open(browser, width, height, { scale });
@@ -225,16 +263,42 @@ for (const [width, height, scale, whole] of [[1024, 768, 1, 3], [1366, 1024, 1, 
   });
 }
 
+for (const [width, height] of [[1024, 768], [768, 1024]] as const) {
+  test(`in large letters three places are whole and no word is broken (${width}×${height})`, async ({ browser }) => {
+    const { page, finish } = await open(browser, width, height, { scale: 2 });
+    const list = (await role(page, "interpreter-places-list").boundingBox())!;
+    for (let i = 0; i < 3; i += 1) {
+      const row = role(page, "interpreter-place").nth(i);
+      const box = (await row.boundingBox())!;
+      expect(box.y + box.height, `place ${i}`).toBeLessThanOrEqual(list.y + list.height + 1);
+      expect(await wordsAreWhole(role(row, "interpreter-place-label"))).toEqual([]);
+    }
+    await finish();
+  });
+}
+
+for (const [width, height] of [[844, 390], [320, 568]] as const) {
+  test(`in large letters no name of a place is broken inside a word (${width}×${height})`, async ({ browser }) => {
+    const { page, name, finish } = await open(browser, width, height, { scale: 2 });
+    name([place(6, ["1TH", 52, "1 Tesaloničanom"], 4, [13, 18], 1), ...PLACES()]);
+    const rows = role(page, "interpreter-place");
+    await expect(rows).toHaveCount(5);
+    for (const label of await role(page, "interpreter-place-label").all()) expect(await wordsAreWhole(label)).toEqual([]);
+    await finish();
+  });
+}
+
 test("what he has to know about a place is not cut", async ({ browser }) => {
   const { page, finish } = await open(browser, 1024, 768);
-  const text = await read(page, 1);
+  const text = await read(page, 2);
   await text.evaluate((el) => el.scrollTo(0, 400));
   await role(page, "interpreter-reader-back").tap();
-  for (const words of ["číslovanie sa môže líšiť", "čítal si pri verši"]) {
-    const note = page.locator('[data-role="interpreter-place-note"]', { hasText: words });
-    await expect(note).toBeVisible();
-    expect(await note.evaluate((el) => el.scrollWidth - el.clientWidth), words).toBeLessThanOrEqual(0);
-  }
+  // Both notes belong to the same place and need more than one line.
+  const note = role(page, "interpreter-place-note");
+  await expect(note).toHaveText(/číslovanie sa môže líšiť · čítal si pri verši \d+/);
+  const cut = await note.evaluate((el) => [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight, el.getClientRects().length]);
+  expect(cut).toEqual([0, 0, 1]);
+  expect(await note.evaluate((el) => getComputedStyle(el).whiteSpace)).toBe("normal");
   await finish();
 });
 
@@ -249,6 +313,55 @@ test("on a phone the newest words stay in sight when the reader opens and closes
   await expect(role(page, "transcript-live")).toHaveCount(0);
   await finish();
 });
+
+for (const [width, height, turned] of [[1024, 768, [768, 1024]], [1180, 820, [820, 1180]], [390, 844, [844, 390]]] as const) {
+  test(`the newest words stay in sight when he turns the screen or takes larger letters (${width}×${height})`, async ({ browser }) => {
+    const { page, finish } = await open(browser, width, height);
+    const list = role(page, "transcript-list");
+    await isAtItsEnd(list);
+    await page.setViewportSize({ width: turned[0], height: turned[1] });
+    await page.waitForTimeout(300);
+    await isAtItsEnd(list);
+    await role(page, "interpreter-text-larger").tap();
+    await page.waitForTimeout(300);
+    await isAtItsEnd(list);
+    await expect(role(page, "transcript-live")).toHaveCount(0);
+    await finish();
+  });
+}
+
+test("a double tap on the cross of a tip hides that one", async ({ browser }) => {
+  const { page, finish } = await open(browser, 1024, 768);
+  const hidden: string[] = [];
+  await page.route("**/interpreter/tips/*/dismiss", (route) => {
+    hidden.push(new URL(route.request().url()).pathname.split("/")[3]);
+    return route.fulfill({ json: TIPS.find((tip) => String(tip.id) === hidden.at(-1)) });
+  });
+  const cross = (await role(page, "interpreter-tip-dismiss").first().boundingBox())!;
+  await slowDoubleTap(page, { x: cross.x + cross.width / 2, y: cross.y + cross.height / 2 });
+  await page.waitForTimeout(500);
+  expect(hidden).toEqual(["2"]);
+  await expect(role(page, "interpreter-tip")).toHaveCount(1);
+  await finish();
+});
+
+for (const [width, height] of [[375, 667], [844, 390]] as const) {
+  test(`also a slow second tap falls on nothing (${width})`, async ({ browser }) => {
+    const { page, finish } = await open(browser, width, height);
+    const centre = async (key: Locator) => {
+      const box = (await key.boundingBox())!;
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    };
+    await slowDoubleTap(page, await centre(role(page, "interpreter-place-read").nth(1)));
+    await page.waitForTimeout(500);
+    await expect(role(page, "interpreter-reader-text")).toHaveAttribute("data-loaded-for", "eng-kjv:LUK.24");
+    await slowDoubleTap(page, await centre(role(page, "interpreter-reader-back")));
+    await page.waitForTimeout(500);
+    await expect(role(page, "interpreter-reader")).toHaveCount(0);
+    await expect(role(page, "interpreter-word")).toHaveCount(0);
+    await finish();
+  });
+}
 
 for (const [width, height] of [[390, 844], [1024, 768]] as const) {
   test(`the second tap of a double tap falls on nothing (${width})`, async ({ browser }) => {
@@ -271,24 +384,34 @@ for (const [width, height] of [[390, 844], [1024, 768]] as const) {
   });
 }
 
-for (const [width, height, atLeast] of [[390, 844, 5], [375, 553, 2], [320, 568, 2], [844, 390, 2]] as const) {
-  test(`he can read on a small screen also while a new place is offered (${width}×${height})`, async ({ browser }) => {
-    const { page, name, finish } = await open(browser, width, height);
+for (const [width, height, scale, atLeast] of [
+  [390, 844, 1, 5], [375, 553, 1, 2], [320, 568, 1, 2], [844, 390, 1, 2],
+  [390, 844, 2, 2], [375, 553, 2, 2], [320, 568, 2, 2], [844, 390, 1.3, 2], [844, 390, 2, 1], [768, 1024, 1.3, 4], [768, 1024, 2, 2],
+] as const) {
+  test(`he can read also while a new place is offered (${width}×${height}, ${scale})`, async ({ browser }) => {
+    const { page, name, finish } = await open(browser, width, height, { scale });
     const text = await read(page);
     expect(await lines(text)).toBeGreaterThanOrEqual(atLeast);
     name([place(6, ["1TH", 52, "1 Tesaloničanom"], 4, [13, 18], 1), ...PLACES()]);
-    const bar = role(page, "interpreter-reader-new");
-    await expect(bar).toBeVisible();
+    const other = role(page, "interpreter-reader-new-open");
+    await expect(other).toBeVisible();
     expect(await lines(text), "with the bar").toBeGreaterThanOrEqual(atLeast);
     await expect(text).toBeInViewport({ ratio: 0.99 });
+    expect(await other.evaluate((el) => [el.scrollWidth - el.clientWidth, el.getBoundingClientRect().height]), "its key is whole").toEqual([0, 44]);
     // The longest name of a book fits too.
-    await role(page, "interpreter-reader-new-open").tap();
+    await other.tap();
     await expect(role(page, "interpreter-reader-title")).toContainText("4");
     await expect(text).toHaveAttribute("data-state", "ready");
     expect(await lines(text), "with a long name").toBeGreaterThanOrEqual(atLeast);
-    const keys = ["interpreter-reader-prev", "interpreter-reader-next"].map((key) => role(page, key).locator("span"));
-    const [left, right] = [(await keys[0].boundingBox())!, (await keys[1].boundingBox())!];
-    expect(left.x + left.width, "the chapters at both sides stay apart").toBeLessThanOrEqual(right.x);
+    const keys = await Promise.all([["prev", "3"], ["next", "5"]].map(async ([which, chapter]) => {
+      const key = role(page, `interpreter-reader-${which}`);
+      const number = key.locator("span", { hasText: new RegExp(`^${chapter}$`) });
+      const [outer, inner] = [(await key.boundingBox())!, (await number.boundingBox())!];
+      expect(inner.x >= outer.x && inner.x + inner.width <= outer.x + outer.width, `the chapter ${chapter} is seen`).toBe(true);
+      expect(await number.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      return outer;
+    }));
+    expect(keys[0].x + keys[0].width, "the chapters at both sides stay apart").toBeLessThanOrEqual(keys[1].x);
     await finish();
   });
 }
