@@ -73,23 +73,16 @@ mod tests {
     use std::time::Duration;
     use tokio::net::TcpListener as TokioTcpListener;
 
-    /// Bind a port then immediately free it — nothing can be listening there
-    /// (short of a concurrent process racing us, negligible on loopback in a
-    /// test's lifetime), so connecting to it deterministically ECONNREFUSEs.
-    fn free_local_port() -> u16 {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
-        listener.local_addr().expect("local addr").port()
-    }
-
     #[tokio::test]
     async fn classifies_a_real_connection_refused_error() {
-        let port = free_local_port();
+        let closed = presenter_kit::ClosedPort::take().expect("a port");
+        let port = closed.number().expect("its number");
         let client = reqwest::Client::new();
         let err = client
             .get(format!("http://127.0.0.1:{port}/api/v1/product"))
             .send()
             .await
-            .expect_err("nothing listens on a just-freed port");
+            .expect_err("nobody listens there");
         let wrapped: anyhow::Error = anyhow::Error::new(err).context("failed to fetch composition");
         assert_eq!(classify_error(&wrapped), ResolumeErrorKind::ConnectRefused);
     }

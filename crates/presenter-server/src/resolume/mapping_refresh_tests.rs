@@ -903,15 +903,10 @@ fn host_at(server: &MockServer) -> ResolumeHost {
 async fn test_connection_probes_product_on_the_dialed_port() {
     let server = MockServer::start().await;
     MockArena::start(&server, composition(vec![clip(100, "#main-a", 1)])).await;
-    // A port nothing listens on: bind an ephemeral port, then release it.
-    let closed_port = std::net::TcpListener::bind("127.0.0.1:0")
-        .expect("bind")
-        .local_addr()
-        .expect("local addr")
-        .port();
+    let closed = presenter_kit::ClosedPort::take().expect("a port");
     let mut host = host_at(&server);
     host.active_port = Some(host.port);
-    host.port = closed_port;
+    host.port = closed.number().expect("its number");
 
     let result = super::test_connection(&host).await.expect("test result");
 
