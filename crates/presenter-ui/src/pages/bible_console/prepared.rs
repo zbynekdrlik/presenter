@@ -73,10 +73,10 @@ pub(super) fn setup_prepared(c: Console) {
                 // A reload during the read lands here too, and the next
                 // bump of the version reads again: no warning for that.
                 Err(err) if err.is_cut_off() => {
-                    leptos::logging::log!("todays sermons: {err}");
+                    leptos::logging::log!("todays sermons: {err:?}");
                 }
                 Err(err) => {
-                    leptos::logging::warn!("todays sermons: {err}");
+                    leptos::logging::warn!("todays sermons: {err:?}");
                 }
             }
         });

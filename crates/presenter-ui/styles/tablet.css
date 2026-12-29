@@ -122,29 +122,40 @@ body.tablet {
   white-space: nowrap;
 }
 
-.tablet-network[data-way="remote"],
-.tablet-network[data-way="lost"] {
+.tablet-network[data-way="remote"] {
   color: var(--warn);
 }
 
-.tablet-clear.ws-button {
+/* On a ground of its own: it is to be seen on every colour of the bar. */
+.tablet-network[data-way="lost"] {
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: var(--warn);
+  color: var(--on-warn);
+  font-weight: 600;
+}
+
+/* Three classes and more: a mouse over it would grey it (wstack's `:hover`). */
+.tablet-keys .ws-button.tablet-clear {
   padding: 0 16px;
   font-size: 15px;
 }
 
-.tablet-clear.is-shown {
+.tablet-keys .ws-button.tablet-clear.is-shown {
   background: var(--live);
   color: var(--on-live);
 }
 
-/* Tapped and not confirmed yet, and not done (#1009). */
-.tablet-clear.is-pending {
-  box-shadow: 0 0 0 3px var(--warn);
-}
-
-.tablet-clear.is-failed {
-  background: var(--warn);
-  color: var(--on-warn);
+/* While "Viac" is open, its key lies over the page: a tap beside the menu closes
+   it and is not one on the verse that is there. */
+.tablet-keys .ws-menu > .ws-button[aria-expanded="true"]::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  cursor: default;
 }
 
 /* The time given to the sermon: enough of it, its last tenth, none left (#171). */
@@ -161,14 +172,29 @@ body.tablet {
 }
 
 .tablet-bar:not([data-zone="neutral"]) .tablet-time,
-.tablet-bar:not([data-zone="neutral"]) .tablet-network,
+.tablet-bar:not([data-zone="neutral"]) .tablet-network:not([data-way="lost"]),
 .tablet-bar:not([data-zone="neutral"]) .ws-icon {
   color: #fff;
 }
 
-.tablet-bar:not([data-zone="neutral"]) .tablet-clear:not(.is-failed) {
+.tablet-bar:not([data-zone="neutral"]) .tablet-clear:not(.is-shown) {
   background: rgba(0, 0, 0, 0.35);
   color: #fff;
+}
+
+/* Red also on the red of a sermon that is over its time. */
+.tablet-bar:not([data-zone="neutral"]) .tablet-clear.is-shown {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+}
+
+/* Tapped and not confirmed yet, and not done (#1009). */
+.tablet-bar .tablet-keys .tablet-clear.is-pending {
+  box-shadow: 0 0 0 3px var(--warn);
+}
+
+.tablet-bar .tablet-keys .ws-button.tablet-clear.is-failed {
+  background: var(--warn);
+  color: var(--on-warn);
 }
 
 /* ── What is under "Viac" ── */
@@ -374,6 +400,8 @@ body.tablet {
   background: var(--live);
   color: var(--on-live);
   font: 600 14px/23px var(--ui);
+  /* A tap on it is one on the verse. */
+  pointer-events: none;
 }
 
 .tablet-slide__state:empty {
@@ -411,6 +439,7 @@ body.tablet {
   margin: 0;
   color: var(--muted);
   font-size: calc(1rem * var(--tablet-scale));
+  pointer-events: none;
 }
 
 .tablet-slide__gap::before,
@@ -432,8 +461,20 @@ body.tablet {
 @media (max-width: 720px) {
   .tablet-bar {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
     padding: 6px 8px;
+  }
+
+  .tablet-keys {
+    display: contents;
+  }
+
+  /* A line of its own, so that the name keeps its room. */
+  .tablet-network[data-way="lost"] {
+    grid-row: 3;
+    grid-column: 1 / -1;
+    margin: 2px 0 4px;
+    text-align: center;
   }
 
   .tablet-time {

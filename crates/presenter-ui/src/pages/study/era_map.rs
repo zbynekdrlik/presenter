@@ -411,7 +411,7 @@ pub(super) fn EraMap(
                 return;
             }
             if let Err(err) = load_maplibre().await {
-                leptos::logging::log!("study era map: {err}");
+                leptos::logging::log!("study era map: {err:?}");
                 let _ = element.set_attribute("data-map-state", "error");
                 let _ = message.try_set(Some("Mapu sa nepodarilo načítať."));
                 return;

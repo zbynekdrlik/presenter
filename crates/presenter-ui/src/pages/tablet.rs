@@ -1,13 +1,13 @@
 use leptos::prelude::*;
-use presenter_api::bible::console::BibleSlide;
 use presenter_api::bible::prepared::{ListAsk, ListPrepared, ReadPrepared};
 use presenter_api::bible::sermons::ReadTodaysSermons;
-use presenter_core::{BibleBroadcast, BiblePresentationId, BibleSlideId, LiveEvent};
+use presenter_core::{BiblePresentationId, BibleSlideId, LiveEvent};
 use wasm_bindgen::JsCast;
 
 use crate::api::call::{call, call_within};
+use crate::components::talk::Shield;
 use crate::live::{self, line::LineState};
-use crate::state::tablet::{TabletContext, NOTHING_OPEN};
+use crate::state::tablet::{Reading, TabletContext, NOTHING_OPEN};
 use crate::state::wall_tap::TapAction;
 use crate::utils::dom_attr::bool_attr;
 use crate::utils::window::window;
@@ -57,7 +57,12 @@ pub fn TabletPage() -> impl IntoView {
             LiveEvent::Bible { broadcast } => ctx.active_broadcast.set(Some(broadcast)),
             LiveEvent::BibleCleared => {
                 ctx.active_broadcast.set(None);
-                ctx.active_slide_id.set(None);
+                // Said again to every new line. An empty slide is what "no verse"
+                // looks like; if somebody else cleared, `BibleWall` tells.
+                let is_empty = |id| untrack(|| ctx.is_empty_slide(id));
+                if !ctx.active_slide_id.get_untracked().is_some_and(is_empty) {
+                    ctx.active_slide_id.set(None);
+                }
             }
             LiveEvent::BibleWall { wall: changed } => wall.wall_changed(&ctx, &changed),
             LiveEvent::BibleSlidesChanged { presentation_id } => {
@@ -95,13 +100,29 @@ pub fn TabletPage() -> impl IntoView {
         });
     }
 
+    {
+        let (list, shield) = (ctx.sidebar_open, ctx.shield);
+        Effect::new(move |before: Option<bool>| {
+            let is_open = list.get();
+            if before.is_some_and(|before| before != is_open) {
+                shield.raise();
+            }
+            is_open
+        });
+    }
+
     // Initial data loading
     {
         let ctx = ctx.clone();
         leptos::task::spawn_local(async move {
             // Fetch presentations
-            if let Ok(presentations) = call(ListPrepared, (), ListAsk::default()).await {
+            let answer = call(ListPrepared, (), ListAsk::default()).await;
+            if answer.is_err() {
+                ctx.list_read.set(Reading::Failed);
+            }
+            if let Ok(presentations) = answer {
                 // The list comes first: a hung sermon read must not hide it.
+                ctx.list_read.set(Reading::Done);
                 ctx.presentations.set(presentations.clone());
                 // A failed read only loses the preselection.
                 let today: Vec<BiblePresentationId> = call(ReadTodaysSermons, (), ())
@@ -167,6 +188,7 @@ pub fn TabletPage() -> impl IntoView {
             </section>
         </main>
         <TabletToast />
+        <Shield shield=ctx.shield />
     }
 }
 
@@ -216,19 +238,6 @@ fn apply_scale(percent: u32) {
     }
 }
 
-/// The verses of the slide are the ones on the wall.
-pub(super) fn is_slide_active(slide: &BibleSlide, on_wall: Option<&BibleBroadcast>) -> bool {
-    let place = slide.metadata.as_ref().and_then(|m| m.bible.as_ref());
-    let (Some(place), Some(BibleBroadcast { passage, .. })) = (place, on_wall) else {
-        return false;
-    };
-    let shown = &passage.reference;
-    place.translation_code == passage.translation.code.as_str()
-        && place.book == shown.book
-        && place.chapter == shown.chapter
-        && place.verse_span() == Some((shown.verse_start, shown.verse_end))
-}
-
 async fn load_presentation_slides(ctx: &TabletContext, presentation_id: BiblePresentationId) {
     let mine = sermon_select::next_slide_read();
     // Check cache first
@@ -238,11 +247,16 @@ async fn load_presentation_slides(ctx: &TabletContext, presentation_id: BiblePre
         .get(&presentation_id)
         .cloned();
     if let Some(slides) = cached {
+        ctx.slides_read.set(Reading::Done);
         ctx.slides.set(slides);
         return;
     }
 
-    // Clear stale slides so the UI shows the correct state while fetching
+    // Clear stale slides so the UI shows the correct state while fetching. A
+    // read that repeats a failed one says that it failed until it is through.
+    if ctx.slides_read.get_untracked() != Reading::Failed {
+        ctx.slides_read.set(Reading::Underway);
+    }
     ctx.slides.set(Vec::new());
 
     let answer = call_within(ReadPrepared, presentation_id, (), READ_LIMIT_MS).await;
@@ -254,9 +268,11 @@ async fn load_presentation_slides(ctx: &TabletContext, presentation_id: BiblePre
             ctx.slides_cache.update(|cache| {
                 cache.insert(presentation_id, detail.slides.clone());
             });
+            ctx.slides_read.set(Reading::Done);
             ctx.slides.set(detail.slides);
         }
         Err(e) => {
+            ctx.slides_read.set(Reading::Failed);
             ctx.show_toast(&e.user_text("Načítanie prezentácie"), "error");
         }
     }
@@ -300,8 +316,13 @@ async fn refresh_presentations(ctx: &TabletContext) {
 
 async fn read_presentations(ctx: &TabletContext) {
     let Ok(fresh) = call_within(ListPrepared, (), ListAsk::default(), READ_LIMIT_MS).await else {
+        // A list that was read once stays as it is.
+        if ctx.list_read.get_untracked() == Reading::Underway {
+            ctx.list_read.set(Reading::Failed);
+        }
         return;
     };
+    ctx.list_read.set(Reading::Done);
     read_missing_slides(ctx);
 
     let old = ctx.presentations.get_untracked();

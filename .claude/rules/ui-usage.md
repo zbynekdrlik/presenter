@@ -28,7 +28,9 @@ Owner, 2026-11-07: "mas mat inmplementovany zber pouzivania gui aby si sa spravn
 - **The phone comes first** (owner, same day): the phone rows decide, then the desktop follows.
 - **Few counts decide nothing.** Say how many there are. The owner's own words beat a thin count. The SNV request log (`journalctl -u presenter`, user agent + URI) adds what a request shows: which translations a chapter was read in, for example.
 - **What is counted:** one document listener (capture) per kind — `click`, `change`, `submit`,
-  `input` — in `state/ui_usage.rs` takes the nearest `[data-role]`; no control has code of its own.
+  `input` — in `state/ui_usage.rs` takes the role of the pressed button or link, whatever part of it
+  was pressed, else the nearest `[data-role]` (`role_of`); no control has code of its own. Until
+  1.15.0 words with a role of their own inside a button counted under that role.
   **One gesture = one count** (`field_of` + `counted`): a button / link by its click, a choice
   (`select`, checkbox, radio, range, date…) by its change only, a text field / textarea by its typing
   only, a form by its submit. Typing counts ONCE per run (`InputRun`: a run ends on focusout, on a

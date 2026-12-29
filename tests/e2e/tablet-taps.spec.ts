@@ -220,7 +220,8 @@ test('"Zmazať" is red with a verse on the wall, also over the colours of the se
   await post("/timers/command", { command: "set_preach_limit", seconds: 3_600 });
   await post("/timers/command", { command: "start_preach" });
   await expect(role(page, "timer-bar")).toHaveAttribute("data-zone", "green");
-  const quiet = await ground();
+  const quiet = "rgba(0, 0, 0, 0.35)";
+  await expect.poll(ground).toBe(quiet);
   await cards.nth(0).tap();
   await expect(state(cards.nth(0))).toHaveText("na stene");
   await expect.poll(ground).toBe("rgb(227, 29, 45)");
