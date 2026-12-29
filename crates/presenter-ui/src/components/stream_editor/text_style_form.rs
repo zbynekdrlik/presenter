@@ -157,6 +157,7 @@ pub fn TextStyleForm(
                     value=spacing
                     range=range(-0.2, 1.0, 0.01)
                     class="wide"
+                    when_empty="0"
                 />
             </div>
             <div class="ticks">

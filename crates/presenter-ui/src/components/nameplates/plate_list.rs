@@ -21,6 +21,7 @@ use super::save_rules::Texts;
 use super::{song_line, NameplateStore};
 use crate::components::icon::{icon, BIN, DOWN, HANDLE, PLAY, UP};
 use crate::state::saves::page::look_after;
+use crate::state::tap_shield::TurningKey;
 use crate::utils::dom_attr::bool_attr;
 
 /// A plate for a preview: its source, its id and its two lines.
@@ -52,21 +53,22 @@ fn hide(store: NameplateStore, options: RowOptions) {
 fn OnStream(
     show_role: &'static str,
     /// Its plate is on the stream.
-    #[prop(into)]
-    is_on: Signal<bool>,
+    is_on: Memo<bool>,
     /// With the text that the row has.
     #[prop(into)]
     is_same: Signal<bool>,
     show: Callback<()>,
     hide: Callback<()>,
 ) -> impl IntoView {
+    let key = TurningKey::new(move || ((), is_on.get()));
     view! {
         <Show when=move || !is_on.get() || !is_same.get()>
             <button
                 type="button"
                 class="ws-button"
                 data-role=show_role
-                on:click=move |_| show.run(())
+                aria-disabled=move || key.rests()
+                on:click=move |ev| if key.takes(&ev) { show.run(()) }
             >
                 {move || if is_on.get() { "Zobraziť znova" } else { "Zobraziť" }}
             </button>
@@ -74,11 +76,12 @@ fn OnStream(
         <Show when=move || is_on.get()>
             <button
                 type="button"
-                class="ws-button on-air"
+                class="ws-button puts-live"
                 data-role="stream-nameplate-hide"
                 aria-pressed="true"
                 title="Zložiť zo streamu"
-                on:click=move |_| hide.run(())
+                aria-disabled=move || key.rests()
+                on:click=move |ev| if key.takes(&ev) { hide.run(()) }
             >
                 "Naživo"
             </button>

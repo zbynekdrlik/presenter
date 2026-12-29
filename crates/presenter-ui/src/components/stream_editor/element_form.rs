@@ -284,7 +284,7 @@ fn VerseTicks(draft: Draft) -> impl IntoView {
         },
     );
     view! {
-        <Part name="Čo sa ukáže" role="stream-verse-shown">
+        <Part name="Čo sa ukáže" role="stream-verse-parts">
             <div class="ticks">
                 <Tick label="Druhý jazyk" role="stream-verse-show-secondary" value=secondary />
             </div>

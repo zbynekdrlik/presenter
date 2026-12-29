@@ -13,6 +13,7 @@ use super::scene_list::NOT_LIVE;
 use super::StreamEditorCtx;
 use crate::components::icon::{icon, BACK, DOTS};
 use crate::components::stream::draft_preview::serialize_message;
+use crate::state::tap_shield::TurningKey;
 
 /// The open scene, or what is on the stream: while the operator watches it, and
 /// on a computer until a scene is opened.
@@ -74,6 +75,7 @@ fn OpenScene(ctx: StreamEditorCtx) -> impl IntoView {
     });
     let owner = Memo::new(move |_| ctx.shared_from(id.get()));
     let is_on = Memo::new(move |_| ctx.is_on(id.get()));
+    let turning = TurningKey::new(move || (id.get(), is_on.get()));
     let is_overlay = move || kind.get() == SceneKind::Overlay;
     let key = move || if is_on.get() { "Naživo" } else { "Zobraziť" };
     let title = move || match (ctx.editing_live(), is_on.get(), is_overlay()) {
@@ -89,12 +91,17 @@ fn OpenScene(ctx: StreamEditorCtx) -> impl IntoView {
         </Show>
         <button
             type="button"
-            class="ws-button on-air"
+            class="ws-button puts-live"
             data-role="stream-scene-show"
             aria-pressed=move || is_on.get().to_string()
             title=title
             prop:disabled=move || !ctx.editing_live()
-            on:click=move |_| ctx.show_or_hide(id.get_untracked(), kind.get_untracked())
+            aria-disabled=move || turning.rests()
+            on:click=move |ev| {
+                if turning.takes(&ev) {
+                    ctx.show_or_hide(id.get_untracked(), kind.get_untracked());
+                }
+            }
         >
             {key}
         </button>

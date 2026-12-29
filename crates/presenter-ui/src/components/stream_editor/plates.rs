@@ -165,7 +165,7 @@ pub fn NameplatePanel(ctx: StreamEditorCtx) -> impl IntoView {
                     </button>
                 </div>
                 <Show when=move || ctx.def.with(Option::is_some) && !ctx.has_lower_third()>
-                    <div class="no-layer">
+                    <div class="make-layer">
                         <p>"Na tomto výstupe zatiaľ nie je scéna s menovkou, takže ju na streame nebude vidno."</p>
                         <button
                             type="button"

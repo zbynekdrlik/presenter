@@ -13,6 +13,7 @@ use super::choice::Choice;
 use super::fields::{Tick, Value};
 use super::StreamEditorCtx;
 use crate::components::icon::{icon, PLUS};
+use crate::state::tap_shield::TurningKey;
 use crate::utils::dom_attr::bool_attr;
 
 /// Until the output's own is known.
@@ -117,6 +118,7 @@ fn NoBase(ctx: StreamEditorCtx) -> impl IntoView {
 fn SceneRow(ctx: StreamEditorCtx, id: i64, kind: SceneKind) -> impl IntoView {
     let is_base = kind == SceneKind::Base;
     let is_on = Memo::new(move |_| ctx.is_on(id));
+    let turning = TurningKey::new(move || ((), is_on.get()));
     let is_open = Memo::new(move |_| ctx.selected_scene.get() == Some(id) && !ctx.watches.get());
     let name = Memo::new(move |_| {
         ctx.scene(id, |scene| scene.name.clone())
@@ -149,7 +151,8 @@ fn SceneRow(ctx: StreamEditorCtx, id: i64, kind: SceneKind) -> impl IntoView {
                 aria-label=move || format!("{} naživo", name.get())
                 title=mark_title
                 prop:disabled=move || !ctx.editing_live()
-                on:click=move |_| ctx.show_or_hide(id, kind)
+                aria-disabled=move || turning.rests()
+                on:click=move |ev| if turning.takes(&ev) { ctx.show_or_hide(id, kind) }
             ></button>
             <button
                 type="button"

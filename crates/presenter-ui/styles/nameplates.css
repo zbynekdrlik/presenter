@@ -14,6 +14,11 @@
   letter-spacing: -0.018em;
 }
 
+/* The bar of a phone says it. */
+[data-shell="phone"] .page-of-one > h1 {
+  display: none;
+}
+
 .hint {
   margin: 0;
   color: var(--muted);
@@ -35,6 +40,11 @@
 
 .page-of-one > .hint:last-child {
   margin-top: 12px;
+}
+
+.plate,
+.plate-new {
+  --handle: 38px;
 }
 
 .plates {
@@ -64,14 +74,14 @@
 
 .plate.is-song {
   margin: 10px 0 4px;
-  padding-left: 38px;
+  padding-left: var(--handle);
 }
 
 .plate-handle {
   flex: none;
   display: grid;
   place-items: center;
-  width: 38px;
+  width: var(--handle);
   height: 44px;
   margin: 0;
   padding: 0;
@@ -225,8 +235,8 @@
   margin-left: 8px;
 }
 
-.ws-button.on-air[aria-pressed="true"],
-.ws-button.on-air[aria-pressed="true"]:hover:not(:disabled) {
+.ws-button.puts-live[aria-pressed="true"],
+.ws-button.puts-live[aria-pressed="true"]:hover:not(:disabled) {
   background: var(--live);
   color: var(--on-live);
 }
@@ -234,7 +244,7 @@
 .plate-new {
   display: flex;
   flex-wrap: wrap;
-  margin: 14px 0 0 38px;
+  margin: 14px 0 0 var(--handle);
 }
 
 .plate-new > .ws-field {
@@ -250,6 +260,10 @@
 
 /* A finger, also on the phone's side. */
 @media (pointer: coarse) {
+  .plate,
+  .plate-new {
+    --handle: 44px;
+  }
   .plate {
     min-height: 60px;
   }
@@ -278,6 +292,12 @@
   }
   .plate.is-song {
     padding-left: 6px;
+  }
+  .plate-song {
+    flex-basis: 176px;
+  }
+  .is-song > .plate-tools {
+    margin-left: 0;
   }
   .plate-new {
     margin-left: 6px;

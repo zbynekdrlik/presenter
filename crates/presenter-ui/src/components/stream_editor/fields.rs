@@ -110,6 +110,7 @@ fn NumberInput(
     label: &'static str,
     value: Value<Option<f32>>,
     range: Range,
+    #[prop(default = "")] when_empty: &'static str,
     #[prop(default = Signal::stored(false), into)] disabled: Signal<bool>,
     is_out: RwSignal<bool>,
 ) -> impl IntoView {
@@ -143,6 +144,7 @@ fn NumberInput(
             min=range.min.to_string()
             max=range.max.to_string()
             step=range.step.to_string()
+            placeholder=when_empty
             prop:value=shown
             prop:disabled=disabled
             on:input=move |ev| {
@@ -163,6 +165,9 @@ pub fn Number(
     value: Value<Option<f32>>,
     range: Range,
     #[prop(default = "")] class: &'static str,
+    /// What holds while the field is empty.
+    #[prop(default = "")]
+    when_empty: &'static str,
     #[prop(default = Signal::stored(false), into)] disabled: Signal<bool>,
 ) -> impl IntoView {
     let is_out = RwSignal::new(false);
@@ -170,7 +175,15 @@ pub fn Number(
     view! {
         <label class=format!("ws-named {class}")>
             <span>{label}</span>
-            <NumberInput role=role label=label value=value range=range disabled=disabled is_out=is_out />
+            <NumberInput
+                role=role
+                label=label
+                value=value
+                range=range
+                when_empty=when_empty
+                disabled=disabled
+                is_out=is_out
+            />
             <Show when=move || is_out.get()>
                 <small class="field-hint" data-role="stream-field-hint">{hint.clone()}</small>
             </Show>

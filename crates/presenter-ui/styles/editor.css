@@ -436,7 +436,6 @@ button.scene:disabled {
 }
 
 .scene-frame[data-selected="true"] {
-  z-index: 1;
   box-shadow: 0 0 0 2px var(--accent);
 }
 
@@ -444,8 +443,11 @@ button.scene:disabled {
   box-shadow: 0 0 0 3px var(--accent);
 }
 
+/* Over all the frames, but the chosen frame itself keeps its place in the order:
+   a background that is chosen takes no press meant for what lies on it (#787). */
 .scene-grip {
   position: absolute;
+  z-index: 1;
   width: 12px;
   height: 12px;
   margin: -6px;
@@ -608,11 +610,8 @@ button.scene:disabled {
   gap: 8px;
 }
 
-.fields + .fields,
-.fields + .ticks,
-.ticks + .fields,
-.part > * + .ws-named,
-.part > .hint {
+.part > * + *,
+.part > * + .ws-named {
   margin-top: 8px;
 }
 
@@ -665,6 +664,14 @@ button.scene:disabled {
   border-radius: 8px;
   background: var(--hi);
   cursor: pointer;
+}
+
+.colour > i {
+  align-self: center;
+  margin-left: 5px;
+  color: var(--muted);
+  font-style: normal;
+  font-size: 12px;
 }
 
 .colour input::-webkit-color-swatch-wrapper {
@@ -797,6 +804,11 @@ button.scene:disabled {
   opacity: 0.4;
 }
 
+/* A message stands above „Uložiť“. */
+.editor ~ .ws-message.ws-message {
+  bottom: calc(72px + var(--ws-bar, 0px) + env(safe-area-inset-bottom));
+}
+
 /* ── The pictures to choose from ── */
 
 .file-key {
@@ -888,14 +900,14 @@ button.scene:disabled {
   padding-left: 0;
 }
 
-.no-layer {
+.make-layer {
   margin: 6px 0 10px;
   padding: 14px;
   border-radius: 10px;
   background: var(--panel);
 }
 
-.no-layer p {
+.make-layer p {
   margin: 0 0 12px;
   color: var(--soft);
 }
@@ -958,7 +970,7 @@ button.scene:disabled {
 
 @media (max-width: 1180px) {
   .area-scenes[data-active="true"] {
-    grid-template-columns: 248px minmax(0, 1fr) 300px;
+    grid-template-columns: 268px minmax(0, 1fr) 300px;
   }
   .work {
     padding: 16px;
