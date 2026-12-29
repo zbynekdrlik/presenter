@@ -212,10 +212,6 @@ impl AbleSetBridge {
         }
     }
 
-    pub async fn song_snapshot(&self) -> Option<AbleSetSongSnapshot> {
-        self.inner.status.read().await.song_snapshot()
-    }
-
     pub(crate) fn song_observation(&self) -> SongObservation {
         self.inner.watch.latest()
     }

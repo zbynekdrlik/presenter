@@ -21,13 +21,9 @@ fn a_library_finds_its_songs() {
     let first_presentation = Presentation::new("Test", vec![sample_slide(0, None)]).unwrap();
     let second_presentation = Presentation::new("Second", vec![sample_slide(0, None)]).unwrap();
 
-    let mut library = Library::new("Lib", vec![first_presentation.clone()]).unwrap();
-    library
-        .add_presentation(second_presentation.clone())
-        .unwrap();
-
+    let library = Library::new("Lib", vec![first_presentation.clone()]);
     assert!(library.get(first_presentation.id).is_some());
-    assert!(library.get(second_presentation.id).is_some());
+    assert!(library.get(second_presentation.id).is_none());
 }
 
 #[test]

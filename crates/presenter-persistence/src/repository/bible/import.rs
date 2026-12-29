@@ -129,26 +129,6 @@ impl Repository {
         active.update(&self.db).await?;
         Ok(())
     }
-
-    #[instrument(skip_all)]
-    pub async fn delete_bible_translation(&self, code: &str) -> anyhow::Result<bool> {
-        let result = bible_translation::Entity::delete_by_id(code.to_string())
-            .exec(&self.db)
-            .await?;
-        Ok(result.rows_affected > 0)
-    }
-
-    #[instrument(skip_all)]
-    pub async fn set_all_bible_dashboard_pins(&self, pinned: bool) -> anyhow::Result<u64> {
-        let result = bible_translation::Entity::update_many()
-            .col_expr(
-                bible_translation::Column::ShowInDashboard,
-                sea_orm::sea_query::Expr::value(pinned),
-            )
-            .exec(&self.db)
-            .await?;
-        Ok(result.rows_affected)
-    }
 }
 
 /// Batch-insert Bible passages in chunks of `BIBLE_INSERT_CHUNK` (no trigger

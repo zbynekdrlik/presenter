@@ -45,30 +45,6 @@ pub enum WhepConnectionState {
     Closed,
 }
 
-impl WhepConnectionState {
-    /// Map GStreamer's `GstWebRTCPeerConnectionState` GEnum value into
-    /// our serializable enum. GStreamer values: 0=new, 1=connecting,
-    /// 2=connected, 3=disconnected, 4=failed, 5=closed. See
-    /// gstreamer-webrtc-0.25 docs for `WebRTCPeerConnectionState`.
-    pub fn from_gst_value(value: i32) -> Self {
-        match value {
-            0 => Self::New,
-            1 => Self::Connecting,
-            2 => Self::Connected,
-            3 => Self::Disconnected,
-            4 => Self::Failed,
-            5 => Self::Closed,
-            _ => {
-                tracing::warn!(
-                    value,
-                    "Unknown GstWebRTCPeerConnectionState integer — treating as New"
-                );
-                Self::New
-            }
-        }
-    }
-}
-
 impl From<gstreamer_webrtc::WebRTCPeerConnectionState> for WhepConnectionState {
     fn from(value: gstreamer_webrtc::WebRTCPeerConnectionState) -> Self {
         use gstreamer_webrtc::WebRTCPeerConnectionState as GstState;
@@ -269,38 +245,6 @@ mod tests {
         let a = WhepSession::new_session_id();
         let b = WhepSession::new_session_id();
         assert_ne!(a, b, "two calls must return distinct UUIDs");
-    }
-
-    #[test]
-    fn connection_state_maps_gst_values_correctly() {
-        assert_eq!(
-            WhepConnectionState::from_gst_value(0),
-            WhepConnectionState::New
-        );
-        assert_eq!(
-            WhepConnectionState::from_gst_value(1),
-            WhepConnectionState::Connecting
-        );
-        assert_eq!(
-            WhepConnectionState::from_gst_value(2),
-            WhepConnectionState::Connected
-        );
-        assert_eq!(
-            WhepConnectionState::from_gst_value(3),
-            WhepConnectionState::Disconnected
-        );
-        assert_eq!(
-            WhepConnectionState::from_gst_value(4),
-            WhepConnectionState::Failed
-        );
-        assert_eq!(
-            WhepConnectionState::from_gst_value(5),
-            WhepConnectionState::Closed
-        );
-        assert_eq!(
-            WhepConnectionState::from_gst_value(99),
-            WhepConnectionState::New
-        );
     }
 
     #[test]

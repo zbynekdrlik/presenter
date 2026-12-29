@@ -28,7 +28,7 @@ fn playback(source_url: &str) -> StreamElementProps {
 async fn playback_round_trips_through_the_def_and_validates_the_link() {
     let repo = repo().await;
     let scene = repo
-        .create_stream_scene("stream", "Base", SceneKind::Base)
+        .create_stream_scene_in("stream", "Base", SceneKind::Base, None)
         .await
         .unwrap();
 

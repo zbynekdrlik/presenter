@@ -117,7 +117,7 @@ mod tests {
         let repo = state.repository();
         repo.create_stream_output("t-psw", "T").await.unwrap();
         let base = repo
-            .create_stream_scene("t-psw", "pre", SceneKind::Base)
+            .create_stream_scene_in("t-psw", "pre", SceneKind::Base, None)
             .await
             .unwrap();
         state

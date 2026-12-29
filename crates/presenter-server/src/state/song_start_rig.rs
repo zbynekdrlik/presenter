@@ -324,9 +324,7 @@ async fn seed_songs(state: &AppState) -> Vec<Presentation> {
         .iter()
         .map(|name| song(name, &name[4..].to_lowercase()))
         .collect();
-    let library = Library::new("Hymnal", songs.clone())
-        .unwrap()
-        .with_id(LibraryId::new());
+    let library = Library::new("Hymnal", songs.clone()).with_id(LibraryId::new());
     state.repository.upsert_library(&library).await.unwrap();
     songs
 }

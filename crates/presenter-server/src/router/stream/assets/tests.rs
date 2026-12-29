@@ -207,7 +207,7 @@ async fn delete_referenced_asset_is_409_naming_the_scene() {
     // Seed a base scene with an image element referencing the asset.
     let scene = state
         .repository()
-        .create_stream_scene("stream", "Referenced Scene 708", SceneKind::Base)
+        .create_stream_scene_in("stream", "Referenced Scene 708", SceneKind::Base, None)
         .await
         .unwrap();
     state

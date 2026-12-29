@@ -618,7 +618,7 @@ mod tests {
         // A base scene with a lower_third element carrying a 1 s auto-hide.
         let scene = state
             .repository()
-            .create_stream_scene("np-auto", "Base", SceneKind::Base)
+            .create_stream_scene_in("np-auto", "Base", SceneKind::Base, None)
             .await
             .unwrap();
         state

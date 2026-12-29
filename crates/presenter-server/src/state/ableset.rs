@@ -8,8 +8,7 @@ use std::time::Duration;
 
 use chrono::Utc;
 use presenter_core::{
-    AbleSetResolutionAttempt, AbleSetSettings, AbleSetSettingsDraft, AbleSetSongSnapshot,
-    PresentationId,
+    AbleSetResolutionAttempt, AbleSetSettings, AbleSetSettingsDraft, PresentationId,
 };
 use presenter_library::Numbered;
 use tokio::sync::{broadcast::error::RecvError, watch};
@@ -115,10 +114,6 @@ impl AppState {
 
     pub async fn set_ableset_follow(&self, enabled: bool) -> AbleSetStatusSnapshot {
         self.ableset_bridge.set_follow_enabled(enabled).await
-    }
-
-    pub async fn current_ableset_song(&self) -> Option<AbleSetSongSnapshot> {
-        self.ableset_bridge.song_snapshot().await
     }
 
     async fn songs_of_ableset(

@@ -28,8 +28,6 @@ pub enum RepositoryError {
     #[error(transparent)]
     Slide(#[from] presenter_core::slide::SlideValidationError),
     #[error(transparent)]
-    Library(#[from] presenter_core::library::LibraryError),
-    #[error(transparent)]
     Reference(#[from] presenter_core::bible::BibleReferenceError),
     #[error("unknown timer state '{0}' in persistence layer")]
     UnknownTimerState(String),

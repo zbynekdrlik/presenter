@@ -304,20 +304,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn deleting_a_translation_takes_its_markup_with_it() {
-        let repo = Repository::connect_in_memory().await.expect("repo");
-        repo.replace_bible_translation_passages(&batch("faith"))
-            .await
-            .expect("import");
-        assert!(repo
-            .delete_bible_translation("eng-kjv")
-            .await
-            .expect("delete"));
-        assert_eq!(count(&repo, "bible_passage_markup").await, 0);
-        assert_eq!(count(&repo, "bible_strongs_occurrences").await, 0);
-    }
-
-    #[tokio::test]
     async fn another_translation_keeps_its_markup_through_a_reimport() {
         let repo = Repository::connect_in_memory().await.expect("repo");
         repo.replace_bible_translation_passages(&batch("faith"))
