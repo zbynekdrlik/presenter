@@ -71,7 +71,7 @@ fn Group(ctx: StreamEditorCtx, kind: SceneKind) -> impl IntoView {
                     {icon(PLUS)}
                 </button>
             </div>
-            <div class="scenes" role=is_base.then_some("radiogroup") aria-label=is_base.then_some(title)>
+            <div class="scenes" role="group" aria-label=title>
                 {is_base.then(|| view! { <NoBase ctx=ctx /> })}
                 <For
                     each=move || ids.get()
@@ -101,9 +101,8 @@ fn NoBase(ctx: StreamEditorCtx) -> impl IntoView {
         <button
             type="button"
             class="scene is-none"
-            role="radio"
             data-role="stream-clear-base"
-            aria-checked=move || is_on().to_string()
+            aria-pressed=move || is_on().to_string()
             title=move || if ctx.editing_live() { "Vidno, čo je v OBS pod ňou" } else { NOT_LIVE }
             prop:disabled=move || !ctx.editing_live()
             on:click=move |_| ctx.activate_base(None)
@@ -144,10 +143,9 @@ fn SceneRow(ctx: StreamEditorCtx, id: i64, kind: SceneKind) -> impl IntoView {
             <button
                 type="button"
                 class="mark"
-                role=if is_base { "radio" } else { "checkbox" }
                 data-role=if is_base { "stream-activate" } else { "stream-overlay-toggle" }
                 data-state=move || if is_on.get() { "on" } else { "off" }
-                aria-checked=move || is_on.get().to_string()
+                aria-pressed=move || is_on.get().to_string()
                 aria-label=move || format!("{} naživo", name.get())
                 title=mark_title
                 prop:disabled=move || !ctx.editing_live()
@@ -201,9 +199,22 @@ fn KindTransition(ctx: StreamEditorCtx, kind: SceneKind) -> impl IntoView {
             "Prechod prekryvných scén",
         ),
     };
+    // What was asked for and is not answered yet. Refused, it goes, and the fields
+    // say again what holds.
+    let asked = RwSignal::new(None::<u32>);
+    let ask = move |ms: u32| {
+        asked.set(Some(ms));
+        leptos::task::spawn_local(async move {
+            ctx.set_kind_transition(kind, ms).await;
+            let _ = asked.try_update(|asked| asked.take_if(|asked| *asked == ms));
+        });
+    };
     let fades = Memo::new(move |_| {
-        ctx.def
-            .with(|def| def.as_ref().is_none_or(|def| fades(def, kind)))
+        let is_stored = || {
+            ctx.def
+                .with(|def| def.as_ref().is_none_or(|def| fades(def, kind)))
+        };
+        asked.get().map_or_else(is_stored, |ms| ms > 0)
     });
     // The last fade that was seen, so that a cut turned back has it again.
     let fade = Memo::new(move |last: Option<&u32>| {
@@ -217,9 +228,23 @@ fn KindTransition(ctx: StreamEditorCtx, kind: SceneKind) -> impl IntoView {
         }
     });
     let set_fades = Callback::new(move |on: bool| {
-        let ms = if on { fade.get_untracked().max(1) } else { 0 };
-        ctx.set_kind_transition(kind, ms);
+        ask(if on { fade.get_untracked().max(1) } else { 0 });
     });
+    let shown = move || {
+        let asked = asked.get().filter(|ms| *ms > 0);
+        asked.unwrap_or_else(|| fade.get()).to_string()
+    };
+    // Stored when the number is whole, not with each digit. What is no time, and
+    // the nought of a cut, leave the place to the fade that is known.
+    let write = move |ev: web_sys::Event| {
+        let field = event_target::<web_sys::HtmlInputElement>(&ev);
+        let ms = field.value().trim().parse::<u32>().ok();
+        let ms = ms.map(|ms| ms.min(STREAM_TRANSITION_MAX_MS));
+        if let Some(ms) = ms {
+            ask(ms);
+        }
+        field.set_value(&untrack(shown));
+    };
     let label = move || {
         view! {
             <span>{move || if fades.get() { format!("{} ms", fade.get()) } else { "Strih".to_string() }}</span>
@@ -238,14 +263,9 @@ fn KindTransition(ctx: StreamEditorCtx, kind: SceneKind) -> impl IntoView {
                         min="0"
                         max=STREAM_TRANSITION_MAX_MS.to_string()
                         step="50"
-                        prop:value=move || fade.get().to_string()
+                        prop:value=shown
                         prop:disabled=move || !fades.get()
-                        // Stored when the number is whole, not with each digit.
-                        on:change=move |ev| {
-                            if let Ok(ms) = event_target_value(&ev).trim().parse::<u32>() {
-                                ctx.set_kind_transition(kind, ms.min(STREAM_TRANSITION_MAX_MS));
-                            }
-                        }
+                        on:change=write
                     />
                 </label>
             </div>
