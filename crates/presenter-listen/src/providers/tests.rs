@@ -93,7 +93,7 @@ async fn an_accepted_start_is_ok_on_both_and_no_audio_is_sent() {
     assert_eq!(
         frames[..2],
         [
-            Frame::Text(soniox_env(Some(KEY)).start_message(context())),
+            Frame::Text(soniox_env(Some(KEY)).start_message("check", context())),
             Frame::Text(String::new())
         ],
         "the sessions' start message, then the end"
@@ -416,7 +416,7 @@ async fn a_context_that_is_never_read_leaves_the_fixed_terms() {
     let fixed = presenter_core::listen::context::context_terms(&ContextInputs::default());
     assert_eq!(
         mock.texts(0)[0].1,
-        soniox_env(Some(KEY)).start_message(fixed)
+        soniox_env(Some(KEY)).start_message("check", fixed)
     );
     assert_eq!(capture.events_with_message("fixed terms only").len(), 1);
     // without a Soniox key the context is not even read

@@ -185,6 +185,10 @@ pub struct SiteSpend {
     pub rows: Vec<PurposeSpend>,
     /// What the provider charged the development's key this month (UTC).
     pub key_month_usd: Option<f64>,
+    /// The newest prices of the voice service (Soniox) are missing in the sums:
+    /// its log could not be read.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lacks_voice: bool,
 }
 
 /// The calls of one purpose in one month.

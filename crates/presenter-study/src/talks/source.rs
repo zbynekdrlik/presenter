@@ -105,7 +105,7 @@ pub(super) async fn talk_text(
             })
         }
         Err(CaptionFailure::NoCaptions { title, duration_s }) => {
-            let has_key = config.speech.key.is_some();
+            let has_key = config.speech.account.is_some();
             tracing::info!(target: LOG_TARGET, video, duration_s, has_key, "no English captions");
             if !has_key {
                 return Err(CaptionFailure::NoCaptions { title, duration_s }.to_string());
