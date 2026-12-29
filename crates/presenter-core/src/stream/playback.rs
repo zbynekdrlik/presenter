@@ -49,7 +49,7 @@ pub(super) fn default_muted() -> bool {
 /// (empty = none) and how loud they are, 0 to 1. The output's page plays it, not
 /// the element, so it goes on whatever is drawn anew.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, rename_all = "snake_case")]
 pub struct PlaybackMusic {
     pub source_url: String,
     pub volume: f32,
