@@ -154,6 +154,23 @@ test("in Úprava the texts are fields on the slide, and nothing is sent to the w
   expect(errors).toEqual([]);
 });
 
+test("a line too long for the wall is told in Úprava, also on the slide that is on the wall", async ({ page }) => {
+  const errors: string[] = [];
+  attachConsoleErrorCollector(page, errors);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await openSong(page);
+  const card = slides(page).nth(1);
+  await card.click();
+  await expect(card).toHaveClass(/is-active/);
+  await page.locator('[data-role="mode-toggle"][data-mode="edit"]').click();
+  await card.locator('[data-field="main"]').fill("x".repeat(60));
+  const warning = card.locator('[data-role="slide-warning"]');
+  await expect(warning).toHaveText("60");
+  await expect(warning).toBeInViewport({ ratio: 1 });
+  await expect(card.locator('[data-role="slide-live-tag"]')).toBeInViewport({ ratio: 1 });
+  expect(errors).toEqual([]);
+});
+
 test("the map of the song jumps to a slide and does not send it", async ({ page }) => {
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
