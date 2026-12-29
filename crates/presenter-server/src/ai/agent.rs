@@ -509,7 +509,7 @@ async fn execute_tool_calls(
                 "reason": "Delete operations require explicit user intent. The user's message did not contain any delete keywords (delete, remove, vymazať, odstrániť, zmazať, etc.). Ask the user to confirm the deletion explicitly before retrying."
             })
             .to_string();
-            let preview = "BLOCKED: delete requires explicit user intent".to_string();
+            let preview = "Nič sa nezmazalo: treba o to výslovne požiadať".to_string();
 
             if let Some(tx) = progress_tx {
                 let _ = tx.send(Step::ToolDone {
@@ -565,7 +565,7 @@ async fn execute_tool_calls(
             }
             Err(err) => {
                 warn!(tool = %tc.function.name, ?err, "AI tool call failed");
-                let preview = format!("Error: {err}");
+                let preview = format!("Nepodarilo sa: {err}");
                 if let Some(tx) = progress_tx {
                     let _ = tx.send(Step::ToolDone {
                         tool: tc.function.name.clone(),
@@ -1398,7 +1398,7 @@ mod tests {
             "delete without intent must be blocked, got: {content}"
         );
         assert_eq!(actions.len(), 1);
-        assert!(actions[0].result_preview.contains("BLOCKED"));
+        assert!(actions[0].result_preview.contains("nezmazalo"));
 
         // 2. The SAME delete tool WITH explicit delete intent must NOT be
         //    blocked — it reaches execution (the in-memory state has no such

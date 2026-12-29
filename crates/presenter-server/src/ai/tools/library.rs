@@ -1,7 +1,8 @@
 //! Library and (non-Bible) presentation tools.
 
-use super::{make_slide, slide_to_json, str_field, uuid_field};
+use super::{make_slide, named, slide_to_json, str_field, uuid_field};
 use crate::state::AppState;
+use presenter_core::words::counted;
 use presenter_core::{LibraryId, PresentationId, Slide};
 use serde_json::{json, Value};
 
@@ -11,7 +12,7 @@ pub(super) async fn list_libraries(state: &AppState) -> anyhow::Result<(String, 
         .iter()
         .map(|l| json!({"id": l.id.to_string(), "name": l.name}))
         .collect();
-    let preview = format!("Found {} libraries", summary.len());
+    let preview = counted(summary.len(), "knižnica", "knižnice", "knižníc");
     Ok((serde_json::to_string(&summary)?, preview))
 }
 
@@ -21,7 +22,7 @@ pub(super) async fn create_library(
 ) -> anyhow::Result<(String, String)> {
     let name_val = str_field(args, "name")?;
     let lib = state.songbook().libraries.add(&name_val).await?;
-    let preview = format!("Created library '{}'", lib.name);
+    let preview = format!("„{}“", lib.name);
     Ok((
         json!({"id": lib.id.to_string(), "name": lib.name}).to_string(),
         preview,
@@ -43,7 +44,7 @@ pub(super) async fn list_presentations(
                 .collect()
         })
         .unwrap_or_default();
-    let preview = format!("Found {} presentations", presentations.len());
+    let preview = counted(presentations.len(), "pieseň", "piesne", "piesní");
     Ok((serde_json::to_string(&presentations)?, preview))
 }
 
@@ -56,7 +57,7 @@ pub(super) async fn get_presentation(
         Some(song) => {
             let pres = song.presentation;
             let slides: Vec<Value> = pres.slides.iter().map(|s| slide_to_json(s)).collect();
-            let preview = format!("'{}' - {} slides", pres.name, pres.slides.len());
+            let preview = named(&pres.name, pres.slides.len());
             Ok((
                 json!({
                     "id": pres.id.to_string(),
@@ -71,7 +72,7 @@ pub(super) async fn get_presentation(
         }
         None => Ok((
             json!({"error": "presentation not found"}).to_string(),
-            "Not found".to_string(),
+            "Pieseň sa nenašla".to_string(),
         )),
     }
 }
@@ -93,7 +94,7 @@ pub(super) async fn create_presentation(
 
     let songs = &state.songbook().songs;
     let pres = songs.add(lib_id, &name_val, slides).await?.presentation;
-    let preview = format!("Created '{}' with {} slides", pres.name, pres.slides.len());
+    let preview = named(&pres.name, pres.slides.len());
     Ok((
         json!({
             "id": pres.id.to_string(),
@@ -112,7 +113,7 @@ pub(super) async fn rename_presentation(
     let pres_id = PresentationId::from_uuid(uuid_field(args, "presentation_id")?);
     let name_val = str_field(args, "name")?;
     state.songbook().songs.rename(pres_id, &name_val).await?;
-    let preview = format!("Renamed to '{name_val}'");
+    let preview = format!("„{name_val}“");
     Ok((json!({"ok": true}).to_string(), preview))
 }
 
@@ -122,8 +123,5 @@ pub(super) async fn delete_presentation(
 ) -> anyhow::Result<(String, String)> {
     let pres_id = PresentationId::from_uuid(uuid_field(args, "presentation_id")?);
     state.songbook().songs.delete(pres_id).await?;
-    Ok((
-        json!({"ok": true}).to_string(),
-        "Deleted presentation".to_string(),
-    ))
+    Ok((json!({"ok": true}).to_string(), "Zmazané".to_string()))
 }

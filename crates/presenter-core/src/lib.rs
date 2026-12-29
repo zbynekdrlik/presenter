@@ -38,6 +38,7 @@ pub mod sync;
 pub mod talk_summary;
 pub mod timer;
 pub mod video_source;
+pub mod words;
 
 pub mod feature_flags;
 

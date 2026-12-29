@@ -36,6 +36,17 @@ impl ValidationRule {
         }
     }
 
+    /// What is wrong, for the operator.
+    pub fn said(&self) -> &'static str {
+        match self {
+            Self::ReferenceFormatRequiresParens => "Nesprávny zápis odkazu",
+            Self::MissingVerseNumberPrefix => "Chýba číslo verša",
+            Self::UnprocessedBoldMarkers => "Zostali značky zvýraznenia",
+            Self::EmptyMainOnEmphasisSlide => "Slajd je prázdny",
+            Self::MainExceedsCharacterLimit => "Text je dlhší než limit",
+        }
+    }
+
     /// Human-readable explanation included in the error so the LLM can self-
     /// correct on retry. These strings are part of the tool-result contract;
     /// changing them is a breaking change for the LLM's prompt memory.

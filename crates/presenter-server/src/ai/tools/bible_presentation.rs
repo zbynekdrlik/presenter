@@ -1,9 +1,10 @@
 //! Bible-presentation CRUD tools (server-side slide composition).
 
-use super::{str_field, uuid_field, validation_error_response};
+use super::{named, str_field, uuid_field, validation_error_response};
 use crate::ai::bible_validator::validate_bible_slide;
 use crate::state::AppState;
 use presenter_api::bible::prepared::{NewSlide, SlideText};
+use presenter_core::words::counted;
 use presenter_core::{BiblePresentationId, BibleSlideId};
 use presenter_sermons::{
     compose_bible_items_into_slides, BibleItem, ComposedBibleSlide, Presentations, Writer,
@@ -26,7 +27,7 @@ pub(super) async fn list_bible_presentations(state: &AppState) -> anyhow::Result
             })
         })
         .collect();
-    let preview = format!("Found {} bible presentations", summaries.len());
+    let preview = counted(summaries.len(), "prezentácia", "prezentácie", "prezentácií");
     Ok((serde_json::to_string(&list)?, preview))
 }
 
@@ -51,7 +52,7 @@ pub(super) async fn get_bible_presentation(
                     })
                 })
                 .collect();
-            let preview = format!("'{}' - {} slides", p.name, p.slides.len());
+            let preview = named(&p.name, p.slides.len());
             Ok((
                 json!({
                     "id": p.id.to_string(),
@@ -64,7 +65,7 @@ pub(super) async fn get_bible_presentation(
         }
         None => Ok((
             json!({"error": "bible presentation not found"}).to_string(),
-            "Not found".to_string(),
+            "Prezentácia sa nenašla".to_string(),
         )),
     }
 }
@@ -108,7 +109,7 @@ pub fn parse_bible_items(
                             "got": format!("item[{idx}]"),
                         })
                         .to_string(),
-                        format!("Invalid verse item at index {idx}"),
+                        format!("Chyba vo verši na mieste {}", idx + 1),
                     )));
                 }
                 items.push(BibleItem::Verse {
@@ -129,7 +130,7 @@ pub fn parse_bible_items(
                             "got": format!("item[{idx}]"),
                         })
                         .to_string(),
-                        format!("Invalid emphasis item at index {idx}"),
+                        format!("Chyba v zvýraznení na mieste {}", idx + 1),
                     )));
                 }
                 items.push(BibleItem::Emphasis { text });
@@ -142,7 +143,7 @@ pub fn parse_bible_items(
                         "got": format!("item[{idx}] kind={other}"),
                     })
                     .to_string(),
-                    format!("Invalid kind '{other}' at index {idx}"),
+                    format!("Neznámy druh {other} na mieste {}", idx + 1),
                 )));
             }
         }
@@ -242,10 +243,7 @@ pub(super) async fn create_bible_presentation(
     let by = Writer::chat();
     let made = presentations(state).add(&name, slides, &by).await?;
     let count = made.slides.len();
-    let preview = format!(
-        "Created bible presentation '{}' with {count} slides",
-        made.name
-    );
+    let preview = named(&made.name, count);
     Ok((presentation_answer(made.id, &made.name, count), preview))
 }
 
@@ -288,7 +286,7 @@ pub(super) async fn update_bible_presentation(
         slides = slide_count,
         "AI replaced the slides of a bible presentation"
     );
-    let preview = format!("Updated bible presentation '{name}' to {slide_count} slides");
+    let preview = named(&name, slide_count);
     Ok((presentation_answer(pres_id, &name, slide_count), preview))
 }
 
@@ -300,7 +298,7 @@ pub(super) async fn rename_bible_presentation(
     let name = str_field(args, "name")?;
     let by = Writer::chat();
     presentations(state).rename(pres_id, &name, &by).await?;
-    let preview = format!("Renamed bible presentation to '{name}'");
+    let preview = format!("„{name}“");
     Ok((json!({"ok": true}).to_string(), preview))
 }
 
@@ -311,10 +309,7 @@ pub(super) async fn delete_bible_presentation(
     let pres_id = BiblePresentationId::from_uuid(uuid_field(args, "presentation_id")?);
     let by = Writer::chat();
     presentations(state).delete(pres_id, &by).await?;
-    Ok((
-        json!({"ok": true}).to_string(),
-        "Deleted bible presentation".to_string(),
-    ))
+    Ok((json!({"ok": true}).to_string(), "Zmazané".to_string()))
 }
 
 pub(super) async fn delete_bible_slide(
@@ -327,8 +322,5 @@ pub(super) async fn delete_bible_slide(
     presentations(state)
         .delete_slide((pres_id, slide_id), &by)
         .await?;
-    Ok((
-        json!({"ok": true}).to_string(),
-        "Deleted bible slide".to_string(),
-    ))
+    Ok((json!({"ok": true}).to_string(), "Zmazané".to_string()))
 }

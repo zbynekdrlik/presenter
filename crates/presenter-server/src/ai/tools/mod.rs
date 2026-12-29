@@ -8,6 +8,7 @@
 use super::bible_validator::ValidationError;
 use crate::state::AppState;
 use presenter_core::slide::{SlideContent, SlideText};
+use presenter_core::words::counted;
 use presenter_core::Slide;
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -57,28 +58,31 @@ fn make_slide(i: usize, s: &Value) -> Slide {
     Slide::new(i as u32, content)
 }
 
+/// `3 slajdy`
+fn slides_said(count: usize) -> String {
+    counted(count, "slajd", "slajdy", "slajdov")
+}
+
+/// `„Vianoce“, 3 slajdy`
+fn named(name: &str, slides: usize) -> String {
+    format!("„{name}“, {}", slides_said(slides))
+}
+
 /// Convert a slide validation error into the tool-result tuple
 /// `(result_json_string, preview_string)` used by the tool dispatch path.
-/// The `preview` is short for UI badges; the full error JSON is sent back
+/// The `preview` is for the operator; the full error JSON is sent back
 /// to the LLM as the tool result content so it can self-correct on retry.
 fn validation_error_response(err: ValidationError) -> (String, String) {
     // Truncate the offending string so the AI conversation preview stays
     // readable. The full string still goes back to the LLM via the JSON
     // body and to the server log via tracing::warn!.
     let truncated_got: String = err.got.chars().take(80).collect();
-    let preview = if err.got.chars().count() > 80 {
-        format!(
-            "Validation failed: {} (got: '{}...')",
-            err.rule.as_str(),
-            truncated_got
-        )
+    let rest = if err.got.chars().count() > 80 {
+        "…"
     } else {
-        format!(
-            "Validation failed: {} (got: '{}')",
-            err.rule.as_str(),
-            truncated_got
-        )
+        ""
     };
+    let preview = format!("{}: „{truncated_got}{rest}“", err.rule.said());
     tracing::warn!(
         rule = %err.rule.as_str(),
         got = %err.got,

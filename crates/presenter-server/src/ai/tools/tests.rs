@@ -1,6 +1,7 @@
 //! Integration-style tests for the AI tool dispatch (`execute_tool`).
 
-use super::execute_tool;
+use super::{execute_tool, named, validation_error_response};
+use crate::ai::bible_validator::{ValidationError, ValidationRule};
 use crate::state::AppState;
 use presenter_core::{BiblePresentationId, PresentationId};
 use serde_json::{json, Value};
@@ -463,7 +464,7 @@ async fn get_style_guide_returns_expected_sections() {
     assert!(result.contains("Žalm 52:1-11"));
 
     // Preview should be short
-    assert_eq!(preview, "Style guide loaded");
+    assert_eq!(preview, "Načítané");
 }
 
 #[tokio::test]
@@ -754,7 +755,7 @@ async fn a_range_whose_end_comes_first_is_its_first_verse() {
         let found: Vec<Value> = serde_json::from_str(&body).unwrap();
         assert_eq!(found.len(), 1, "{tool}: {body}");
         assert!(body.contains("Slová"), "{tool}: {body}");
-        assert!(preview.contains("20:2-2"), "{tool}: {preview}");
+        assert!(preview.starts_with("Genezis 20:2 ("), "{tool}: {preview}");
     }
 }
 
@@ -985,4 +986,16 @@ async fn update_bible_presentation_of_an_unknown_id_creates_nothing() {
         .await
         .unwrap()
         .is_empty());
+}
+
+#[test]
+fn what_was_done_is_said_in_slovak() {
+    assert_eq!(named("Vianoce", 3), "„Vianoce“, 3 slajdy");
+    let refused = |got: String| {
+        let rule = ValidationRule::MissingVerseNumberPrefix;
+        validation_error_response(ValidationError::new(rule, got)).1
+    };
+    assert_eq!(refused("Vierou".to_string()), "Chýba číslo verša: „Vierou“");
+    let long = refused("a".repeat(81));
+    assert_eq!(long, format!("Chýba číslo verša: „{}…“", "a".repeat(80)));
 }

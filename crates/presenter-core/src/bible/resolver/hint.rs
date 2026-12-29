@@ -2,6 +2,7 @@
 //! already shows (`presenter-ui` `state/bible_range.rs`) and the corpus expects.
 
 use super::types::Segment;
+use crate::words::counted;
 
 /// Numbers typed without a book (`11:1`).
 pub const NO_BOOK_HINT: &str = "Napíš aj knihu";
@@ -9,21 +10,11 @@ pub const NO_BOOK_HINT: &str = "Napíš aj knihu";
 /// translation such as slk-mil).
 pub const MISSING_BOOK_HINT: &str = "Táto kniha v hlavnom preklade nie je";
 
-/// `n` with the Slovak noun form it takes: 1 → `one`, 2–4 → `few`, else `many`.
-pub fn counted(n: u16, one: &str, few: &str, many: &str) -> String {
-    let noun = match n {
-        1 => one,
-        2..=4 => few,
-        _ => many,
-    };
-    format!("{n} {noun}")
-}
-
 /// "Kniha má len 13 kapitol".
 pub fn chapters_hint(chapter_count: u16) -> String {
     format!(
         "Kniha má len {}",
-        counted(chapter_count, "kapitolu", "kapitoly", "kapitol")
+        counted(chapter_count.into(), "kapitolu", "kapitoly", "kapitol")
     )
 }
 
@@ -31,7 +22,7 @@ pub fn chapters_hint(chapter_count: u16) -> String {
 pub fn verses_hint(verse_count: u16) -> String {
     format!(
         "Kapitola má len {}",
-        counted(verse_count, "verš", "verše", "veršov")
+        counted(verse_count.into(), "verš", "verše", "veršov")
     )
 }
 
