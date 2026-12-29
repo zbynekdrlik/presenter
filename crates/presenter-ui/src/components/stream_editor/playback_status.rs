@@ -90,11 +90,18 @@ pub fn status_line(
     }
 }
 
-/// `true` while the status is still expected to change on its own (a sync
-/// queued/running, or a saved link the worker has not reached yet) — the
-/// form polls the status meanwhile.
-pub fn should_poll(playlist: &PlaybackPlaylist, _polls: u32) -> bool {
-    playlist.syncing || (playlist.synced_at.is_none() && playlist.error.is_none())
+/// A failure read this many times after a save is no longer the one from before
+/// it: the worker begins about two seconds after the save.
+const OLD_FAILURE_POLLS: u32 = 4;
+
+/// Whether the state can still change by itself after it was read `polls` times
+/// before: the folder is being read, or a saved link was not reached yet.
+pub fn should_poll(playlist: &PlaybackPlaylist, polls: u32) -> bool {
+    playlist.syncing
+        || match playlist.error {
+            Some(_) => polls < OLD_FAILURE_POLLS,
+            None => playlist.synced_at.is_none(),
+        }
 }
 
 /// The wait before status poll number `polls` (0-based): every 2 s for the
