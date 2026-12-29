@@ -24,6 +24,7 @@ pub mod image_picker;
 pub mod lies_over;
 pub mod on_air;
 pub mod output_dialog;
+mod output_page;
 pub mod outputs;
 pub mod plates;
 pub mod playback_fields;

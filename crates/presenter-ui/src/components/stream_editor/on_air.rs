@@ -4,7 +4,7 @@
 use leptos::prelude::*;
 use presenter_core::{StreamOutputDef, StreamShowState};
 
-use super::scene_view::preview_base;
+use super::output_page::{preview_base, OutputPage};
 use super::StreamEditorCtx;
 
 #[component]
@@ -33,12 +33,7 @@ pub fn OnAir(ctx: StreamEditorCtx) -> impl IntoView {
                 <span data-role="stream-on-air-names">{words}</span>
             </p>
             <div class="film is-small">
-                <iframe
-                    data-role="stream-on-air-frame"
-                    src=move || src.get()
-                    title="Obraz naživo"
-                    tabindex="-1"
-                ></iframe>
+                <OutputPage role="stream-on-air-frame" title="Obraz naživo" src=src />
                 <button
                     type="button"
                     data-role="stream-preview-live-toggle"

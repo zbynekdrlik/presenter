@@ -9,6 +9,7 @@ use presenter_core::SceneKind;
 
 use super::canvas_overlay::CanvasOverlay;
 use super::choice::Choice;
+use super::output_page::{post_to_frame, preview_base, OutputPage};
 use super::scene_list::NOT_LIVE;
 use super::StreamEditorCtx;
 use crate::components::icon::{icon, BACK, DOTS};
@@ -213,7 +214,9 @@ fn Film(ctx: StreamEditorCtx, is_live: Memo<bool>) -> impl IntoView {
         let id = ctx.selected_element.get().filter(|_| !is_live.get());
         serialize_message(id, id.map(|_| ctx.draft.get()))
     };
-    Effect::new(move |_| push_draft(frame, message()));
+    Effect::new(move |_| post_to_frame(frame, &message()));
+    // A page that was loaded anew has heard nothing yet.
+    let loaded = move |()| post_to_frame(frame, &untrack(message));
     // Somebody else's scene is only looked at.
     let is_edited = Memo::new(move |_| {
         let own = |id| ctx.scene(id, |scene| scene.shared_from.is_none());
@@ -221,40 +224,16 @@ fn Film(ctx: StreamEditorCtx, is_live: Memo<bool>) -> impl IntoView {
     });
     view! {
         <div class="film" data-edited=move || is_edited.get().to_string()>
-            <iframe
-                data-role="stream-preview-frame"
-                node_ref=frame
-                src=move || src.get()
+            <OutputPage
+                role="stream-preview-frame"
                 title="Obraz scény"
-                // A page that was loaded anew has heard nothing yet.
-                on:load=move |_| push_draft(frame, untrack(message))
-            ></iframe>
+                src=src
+                frame=frame
+                loaded=loaded
+            />
             <Show when=move || is_edited.get()>
                 <CanvasOverlay ctx=ctx />
             </Show>
         </div>
-    }
-}
-
-/// The output's own page as a preview: no live nameplate, no count of it among
-/// the displays.
-pub(super) fn preview_base(slug: &str) -> String {
-    format!("/stream/{slug}?preview=1")
-}
-
-/// Post `json` into a preview; its page listens to our own origin only.
-pub(super) fn post_to_frame(iframe: &leptos::web_sys::HtmlIFrameElement, json: &str) {
-    let Some(win) = iframe.content_window() else {
-        return;
-    };
-    let origin = leptos::web_sys::window()
-        .and_then(|w| w.location().origin().ok())
-        .unwrap_or_else(|| "*".to_string());
-    let _ = win.post_message(&json.into(), &origin);
-}
-
-fn push_draft(frame: NodeRef<leptos::html::Iframe>, json: String) {
-    if let Some(iframe) = frame.get_untracked() {
-        post_to_frame(&iframe, &json);
     }
 }

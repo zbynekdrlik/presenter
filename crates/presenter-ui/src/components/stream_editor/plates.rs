@@ -12,8 +12,8 @@ use presenter_core::{
 use wasm_bindgen::JsCast;
 
 use super::areas::Area;
+use super::output_page::{post_to_frame, preview_base, OutputPage};
 use super::props_access::default_element_props;
-use super::scene_view::{post_to_frame, preview_base};
 use super::StreamEditorCtx;
 use crate::api::call::call;
 use crate::components::icon::{icon, PLUS};
@@ -117,9 +117,7 @@ fn play(picture: NodeRef<leptos::html::Iframe>, plate: Option<ToPreview>) {
             seq: js_sys::Date::now() as u64,
         },
     );
-    if let Some(picture) = picture.get_untracked() {
-        post_to_frame(&picture, &serialize_message(active));
-    }
+    post_to_frame(picture, &serialize_message(active));
 }
 
 #[component]
@@ -205,12 +203,12 @@ fn Picture(
     view! {
         <div class="plate-picture" data-role="stream-nameplate-preview-box">
             <div class="film">
-                <iframe
-                    data-role="stream-nameplate-preview-frame"
-                    node_ref=picture
-                    src=move || src.get()
+                <OutputPage
+                    role="stream-nameplate-preview-frame"
                     title="Ukážka menovky"
-                ></iframe>
+                    src=src
+                    frame=picture
+                />
             </div>
             <p class="hint">
                 "Ukážka menovky. Naživo pôjde až cez Zobraziť."
