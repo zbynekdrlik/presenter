@@ -117,8 +117,8 @@ fn not_stored(err: &dyn std::fmt::Display) -> Refusal {
 
 impl Recordings {
     pub(super) fn new(config: AloudConfig) -> Self {
-        let client = config.key.clone().and_then(|key| {
-            TtsClient::new(&config.api_url, key, &config.model)
+        let client = config.account.as_ref().and_then(|account| {
+            TtsClient::new(&config.api_url, account, &config.model)
                 .map_err(|err| {
                     tracing::warn!(target: LOG_TARGET, error = %err, "TTS client not built");
                 })

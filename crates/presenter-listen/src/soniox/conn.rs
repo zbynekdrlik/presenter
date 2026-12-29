@@ -125,7 +125,7 @@ pub async fn handshake(req: Request, io: Box<dyn Io>) -> Result<WsStream, Connec
 /// The upgrade request: the key ONLY in `Authorization: Bearer` (marked
 /// sensitive), our own User-Agent. Built without logging any header.
 pub fn request(env: &SonioxEnv) -> Result<Request, ConnectError> {
-    let key = env.key.as_deref().ok_or(ConnectError::NoKey)?;
+    let key = env.key().ok_or(ConnectError::NoKey)?;
     let mut req = env
         .url
         .as_str()

@@ -85,6 +85,22 @@ impl std::fmt::Debug for ApiKey {
     }
 }
 
+/// A paid service's key and who calls with it. The service's log keeps a name
+/// with each call; without one nobody can say whose the call was.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Account {
+    pub key: ApiKey,
+    /// The program and its site: `presenter snv`.
+    pub holder: String,
+}
+
+impl Account {
+    /// `presenter snv listening`.
+    pub fn call_name(&self, purpose: &str) -> String {
+        format!("{} {purpose}", self.holder)
+    }
+}
+
 /// `PRESENTER_AI_MAX_TOKENS` is a number, `PRESENTER_ACME_DNS_TOKEN` a secret.
 fn is_secret(name: &str) -> bool {
     name.split('_')
@@ -117,6 +133,17 @@ mod tests {
         }
         assert_eq!((env.raw("A"), env.raw("EMPTY")), (Some("  x y "), Some("")));
         assert_eq!(env.raw("MISSING"), None);
+    }
+
+    #[test]
+    fn a_call_is_named_after_its_holder_and_its_purpose() {
+        let account = Account {
+            key: ApiKey("SECRETKEY".into()),
+            holder: "presenter snv".into(),
+        };
+        assert_eq!(account.call_name("listening"), "presenter snv listening");
+        let printed = format!("{account:?}");
+        assert!(!printed.contains("SECRETKEY"), "{printed}");
     }
 
     #[test]

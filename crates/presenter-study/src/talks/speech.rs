@@ -17,7 +17,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use presenter_core::talk_summary::SttTranscript;
-use presenter_kit::{ApiKey, Env};
+use presenter_kit::{Account, Env};
 use serde::Deserialize;
 use serde_json::json;
 use tokio::io::AsyncReadExt;
@@ -33,7 +33,7 @@ pub(super) const MAX_AUDIO_S: u32 = 300 * 60;
 /// The speech-to-text settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpeechConfig {
-    pub key: Option<ApiKey>,
+    pub account: Option<Account>,
     pub model: String,
     pub api_url: String,
     /// Between two status reads.
@@ -47,7 +47,7 @@ pub struct SpeechConfig {
 impl SpeechConfig {
     pub(super) fn read(env: &Env, given: &Given) -> Self {
         Self {
-            key: given.soniox_key.clone(),
+            account: given.soniox.clone(),
             model: env.text_or("PRESENTER_TALK_STT_MODEL", DEFAULT_MODEL),
             api_url: env
                 .text_or("PRESENTER_TALK_STT_URL", DEFAULT_API_URL)
@@ -114,7 +114,7 @@ struct Status {
 struct Client<'a> {
     http: reqwest::Client,
     config: &'a SpeechConfig,
-    key: &'a ApiKey,
+    account: &'a Account,
 }
 
 impl Client<'_> {
@@ -125,7 +125,7 @@ impl Client<'_> {
     /// The answer's body when the status is a success, else why not.
     async fn send(&self, request: reqwest::RequestBuilder) -> Result<String, SpeechFailure> {
         let response = request
-            .bearer_auth(&self.key.0)
+            .bearer_auth(&self.account.key.0)
             .send()
             .await
             .map_err(|err| SpeechFailure::Network(err.without_url().to_string()))?;
@@ -190,6 +190,7 @@ impl Client<'_> {
 
     async fn create(&self, file_id: &str) -> Result<String, SpeechFailure> {
         let body = json!({
+            "client_reference_id": self.account.call_name("talk"),
             "model": self.config.model,
             "file_id": file_id,
             "language_hints": ["en"],
@@ -256,15 +257,19 @@ pub(super) async fn transcribe(
     config: &SpeechConfig,
     audio: &Path,
 ) -> Result<SttTranscript, SpeechFailure> {
-    let key = config
-        .key
+    let account = config
+        .account
         .as_ref()
         .ok_or_else(|| SpeechFailure::Failed("chýba kľúč".into()))?;
     let http = reqwest::Client::builder()
         .timeout(config.request_timeout)
         .build()
         .map_err(|err| SpeechFailure::Network(err.to_string()))?;
-    let client = Client { http, config, key };
+    let client = Client {
+        http,
+        config,
+        account,
+    };
     let started = Instant::now();
     let file_id = client.upload(audio).await?;
     tracing::info!(target: LOG_TARGET, file = %file_id, ms = elapsed_ms(started), model = %config.model, "audio uploaded to Soniox");
