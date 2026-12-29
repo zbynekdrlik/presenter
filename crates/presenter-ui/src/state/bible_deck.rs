@@ -58,6 +58,25 @@ pub struct Card {
     pub ready: Option<usize>,
 }
 
+impl Card {
+    /// What a card on the page is drawn for. The preacher may write another text
+    /// into the same slide of a sermon; that is another card.
+    pub fn key(&self) -> CardKey {
+        CardKey {
+            id: self.slide.id,
+            main: self.slide.bible_main.clone(),
+            second: self.slide.bible_translation.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct CardKey {
+    pub id: BibleSlideId,
+    main: String,
+    second: String,
+}
+
 /// The chapter before the ready passage, the passage, the chapter after it. A
 /// whole chapter that is ready is all there is; while the ready one is not
 /// loaded the chapter stands alone.

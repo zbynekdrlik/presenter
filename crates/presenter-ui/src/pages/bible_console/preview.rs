@@ -30,9 +30,9 @@ pub(in crate::pages) fn ConsolePreview() -> impl IntoView {
             _ => None,
         })
     });
-    let id = Memo::new(move |_| card.with(|card| Some(card.as_ref()?.slide.id)));
+    let key = Memo::new(move |_| card.with(|card| Some(card.as_ref()?.key())));
     let slide = move || {
-        id.get().filter(|_| c.phone.get())?;
+        key.get().filter(|_| c.phone.get())?;
         Some(view! { <VerseCard card=card /> })
     };
     let body = move || {

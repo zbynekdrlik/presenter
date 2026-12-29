@@ -957,8 +957,17 @@
   padding: 8px 10px 10px;
 }
 
+/* Low also in Úprava: the field and the keys in one row. */
+.slide.is-line.is-edited {
+  flex-direction: row;
+  align-items: center;
+}
+
 .is-line.is-edited .slide-face {
+  flex: 1;
+  min-width: 0;
   min-height: 0;
+  padding: 6px 4px 6px 10px;
 }
 
 .verse .slide-computed {

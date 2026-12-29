@@ -14,7 +14,7 @@ use crate::components::slide_columns::SlideColumnsControl;
 use crate::components::slide_list_scroll::handle_wheel_event;
 use crate::state::app_context::AppContext;
 use crate::state::bible::BibleState;
-use crate::state::bible_deck::{deck, pieces, Card, Piece};
+use crate::state::bible_deck::{deck, pieces, Card, CardKey, Piece};
 use crate::state::bible_grid::{slide_verse_label, translation_codes};
 use crate::utils::dom_attr::bool_attr;
 use crate::utils::tap::is_on_control;
@@ -152,9 +152,8 @@ fn Chapter() -> impl IntoView {
             })
         })
     });
-    let ids = Memo::new(move |_| {
-        cards.with(|cards| cards.iter().map(|card| card.slide.id).collect::<Vec<_>>())
-    });
+    let keys =
+        Memo::new(move |_| cards.with(|cards| cards.iter().map(Card::key).collect::<Vec<_>>()));
     let ready_id = Memo::new(move |_| {
         let (at, _) = c.part()?;
         cards.with(|cards| {
@@ -164,7 +163,7 @@ fn Chapter() -> impl IntoView {
     });
     let grid = NodeRef::<leptos::html::Div>::new();
     Effect::new(move |_| {
-        ids.track();
+        keys.track();
         if let (Some(id), Some(grid)) = (ready_id.get(), grid.get()) {
             keep_in_sight(grid.into(), format!("[data-slide-id=\"{id}\"]"));
         }
@@ -177,15 +176,15 @@ fn Chapter() -> impl IntoView {
             node_ref=grid
             on:wheel=handle_wheel_event
         >
-            <Show when=move || ids.with(Vec::is_empty) && is_waiting()>
+            <Show when=move || keys.with(Vec::is_empty) && is_waiting()>
                 <p class="song-none">"Napíš odkaz alebo vyber knihu a kapitolu."</p>
             </Show>
             <For
-                each=move || ids.get()
-                key=|id| *id
-                children=move |id| {
+                each=move || keys.get()
+                key=CardKey::clone
+                children=move |key| {
                     let card = Memo::new(move |_| {
-                        cards.with(|cards| cards.iter().find(|card| card.slide.id == id).cloned())
+                        cards.with(|cards| cards.iter().find(|card| card.key() == key).cloned())
                     });
                     view! { <VerseCard card=card /> }
                 }
@@ -227,7 +226,7 @@ pub(super) fn VerseCard(card: Memo<Option<Card>>) -> impl IntoView {
     let c = use_ctx!(Console);
     let ctx = use_ctx!(AppContext);
     let limit = use_ctx!(BibleState).character_limit;
-    // Its place may change, its text does not: another text is another slide.
+    // Its place may change, its text does not: another text is another card.
     let slide = card.get_untracked()?.slide;
     let id = slide.id;
     let is_empty = slide.is_empty();
