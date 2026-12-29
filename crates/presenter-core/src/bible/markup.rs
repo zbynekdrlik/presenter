@@ -75,6 +75,35 @@ impl VerseMarkup {
             .collect()
     }
 
+    /// The headings that stand before the verse's words, and the ones after them
+    /// (a letter's "Written to …"). A psalm's title is stored word by word, for
+    /// the Strong's numbers of its words, and is one heading; the space between
+    /// two such words is not stored (`normalize` in presenter-bible).
+    pub fn headings(&self) -> (Vec<String>, Vec<String>) {
+        let (mut before, mut after) = (Vec::new(), Vec::new());
+        let mut open: Option<String> = None;
+        let mut has_words = false;
+        for segment in &self.0 {
+            if segment.kind == SegmentKind::Heading {
+                let heading = open.get_or_insert_default();
+                let is_word_end = heading.ends_with(char::is_alphanumeric);
+                if is_word_end && segment.text.starts_with(char::is_alphanumeric) {
+                    heading.push(' ');
+                }
+                heading.push_str(&segment.text);
+                continue;
+            }
+            if let Some(heading) = open.take() {
+                if has_words { &mut after } else { &mut before }.push(heading);
+            }
+            has_words |= segment.kind.is_text();
+        }
+        if let Some(heading) = open {
+            if has_words { &mut after } else { &mut before }.push(heading);
+        }
+        (before, after)
+    }
+
     /// Whether the markup says more than `content` does: only such a verse
     /// is worth a row.
     pub fn has_markup(&self) -> bool {
@@ -144,6 +173,42 @@ mod tests {
         );
         let back: VerseMarkup = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(back, verse);
+    }
+
+    #[test]
+    fn a_title_of_tagged_words_is_one_heading() {
+        let word = |text: &str| MarkupSegment {
+            strongs: vec!["H1".to_string()],
+            ..MarkupSegment::heading(text)
+        };
+        let verse = VerseMarkup(vec![
+            MarkupSegment::heading("A "),
+            word("Psalm"),
+            MarkupSegment::heading(", when he "),
+            word("fled"),
+            word("from"),
+            word("Absalom"),
+            MarkupSegment::heading("."),
+            MarkupSegment::text("LORD, how are they increased"),
+        ]);
+        let title = "A Psalm, when he fled from Absalom.".to_string();
+        assert_eq!(verse.headings(), (vec![title], vec![]));
+    }
+
+    #[test]
+    fn a_heading_after_the_words_stays_after_them() {
+        let verse = VerseMarkup(vec![
+            MarkupSegment::heading("Pozdravy"),
+            MarkupSegment::text("Grace be with you all."),
+            MarkupSegment::note("Gr. x"),
+            MarkupSegment::heading("Written from Italy."),
+        ]);
+        let of = |text: &str| vec![text.to_string()];
+        assert_eq!(
+            verse.headings(),
+            (of("Pozdravy"), of("Written from Italy."))
+        );
+        assert_eq!(VerseMarkup::default().headings(), (vec![], vec![]));
     }
 
     #[test]
