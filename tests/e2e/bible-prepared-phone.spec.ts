@@ -168,6 +168,8 @@ test("a double tap on a presentation opens it and sends none of its slides; turn
   await expect(lists).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(lists).toBeHidden();
+  // Faster than any finger, Back would come before the page knows it was turned.
+  await expect.poll(() => page.evaluate(() => Boolean(history.state?.prepared))).toBe(true);
   await page.goBack();
   await expect(lists).toBeVisible();
   await expect(page.locator("body")).toHaveAttribute("data-view", "bible");
