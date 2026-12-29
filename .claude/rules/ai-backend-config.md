@@ -6,6 +6,8 @@ paths:
   - "crates/presenter-server/src/ai/service.rs"
   - "crates/presenter-ai/**"
   - "crates/presenter-server/src/router/ai_spend.rs"
+  - "crates/presenter-server/src/ai/soniox_spend.rs"
+  - "crates/presenter-ai/src/soniox_log.rs"
   - "crates/presenter-ui/src/pages/settings/ai_spend.rs"
   - ".github/workflows/deploy.yml"
   - ".github/workflows/pipeline.yml"
@@ -32,6 +34,10 @@ classification and no `requiresClaudeAuth`.
   `journalctl -u presenter.service | grep presenter::ai::spend` answers "what went the credit on". The same call is a
   row of `ai_calls` (#1137, `GET /ai/spend`, Settings → „Náklady AI"). A new
   structured schema name needs its Slovak word in `presenter-ui` `pages/settings/ai_spend.rs`. The OpenRouter account is shared with other projects; one key shows only its own part (#1136).
+- **Soniox names no price in its answers (#1187).** Each request carries `Account::call_name(purpose)`; once an hour
+  the hall reads Soniox's usage log and writes its own requests into `ai_calls`, each once by `provider_id`. All sites
+  share one Soniox project, so the log holds everybody's requests. The development keeps only its month's sum in memory.
+  A new purpose needs its Slovak word in `ai_spend.rs` too. The log's window is 31 days, a page at most 1000 requests.
 - **When the credit runs out, look at newer and cheaper models before asking for a top-up** (owner,
   26.12.2026): `GET https://openrouter.ai/api/v1/models` (public, prices and `structured_outputs`), compare
   Slovak and facts on our own prompts, and let the owner choose the model.

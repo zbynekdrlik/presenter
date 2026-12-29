@@ -292,6 +292,7 @@ mod tests {
             kind,
             name: format!("{id}.x"),
             url: format!("/stream/playback/F/{id}"),
+            copy: Default::default(),
         }
     }
 

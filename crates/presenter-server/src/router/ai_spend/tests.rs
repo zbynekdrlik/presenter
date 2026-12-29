@@ -1,6 +1,7 @@
 //! #1137: the spending over HTTP, with a fake AI that names its price.
 
 use super::*;
+use crate::ai::soniox_spend::tests::{fake_log, spend_of};
 use crate::config::Shared;
 use crate::router::asked::raw;
 use crate::router::study::tests::stories::{fake_ai, state, Setup};
@@ -121,16 +122,43 @@ async fn the_other_hall_and_the_development_stand_beside_this_one() {
 /// Its database is a copy of SNV's, made at every deploy.
 #[tokio::test]
 async fn the_development_tells_only_what_its_key_cost() {
-    let ai = priced_ai().await;
-    let state = state(&ai, Setup::default()).await;
+    let (ai, log) = (priced_ai().await, fake_log().await);
+    let mut state = state(&ai, Setup::default()).await;
     chat(&state, "the-operator-1").await;
     let config = SpendConfig {
-        site: Some(DEVELOPMENT.into()),
+        site: Some("DEV".into()),
         ..SpendConfig::default()
     };
     let spend = own_spend(&state, &config).await.expect("own");
     assert_eq!(spend.rows, []);
     assert_eq!(spend.key_month_usd, Some(1.25));
+
+    // Soniox's part comes from its log.
+    let soniox = spend_of(&log, "dev", state.repository().clone());
+    state.set_test_soniox(soniox.clone());
+    let told = |spend: SiteSpend| serde_json::to_value(spend).expect("JSON");
+    let spend = told(own_spend(&state, &config).await.expect("own"));
+    // What is known is told, and that it is not all.
+    assert_eq!(spend["keyMonthUsd"], 1.25);
+    assert_eq!(spend["lacksVoice"], true);
+    soniox.expect("with a key").look().await;
+    let spend = told(own_spend(&state, &config).await.expect("own"));
+    assert_eq!(spend["keyMonthUsd"], 1.75);
+    assert_eq!(spend["lacksVoice"], Value::Null, "nothing is missing");
+}
+
+/// The sums of a hall look whole, so the page has to be told when they are not.
+#[tokio::test]
+async fn a_hall_whose_voice_log_is_not_read_says_so() {
+    let (ai, log) = (priced_ai().await, fake_log().await);
+    let mut state = state(&ai, Setup::default()).await;
+    let soniox = spend_of(&log, "snv", state.repository().clone());
+    state.set_test_soniox(soniox.clone());
+    let (_, view) = raw(&state, Method::GET, "/ai/spend?own=1", None).await;
+    assert_eq!(view["lacksVoice"], true, "{view}");
+    soniox.expect("with a key").look().await;
+    let (_, view) = raw(&state, Method::GET, "/ai/spend?own=1", None).await;
+    assert_eq!(view["lacksVoice"], Value::Null, "{view}");
 }
 
 #[tokio::test]

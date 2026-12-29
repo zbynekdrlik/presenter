@@ -49,7 +49,7 @@ use presenter_core::listen::language::SpokenLanguage;
 use presenter_core::listen::mics::{fixed_mics, Mic, PULPIT_MIC_ID};
 use presenter_core::listen::recorder::RecorderSetting;
 use presenter_core::listen::status::ListenStatus;
-use presenter_kit::{retry_pause, ApiKey, Env, Peer};
+use presenter_kit::{retry_pause, Account, Env, Peer};
 use tokio::sync::{broadcast, watch};
 use tokio::task::JoinError;
 use tokio::time::Instant;
@@ -155,7 +155,7 @@ pub struct Given {
     pub folder: PathBuf,
     /// The guests' public name (the operator's QR page prints it).
     pub guest_host: Option<String>,
-    pub soniox_key: Option<ApiKey>,
+    pub soniox: Option<Account>,
 }
 
 /// The settings of the listening.
@@ -380,7 +380,7 @@ impl ListenService {
     pub fn start_transcription(&self, store: Arc<dyn TranscriptionStore>) -> bool {
         let env = self.inner.soniox.clone();
         let started = self.start_transcription_with(TranscriptionDeps {
-            key: env.key.is_some(),
+            key: env.key().is_some(),
             model: env.model.clone(),
             asr: Arc::new(SonioxAsr::production(env)),
             store,

@@ -9,8 +9,8 @@
 //! shared `TextStyleForm` component works for every kind.
 
 use presenter_core::{
-    AnimationPreset, ContentTransition, Frame, ImageFit, Shadow, StreamElementProps, TextAlign,
-    TextBox, TextStyle, STREAM_PLAYBACK_DEFAULT_IMAGE_SECONDS,
+    AnimationPreset, ContentTransition, Frame, ImageFit, PlaybackMusic, Shadow, StreamElementProps,
+    TextAlign, TextBox, TextStyle, STREAM_PLAYBACK_DEFAULT_IMAGE_SECONDS,
 };
 
 /// Which of an element's `TextStyle` fields a `TextStyleForm` edits. Copy so it
@@ -361,6 +361,7 @@ pub fn default_element_props(kind: &str) -> StreamElementProps {
             image_seconds: STREAM_PLAYBACK_DEFAULT_IMAGE_SECONDS,
             muted: true,
             content_transition: ContentTransition::default(),
+            music: PlaybackMusic::default(),
         },
         // "verse" (the only remaining valid kind) + a defensive default — the
         // panel's add-buttons only ever pass the seven valid kind strings.

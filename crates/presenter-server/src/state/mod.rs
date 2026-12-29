@@ -55,6 +55,7 @@ mod stage_announce;
 pub mod startup_mode;
 mod stream;
 pub(crate) mod stream_assets;
+mod stream_copies;
 pub(crate) mod stream_fonts;
 pub(crate) mod stream_nameplates;
 mod stream_playback;
@@ -72,6 +73,7 @@ pub use startup_mode::StartupMode;
 
 use crate::access::{AccessIdentity, ProgramKeys};
 use crate::ai::service::AiService;
+use crate::ai::soniox_spend::SonioxSpend;
 use crate::{
     ableset::AbleSetBridge,
     android_stage::AndroidStageRegistry,
@@ -136,6 +138,8 @@ pub struct AppState {
     /// own #665 idle clear. `Arc` so every `AppState` clone shares them.
     ai_conversations: Arc<crate::ai::conversations::AiConversations>,
     ai: Arc<AiService>,
+    /// `None` without Soniox's key.
+    soniox_spend: Option<Arc<SonioxSpend>>,
     pub local_public_ip: Arc<Option<String>>,
     /// Cloudflare Realtime TURN minting (#502). Disabled (no-op) when the
     /// `PRESENTER_TURN_KEY_*` env vars are unset — on-LAN WebRTC is unaffected.
@@ -179,6 +183,11 @@ impl AppState {
         android_stage_registry.attach_stage_connections(stage_connections.clone());
         let provider = config.ai.provider.clone();
         let ai = Arc::new(AiService::new(repository.clone(), provider));
+        let soniox_spend = SonioxSpend::new(
+            &config.study.talks.speech,
+            repository.clone(),
+            config.ai.spend.is_development(),
+        )?;
         let scripture = Scripture::new(repository.clone(), config.nlt.clone());
         let study = Study::new(
             config.study.clone(),
@@ -217,6 +226,7 @@ impl AppState {
             ai_config: Arc::new(config.ai.clone()),
             ai_conversations: Arc::default(),
             ai,
+            soniox_spend,
             local_public_ip: Arc::new(config.local_public_ip.clone()),
             turn: TurnService::new(config.turn.clone()),
             access_identity: Arc::new(AccessIdentity::unconfigured()),
@@ -431,6 +441,15 @@ impl AppState {
 
     pub(crate) fn ai_service(&self) -> &AiService {
         &self.ai
+    }
+
+    pub(crate) fn soniox_spend(&self) -> Option<&Arc<SonioxSpend>> {
+        self.soniox_spend.as_ref()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_test_soniox(&mut self, spend: Option<Arc<SonioxSpend>>) {
+        self.soniox_spend = spend;
     }
 
     /// Cloudflare Realtime TURN service (#502): mints browser ICE servers for

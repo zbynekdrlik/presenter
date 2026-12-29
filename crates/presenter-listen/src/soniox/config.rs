@@ -14,7 +14,7 @@
 use presenter_core::listen::context::ContextTerms;
 
 use crate::Given;
-use presenter_kit::Env;
+use presenter_kit::{Account, Env};
 
 use super::wire::{config_message, SonioxConfig, DEFAULT_MODEL, DEFAULT_URL};
 
@@ -26,7 +26,7 @@ const TRANSLATION_VAR: &str = "PRESENTER_LISTEN_SONIOX_TRANSLATION";
 #[derive(Clone, PartialEq, Eq)]
 pub struct SonioxEnv {
     pub url: String,
-    pub key: Option<String>,
+    pub account: Option<Account>,
     pub model: String,
     pub endpoint_delay_ms: Option<u32>,
     /// The one-way translation into Slovak is asked for (#852).
@@ -37,17 +37,23 @@ impl SonioxEnv {
     pub(crate) fn read(env: &Env, given: &Given) -> Self {
         Self {
             url: env.text_or(URL_VAR, DEFAULT_URL),
-            key: given.soniox_key.as_ref().map(|key| key.0.clone()),
+            account: given.soniox.clone(),
             model: env.text_or(MODEL_VAR, DEFAULT_MODEL),
             endpoint_delay_ms: env.parsed(ENDPOINT_DELAY_VAR),
             translate: env.flag(TRANSLATION_VAR).unwrap_or(true),
         }
     }
 
+    pub fn key(&self) -> Option<&str> {
+        self.account.as_ref().map(|account| account.key.0.as_str())
+    }
+
     /// The start message of a connection: the one the sessions and the
-    /// provider check (#852 C7a) both send.
-    pub fn start_message(&self, context: ContextTerms) -> String {
+    /// provider check (#852 C7a) both send, each under its own name.
+    pub fn start_message(&self, purpose: &str, context: ContextTerms) -> String {
+        let account = self.account.as_ref();
         config_message(&SonioxConfig {
+            call_name: account.map(|account| account.call_name(purpose)),
             model: self.model.clone(),
             context,
             endpoint_delay_ms: self.endpoint_delay_ms,
@@ -58,7 +64,7 @@ impl SonioxEnv {
 
 impl std::fmt::Debug for SonioxEnv {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let key = if self.key.is_some() {
+        let key = if self.account.is_some() {
             "<set>"
         } else {
             "<unset>"

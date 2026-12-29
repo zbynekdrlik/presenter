@@ -23,7 +23,7 @@ use super::AppState;
 use crate::drive::DriveClient;
 use crate::live::LiveEvent;
 use crate::playback::manifest::{
-    read_manifest, to_playlist, write_manifest, Manifest, ManifestItem,
+    read_manifest, to_playlist, write_manifest, ItemCopy, Manifest, ManifestItem, COPY_EXT,
 };
 use crate::playback::sync::sync_folder;
 #[cfg(test)]
@@ -44,6 +44,11 @@ impl AppState {
     #[cfg(test)]
     pub(crate) fn set_playback_drive_client(&mut self, client: DriveClient) {
         self.playback = PlaybackSync::with_client(client);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn playback_converter(&self, converter: crate::playback::plain::Converter) {
+        self.playback.convert_with(converter);
     }
 
     /// Spawn the sync worker: a pass at startup, then every 5 min, after a
@@ -89,6 +94,9 @@ impl AppState {
                     config_changes.mark_unchanged();
                 }
                 app.run_playback_pass(trigger).await;
+                // Minutes of work: beside the next passes, not before them.
+                let copies = app.clone();
+                tokio::spawn(async move { copies.make_playback_copies().await });
             }
             tracing::warn!("playback: config-change channel closed — sync worker stopped");
         });
@@ -153,6 +161,7 @@ impl AppState {
             let keep: HashSet<String> = folders.iter().map(|f| f.id.clone()).collect();
             prune_unreferenced(&root, &keep).await;
         }
+        self.playback.tell_pass();
         let elapsed_ms = started.elapsed().as_millis() as u64;
         if due.is_empty() {
             tracing::debug!(
@@ -230,8 +239,12 @@ impl AppState {
         };
         let mut folders: Vec<DriveFolder> = Vec::new();
         for props in &elements {
-            if let StreamElementProps::Playback { source_url, .. } = props {
+            if let StreamElementProps::Playback {
+                source_url, music, ..
+            } = props
+            {
                 add_folder(&mut folders, source_url);
+                add_folder(&mut folders, &music.source_url);
             }
         }
         (folders, true)
@@ -250,24 +263,33 @@ impl AppState {
         to_playlist(&folder.id, manifest.as_ref(), &items, syncing)
     }
 
-    /// The cached file + its MIME type for `/stream/playback/{folder}/{file}`.
+    /// The cached file + its MIME type for `/stream/playback/{folder}/{file}`,
+    /// or its copy for a browser without the licensed codecs (`…/copy`, #1188).
     /// Both ids must already be validated by the caller.
     pub(crate) async fn playback_file(
         &self,
         folder_id: &str,
         file_id: &str,
+        copy: bool,
     ) -> Option<(PathBuf, String)> {
         let dir = self.playback_dir().join(folder_id);
         let manifest = read_manifest(&dir).await?;
         if let Some(item) = manifest.items.iter().find(|item| item.file_id == file_id) {
-            return Some((dir.join(item.file_name()), item.mime.clone()));
+            match item.copy {
+                _ if !copy => return Some((dir.join(item.file_name()), item.mime.clone())),
+                Some(ItemCopy::Ready { .. }) => {
+                    return Some((dir.join(item.copy_name()), item.copy_mime().to_string()));
+                }
+                // The copy of the version before is among the retired files.
+                _ => {}
+            }
         }
         // A file that just left the folder is still served for its grace
         // period: an output's playlist can be up to 60 s old.
         let retired = manifest
             .retired
             .iter()
-            .find(|retired| retired.file_id == file_id)?;
+            .find(|retired| retired.file_id == file_id && (retired.ext == COPY_EXT) == copy)?;
         Some((dir.join(retired.file_name()), retired.mime.clone()))
     }
 
@@ -313,7 +335,7 @@ fn add_folder(folders: &mut Vec<DriveFolder>, source_url: &str) {
 
 /// Cached bytes of the whole mirror (every folder's manifest sizes) — the
 /// starting point of a pass's byte budget.
-async fn mirror_bytes(root: &Path) -> u64 {
+pub(super) async fn mirror_bytes(root: &Path) -> u64 {
     let Ok(mut entries) = tokio::fs::read_dir(root).await else {
         return 0;
     };
@@ -326,7 +348,7 @@ async fn mirror_bytes(root: &Path) -> u64 {
             let playing = manifest
                 .items
                 .iter()
-                .filter_map(|item| item.size)
+                .map(ManifestItem::bytes)
                 .fold(0, u64::saturating_add);
             let retired = manifest
                 .retired

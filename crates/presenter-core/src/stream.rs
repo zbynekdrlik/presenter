@@ -25,8 +25,8 @@ mod slug;
 mod song_plate;
 pub use playback::{
     is_valid_drive_file_id, is_valid_drive_folder_id, parse_drive_folder_url, DriveFolder,
-    DriveLinkError, PlaybackItem, PlaybackItemKind, PlaybackPlaylist,
-    STREAM_PLAYBACK_DEFAULT_IMAGE_SECONDS, STREAM_PLAYBACK_IMAGE_SECONDS_MAX,
+    DriveLinkError, PlainCopy, PlaybackItem, PlaybackItemKind, PlaybackMusic, PlaybackPlaylist,
+    PlaybackSong, STREAM_PLAYBACK_DEFAULT_IMAGE_SECONDS, STREAM_PLAYBACK_IMAGE_SECONDS_MAX,
     STREAM_PLAYBACK_IMAGE_SECONDS_MIN,
 };
 pub use preset::{preset_name, StreamPresetRef, StreamPresetSummary, STREAM_PRESET_NAME_MAX};
@@ -125,6 +125,8 @@ pub enum StreamValidationError {
     InvalidDriveLink { reason: DriveLinkError },
     #[error("photo duration {value}s out of range (expected 1..=600)")]
     ImageSecondsOutOfRange { value: u32 },
+    #[error("music volume must be between 0 and 1, got {value}")]
+    VolumeOutOfRange { value: f32 },
 }
 
 /// Horizontal text alignment.
@@ -403,7 +405,8 @@ pub enum StreamElementProps {
     /// `source_url` is the pasted folder link (empty = plays nothing yet; see
     /// [`parse_drive_folder_url`]). Photos stay `image_seconds`, videos play
     /// to their end (`muted` by default); `content_transition` animates the
-    /// change between items. The server mirrors the folder (`playback` sync).
+    /// change between items. `music` plays under them (#1185). The server
+    /// mirrors both folders (`playback` sync).
     Playback {
         source_url: String,
         fit: ImageFit,
@@ -415,6 +418,8 @@ pub enum StreamElementProps {
         muted: bool,
         #[serde(default)]
         content_transition: ContentTransition,
+        #[serde(default)]
+        music: PlaybackMusic,
     },
 }
 

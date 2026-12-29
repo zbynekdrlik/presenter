@@ -26,6 +26,10 @@ pub(super) fn routes() -> Router<AppState> {
         .serve(ReadPlayback, read)
         .serve(RefreshPlayback, refresh)
         .route("/stream/playback/{folder_id}/{file_id}", get(serve_file))
+        .route(
+            "/stream/playback/{folder_id}/{file_id}/copy",
+            get(serve_copy),
+        )
 }
 
 fn folder_of(url: &str) -> Result<DriveFolder, AppError> {
@@ -62,14 +66,33 @@ async fn refresh(
 #[instrument(skip_all)]
 async fn serve_file(
     State(state): State<AppState>,
-    Path((folder_id, file_id)): Path<(String, String)>,
+    Path(ids): Path<(String, String)>,
     headers: HeaderMap,
+) -> Result<Response, AppError> {
+    serve(&state, ids, &headers, false).await
+}
+
+/// `…/copy` — the same file for a browser without the licensed codecs (#1188).
+#[instrument(skip_all)]
+async fn serve_copy(
+    State(state): State<AppState>,
+    Path(ids): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    serve(&state, ids, &headers, true).await
+}
+
+async fn serve(
+    state: &AppState,
+    (folder_id, file_id): (String, String),
+    headers: &HeaderMap,
+    copy: bool,
 ) -> Result<Response, AppError> {
     if !is_valid_drive_folder_id(&folder_id) || !is_valid_drive_file_id(&file_id) {
         return Err(AppError::not_found("playback file not found"));
     }
     let (path, mime) = state
-        .playback_file(&folder_id, &file_id)
+        .playback_file(&folder_id, &file_id, copy)
         .await
         .ok_or_else(|| AppError::not_found("playback file not found"))?;
     let range = headers

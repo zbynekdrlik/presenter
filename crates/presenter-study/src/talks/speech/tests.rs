@@ -7,7 +7,7 @@ use serde_json::json;
 use wiremock::matchers::{body_partial_json, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use presenter_kit::{ApiKey, Env};
+use presenter_kit::{Account, ApiKey, Env};
 
 use super::*;
 use crate::Given;
@@ -16,7 +16,10 @@ const KEY: &str = "fake-soniox";
 
 fn read(variables: &[(&str, &str)]) -> SpeechConfig {
     let given = Given {
-        soniox_key: Some(ApiKey(KEY.to_string())),
+        soniox: Some(Account {
+            key: ApiKey(KEY.to_string()),
+            holder: "presenter snv".to_string(),
+        }),
         ..Given::default()
     };
     SpeechConfig::read(&Env::of(variables), &given)
@@ -58,7 +61,7 @@ fn the_settings_default_to_the_newest_async_model_and_take_the_given_key() {
     let plain = read(&[]);
     assert_eq!(plain.model, "stt-async-v6");
     assert_eq!(plain.api_url, "https://api.soniox.com");
-    assert!(plain.key.is_some());
+    assert!(plain.account.is_some());
     let set = read(&[("PRESENTER_TALK_STT_MODEL", "stt-async-v7")]);
     assert_eq!(set.model, "stt-async-v7");
     assert!(
@@ -74,6 +77,7 @@ async fn an_audio_file_is_uploaded_transcribed_read_and_deleted() {
     Mock::given(method("POST"))
         .and(path("/v1/transcriptions"))
         .and(body_partial_json(json!({
+            "client_reference_id": "presenter snv talk",
             "model": "stt-async-v6",
             "file_id": "file-1",
             "language_hints": ["en"]

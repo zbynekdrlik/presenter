@@ -152,6 +152,8 @@ fn render_element(id: i64, z: i32, props: StreamElementProps) -> AnyView {
             image_seconds,
             muted,
             content_transition,
+            // The page plays it (`music.rs`), so that it outlives the element.
+            music: _,
         } => view! {
             <ElementPlayback
                 id=id

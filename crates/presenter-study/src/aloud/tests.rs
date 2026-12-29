@@ -10,7 +10,7 @@ use wiremock::matchers::{body_string_contains, header, method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 use presenter_api::study::audio::VerseStart;
-use presenter_kit::{ApiKey, Peer};
+use presenter_kit::{Account, ApiKey, Peer};
 
 use super::cache::Usage;
 use super::config::{ANSWER_WITHIN, PLACE_WITHIN};
@@ -20,14 +20,14 @@ use super::*;
 
 const VOICE: &str = "Adrian";
 
-fn config(dir: &Path, url: &str, key: Option<ApiKey>, cap: u64) -> AloudConfig {
+fn config(dir: &Path, url: &str, account: Option<Account>, cap: u64) -> AloudConfig {
     let mut voices = BTreeMap::new();
     voices.insert(
         "sk".to_string(),
         vec![VOICE.to_string(), "Iris".to_string()],
     );
     AloudConfig {
-        key,
+        account,
         model: "tts-rt-v2".to_string(),
         voices,
         monthly_chars: cap,
@@ -40,8 +40,11 @@ fn config(dir: &Path, url: &str, key: Option<ApiKey>, cap: u64) -> AloudConfig {
     }
 }
 
-fn key_credential() -> Option<ApiKey> {
-    Some(ApiKey("test-key-not-real".to_string()))
+fn key_credential() -> Option<Account> {
+    Some(Account {
+        key: ApiKey("test-key-not-real".to_string()),
+        holder: "presenter snv".to_string(),
+    })
 }
 
 fn chapter(verses: &[(u16, &str)]) -> ChapterSource {
@@ -91,6 +94,9 @@ async fn a_chapter_is_read_verse_by_verse_joined_and_paid_once() {
         .and(body_string_contains("\"language\":\"sk\""))
         .and(body_string_contains("\"model\":\"tts-rt-v2\""))
         .and(body_string_contains("\"voice\":\"Adrian\""))
+        .and(body_string_contains(
+            "\"client_reference_id\":\"presenter snv study-audio\"",
+        ))
         .respond_with(answer)
         .expect(3)
         .mount(&soniox)

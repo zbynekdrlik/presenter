@@ -62,8 +62,10 @@ impl SpendBook for PaidCalls {
             prompt_tokens: paid.prompt_tokens.map(i64::from),
             completion_tokens: paid.completion_tokens.map(i64::from),
             cost_usd: paid.cost_usd,
+            provider_id: None,
         };
-        Ok(self.0.add_ai_call(&call).await?)
+        self.0.add_ai_calls(&[call]).await?;
+        Ok(())
     }
 }
 

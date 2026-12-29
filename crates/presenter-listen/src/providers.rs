@@ -158,7 +158,7 @@ impl Inner {
             finish(
                 "soniox",
                 &self.soniox.model,
-                self.soniox.key.as_deref(),
+                self.soniox.key(),
                 check_soniox(&self.soniox, &self.soniox_connector, context),
             ),
             finish(
@@ -230,7 +230,7 @@ async fn check_soniox(
         soniox_conn::spawn_connection(1, Arc::clone(connector), req, reports_tx);
     let _connection = Connection(abort);
     // An unbounded send fails only once the task ended; its report says why.
-    let _ = commands.send(ConnCommand::Config(env.start_message(context)));
+    let _ = commands.send(ConnCommand::Config(env.start_message("check", context)));
     let _ = commands.send(ConnCommand::End);
     while let Some(report) = reports.recv().await {
         match report {

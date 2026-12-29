@@ -151,6 +151,10 @@ fn presenter_service_has_resource_limits() {
              until host-wide OOM killer fires unpredictable victims (#335)"
         );
         assert!(
+            src.contains("\nOOMPolicy=continue\n"),
+            "{name}: a converter that runs out of memory would stop the service (#1188)"
+        );
+        assert!(
             src.contains("TasksMax="),
             "{name}: missing TasksMax directive — pipeline rebuilds that leak \
              tasks can exhaust the kernel PID space (#335)"
