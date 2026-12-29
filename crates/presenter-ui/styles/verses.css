@@ -178,7 +178,7 @@
   align-items: center;
   height: 34px;
   margin-top: 8px;
-  padding-left: 12px;
+  padding-left: 10px;
   color: var(--muted);
   font: 400 12.5px/1.4 var(--ui);
 }
@@ -189,7 +189,7 @@
 
 .verse-tr b {
   flex: none;
-  width: 54px;
+  width: 50px;
   font-weight: 500;
   white-space: nowrap;
 }
@@ -198,7 +198,7 @@
   flex: none;
   height: 30px;
   margin: 0;
-  padding: 0 8px;
+  padding: 0 6px;
   border: 0;
   border-radius: 7px;
   background: none;
@@ -1071,14 +1071,15 @@
   }
   body:not([data-shell="phone"]) .verse-tr {
     padding-left: 8px;
+    font-size: 11.5px;
   }
   body:not([data-shell="phone"]) .verse-tr b {
     width: 45px;
   }
   body:not([data-shell="phone"]) .verse-tr button {
     min-width: 30px;
-    padding: 0 6px;
-    font-size: 13px;
+    padding: 0 4px;
+    font-size: 12.5px;
   }
   body:not([data-shell="phone"]) .verse-pick span {
     left: 9px;
@@ -1503,6 +1504,12 @@
   display: none;
 }
 
+@media (orientation: landscape) and (min-width: 560px) {
+  [data-shell="phone"]:has(.verse-ask input:focus) .phone-tabs {
+    display: flex;
+  }
+}
+
 /* A message never covers the keys. */
 [data-shell="phone"][data-view="bible"][data-bible-tab="live"] .operator__toast {
   bottom: calc(142px + env(safe-area-inset-bottom));
@@ -1556,10 +1563,10 @@
     padding-left: 0;
   }
   [data-shell="phone"] .verse-tr b {
-    width: 56px;
+    width: 54px;
   }
   [data-shell="phone"] .verse-tr button {
-    padding: 0 8px;
+    padding: 0 7px;
     font-size: 14px;
   }
   /* Two in a row are too narrow for the name beside the text. */

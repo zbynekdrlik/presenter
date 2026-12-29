@@ -11,13 +11,13 @@ use super::bible_card::{live_tag, text_of, CardFields};
 use super::bible_console::{aim, aim_verse, tap, Console, ConsolePreview, Preview};
 use super::bible_put::PutVersesKey;
 use crate::components::slide_columns::SlideColumnsControl;
-use crate::components::slide_list_scroll::handle_wheel_event;
+use crate::components::slide_list_scroll::{find_slide, handle_wheel_event, show_with_next_row};
 use crate::state::app_context::AppContext;
 use crate::state::bible::BibleState;
 use crate::state::bible_deck::{deck, pieces, Card, CardKey, Piece};
 use crate::state::bible_grid::{slide_verse_label, translation_codes};
 use crate::utils::dom_attr::bool_attr;
-use crate::utils::tap::is_on_control;
+use crate::utils::tap::{is_on_control, is_repeated};
 
 #[component]
 pub(super) fn VerseDeck() -> impl IntoView {
@@ -128,11 +128,14 @@ fn ChapterBar() -> impl IntoView {
             aria-label="Verše kapitoly"
             hidden=move || verses.get() == 0
             node_ref=bar
+            on:mousedown=move |ev| c.keep_keyboard(&ev)
         >
             <For each=move || 1..=verses.get() key=|verse| *verse children=piece />
         </nav>
     }
 }
+
+const CHAPTER: &str = "[data-view-panel=\"bible\"] [data-role=\"slides\"]";
 
 /// The slides of the chapter, the ready passage in its place among them.
 #[component]
@@ -161,11 +164,15 @@ fn Chapter() -> impl IntoView {
             Some(ready.slide.id)
         })
     });
-    let grid = NodeRef::<leptos::html::Div>::new();
     Effect::new(move |_| {
         keys.track();
-        if let (Some(id), Some(grid)) = (ready_id.get(), grid.get()) {
-            keep_in_sight(grid.into(), format!("[data-slide-id=\"{id}\"]"));
+        if let Some(id) = ready_id.get() {
+            // After the render: it may be new.
+            request_animation_frame(move || {
+                if let Some((grid, slide)) = find_slide(CHAPTER, id) {
+                    show_with_next_row(&grid, &slide);
+                }
+            });
         }
     });
     let is_waiting = move || c.preview.with(|preview| matches!(preview, Preview::Empty));
@@ -173,7 +180,6 @@ fn Chapter() -> impl IntoView {
         <div
             class="slides verse-slides"
             data-role="slides"
-            node_ref=grid
             on:wheel=handle_wheel_event
         >
             <Show when=move || keys.with(Vec::is_empty) && is_waiting()>
@@ -195,7 +201,7 @@ fn Chapter() -> impl IntoView {
 
 /// Scrolls `area`, and only it, as little as is needed to show what `selector`
 /// finds in it. After the render: it may be new.
-pub(super) fn keep_in_sight(area: web_sys::HtmlElement, selector: String) {
+fn keep_in_sight(area: web_sys::HtmlElement, selector: String) {
     request_animation_frame(move || {
         let found = area.query_selector(&selector).ok().flatten();
         let Some(found) = found.and_then(|found| found.dyn_into::<web_sys::HtmlElement>().ok())
@@ -242,17 +248,11 @@ pub(super) fn VerseCard(card: Memo<Option<Card>>) -> impl IntoView {
     };
     let is_ready = Memo::new(move |_| part().is_some());
     let on_click = move |ev: web_sys::MouseEvent| {
-        if editing.get_untracked() || is_on_control(&ev) {
+        if editing.get_untracked() || is_on_control(&ev) || is_repeated(&ev) {
             return;
         }
         if let Some(card) = card.get_untracked() {
             tap(c, ctx, &card);
-        }
-    };
-    // On a phone the keyboard stays for the next reference.
-    let on_press = move |ev: web_sys::MouseEvent| {
-        if ctx.phone_shell.get_untracked() && !editing.get_untracked() {
-            ev.prevent_default();
         }
     };
     // What is written into is what Zobraziť sends.
@@ -304,7 +304,7 @@ pub(super) fn VerseCard(card: Memo<Option<Card>>) -> impl IntoView {
             data-slide-id=id.to_string()
             data-ready=move || bool_attr(is_ready.get())
             data-on-wall=move || bool_attr(on_wall.get())
-            on:mousedown=on_press
+            on:mousedown=move |ev| c.keep_keyboard(&ev)
             on:click=on_click
             on:focusin=on_focus
         >

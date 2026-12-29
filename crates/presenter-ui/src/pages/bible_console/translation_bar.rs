@@ -17,6 +17,7 @@ use presenter_core::bible::sermon::translation_short_code;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
 
+use super::Console;
 use crate::components::icon::{icon, CARET};
 use crate::components::translation_list::TranslationList;
 use crate::state::app_context::AppContext;
@@ -121,6 +122,7 @@ fn ListCloser(open: RwSignal<Option<Row>>) -> impl IntoView {
 #[component]
 fn RowChips(row: Row, open: RwSignal<Option<Row>>) -> impl IntoView {
     let bs = use_ctx!(BibleState);
+    let console = use_ctx!(Console);
     let phone = use_ctx!(AppContext).phone_shell;
     let translations = bs.translations;
     let main = bs.selected_translation;
@@ -186,6 +188,7 @@ fn RowChips(row: Row, open: RwSignal<Option<Row>>) -> impl IntoView {
                     role="dialog"
                     aria-label="Všetky preklady"
                     style=move || place.get().map(|p| p.style()).unwrap_or_default()
+                    on:mousedown=move |ev| console.keep_keyboard(&ev)
                 >
                     <TranslationList
                         groups=groups

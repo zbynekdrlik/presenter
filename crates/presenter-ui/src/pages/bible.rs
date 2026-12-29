@@ -55,6 +55,7 @@ pub fn BiblePage() -> impl IntoView {
                 class="verse-side"
                 data-bible-panel="live"
                 data-visible=move || bool_attr(is_on("live"))
+                on:mousedown=move |ev| console.keep_keyboard(&ev)
             >
                 <BibleConsole />
             </div>

@@ -27,6 +27,8 @@ The frame, the lists, the slides and the dialogs are those of Piesne (`frame.css
   A phone draws only the ready slide, under the choice (`[data-role=console-preview]`).
 - **A card names its verses without the translation** ("Ján 3:16"); the full references are fields in
   Úprava (`readyReferences` in `support.ts`).
+- **What is ready is in view with the row after it** (`components/slide_list_scroll.rs`, the same
+  for a song): a show makes the next slide ready, so the grid moves by itself.
 - **"Do pripravenej"** (`bible_put.rs`) adds the ready passage to a chosen or a new presentation.
 - **An open prepared presentation lies over a phone's lists** (`state/phone_over.rs`, like a song); its
   `.slides` is then the only scroller (#941).

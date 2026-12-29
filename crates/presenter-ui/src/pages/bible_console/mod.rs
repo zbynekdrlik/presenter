@@ -38,6 +38,7 @@ use crate::state::bible_console_prepared::{PreparedPick, PreparedSermon};
 use crate::state::bible_console_step::rebase;
 use crate::state::bible_deck::{chapter_key, Chapter};
 use crate::utils::dom_attr::bool_attr;
+use crate::utils::tap::is_on_field;
 
 pub(in crate::pages) use actions::ConsoleActions;
 use field::ConsoleField;
@@ -172,6 +173,14 @@ impl Console {
         stepping::setup_walk(console);
         prepared::setup_prepared(console);
         console
+    }
+
+    /// A press on a phone leaves the keyboard open. Leaving the field brings
+    /// the tabs back under the finger, and the click then lands on nothing.
+    pub(in crate::pages) fn keep_keyboard(self, press: &web_sys::MouseEvent) {
+        if self.phone.get_untracked() && !is_on_field(press) {
+            press.prevent_default();
+        }
     }
 
     fn new(bs: &BibleState, phone: RwSignal<bool>) -> Self {

@@ -75,9 +75,11 @@ paths:
   without an `up` is the repeat.
 - **Whoever sends is on the strip:** `/bible/trigger` (Companion, AI) stores the wall output and
   publishes `BibleSlide` too; only its Resolume path stays legacy until A2b.
-- **No layout shift under a press:** ZOBRAZIŤ and the phone's ready card prevent `pointerdown` /
-  `mousedown`'s default. A blur brings the tab bar back, everything moves and the click lands on
-  nothing: on a short verse the first tap with the keyboard open was lost.
+- **No layout shift under a press:** on a phone `Console::keep_keyboard` stands on everything of
+  Verše (also the open ▾ list on `<body>`), so a press outside a field leaves the focus and the
+  keyboard. A blur brings the tab bar back, everything moves and the click lands on nothing; the
+  closing keyboard is a `resize`, which would close the ▾ list. A second click of a double one on
+  a card is dropped (`utils/tap.rs::is_repeated`): the grid has moved, it would show another verse.
 - **One way to the wall** (`pages/bible_console/wall.rs`): Zobraziť and a tap on a card send the
   same slide, also with a text written in Úprava (`Console::written`), and make the next one ready.
   A row, a chip, a piece of the chapter and ◀ / ▶ only make something ready.

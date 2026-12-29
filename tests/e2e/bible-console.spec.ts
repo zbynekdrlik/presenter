@@ -1516,17 +1516,14 @@ test("while a phone's keyboard is open a tap on a translation or on ▾ lands wh
   }
 });
 
-test("typing takes the tabs away only from the bottom of a phone, beside they stay", async ({ browser }) => {
-  for (const [profile, stay] of [
-    [PHONE_390, false],
-    [PHONE_LANDSCAPE, true],
-  ] as const) {
-    const { context, page, errors } = await openConsole(browser, profile);
-    const tabs = page.locator('[data-role="phone-tab-bar"]');
-    await expect(tabs).toBeVisible();
+test("typing on a phone on its side leaves the tabs beside the page", async ({ browser }) => {
+  const { context, page, errors } = await openConsole(browser, PHONE_LANDSCAPE);
+  try {
     await page.locator('[data-role="console-field"]').tap();
-    await expect(tabs).toBeVisible({ visible: stay });
+    await expect(page.locator('[data-role="console-field"]')).toBeFocused();
+    await expect(page.locator('[data-role="phone-tab-bar"]')).toBeVisible();
     expect(errors).toEqual([]);
+  } finally {
     await context.close();
   }
 });

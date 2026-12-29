@@ -13,15 +13,13 @@ use presenter_api::bible::prepared::{
 };
 use presenter_api::bible::wall::{ShowPreparedSlide, TapAsk};
 use presenter_core::{BiblePresentationId, BibleSlideId};
-use wasm_bindgen::JsCast;
 
 use super::bible_card::{live_tag, shown_now, text_of, CardFields};
-use super::bible_deck::keep_in_sight;
 use crate::api::call::call;
 use crate::api::ApiError;
 use crate::components::icon::{icon, BIN, HANDLE, PLUS};
 use crate::components::slide_columns::SlideColumnsControl;
-use crate::components::slide_list_scroll::handle_wheel_event;
+use crate::components::slide_list_scroll::{center, find_slide, handle_wheel_event};
 use crate::state::app_context::AppContext;
 use crate::state::bible::BibleState;
 use crate::state::bible_deck::{topics, Topic};
@@ -267,6 +265,8 @@ pub(super) fn PreparedDeck() -> impl IntoView {
     }
 }
 
+const SLIDES: &str = "[data-role=\"slides-column\"] [data-role=\"slides\"]";
+
 /// A piece for each slide, together by topics: an empty slide parts them. What
 /// is on the wall is red; a tap on a piece finds its slide.
 #[component]
@@ -287,7 +287,11 @@ fn TopicMap(cards: Cards) -> impl IntoView {
                     data-role="topic-slide"
                     aria-label=what.clone()
                     title=what
-                    on:click=move |_| find_slide(id)
+                    on:click=move |_| {
+                        if let Some((grid, slide)) = find_slide(SLIDES, id) {
+                            center(&grid, &slide);
+                        }
+                    }
                 ></button>
             }
         });
@@ -308,17 +312,6 @@ fn TopicMap(cards: Cards) -> impl IntoView {
         >
             {move || map.get().into_iter().map(topic).collect_view()}
         </nav>
-    }
-}
-
-fn find_slide(id: BibleSlideId) {
-    let slides = crate::utils::window::document()
-        .query_selector("[data-role=\"slides-column\"] [data-role=\"slides\"]")
-        .ok()
-        .flatten()
-        .and_then(|slides| slides.dyn_into::<web_sys::HtmlElement>().ok());
-    if let Some(slides) = slides {
-        keep_in_sight(slides, format!("[data-slide-id=\"{id}\"]"));
     }
 }
 
