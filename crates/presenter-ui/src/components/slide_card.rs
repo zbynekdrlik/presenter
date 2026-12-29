@@ -235,6 +235,12 @@ fn group_placeholder(song: SongView, slide: SlideId) -> String {
     }
 }
 
+/// As many rows as lines, where a field does not grow by itself
+/// (`field-sizing`).
+fn rows_of(text: &str) -> u32 {
+    text.split('\n').count() as u32
+}
+
 /// The fields of the slide's texts.
 #[derive(Clone, Copy)]
 struct Fields {
@@ -259,7 +265,7 @@ impl Fields {
         let is_long = move || {
             line_limit > 0 && longest.is_some_and(|longest| longest.get() > line_limit as usize)
         };
-        let lines = text.lines().count().max(1);
+        let rows = rows_of(&text);
         view! {
             <textarea
                 class=format!("slide-{field}")
@@ -267,11 +273,13 @@ impl Fields {
                 data-warning=move || bool_attr(is_long())
                 aria-label=label
                 placeholder=label
-                rows=lines
+                rows=rows
                 prop:value=text
                 on:input=move |ev| {
+                    let text = event_target_value(&ev);
+                    event_target::<web_sys::HtmlTextAreaElement>(&ev).set_rows(rows_of(&text));
                     if let Some(longest) = longest {
-                        longest.set(longest_line(&event_target_value(&ev)));
+                        longest.set(longest_line(&text));
                     }
                 }
                 on:blur=move |ev| save_fields(ctx, op, at, &ev)
@@ -342,26 +350,28 @@ fn tools(song: SongView, at: PresentationId, id: SlideId, index: usize) -> impl 
             </button>
             <SlideStageLayoutControl pres_id=at slide_id=id is_edit=true markers=song.markers />
             {save_note(op, id)}
-            <button
-                type="button"
-                class="ws-button ws-quiet ws-icon"
-                data-action="duplicate"
-                aria-label="Duplikovať slajd"
-                title="Duplikovať slajd"
-                on:click=move |_| song.change(at, call(DuplicateSlide, (at, id), ()))
-            >
-                {icon(TWO)}
-            </button>
-            <button
-                type="button"
-                class="ws-button ws-quiet ws-icon"
-                data-action="delete"
-                aria-label="Zmazať slajd"
-                title="Zmazať slajd"
-                on:click=on_delete
-            >
-                {icon(BIN)}
-            </button>
+            <span class="slide-tools-end">
+                <button
+                    type="button"
+                    class="ws-button ws-quiet ws-icon"
+                    data-action="duplicate"
+                    aria-label="Duplikovať slajd"
+                    title="Duplikovať slajd"
+                    on:click=move |_| song.change(at, call(DuplicateSlide, (at, id), ()))
+                >
+                    {icon(TWO)}
+                </button>
+                <button
+                    type="button"
+                    class="ws-button ws-quiet ws-icon"
+                    data-action="delete"
+                    aria-label="Zmazať slajd"
+                    title="Zmazať slajd"
+                    on:click=on_delete
+                >
+                    {icon(BIN)}
+                </button>
+            </span>
         </header>
     }
 }

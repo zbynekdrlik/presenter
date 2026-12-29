@@ -8,6 +8,7 @@ paths:
   - "crates/presenter-ui/src/components/header_menus.rs"
   - "crates/presenter-ui/src/components/surface_nav.rs"
   - "crates/presenter-ui/src/state/phone_song.rs"
+  - "crates/presenter-ui/src/state/tap_shield.rs"
   - "crates/presenter-ui/src/state/page_history.rs"
   - "crates/presenter-ui/src/state/theme.rs"
   - "crates/presenter-ui/styles/theme.css"
@@ -70,8 +71,9 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
   through `components/catalog_open.rs`: list, dialog, search). A tapped song lies over the whole page
   (`state/phone_song.rs`, `body[data-song="open|list"]`): "Späť" in the bar, the tab Piesne and the
   phone's own Back return to the lists at the place they were. It opens only AFTER its slides are
-  there, or the second tap of the same finger would send a slide of the song before. A song that
-  AbleSet opened stays under the lists for the same reason. What lies over the page is written into
+  there, and then taps fall on nothing for 350 ms (`state/tap_shield.rs`), or the second tap of a
+  double tap would send a slide. A song that AbleSet opened stays under the lists for the same
+  reason, and so does one that loads when the operator is already in "Viac" or in another section. What lies over the page is written into
   the history entry (`state/page_history.rs`), so a reload keeps it. On its side a phone shows the
   lists and the song beside each other and nothing lies over anything.
   A list needs `toBeInViewport` in a spec: `toBeVisible` passes for a row that is scrolled away (the
@@ -139,8 +141,8 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
   that serves the page and `styles/` from the tree and everything else from a CI-built server.
 - **"Viac" sheet** (`components/more_sheet.rs`): mounted once in the phone shell, toggled by
   `data-open`. Opening pushes a same-URL history entry; ✕, the backdrop and Escape close at once
-  and go back once (a double tap must not leave the page), then a 350 ms transparent shield takes
-  the double tap's second tap (the sheet is gone by then, the slide under it would go to the wall);
+  and go back once (a double tap must not leave the page), then the shield (`state/tap_shield.rs`)
+  takes the double tap's second tap (the sheet is gone by then, the slide under it would go to the wall);
   a real Back closes through `operator.rs`'s popstate; a reload with it open drops its entry. Stage controls mount per open: a closed sheet keeps no half-answered
   confirm.
 - **The chips move** between the desktop header and the sheet when a window or an iPad crosses

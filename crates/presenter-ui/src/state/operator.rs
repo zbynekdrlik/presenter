@@ -49,8 +49,6 @@ pub struct OperatorState {
     pub catalog_playlists_height: RwSignal<f64>,
     /// #850 §6.3: the phone header's "Viac" sheet is open.
     pub more_sheet_open: RwSignal<bool>,
-    /// A closed sheet still catches taps for a moment (`more_sheet.rs`).
-    pub more_sheet_shield: RwSignal<bool>,
     /// What the open dialog asks for is on its way.
     pub submitting: RwSignal<bool>,
     pub dragging_slide_id: RwSignal<Option<SlideId>>,
@@ -194,7 +192,6 @@ impl OperatorState {
             catalog_libraries_height: RwSignal::new(catalog_libraries_height),
             catalog_playlists_height: RwSignal::new(catalog_playlists_height),
             more_sheet_open: RwSignal::new(false),
-            more_sheet_shield: RwSignal::new(false),
             submitting: RwSignal::new(false),
             dragging_slide_id: RwSignal::new(None),
             skip_click_trigger: RwSignal::new(None),

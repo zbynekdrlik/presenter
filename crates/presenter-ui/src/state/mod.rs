@@ -59,6 +59,7 @@ pub mod study_text_size;
 pub mod study_video;
 pub mod study_word;
 pub mod tablet;
+pub mod tap_shield;
 #[cfg(test)]
 pub mod test_ids;
 pub mod theme;

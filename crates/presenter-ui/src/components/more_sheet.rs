@@ -20,6 +20,7 @@ use crate::components::version_label::VersionLabel;
 use crate::state::app_context::AppContext;
 use crate::state::operator::OperatorState;
 use crate::state::page_history::{self, Over};
+use crate::state::tap_shield;
 use crate::state::view_nav::{label_of, set_view};
 use crate::utils::dom_attr::bool_attr;
 
@@ -34,26 +35,20 @@ pub fn open_more_sheet(op: &OperatorState) {
     });
 }
 
-/// How long a closed sheet keeps catching taps: a second tap of a double tap
-/// on ✕ or the backdrop lands within this.
-const SHIELD_MS: u32 = 350;
-
 /// Close it and take its entry away. Closed at once, not when the browser has
 /// gone back: a double tap on ✕ must not go back twice and leave the page.
-pub fn close_more_sheet(op: &OperatorState) {
+pub fn close_more_sheet(ctx: AppContext, op: &OperatorState) {
     if op.more_sheet_open.get_untracked() {
-        hide(op);
+        hide(ctx, op);
         drop_entry();
     }
 }
 
 /// The shield takes the second tap, which would otherwise send the slide
 /// underneath to the wall.
-fn hide(op: &OperatorState) {
+fn hide(ctx: AppContext, op: &OperatorState) {
     op.more_sheet_open.set(false);
-    let shield = op.more_sheet_shield;
-    shield.set(true);
-    gloo_timers::callback::Timeout::new(SHIELD_MS, move || shield.set(false)).forget();
+    tap_shield::raise(ctx);
 }
 
 fn drop_entry() {
@@ -69,9 +64,9 @@ fn drop_entry() {
 /// A section picked in the sheet takes the place of the sheet's entry.
 fn go_to(ctx: AppContext, op: &OperatorState, view: &str) {
     if ctx.view.with_untracked(|now| now == view) {
-        return close_more_sheet(op);
+        return close_more_sheet(ctx, op);
     }
-    hide(op);
+    hide(ctx, op);
     set_view(ctx.view, view);
 }
 
@@ -80,16 +75,16 @@ pub fn MoreSheet() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
     let op = use_ctx!(OperatorState);
     let open = op.more_sheet_open;
-    let shield = op.more_sheet_shield;
+    let shield = ctx.tap_shield;
     // Loaded again with the sheet open, the page comes back without it.
     drop_entry();
     let phone = ctx.phone_shell;
-    let close = move |_| close_more_sheet(&op);
+    let close = move |_| close_more_sheet(ctx, &op);
 
     // A window or tablet leaving the phone width takes the sheet with it.
     Effect::new(move |_| {
         if !phone.get() {
-            close_more_sheet(&op);
+            close_more_sheet(ctx, &op);
         }
     });
 

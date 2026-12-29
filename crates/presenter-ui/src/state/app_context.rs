@@ -95,6 +95,8 @@ pub struct AppContext {
     pub song_open: RwSignal<bool>,
     /// The song that is to lie there once it is loaded.
     pub song_asked_for: StoredValue<Option<PresentationId>>,
+    /// Taps fall on nothing for a moment (`state::tap_shield`).
+    pub tap_shield: RwSignal<bool>,
     pub stage_layouts: RwSignal<Vec<StageDisplayLayout>>,
     pub stage_monitor_baseline: RwSignal<Option<(usize, usize)>>,
     pub toast_message: RwSignal<Option<String>>,
@@ -132,6 +134,7 @@ impl AppContext {
             follow_landing: StoredValue::new(None),
             song_open: RwSignal::new(false),
             song_asked_for: StoredValue::new(None),
+            tap_shield: RwSignal::new(false),
             stage_layouts: RwSignal::new(Vec::new()),
             stage_monitor_baseline: RwSignal::new(load_baseline_from_storage()),
             toast_message: RwSignal::new(None),
