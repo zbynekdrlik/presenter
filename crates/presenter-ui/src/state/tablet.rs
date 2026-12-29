@@ -24,6 +24,15 @@ pub enum Reading {
     Failed,
 }
 
+/// The slide that a tap of this page put on the wall.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OwnSlide {
+    pub id: BibleSlideId,
+    /// It took the verse away (#1150). Kept here, because the slide need not be
+    /// among the open ones any more.
+    pub is_empty: bool,
+}
+
 #[derive(Clone)]
 pub struct TabletContext {
     pub presentations: RwSignal<Vec<PreparedRow>>,
@@ -39,10 +48,10 @@ pub struct TabletContext {
     pub toast_message: RwSignal<Option<String>>,
     pub toast_variant: RwSignal<String>,
     pub toast_timer_handle: RwSignal<Option<i32>>,
-    /// The slide on the wall when a tap of this page put it there. It knows more
+    /// What is on the wall when a tap of this page put it there. It knows more
     /// than `active_broadcast`: it is told also without a line, and it is one
     /// slide, not every slide with the same place.
-    pub active_slide_id: RwSignal<Option<BibleSlideId>>,
+    pub own_slide: RwSignal<Option<OwnSlide>>,
     /// #1009: tapped, not confirmed yet. Never a sign of what is on the wall.
     pub pending_tap: RwSignal<Option<TapAction>>,
     /// #1009: the last tap when it failed; kept until the next tap.
@@ -77,7 +86,7 @@ impl TabletContext {
             slides_read: RwSignal::new(Reading::Underway),
             slides_cache: RwSignal::new(HashMap::new()),
             active_broadcast: RwSignal::new(None),
-            active_slide_id: RwSignal::new(None),
+            own_slide: RwSignal::new(None),
             pending_tap: RwSignal::new(None),
             failed_tap: RwSignal::new(None),
             sidebar_open: RwSignal::new(true),
@@ -93,7 +102,7 @@ impl TabletContext {
 
     /// Whether this slide is the one on the wall.
     pub fn is_on_wall(&self, id: BibleSlideId) -> bool {
-        self.active_slide_id.get().map_or_else(
+        self.own_slide.get().map_or_else(
             || {
                 self.active_broadcast.with(|on_wall| {
                     self.slides.with(|slides| {
@@ -103,25 +112,23 @@ impl TabletContext {
                     })
                 })
             },
-            |shown| shown == id,
+            |own| own.id == id,
         )
     }
 
     /// Whether there is a verse on the wall, so something to take away.
     pub fn is_verse_on_wall(&self) -> bool {
-        self.active_slide_id.get().map_or_else(
+        self.own_slide.get().map_or_else(
             || self.active_broadcast.with(Option::is_some),
-            |shown| !self.is_empty_slide(shown),
+            |own| !own.is_empty,
         )
     }
 
-    /// An empty slide is on the wall when no verse is there (#1150).
-    pub fn is_empty_slide(&self, id: BibleSlideId) -> bool {
-        self.slides.with(|slides| {
-            slides
-                .iter()
-                .any(|slide| slide.id == id && slide.is_empty())
-        })
+    /// Opens a presentation; its slides are still to be read.
+    pub fn open(&self, id: BiblePresentationId, name: String) {
+        self.slides_read.set(Reading::Underway);
+        self.current_presentation_id.set(Some(id));
+        self.current_presentation_name.set(name);
     }
 
     /// Show a message until [`Self::hide_toast`] or the next one (#1009).
