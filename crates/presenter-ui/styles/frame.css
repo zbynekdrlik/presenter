@@ -265,12 +265,12 @@ body.operator[data-shell="phone"] {
   background: var(--ok);
 }
 
-.status-dot[data-state="yellow"] {
+.status-dot[data-state="yellow"],
+[data-state="down"] > .status-dot {
   background: var(--warn);
 }
 
-.status-dot[data-state="red"],
-[data-state="down"] > .status-dot {
+.status-dot[data-state="red"] {
   background: var(--red);
 }
 
