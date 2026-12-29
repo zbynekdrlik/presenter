@@ -209,7 +209,7 @@ function unsharedButtons(page: Page, root: string, allowed: string[]) {
         .filter((el) => el.getClientRects().length > 0)
         .filter((el) => !allowedClasses.some((c) => el.classList.contains(c)))
         // One of a few choices, the areas in the bar, and the picture that is pressed.
-        .filter((el) => !el.parentElement?.matches(".ws-modes, .pick, .film"))
+        .filter((el) => !el.parentElement?.matches(".ws-modes, .bar-sections, .pick, .film"))
         .map((el) => `button.${el.className} "${el.innerText.trim().slice(0, 30)}"`),
     { rootSelector: root, allowedClasses: allowed },
   );

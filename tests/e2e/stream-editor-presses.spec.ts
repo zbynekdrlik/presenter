@@ -89,8 +89,8 @@ test("a double press on „Zobraziť“ over the picture leaves the scene on", a
   await expect(key).not.toHaveAttribute("aria-disabled", "true");
   await expect(key).toHaveText("Naživo");
   expect(sent.length, sent.join("\n")).toBe(1);
-  // Meant, it is taken off.
-  await key.click();
+  // Meant, it is taken off: a base scene by „Žiadna“, as another one would do it.
+  await role(page, "stream-clear-base").click();
   await expect(key).toHaveText("Zobraziť");
 });
 

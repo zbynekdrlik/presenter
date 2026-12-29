@@ -40,7 +40,7 @@ test.beforeAll(async ({ request }) => {
   scene = await make("outputs/stream/scenes", { name: SCENE, kind: "base" });
   element = await make(`scenes/${scene}/elements`, {
     kind: "color",
-    frame: { x_pct: 10, y_pct: 10, w_pct: 30, h_pct: 30 },
+    frame: { xPct: 10, yPct: 10, wPct: 30, hPct: 30 },
     color: "#204060",
     opacity: 1,
   });
