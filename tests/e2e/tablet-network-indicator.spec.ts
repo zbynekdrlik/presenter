@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type WebSocketRoute } from "@playwright/test";
 import { useTestServer } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
@@ -59,4 +59,29 @@ test("tablet network indicator renders LAN for direct fetch", async ({
 
   // Must have zero console errors/warnings throughout.
   expect(consoleMessages).toEqual([]);
+});
+
+test("the tablet says that it has no line to the server, and takes it back", async ({ page }) => {
+  let isGone = false;
+  const lines: WebSocketRoute[] = [];
+  await page.routeWebSocket(/\/live\/ws/, (line) => {
+    if (isGone) {
+      void line.close();
+      return;
+    }
+    line.connectToServer();
+    lines.push(line);
+  });
+  await page.goto(new URL("/ui/tablet", app.baseURL).toString());
+  const mark = page.locator('[data-role="network-indicator"]');
+  await expect(mark).toHaveText("LAN");
+
+  isGone = true;
+  await lines[0].close();
+  // Its next try is not told at once: a short gap is no loss (12 s, `live/line.rs`).
+  await expect(mark).toHaveText("bez spojenia", { timeout: 30_000 });
+  await expect(mark).toHaveAttribute("data-way", "lost");
+
+  isGone = false;
+  await expect(mark).toHaveText("LAN", { timeout: 20_000 });
 });

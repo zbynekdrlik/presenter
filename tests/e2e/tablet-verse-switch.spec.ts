@@ -235,7 +235,13 @@ const verse = (stage: Page) => stage.locator(".stage__bible-text");
 const toast = (tablet: Page) => tablet.locator('[data-role="toast"]');
 
 /** The tablet's card is marked as on the wall, and as nothing else. */
+/** What is written on the card besides the verse. */
+function state(card: Locator): Locator {
+  return card.locator('[data-role="slide-state"]');
+}
+
 async function expectOnWall(card: Locator) {
+  await expect(state(card)).toHaveText("na stene");
   await expect(card).toHaveClass(/(^|\s)is-active(\s|$)/);
   await expect(card).not.toHaveClass(/is-pending|is-failed/);
 }
@@ -499,6 +505,7 @@ test("a tap is pending at once; a hung first request is followed and dropped", a
     await card(0).tap();
 
     await expect(card(0)).toHaveClass(/is-pending/, { timeout: 1_000 });
+    await expect(state(card(0))).toHaveText("posielam…", { timeout: 1_000 });
     await expect(card(0)).not.toHaveClass(/is-active/);
     expect(await wallText(request)).toBeNull();
 
@@ -676,6 +683,7 @@ test("a tap without any answer ends as a failure that stays visible", async ({ b
     await tablet.waitForTimeout(4_000);
     await expect(toast(tablet)).toHaveAttribute("data-visible", "true");
     await expect(card(0)).toHaveClass(/is-failed/);
+    await expect(state(card(0))).toHaveText("nie je na stene");
     expect(held.length).toBe(5);
     expect(await wallText(request)).toBeNull();
     // One of them gets through after all: the server refuses it.
