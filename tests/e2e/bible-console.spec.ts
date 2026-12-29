@@ -575,6 +575,39 @@ test("a verse over a song: Len verš takes the verse away, the song stays on the
   }
 });
 
+test("a phone: the two keys beside what is on are equally high, with room between them", async ({
+  browser,
+  request,
+}) => {
+  const post = async (path: string, data: unknown) => {
+    const url = new URL(path, app.baseURL).toString();
+    expect((await request.post(url, { data })).ok()).toBeTruthy();
+  };
+  const libraries = await (await request.get(new URL("/libraries", app.baseURL).toString())).json();
+  type Song = { id: string; slides: { id: string }[] };
+  const songs: Song[] = libraries.flatMap((library: { presentations: Song[] }) => library.presentations);
+  const song = songs.find((one) => one.slides.length > 0)!;
+  await post("/stage/state", { presentationId: song.id, currentSlideId: song.slides[0].id });
+
+  for (const profile of [PHONE_390, PHONE_360]) {
+    const { context, page, errors } = await openConsole(browser, profile);
+    try {
+      await lookUp(page, "zid 11 1", "Hebrejom 11:1 (SEB)");
+      await showButton(page).tap();
+      const verseOnly = page.locator('[data-role="console-clear-live"]');
+      await expect(verseOnly).toBeVisible();
+      const one = (await verseOnly.boundingBox())!;
+      const all = (await clearKey(page).boundingBox())!;
+      expect([one.y, one.height]).toEqual([all.y, all.height]);
+      expect(all.x - (one.x + one.width)).toBeGreaterThanOrEqual(8);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }
+  await post("/stage/clear", {});
+});
+
 test("a second tap while the show is on its way sends nothing more", async ({ browser }) => {
   const { context, page, errors } = await openConsole(browser, PHONE_390);
   try {
