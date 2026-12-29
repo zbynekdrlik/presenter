@@ -6,7 +6,6 @@ paths:
   - "crates/presenter-ui/src/pages/bible_console/suggested.rs"
   - "crates/presenter-ui/src/state/bible_console_suggested.rs"
   - "crates/presenter-ui/src/state/bible_console_tips.rs"
-  - "crates/presenter-ui/styles/bible_suggestions.css"
   - "crates/presenter-core/src/listen/ai_tips.rs"
   - "crates/presenter-server/src/state/ai_tips.rs"
   - "crates/presenter-server/src/router/ai_tips.rs"
@@ -59,17 +58,16 @@ paths:
   verseEnd?, label, translationCode, confidence (low|medium|high), heard, micIds[], micLabel, language?,
   numberingMayDiffer, alreadyShown, detectedAt, expiresAt, text` (`text` = the verses in the main
   translation, ≤ 12 verses, empty for a chapter; read by the server before the list lock).
-- **UI "Návrhy AI" (`pages/bible_console/suggested.rs`, #1043 mockup v1):** `OnNow::suggestions`
+- **UI "Počuté z mikrofónov" (`pages/bible_console/suggested.rs`, #1043, #1142):** `OnNow::suggestions`
   (told by the page's line, also when it opens). The section is always
-  on screen: it carries this operator's "AI tipy" switch (a `ui-toggle`, `console-ai-tips`). The cards
+  on screen: it carries this operator's "AI tipy" switch (`console-ai-tips`, `aria-pressed`). The cards
   show only while the switch is ON — NEVER hidden because the field has text (#1024, owner 2.12.2026:
   he types a verse exactly when the hint helps; `bible-suggestions-typing.spec.ts`, list told in,
   switch clicked on first). A card = label, speaker chip (`console-suggestion-source`, else the mic),
   "pred N s/min/h" (a 15 s clock), the passage text (2 lines, `console-suggestion-text`), "už bolo na
   stene", the heard line; cards heard > 30 min ago fold under `<details>` "Staršie návrhy (N)"
   (`state/bible_console_tips.rs`, pure); a tap = a `Picked` with the card's `translationCode` as `main` (like a "Táto bohoslužba" chip,
-  `rebase` renames it) — PREVIEW only; only ZOBRAZIŤ sends; auto-show stays OFF. Desktop `order: 6` under
-  the bar, before "Táto bohoslužba".
+  `rebase` renames it) — PREVIEW only; only ZOBRAZIŤ sends; auto-show stays OFF. Under the bar, before "Táto bohoslužba".
 - **E2E (`bible-suggestions.spec.ts`):** its own server + fake Soniox with `soniox-verse.jsonl`, a tone in
   the first microphone; asserts no `/bible/trigger*` POST before ZOBRAZIŤ and exactly one after, and (#1043) no
   fake connection while the switch is off, the card's speaker / time / text once on, `off:noDemand` after

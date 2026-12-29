@@ -7,7 +7,7 @@ paths:
   - "crates/presenter-ui/src/components/header.rs"
   - "crates/presenter-ui/src/components/header_menus.rs"
   - "crates/presenter-ui/src/components/surface_nav.rs"
-  - "crates/presenter-ui/src/state/phone_song.rs"
+  - "crates/presenter-ui/src/state/phone_over.rs"
   - "crates/presenter-ui/src/state/page_history.rs"
   - "crates/presenter-ui/src/state/theme.rs"
   - "crates/presenter-ui/styles/theme.css"
@@ -68,7 +68,7 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
 - **Piesne on a phone = the lists, and the song over them (#1142).** The lists scroll as one column;
   a tapped library or playlist brings its songs to the top (`components/phone_column.rs`, opened only
   through `components/catalog_open.rs`: list, dialog, search). A tapped song lies over the whole page
-  (`state/phone_song.rs`, `body[data-song="open|list"]`): "Späť" in the bar, the tab Piesne and the
+  (`state/phone_over.rs`, `body[data-song="open|list"]`): "Späť" in the bar, the tab Piesne and the
   phone's own Back return to the lists at the place they were. It opens only AFTER its slides are
   there, or the second tap of the same finger would send a slide of the song before. A song that
   AbleSet opened stays under the lists for the same reason. What lies over the page is written into
@@ -76,16 +76,15 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
   lists and the song beside each other and nothing lies over anything.
   A list needs `toBeInViewport` in a spec: `toBeVisible` passes for a row that is scrolled away (the
   songs had a height of 0 on every phone for months, #1144).
-- **One scrolling column means ONE scroller (#941).** On a phone's Biblia the panel scrolls; nothing
-  inside it may keep a desktop scroller (`overflow-y: auto` + `overscroll-behavior: contain`, like
-  `.operator__slides`): grown to its content it has no room, yet Chrome on SNV's data latched the
-  finger onto it and `contain` never passed the scroll on — the page "froze" over the slide cards
-  until a reload (scrollTop stuck at 880 of 5870). The suite's headless Chromium chains the scroll
-  on the test data anyway, so a spec pins the computed `overflow-y` / `overscroll-behavior` of the
-  inner element too, never only a drag. Reproduce on SNV read-only with MCP Playwright (abort every
-  non-GET) and CDP `Input.dispatchTouchEvent` drags. Opening a Pripravené presentation on a phone
-  scrolls the slide column to the top (`show_slides_on_phone`, after the slides land).
-- **Toasts (#875):** the `Toast` component owns the lifetime (one restarting 3.5 s timer), callers only set the message. On the phone's Bible Live tab the toast sits above `.console-bar` (`bible_console.css`), never over its buttons.
+- **Biblia the same way:** an open prepared presentation lies over its lists (`state/phone_over.rs` has
+  both, `body[data-prepared]`), and leaving Pripravené forgets one still on its way.
+- **ONE scroller under a finger (#941).** A scroller with nothing to scroll inside one that scrolls
+  latches the finger: on SNV's data the page "froze" over a sermon's slides until a reload. The suite's
+  headless Chromium passes the scroll on anyway, so a spec looks for a second scroller itself
+  (`bible-prepared-phone.spec.ts`), never only drags. Reproduce on SNV read-only with
+  MCP Playwright (abort every non-GET) and CDP `Input.dispatchTouchEvent`.
+- **Toasts (#875):** the `Toast` component owns the lifetime (one restarting 3.5 s timer), callers only
+  set the message. On the phone's Biblia it sits above the bar with Zobraziť, never over its keys.
 
 ## The page's frame and look (#1142, `docs/mockups/look-songs-v1.html`, approved 28.12.2026)
 

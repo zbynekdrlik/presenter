@@ -4,7 +4,7 @@ paths:
   - "crates/presenter-ui/src/state/bible_console*.rs"
   - "crates/presenter-ui/src/state/bible_translations.rs"
   - "crates/presenter-ui/src/state/keyboard_inset.rs"
-  - "crates/presenter-ui/styles/bible_console.css"
+  - "crates/presenter-ui/styles/verses.css"
   - "tests/e2e/bible-console.spec.ts"
   - "tests/e2e/bible-console-selectors.spec.ts"
   - "tests/e2e/bible-translation-bar.spec.ts"
@@ -35,10 +35,10 @@ paths:
   `/bible/resolve` answer is applied only while it still equals the target's key (slow Wi-Fi).
 - **Settle markers, never timing:** `[data-role=bible-console]` `data-preview-state` /
   `data-preview-ready` / `data-preview-reference`.
-- **The console is the whole Live tab** on a phone and a desktop (B2c removed the old inputs,
-  the selects and the header verse search). On a desktop the field takes the focus whenever
-  Biblia's Live tab becomes the shown page (`field.rs`, deferred like #819); never on a phone.
-  Desktop layout and order: `bible-page.md` (mockup v3).
+- **The console is the left side of the Live tab**; what it makes ready stands among the slides of
+  its chapter at the right (`bible-page.md`), on a phone under the choice. On a desktop the field
+  takes the focus whenever Biblia's Live tab becomes the shown page (`field.rs`, deferred like
+  #819); never on a phone.
 - **Kniha · kapitola · od verša · do verša (#1025, owner ruling 2.12.2026, reverses B2c's "never
   bring them back"):** four `<select>`s right under the field, always on screen
   (`pages/bible_console/selectors.rs`, pure half `state::bible_console_pick`, host-tested over the
@@ -51,12 +51,8 @@ paths:
   `Picked` for the CURRENT input, clears `prepared` / `after_show` / `at_end` and so only moves
   the PREVIEW; the wall changes on ZOBRAZIŤ. Refused while a show is on its way (as ◀ / ▶). Each
   `<option>` carries `prop:selected` (the #827 async-list rule), a "—" placeholder while there is
-  no passage (chapter / verses disabled then). Field look = controls.css (`.console-pick` is in
-  its `:where` list); 16 px under a coarse pointer from operator_frame.css; desktop `order: 1` (with
-  the field, before the translation rows). `bible-console-selectors.spec.ts` (phone 360 / 390,
-  desktop 1280; plus a legacy `/bible/trigger` filling an idle console). GUI usage when built
-  (SNV, 30 days): the console is used almost only on the desktop (`console-field` 27 desktop / 1
-  phone), so the four sit in one line under the field on both.
+  no passage (chapter / verses disabled then). Under a coarse pointer they are 16 px (iOS zooms otherwise). `bible-console-selectors.spec.ts` (phone 360 / 390,
+  desktop 1280; plus a legacy `/bible/trigger` filling an idle console).
 - **iOS autocorrect** is set with `set_attribute` (tachys 0.1.9 has no typed `autocorrect`).
 - **E2E idioms:** a failed request is a malformed 200 (`not-json`); a race holds the request with
   `page.route` and releases it after the competing input is confirmed; a request is never
@@ -67,10 +63,9 @@ paths:
   the shown passage (+ `data-preview-ready`), never only for `GET /bible/active-slide`
   (`bible-console-selectors.spec.ts` lost first tries this way, runs 49415420337 / 49390384486).
 
-- **Zhasnúť lives in the on-air strip**, at the other end of the page from ZOBRAZIŤ, so a second
-  tap on a split verse never clears the wall. The strip's `min-height` holds two lines of text and
-  the codes run on with the reference (a separate flex item left it three lines at 360 px); only a
-  reference longer than that, a long verse list, moves the field.
+- **What clears the wall is far from Zobraziť** (`components/stage_now.rs`: on a phone the strip in
+  the bar, on a desktop under the lists), so a second tap on a split verse never clears it. One key
+  clears everything; "Len verš" is there only while a song is on beside the verse.
 - **A show in flight is `aria-disabled`, never `disabled`:** a disabled button drops the focus to
   `<body>`, and the next Space goes to the global search, not to the next part. `show` itself
   refuses a second send. A failed show's inline error is set only while its verse is still the
@@ -80,20 +75,16 @@ paths:
   without an `up` is the repeat.
 - **Whoever sends is on the strip:** `/bible/trigger` (Companion, AI) stores the wall output and
   publishes `BibleSlide` too; only its Resolume path stays legacy until A2b.
-- **No layout shift under a press:** ZOBRAZIŤ and Zhasnúť prevent `pointerdown` / `mousedown`'s
-  default too. A blur removes the inline button, everything below moves up and the click lands on
-  nothing: on a short verse the first tap with the keyboard open was lost (a long one hid it, the
-  sticky bar does not move).
-- **Only the primary button sends** (`show`): enabled while `can_show` (the preview shows the
-  current key, no show in flight); it posts exactly the previewed slide (`trigger_request`).
-- **The inline ZOBRAZIŤ** on the preview card exists only while the field has focus and prevents
-  `pointerdown` / `mousedown`'s default: the field keeps focus (the iOS keyboard stays) and the
-  button never disappears under a blur re-render before its `click`.
+- **No layout shift under a press:** ZOBRAZIŤ and the phone's ready card prevent `pointerdown` /
+  `mousedown`'s default. A blur brings the tab bar back, everything moves and the click lands on
+  nothing: on a short verse the first tap with the keyboard open was lost.
+- **One way to the wall** (`pages/bible_console/wall.rs`): Zobraziť and a tap on a card send the
+  same slide, also with a text written in Úprava (`Console::written`), and make the next one ready.
+  A row, a chip, a piece of the chapter and ◀ / ▶ only make something ready.
 - **On-air strip = server truth:** `OnNow::verse`, which only the page's line writes (`live-events.md`).
   The console neither reads the wall nor writes there what its own show answered.
-- **Phone layout:** the Live tab hides the slide grid; the bar is `fixed` above the tab bar (a show
-  empties the field and the rows go, a sticky bar jumped 180 px under the finger). ◀ / ▶ prevent
-  the press default like ZOBRAZIŤ. `overflow: visible` up to `.operator__panel--bible` stays.
+- **Phone layout:** the bar with ◀ Zobraziť ▶ is `fixed` above the tab bar (a show empties the
+  field and the rows go, a sticky bar jumped 180 px under the finger).
 - **Errors:** a failed preview shows inline (Enter retries); a failed show shows inline AND a
   toast; neither changes the strip.
 
@@ -101,7 +92,8 @@ paths:
   the typed segments (`walk`, kept while the field is empty after a show) → the neighbouring
   verse via `Versification::step`, never into another book. ◀ / ▶ only move the preview (a
   `Picked` for the current input); after a show `advance_after_show` clears the field, pins the
-  next target for the empty input and sets `after_show` → "ĎALŠÍ: …". Typing resets it. The
+  next target for the empty input and sets `after_show`. Typing resets it. The key names what it
+  sends: a phone the verses ("Zobraziť Ján 3:16"), a desktop only the part ("Zobraziť 2 z 6"). The
   input effect keeps a `Picked` made for the value the input just took, or the pin dies with the
   clear. The primary is
   `disabled` only with no target; every wait is `aria-disabled`, so the focus stays for the next
@@ -112,37 +104,30 @@ paths:
 - **iOS keyboard:** `state::keyboard_inset` writes `body`'s `--kb-inset` from the visual
   viewport (0 when pinch-zoomed); the phone bar uses `bottom: var(--kb-inset)`; the tab bar hides
   while the console field has focus (`:has()`, iOS 15.4+). Playwright cannot open an iPhone
-  keyboard — the inline ZOBRAZIŤ is the guaranteed path.
+  keyboard: a tap on the ready card is the guaranteed path.
 
-## The console is the only writer of `bs.slides` (B2c)
+## The chapter and the translations
 
-The grid holds the current target only. The console empties it the moment its target changes (and
-when there is no target), so no card of an older verse stays tappable while a new one loads or
-fails. The B2a/B2b reconciliation with the old inputs (`classic_loads`, `console_takes`,
-`console_owns_grid`, `translation_echo`, the 300 ms auto-load) went with them in B2c.
-
-- **A secondary that did not load** (`resp.warning`, #826 NLT down) is a toast as well as the
-  card's inline text: a desktop draws no preview card.
+- **The chapter is read once and the ready passage stands in it** (`reading.rs`, `state/bible_deck.rs`):
+  the server packs the rest verse by verse (`verseByVerse`). A chapter that came with a warning (its
+  second translation is missing, #826) is no source for the ready passage and is asked again at the
+  next target; the warning is a toast and stands above the slides.
 - **Translation bar** (`translation_bar.rs`, pure half `state::bible_translations`, #921 owner
   2026-11-09: "keď budem mať 100 prekladov, celá plocha budú tlačidlá"): each row is ONE line that
   never grows or scrolls. It holds the PREFERRED translations (`BibleState::preferred_main` /
   `preferred_secondary`, default SEB ROH SEVP KJV / NLT KJV) up to `console_chip_cap` (phone 3,
-  desktop 4; the second row one fewer, "žiadny" takes a place — measured: phone row 330 px beside its
-  label, desktop 284 px at 900–1024 px), the selected translation in the LAST place when it is not
+  desktop 4; the second row one fewer, "Žiadny" takes a place), the selected translation in the LAST place when it is not
   preferred (`row_chips`, never an extra chip), and ▾ (`console-translation-menu`, never
   `aria-pressed`) opening `components::translation_list` as a popover: every installed translation,
   short code + full name, grouped Slovenské / České / Anglické / Ďalšie (`translation_groups`), the
   main list without the NLT (`offered_as_main`). A pick selects and closes; Escape (a window
   CAPTURE listener that lives only while a list is open, `ListCloser`, so the operator's own window
   Escape never sees it) and the transparent backdrop close without one; leaving Biblia's Live tab
-  closes it; an open list counts as an overlay for the window keys (`operator.rs`). The chips + ▾
-  sit in `.console-translations__chips` (`flex-wrap: nowrap`), so a desktop row's heading wraps but
-  the chips never do. Chips: `title` = full name, `aria-label` = "SEB — <name>",
+  closes it; an open list counts as an overlay for the window keys (`operator.rs`). Chips: `title` = full name, `aria-label` = "SEB — <name>",
   `min-width: max-content` (the cap is what keeps the line inside the panel, pinned by
   `bible-translation-bar.spec.ts` with four SNV translations routed in from the KJV,
-  `tests/e2e/extra-translations.ts`). Labels: "Preklad" / "Pod ním" inline on a phone, "Hlavný
-  preklad" / "Druhý preklad" as row headings on a desktop. It writes the same `BibleState`
-  signals as the selects, so #701 holds: localStorage per browser + the server default. "žiadny"
+  `tests/e2e/extra-translations.ts`). Labels: "Preklad" / "Pod ním". It writes the same `BibleState`
+  signals as the selects, so #701 holds: localStorage per browser + the server default. "Žiadny"
   cannot clear the server default (`BiblePreferencesDraft` reads None as "keep").
 - **The open ▾ list lives on `<body>` (#1027, owner 2.12.2026: "preview prekryje biblie na
   spodku"):** the popover and its backdrop go through leptos' `Portal`, because the Biblia column
@@ -204,6 +189,6 @@ fails. The B2a/B2b reconciliation with the old inputs (`classic_loads`, `console
   back to part 1 (the key does not change, so the preview effect will not).
 - A chip is a `Picked` for the empty field with the entry's translation as `main`, so `rebase` renames
   it after a translation switch. A tap only previews. Hidden while empty and while the field has text.
-- Phone: mounted after the preview, a long list never hides what Zobraziť sends. Desktop: `order` under
-  the bar, so a chip appearing after a show never moves Zobraziť. The spec has
+- Mounted after the bar and the phone's ready card, so a long list never hides what Zobraziť sends and
+  a chip appearing after a show never moves Zobraziť. The spec has
   its own server because the list starts empty (`bible-shown-today.spec.ts`).

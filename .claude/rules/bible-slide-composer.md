@@ -11,7 +11,7 @@ paths:
   - "crates/presenter-server/src/state/bible_labels.rs"
   - "crates/presenter-server/src/state/bible/legacy_wall_tests.rs"
   - "crates/presenter-server/src/resolume/handlers.rs"
-  - "crates/presenter-ui/src/pages/bible_slides.rs"
+  - "crates/presenter-ui/src/pages/bible_card.rs"
 ---
 
 # Bible slide composer + the legacy trigger path (#824, #828)
