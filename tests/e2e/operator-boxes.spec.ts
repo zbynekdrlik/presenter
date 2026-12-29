@@ -406,6 +406,24 @@ test("on a computer the browser's Back takes the dialog and the question away wi
   await finish();
 });
 
+test("on a phone a jump back to the lists shows the lists, not the song that was over them", async ({ browser }) => {
+  const { page, finish } = await openPage(browser, "/ui/operator/timers", PHONE_390);
+  const body = page.locator("body");
+  const tab = (view: string) => page.locator(`[data-role="phone-tab"][data-view="${view}"]`);
+  await tab("worship").tap();
+  await openSong(page);
+  await expect(body).toHaveAttribute("data-song", "open");
+  await tab("ai").tap();
+  await expect(body).toHaveAttribute("data-view", "ai");
+  // As when an older entry is picked in the browser's own list.
+  await page.evaluate(() => history.go(-2));
+  await expect(body).toHaveAttribute("data-view", "worship");
+  await expect(body).toHaveAttribute("data-song", "list");
+  await page.goBack();
+  await expect(body).toHaveAttribute("data-view", "timers");
+  await finish();
+});
+
 test("on a phone a second section can be tapped at once after the first", async ({ browser }) => {
   const { page, finish } = await openPage(browser, "/ui/operator", PHONE_390);
   const body = page.locator("body");
