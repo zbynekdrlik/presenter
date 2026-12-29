@@ -15,6 +15,7 @@ fn context() -> ContextTerms {
 
 fn config(endpoint_delay_ms: Option<u32>) -> SonioxConfig {
     SonioxConfig {
+        call_name: None,
         model: DEFAULT_MODEL.to_string(),
         context: context(),
         endpoint_delay_ms,
@@ -47,10 +48,8 @@ fn the_config_context_size_is_what_core_counts() {
     c.terms.push("Ján \"5:1\" \\ a\u{1}b".to_string());
     c.general.push(("note".to_string(), "Žalm\t23".to_string()));
     let message = config_message(&SonioxConfig {
-        model: DEFAULT_MODEL.to_string(),
         context: c.clone(),
-        endpoint_delay_ms: None,
-        translate: false,
+        ..config(None)
     });
     assert!(message.contains(r#"Ján \"5:1\" \\ a\u0001b"#), "{message}");
     let value: serde_json::Value = serde_json::from_str(&message).unwrap_or_default();

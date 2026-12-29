@@ -94,7 +94,7 @@ impl Driver {
     ) -> Self {
         let (reports_tx, reports) = mpsc::channel(REPORT_CAPACITY);
         let core = SonioxCore::new(MachineConfig {
-            key_present: env.key.is_some(),
+            key_present: env.key().is_some(),
         });
         Self {
             env,
@@ -112,7 +112,7 @@ impl Driver {
 
     async fn run(mut self, mut inputs: mpsc::Receiver<AsrInput>) {
         let mic = self.cfg.mic_id.clone();
-        if self.env.key.is_none() {
+        if self.env.key().is_none() {
             // Nothing to connect with: the status names the missing key.
             // (The machine's own no-key branch is the fallback.)
             tracing::info!(target: TARGET, mic = mic.as_str(), "no Soniox key, transcription session not started");
@@ -250,7 +250,9 @@ impl Driver {
             req,
             self.reports_tx.clone(),
         );
-        let config = self.env.start_message(self.cfg.context.clone());
+        let config = self
+            .env
+            .start_message("listening", self.cfg.context.clone());
         // An unbounded send fails only once the task ended; its report
         // tells the machine.
         let _ = commands.send(ConnCommand::Config(config));
@@ -322,8 +324,7 @@ impl Driver {
 
     fn redacted(&self, text: &str) -> String {
         self.env
-            .key
-            .as_deref()
+            .key()
             .map_or_else(|| text.to_string(), |key| redact(text, key))
     }
 }

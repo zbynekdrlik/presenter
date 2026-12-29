@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use presenter_kit::{ApiKey, Env, Peer};
+use presenter_kit::{Account, Env, Peer};
 
 use super::LOG_TARGET;
 use crate::Given;
@@ -75,7 +75,7 @@ fn parse_voices(raw: &str) -> (BTreeMap<String, Vec<String>>, Vec<String>) {
 
 #[derive(Debug, Clone)]
 pub struct AloudConfig {
-    pub key: Option<ApiKey>,
+    pub account: Option<Account>,
     pub model: String,
     pub voices: BTreeMap<String, Vec<String>>,
     pub monthly_chars: u64,
@@ -102,7 +102,7 @@ impl AloudConfig {
             );
         }
         Self {
-            key: given.soniox_key.clone(),
+            account: given.soniox.clone(),
             model: env.text_or("PRESENTER_STUDY_TTS_MODEL", DEFAULT_MODEL),
             voices,
             monthly_chars: env
@@ -131,12 +131,20 @@ impl AloudConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use presenter_kit::ApiKey;
+
+    fn account() -> Account {
+        Account {
+            key: ApiKey("key-1".to_string()),
+            holder: "presenter snv".to_string(),
+        }
+    }
 
     fn read(variables: &[(&str, &str)]) -> AloudConfig {
         let given = Given {
             folder: PathBuf::from("/opt/presenter"),
             peer: Peer::at("http://pp.lan/"),
-            soniox_key: Some(ApiKey("key-1".to_string())),
+            soniox: Some(account()),
         };
         AloudConfig::read(&Env::of(variables), &given)
     }
@@ -160,7 +168,7 @@ mod tests {
     #[test]
     fn defaults_cover_the_installed_languages() {
         let config = read(&[]);
-        assert_eq!(config.key, Some(ApiKey("key-1".to_string())));
+        assert_eq!(config.account, Some(account()));
         assert_eq!(config.peer.unwrap().base(), "http://pp.lan");
         assert_eq!(config.model, "tts-rt-v2");
         assert_eq!(config.monthly_chars, 1_000_000);

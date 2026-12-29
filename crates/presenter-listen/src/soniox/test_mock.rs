@@ -22,6 +22,8 @@ use tokio_tungstenite::tungstenite::protocol::{CloseFrame, Message};
 use tokio_tungstenite::WebSocketStream;
 
 use super::config::SonioxEnv;
+use presenter_kit::{Account, ApiKey};
+
 use super::conn::{handshake, ConnectError, Connector, WsStream};
 use super::wire::DEFAULT_MODEL;
 
@@ -31,7 +33,10 @@ pub const KEY: &str = "test-key-not-real";
 pub fn env(key: Option<&str>) -> SonioxEnv {
     SonioxEnv {
         url: "ws://127.0.0.1:9/transcribe-websocket".to_string(),
-        key: key.map(str::to_string),
+        account: key.map(|key| Account {
+            key: ApiKey(key.to_string()),
+            holder: "presenter snv".to_string(),
+        }),
         model: DEFAULT_MODEL.to_string(),
         endpoint_delay_ms: None,
         translate: false,

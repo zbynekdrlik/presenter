@@ -22,7 +22,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use presenter_ai::AiInUse;
-use presenter_kit::{ApiKey, Env, Peer};
+use presenter_kit::{Account, Env, Peer};
 use presenter_persistence::Repository;
 use presenter_scripture::Scripture;
 
@@ -39,7 +39,7 @@ pub struct Given {
     pub folder: PathBuf,
     /// The other hall's server: asked for its copy before anything is paid.
     pub peer: Option<Peer>,
-    pub soniox_key: Option<ApiKey>,
+    pub soniox: Option<Account>,
 }
 
 /// Read once, at start.
