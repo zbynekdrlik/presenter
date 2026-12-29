@@ -8,6 +8,7 @@
  */
 import { chromium, test, expect, type BrowserContextOptions, type Locator, type Page } from "@playwright/test";
 import {
+  answer,
   assertMinTapTarget,
   assertNoHorizontalOverflow,
   PHONE_390,
@@ -32,7 +33,7 @@ const PROFILES: [string, BrowserContextOptions][] = [
   ["desktop", { viewport: { width: 1280, height: 900 } }],
 ];
 /** The background of every text being edited (`study.css`). */
-const EDIT_BACKGROUND = "rgb(65, 88, 127)";
+const EDIT_BACKGROUND = "rgb(52, 81, 119)";
 
 const app = useTestServer();
 const sermons = sermonsOf(app);
@@ -254,22 +255,37 @@ for (const [name, profile] of PROFILES) {
     const opened = await openStudy(browser, app.baseURL, profile, sermonPage(id), null);
     const { page } = opened;
     await expect(role(page, "sermon-item")).toHaveCount(5);
+    // Under the head, which is higher while somebody writes.
+    const READ_AT = 155;
     const top = (selector: string) =>
       page.evaluate((selector) => {
         const place = document.querySelector(selector) as HTMLElement;
         const main = place.closest(".study-scroll") as HTMLElement;
         return place.getBoundingClientRect().top - main.getBoundingClientRect().top;
       }, selector);
-    await page.evaluate(() => {
+    await page.evaluate((at) => {
       const place = document.querySelector('[data-role="sermon-item"][data-place="3"]') as HTMLElement;
       const main = place.closest(".study-scroll") as HTMLElement;
-      main.scrollTop += place.getBoundingClientRect().top - main.getBoundingClientRect().top - 120;
-    });
-    expect(Math.abs((await top('[data-place="3"]')) - 120)).toBeLessThan(2);
+      main.scrollTop += place.getBoundingClientRect().top - main.getBoundingClientRect().top - at;
+    }, READ_AT);
+    expect(Math.abs((await top('[data-place="3"]')) - READ_AT)).toBeLessThan(2);
     await startEditing(page);
-    await expect.poll(async () => Math.abs((await top('.sermon-text [data-place="3"]')) - 120)).toBeLessThan(2);
+    await expect.poll(async () => Math.abs((await top('.sermon-text [data-place="3"]')) - READ_AT)).toBeLessThan(2);
     await stopEditing(page);
-    await expect.poll(async () => Math.abs((await top('[data-role="sermon-item"][data-place="3"]')) - 120)).toBeLessThan(2);
+    await expect.poll(async () => Math.abs((await top('[data-role="sermon-item"][data-place="3"]')) - READ_AT)).toBeLessThan(2);
+
+    // From the very top of the sermon the first name is still seen.
+    await page.evaluate(() => {
+      (document.querySelector(".sermon-editor__head") as HTMLElement).closest(".study-scroll")?.scrollTo(0, 0);
+    });
+    await startEditing(page);
+    const underHead = () =>
+      page.evaluate(() => {
+        const name = document.querySelector('.sermon-text [data-place="1"]') as HTMLElement;
+        const head = document.querySelector(".sermon-editor__head") as HTMLElement;
+        return head.getBoundingClientRect().bottom - name.getBoundingClientRect().top;
+      });
+    await expect.poll(underHead).toBeLessThan(1);
     await finish(opened);
   });
 }
@@ -282,12 +298,13 @@ test("a tap on a place opens the Bible there; another translation asks before th
   await expect(role(page, "sermon-editor")).toHaveAttribute("data-state", "ready");
   await openMenu(page);
   const translation = role(page, "sermon-item-translation");
-  page.once("dialog", (dialog) => void dialog.dismiss());
   await translation.selectOption("eng-kjv");
+  await expect(role(page, "question")).toContainText("Tvoj upravený text tejto pasáže sa zruší. Zmeniť preklad?");
+  await answer(page, false);
   await expect(translation).toHaveValue("slk-seb");
   await expect(role(page, "sermon-item-text")).toContainText("moje slová");
-  page.once("dialog", (dialog) => void dialog.accept());
   await translation.selectOption("eng-kjv");
+  await answer(page, true);
   await expect(role(page, "sermon-item")).toHaveAttribute("data-label", "Hebrews 11:4-5 (KJV)");
   await expect(role(page, "sermon-item-text")).toContainText("By faith");
   expect((await sermons.read(id)).text).toMatch(/^Hebrews 11:4-5 \(KJV\)\n4 By faith/);

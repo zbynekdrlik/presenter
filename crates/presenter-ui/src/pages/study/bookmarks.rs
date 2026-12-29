@@ -29,6 +29,7 @@ use super::scroll::{self, ScrollPlan};
 use super::sheet::Sheet;
 use super::{nav, reader, study_error, Chapter, Study};
 use crate::api::call::call;
+use crate::components::icon::{self, icon};
 use crate::state::session;
 use crate::state::study::{StudyRoute, StudySheet, StudyView};
 use crate::state::study_bookmarks::{
@@ -180,7 +181,7 @@ fn add_here(ui: ListUi, shown: Option<(ReadingPlace, String)>, adding: RwSignal<
     writes::create(s, ui.folder, (place, name), folder_name, adding);
 }
 
-/// "+ Pridať Hebrejom 11:4" fixed under the list; off, with the reason over
+/// "Pridať Hebrejom 11:4" fixed under the list; off, with the reason over
 /// it, while there is no place to add. Not in the edit mode.
 #[component]
 fn AddHere(ui: ListUi) -> impl IntoView {
@@ -210,12 +211,13 @@ fn AddHere(ui: ListUi) -> impl IntoView {
             </Show>
             <button
                 type="button"
-                class="study-button study-button--primary"
+                class="ws-button ws-main"
                 data-role="bookmarks-add"
                 disabled=move || shown.with(Option::is_none) || adding.get()
                 on:click=move |_| add_here(ui, shown.get_untracked(), adding)
             >
-                {move || add_label(name().as_deref())}
+                {icon(icon::PLUS)}
+                <span>{move || add_label(name().as_deref())}</span>
             </button>
         </div>
     }
@@ -246,7 +248,7 @@ pub(super) struct ListUi {
 }
 
 impl ListUi {
-    /// `back` = the row whose "+ do kázne" just ended: the editing goes on there.
+    /// `back` = the row whose "Do kázne" just ended: the editing goes on there.
     fn new(s: Study, folder: Option<i64>, back: Option<i64>) -> Self {
         Self {
             s,
@@ -344,7 +346,7 @@ fn ReadRow(ui: ListUi, id: i64, row: Memo<Option<Bookmark>>) -> impl IntoView {
         </button>
         <button
             type="button"
-            class="saved-place__arrow"
+            class="ws-button ws-icon saved-place__arrow"
             data-role="bookmark-unfold"
             aria-expanded=move || open.get().to_string()
             aria-label=move || if open.get() { "Zbaliť" } else { "Rozbaliť" }
@@ -359,7 +361,7 @@ fn ReadRow(ui: ListUi, id: i64, row: Memo<Option<Bookmark>>) -> impl IntoView {
                     })
             }
         >
-            "\u{25BE}"
+            {icon(icon::CARET)}
         </button>
     }
 }
@@ -383,9 +385,9 @@ fn Row(ui: ListUi, id: i64) -> impl IntoView {
 }
 
 const EMPTY_DEFAULT: &str =
-    "Zatiaľ žiadne záložky. Miesto, kde čítaš, pridáš tlačidlom „+ Pridať …“ dole.";
+    "Zatiaľ žiadne záložky. Miesto, kde čítaš, pridáš tlačidlom „Pridať …“ dole.";
 const EMPTY_FOLDER: &str =
-    "Priečinok je prázdny. Miesto, kde čítaš, sem pridáš tlačidlom „+ Pridať …“ dole.";
+    "Priečinok je prázdny. Miesto, kde čítaš, sem pridáš tlačidlom „Pridať …“ dole.";
 
 #[component]
 fn ListState(s: Study, folder: Option<i64>) -> impl IntoView {
@@ -399,7 +401,7 @@ fn ListState(s: Study, folder: Option<i64>) -> impl IntoView {
                 <p>{message}</p>
                 <button
                     type="button"
-                    class="study-button"
+                    class="ws-button"
                     data-role="bookmarks-retry"
                     on:click=move |_| load(s, folder)
                 >
@@ -453,12 +455,12 @@ fn Head(ui: ListUi, any: Memo<bool>, read: u64) -> impl IntoView {
             on:click=toggle_menu
         >
             <span>{move || folder_name(s, folder)}</span>
-            <i aria-hidden="true">"\u{25BE}"</i>
+            {icon(icon::CARET)}
         </button>
         <Show when=move || any.get() || ui.editing.get()>
             <button
                 type="button"
-                class="study-bookmarks__act"
+                class="ws-button ws-quiet study-link study-writing"
                 data-role="bookmarks-edit"
                 aria-pressed=move || ui.editing.get().to_string()
                 on:click=move |_| ui.set_editing(!ui.editing.get_untracked())
@@ -469,12 +471,12 @@ fn Head(ui: ListUi, any: Memo<bool>, read: u64) -> impl IntoView {
         <Show when=move || readable.get()>
             <button
                 type="button"
-                class="study-bookmarks__act"
+                class="ws-button ws-icon"
                 data-role="bookmarks-read"
                 aria-label="Čítať a počúvať"
                 on:click=read_aloud
             >
-                "\u{25B6}\u{FE0E}"
+                {icon(icon::PLAY)}
             </button>
         </Show>
         <Show when=move || ui.menu.get()>
@@ -495,7 +497,7 @@ fn Info(ui: ListUi) -> impl IntoView {
             <span data-role="bookmarks-count">{move || format!("Uložené miesta: {}", count.get())}</span>
             <button
                 type="button"
-                class="saved-place__link"
+                class="ws-button ws-quiet study-link"
                 data-role="bookmarks-unfold-all"
                 on:click=move |_| ui.toggle_all()
             >

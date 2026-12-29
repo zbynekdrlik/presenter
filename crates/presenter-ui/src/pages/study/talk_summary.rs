@@ -23,6 +23,7 @@ use super::scroll::ScrollPlan;
 use super::{nav, study_error, Study};
 use crate::api::call::call;
 use crate::api::ApiError;
+use crate::components::icon::{self, icon};
 use crate::state::study::StudyRoute;
 
 /// A running summary is read again this often.
@@ -228,7 +229,7 @@ fn StartForm(s: Study, enabled: Memo<bool>) -> impl IntoView {
             }
         >
             <input
-                class="study-talk__input"
+                class="ws-field"
                 data-role="talk-url"
                 type="text"
                 inputmode="url"
@@ -243,7 +244,7 @@ fn StartForm(s: Study, enabled: Memo<bool>) -> impl IntoView {
             />
             <button
                 type="submit"
-                class="study-button study-talk__go"
+                class="ws-button ws-main"
                 data-role="talk-start"
                 disabled=move || {
                     !enabled.try_get().unwrap_or(false)
@@ -320,11 +321,12 @@ fn SummaryDetail(s: Study, id: i64) -> impl IntoView {
         <article class="study-talk__one" data-role="talk-summary" data-id=id data-status=status>
             <button
                 type="button"
-                class="study-talk__back"
+                class="ws-button ws-quiet"
                 data-role="talk-back"
                 on:click=move |_| open(s, None)
             >
-                "\u{2039} Všetky zhrnutia"
+                {icon(icon::BACK)}
+                <span>"Všetky zhrnutia"</span>
             </button>
             {move || match load.try_get().unwrap_or(OneLoad::Loading) {
                 OneLoad::Loading => view! {
@@ -377,7 +379,7 @@ fn SummaryBodyView(s: Study, summary: TalkSummary) -> impl IntoView {
             </a>
             {length}
             {(body.source == TranscriptSource::Audio).then(|| view! {
-                <span class="study-talk__source" data-role="talk-source">
+                <span data-role="talk-source">
                     " · z prepisu zvuku (video nemá titulky)"
                 </span>
             })}
@@ -410,7 +412,8 @@ fn PointView(s: Study, point: SummaryPoint, video: String) -> impl IntoView {
                 target="_blank"
                 rel="noopener"
             >
-                {format!("\u{25B6} {}", clock(point.start_s))}
+                {icon(icon::PLAY)}
+                <span>{clock(point.start_s)}</span>
             </a>
             <h3 class="study-talk__point-title">{point.title.clone()}</h3>
             {(!point.key_sentence.is_empty()).then(|| view! {
@@ -428,7 +431,7 @@ fn PointView(s: Study, point: SummaryPoint, video: String) -> impl IntoView {
 fn VerseChip(s: Study, verse: BoundPassage) -> impl IntoView {
     if verse.translation.is_none() {
         return view! {
-            <span class="study-talk__verse study-talk__verse--text" data-role="talk-verse-text">
+            <span class="study-talk__verse--text" data-role="talk-verse-text">
                 {verse.label}
             </span>
         }
@@ -438,7 +441,7 @@ fn VerseChip(s: Study, verse: BoundPassage) -> impl IntoView {
     view! {
         <button
             type="button"
-            class="study-talk__verse"
+            class="ws-button"
             data-role="talk-verse"
             on:click=move |_| open_verse(s, &verse)
         >
@@ -478,7 +481,7 @@ fn AgainButton(s: Study, summary: TalkSummary) -> impl IntoView {
         <div class="study-talk__again">
             <button
                 type="button"
-                class="study-button"
+                class="ws-button"
                 data-role="talk-again"
                 disabled=move || busy.try_get().unwrap_or(true)
                 on:click=again

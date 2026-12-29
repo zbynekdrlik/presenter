@@ -103,7 +103,7 @@ fn SecondaryMissing(e: Editor) -> impl IntoView {
                     <p>{SECONDARY_MISSING}</p>
                     <button
                         type="button"
-                        class="study-button"
+                        class="ws-button"
                         data-role="sermon-regenerate"
                         on:click=remake
                     >

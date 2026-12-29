@@ -13,6 +13,7 @@ use super::hit::Hit;
 use super::scroll::{self, ScrollPlan};
 use super::{nav, study_error, Chapter, Search, Study, REMOTE_TRANSLATION};
 use crate::api::call::call;
+use crate::components::icon::{self, icon};
 use crate::state::study::{search_marker, visible_favourites, StudySheet, StudyView};
 use crate::state::study_search::search_translation_row;
 use crate::state::study_word::{search_scopes, SCOPE_ALL};
@@ -89,7 +90,7 @@ fn translation_row(s: Study, favourites: Memo<Vec<(usize, String)>>) -> impl Int
     };
     view! {
         <nav
-            class="study-scopes study-search-translations"
+            class="study-scopes"
             data-role="search-translations"
             aria-label="Hľadať v preklade"
         >
@@ -106,7 +107,7 @@ fn translation_row(s: Study, favourites: Memo<Vec<(usize, String)>>) -> impl Int
                     view! {
                         <button
                             type="button"
-                            class="study-chip"
+                            class="ws-button study-chip"
                             data-role="search-translation"
                             data-translation=code.clone()
                             aria-pressed=move || if pressed.get() { "true" } else { "false" }
@@ -119,14 +120,14 @@ fn translation_row(s: Study, favourites: Memo<Vec<(usize, String)>>) -> impl Int
             />
             <button
                 type="button"
-                class="study-chip"
+                class="ws-button study-chip"
                 data-role="study-translations-open"
                 title="Všetky preklady"
                 aria-label="Všetky preklady"
                 aria-haspopup="dialog"
                 on:click=open_list
             >
-                "\u{25BE}"
+                {icon(icon::CARET)}
             </button>
         </nav>
     }
@@ -168,7 +169,7 @@ fn scope_row(s: Study) -> impl IntoView {
                     view! {
                         <button
                             type="button"
-                            class="study-chip"
+                            class="ws-button study-chip"
                             data-role="search-scope"
                             data-scope=scope
                             aria-pressed=move || if pressed.get() { "true" } else { "false" }
@@ -233,7 +234,7 @@ pub(super) fn SearchResults(s: Study) -> impl IntoView {
     };
 
     view! {
-        <main class="study-scroll study-scroll--results" node_ref=s.scroller>
+        <main class="study-scroll" node_ref=s.scroller>
             <section
                 class="study-results"
                 data-role="search-results"
@@ -284,7 +285,7 @@ pub(super) fn SearchResults(s: Study) -> impl IntoView {
                                     <p>{message}</p>
                                     <button
                                         type="button"
-                                        class="study-button"
+                                        class="ws-button"
                                         data-role="study-retry"
                                         on:click=move |_| s.retry.update(|n| *n = n.wrapping_add(1))
                                     >

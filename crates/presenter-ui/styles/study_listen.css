@@ -1,0 +1,467 @@
+/* `/ui/study`: read aloud (`audio.rs`, `listen_sheet.rs`), the reading plan and a folder read
+   like a day of it (`plan.rs`, `day.rs`, `folder_view.rs`, `passages.rs`), a talk's summary
+   (`talk_summary.rs`). */
+
+/* ── The player: under the text, in the place of the chapter's keys, so never over the verse
+   that is being read ── */
+.study[data-player="on"] [data-role="study-chapter-bar"] {
+  display: none;
+}
+
+/* #1067 (owner 10.12.2026): ONE row, with play or pause, what is read, and ✕; it fits a
+   360 px phone. No speed, voice or skip in it (speed and voice are in the menu, Čítanie
+   nahlas). */
+.study-player {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  padding: 8px 8px calc(8px + env(safe-area-inset-bottom)) 12px;
+}
+
+.study .study-player__play {
+  flex: none;
+  width: 50px;
+  height: 50px;
+  min-height: 50px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.study .study-player__play svg {
+  width: 22px;
+  height: 22px;
+}
+
+/* A full triangle: the outline of one looks shut. */
+.study .study-player__play[data-playing="false"] svg {
+  fill: currentColor;
+}
+
+.study-player__what {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0 12px;
+  line-height: 1.3;
+}
+
+.study-player__place,
+.study-player__verse {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.study-player__place {
+  font-weight: 600;
+  font-size: 15.5px;
+}
+
+.study-player__verse {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.study-player__error {
+  flex: 1 1 100%;
+  order: 2;
+  margin: 6px 0 0;
+  color: var(--red);
+  font-size: 14px;
+}
+
+@media (min-width: 769px) {
+  .study-player {
+    width: 100%;
+    max-width: 744px;
+    margin: 0 auto;
+  }
+}
+
+/* How it is read. */
+.study-listen {
+  padding: 0 10px 8px;
+}
+
+.study-listen__label {
+  margin: 14px 0 6px;
+  color: var(--muted);
+  font: 500 13.5px/1.4 var(--ui);
+}
+
+.study-listen__label:first-child {
+  margin-top: 4px;
+}
+
+.study-listen__row {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0 -6px -6px 0;
+}
+
+.study-listen__row > .ws-button {
+  min-width: 56px;
+  margin: 0 6px 6px 0;
+}
+
+.study-listen .ws-tick {
+  margin-top: 14px;
+  color: var(--text);
+}
+
+.study .ws-tick {
+  min-height: 44px;
+  font-size: 15.5px;
+}
+
+.study .ws-tick input {
+  width: 20px;
+  height: 20px;
+}
+
+.study-listen__note {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+/* ── The reading plan (#1067) ── */
+.study-plan,
+.study-talk {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  background: var(--page);
+  -webkit-overflow-scrolling: touch;
+}
+
+.study-plan__list,
+.study-plan__day-view,
+.study-talk__list,
+.study-talk__one {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 14px 12px 96px;
+}
+
+.study-plan__title,
+.study-talk__title {
+  margin: 4px 10px 10px;
+  font: 600 20px/1.35 var(--ui);
+  overflow-wrap: anywhere;
+}
+
+.study-plan__note,
+.study-plan__topic {
+  margin: 4px 10px;
+  color: var(--muted);
+  font-size: 14.5px;
+}
+
+.study-plan__week {
+  margin-top: 26px;
+}
+
+.study-plan__week-title {
+  margin: 0;
+  padding: 5px 10px;
+  font: 600 17px/1.4 var(--ui);
+}
+
+.study-plan__week > .study-plan__topic {
+  margin: 0 10px 6px;
+}
+
+.study-plan__week-title small,
+.study-plan__day-title small {
+  margin-left: 8px;
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 14px;
+}
+
+.study-plan__day {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  margin: 0;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.study-plan__day-title {
+  display: block;
+  font-weight: 500;
+}
+
+.study-plan__day-refs {
+  display: block;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* Where the reader is in the plan (#1171): as the verse that is being read. */
+.study-plan__week[data-here="true"] .study-plan__week-title,
+.study-plan__day[data-here],
+.study-plan__verse[data-reading="now"] {
+  background: var(--chosen);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.study-plan__week[data-here="true"] .study-plan__week-title,
+.study-plan__verse[data-reading="now"] {
+  border-radius: 6px;
+}
+
+.study-plan__week-title em,
+.study-plan__day-title em {
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--warn);
+  color: var(--on-warn);
+  font: 600 12.5px/1.5 var(--ui);
+}
+
+.study-plan__week-title .study-plan__here,
+.study-plan__day-title .study-plan__here {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.study-plan__bar {
+  display: flex;
+  align-items: center;
+}
+
+.study-plan__grow {
+  flex: 1 1 auto;
+}
+
+.study-plan__today {
+  margin: 0 10px;
+}
+
+.study-plan__day-view .study-plan__listen {
+  margin: 8px 10px 0;
+}
+
+.study-plan__day-view > .ws-tick {
+  margin: 4px 10px 0;
+}
+
+/* A passage under its place, and the one that is being read. */
+.study-plan__passage {
+  padding: 0 10px 10px;
+  border-left: 3px solid transparent;
+}
+
+.study-plan__passage[data-reading="now"] {
+  border-left-color: var(--accent);
+}
+
+.study-plan__passage-title {
+  margin: 18px 0 6px;
+  font: 600 17px/1.4 var(--ui);
+}
+
+.study-plan__tag {
+  margin-left: 8px;
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 13.5px;
+}
+
+.study-plan__chapter {
+  margin: 10px 0 4px;
+  color: var(--muted);
+  font: 500 14px/1.4 var(--ui);
+}
+
+.study-plan__verse {
+  margin: 0;
+  padding: 2px 8px;
+  font-family: var(--study-serif);
+  font-size: var(--study-text);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.study-plan__verse b {
+  margin-right: 2px;
+  color: var(--link);
+  font: 600 13px/1 var(--ui);
+}
+
+/* ── A talk's summary (#1080): its points, its verses and what it means ── */
+.study-talk__lead,
+.study-talk__note,
+.study-talk__meta {
+  margin: 0 10px 12px;
+  color: var(--muted);
+  font-size: 14.5px;
+}
+
+.study-talk__error {
+  margin: 8px 10px;
+  color: var(--red);
+  font-size: 14.5px;
+}
+
+.study-talk__form {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0 2px 12px 10px;
+}
+
+.study-talk__form > .ws-field {
+  flex: 1 1 200px;
+  width: auto;
+  height: 46px;
+  margin: 0 8px 8px 0;
+  font-size: 16px;
+}
+
+.study-talk__form > .ws-button {
+  min-height: 46px;
+  margin: 0 8px 8px 0;
+}
+
+.study-talk__form > .study-talk__error {
+  flex-basis: 100%;
+  margin: 0 0 8px;
+}
+
+.study-talk__rows,
+.study-talk__points {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.study-talk__row {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.study-talk__row-title {
+  display: block;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.study-talk__row-meta {
+  display: block;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.study-talk__meaning {
+  margin: 0 0 20px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.study-talk__meaning h3,
+.study-talk__point-title {
+  margin: 0 0 4px;
+  font: 600 17px/1.4 var(--ui);
+}
+
+.study-talk__meaning p,
+.study-talk__summary {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.55;
+}
+
+.study-talk__point {
+  margin-bottom: 22px;
+  padding: 0 10px;
+}
+
+.study-talk__point > * + * {
+  margin-top: 6px;
+}
+
+.study-talk__time,
+.study-talk__video {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--link);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.study-talk__time svg {
+  width: 13px;
+  height: 13px;
+  margin-right: 6px;
+  fill: currentColor;
+}
+
+.study-talk__quote {
+  margin: 0;
+  padding-left: 12px;
+  border-left: 2px solid var(--cap);
+  color: var(--soft);
+  font-style: italic;
+}
+
+.study-talk__verses {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 10px -6px 0 0;
+}
+
+.study-talk__verses > * {
+  margin: 0 6px 6px 0;
+}
+
+.study-talk__verses > .ws-button {
+  padding: 0 11px;
+  font-weight: 500;
+  font-size: 14.5px;
+}
+
+/* A place that no translation here has. */
+.study-talk__verse--text {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 6px;
+  color: var(--muted);
+  font-size: 14.5px;
+}
+
+.study-talk__again {
+  margin: 8px 10px 0;
+}
+
+@media (hover: hover) {
+  .study-plan__day:not([data-here]):hover,
+  .study-talk__row:hover {
+    background: var(--section);
+  }
+}

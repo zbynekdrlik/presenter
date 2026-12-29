@@ -442,7 +442,7 @@ pub(super) fn NumbersChip(s: Study, shown: Memo<bool>) -> impl IntoView {
         <Show when=move || shown.get()>
             <button
                 type="button"
-                class="study-chip"
+                class="ws-button study-chip"
                 data-role="study-numbers"
                 aria-pressed=move || if s.numbers.get() { "true" } else { "false" }
                 on:click=toggle

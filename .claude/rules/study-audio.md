@@ -16,7 +16,7 @@ credit), voice **Adrian** for every translation (owner pick).
 
 - **One key, already deployed:** `PRESENTER_LISTEN_SONIOX_API_KEY` from `<etc>/listen.env` (the
   listening's). No secret, no deploy step of its own. No key = `GET /bible/study/audio`
-  `enabled:false` and the verse sheet's "▶ Počúvať" disabled with `verse-listen-why`
+  `enabled:false` and the verse sheet's "Počúvať" disabled with `verse-listen-why`
   "Čítanie nahlas nie je nastavené" (no dead button). The NLT is never read (never stored).
 - **Soniox REST `POST /tts`** (`model`, `language` = the translation's `language` sk/en/cs, `voice`,
   `audio_format: mp3`), Bearer key, answer = raw MP3 (24 kHz mono). Verse BY VERSE, 3 at a time

@@ -242,7 +242,7 @@ test("phone: ☰ Zhrnutie videa → a link → points with times and verses that
   await expect(points.first()).toContainText("Zákon 1: Bez vízie ľud hynie");
   await expect(points.first()).toContainText("Bez vízie ľudia blúdia.");
   const time = points.first().locator('[data-role="talk-time"]');
-  await expect(time).toHaveText("▶ 1:01");
+  await expect(time).toHaveText("1:01");
   await expect(time).toHaveAttribute("href", `https://youtu.be/${VIDEO}?t=61`);
   await expect(role(page, "talk-video")).toHaveAttribute("href", `https://youtu.be/${VIDEO}?t=0`);
   // A book no Bible has stays text; a real one is a button into the reader.

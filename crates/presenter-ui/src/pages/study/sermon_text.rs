@@ -12,6 +12,7 @@ use wasm_bindgen::{JsCast, JsValue};
 use web_sys::HtmlTextAreaElement;
 
 use super::sermon_state::{save_now, Editor};
+use crate::components::icon::{self, icon};
 use crate::state::sermon_edit::{caret_in, empty_slide_at};
 
 /// iOS 12 and older put 3 px beside the text of every field, which no style
@@ -50,13 +51,14 @@ pub(super) fn WritingBar(e: Editor, field: NodeRef<Textarea>) -> impl IntoView {
             </p>
             <button
                 type="button"
-                class="study-button"
+                class="ws-button"
                 data-role="sermon-empty-slide"
                 // The field keeps the caret and the phone its keyboard.
                 on:mousedown=move |ev| ev.prevent_default()
                 on:click=add
             >
-                "+ Prázdny slajd"
+                {icon(icon::PLUS)}
+                <span>"Prázdny slajd"</span>
             </button>
         </div>
     }

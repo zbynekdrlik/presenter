@@ -91,9 +91,9 @@ the Gospel named above every passage, MIL, read aloud.
     (`fade::full`). Once routed the element plays through the context for the page's life: a
     locked iPhone may pause a Web Audio graph (NOT verified on a device) — only after a plan day
     was started on that page.
-  - "▶ Počúvať" in the verse sheet, a reader tap on another chapter and ✕ clear the playlist.
+  - "Počúvať" in the verse sheet, a reader tap on another chapter and ✕ clear the playlist.
   - **"Pokračovať ďalším dňom" (owner 10.12.2026: "chcel by som mat moznost aktivovat aj citanie
-    automaticky na dalsi den")** = the `plan-continue` checkbox under "▶ Počúvať deň", on the plan
+    automaticky na dalsi den")** = the `plan-continue` checkbox under "Počúvať deň", on the plan
     DAY only, per browser (localStorage `study.planContinue`, `"1"` = on, OFF by default — then the
     day stops at its end exactly as before; never the reader's `study.audioContinue`). `Playlist`
     carries `plan_day` (set by the day's `ListenButton` / verse tap through the optional
@@ -140,7 +140,7 @@ the Gospel named above every passage, MIL, read aloud.
   `study_bookmarks::folder_passages` = one passage per bookmark in the folder's (top-first) order,
   label = its place, its one verse. `StudyView::Folder { folder }` = `view=folder` (default folder) /
   `view=folder&folder=<id>` (`pages/study/folder_view.rs`), entry = the Záložky sheet's
-  `bookmarks-read` "▶ Čítať a počúvať" (only with rows, not while choosing, not over that folder's
+  `bookmarks-read` "Čítať a počúvať" (only with rows, not while choosing, not over that folder's
   own view); `folder-bookmarks` "‹ Záložky" opens the sheet over the view. The folder is read again
   when that sheet closes and when a bookmark write lands while the view is shown
   (`Study::bookmark_edits`, bumped by the write queue and Späť); only the newest read lands. The

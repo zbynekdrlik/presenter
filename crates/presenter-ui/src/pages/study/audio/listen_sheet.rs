@@ -115,7 +115,7 @@ pub(in crate::pages::study) fn ListenSheet(s: Study) -> impl IntoView {
                             view! {
                                 <button
                                     type="button"
-                                    class="study-listen__choice"
+                                    class="ws-button"
                                     data-role="study-listen-speed"
                                     data-speed=speed.to_string()
                                     aria-pressed=move || {
@@ -132,7 +132,7 @@ pub(in crate::pages::study) fn ListenSheet(s: Study) -> impl IntoView {
                 <p class="study-listen__label">
                     {move || format!("Hlas pre {}", translation_short_code(&translation.get()))}
                 </p>
-                <div class="study-listen__voices">
+                <div class="study-listen__row">
                     {move || {
                         voices()
                             .into_iter()
@@ -142,7 +142,7 @@ pub(in crate::pages::study) fn ListenSheet(s: Study) -> impl IntoView {
                                 view! {
                                     <button
                                         type="button"
-                                        class="study-listen__voice"
+                                        class="ws-button"
                                         data-role="study-listen-voice"
                                         data-voice=voice.name.clone()
                                         aria-pressed=move || {
@@ -157,7 +157,7 @@ pub(in crate::pages::study) fn ListenSheet(s: Study) -> impl IntoView {
                             .collect_view()
                     }}
                 </div>
-                <label class="study-listen__toggle">
+                <label class="ws-tick">
                     <input
                         type="checkbox"
                         data-role="study-listen-continue"

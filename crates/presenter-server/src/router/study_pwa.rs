@@ -48,12 +48,12 @@ pub(super) fn routes() -> Router<AppState> {
 }
 
 async fn study_manifest() -> impl IntoResponse {
-    manifest("/ui/study", "Presenter Štúdium", "Štúdium")
+    manifest("/ui/study", "Presenter Biblia", "Biblia")
 }
 
 /// The app installed from the study's own address (#1114).
 pub(super) async fn site_manifest() -> impl IntoResponse {
-    manifest("/", "Štúdium Biblie", "Biblia")
+    manifest("/", "Študovanie Biblie", "Biblia")
 }
 
 fn manifest(home: &str, name: &str, short_name: &str) -> impl IntoResponse {
@@ -66,8 +66,8 @@ fn manifest(home: &str, name: &str, short_name: &str) -> impl IntoResponse {
         "scope": home,
         "display": "standalone",
         "orientation": "any",
-        "background_color": "#0f172a",
-        "theme_color": "#0f172a",
+        "background_color": "#08101f",
+        "theme_color": "#0e1726",
         "icons": [
             { "src": "/ui/study/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
             { "src": "/ui/study/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
@@ -199,7 +199,7 @@ mod tests {
         assert_eq!(manifest["id"], "/ui/study");
         assert_eq!(manifest["scope"], "/ui/study");
         assert_eq!(manifest["start_url"], "/ui/study");
-        assert_eq!(manifest["short_name"], "Štúdium");
+        assert_eq!(manifest["short_name"], "Biblia");
         assert_eq!(manifest["orientation"], "any");
         let icons = manifest["icons"].as_array().expect("icons");
         assert!(icons.iter().all(|icon| icon["src"]

@@ -1,5 +1,5 @@
 /**
- * #1051 — no Soniox key on the box: "▶ Počúvať" is in the verse sheet, but
+ * #1051 — no Soniox key on the box: "Počúvať" is in the verse sheet, but
  * says why it cannot read (no dead button). The NLT is never read aloud.
  * Nothing here reaches a wall (T11).
  */
@@ -25,7 +25,7 @@ for (const [name, profile] of [
     const { page } = opened;
     await openVerseSheet(page, 1);
     const listen = page.locator('[data-role="verse-listen"]');
-    await expect(listen).toHaveText("▶ Počúvať");
+    await expect(listen).toHaveText("Počúvať");
     await expect(listen).toBeDisabled();
     await expect(page.locator('[data-role="verse-listen-why"]')).toHaveText("Čítanie nahlas nie je nastavené");
     // The other actions still work as before.

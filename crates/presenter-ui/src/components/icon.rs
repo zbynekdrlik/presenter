@@ -1,6 +1,6 @@
-//! The pictures of the operator's page and the stream's editor: one line each, drawn with the colour of the words
-//! beside them (`.icon` in `frame.css`; `ws-button` and `ws-field` have a size
-//! of their own).
+//! The pictures on the keys of every page: one line each, drawn with the colour
+//! of the words beside them (`.icon` in `frame.css`; `ws-button`, `ws-row` and
+//! `ws-field` have a size of their own).
 
 use leptos::prelude::*;
 
@@ -42,6 +42,16 @@ pub const SONGS: &str =
     "M9 18V6l10-2v12M4 18a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M14 16a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0";
 pub const BOOK: &str =
     "M12 6c-2-1.6-5-2-8-2v14c3 0 6 .4 8 2 2-1.6 5-2 8-2V4c-3 0-6 .4-8 2zM12 6v14";
+/// The study: saved places, all the screen, what the signs mean, once more, the older text.
+pub const MARK: &str = "M6.5 4h11v16L12 15.8 6.5 20z";
+pub const WHOLE: &str = "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5";
+pub const ABOUT: &str = "M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M12 11v5M12 8v.1";
+pub const AGAIN: &str = "M19 12a7 7 0 1 1-2.2-5.1M19 4v4h-4";
+pub const UNDO: &str = "M5 12a7 7 0 1 0 2.2-5.1M5 4v4h4";
+/// Two texts beside each other.
+pub const BESIDE: &str = "M4 5h7v14H4zM13 5h7v14h-7z";
+/// Other places that say it.
+pub const LINKS: &str = "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1";
 pub const CLOCK: &str = "M4.5 13a7.5 7.5 0 1 0 15 0a7.5 7.5 0 1 0-15 0M12 9v4l2.5 2M10 3h4";
 const TALK: &str = "M4 5h16v11H11l-4 4v-4H4z";
 pub const PLATE: &str = "M4 7h16v10H4zM8 11h5M8 14h8";

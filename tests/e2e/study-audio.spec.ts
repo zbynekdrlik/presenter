@@ -1,6 +1,6 @@
 /**
  * #1051 — the Bible read aloud on `/ui/study` (mockup study-audio-v1, option A
- * of the owner's ROZHODNUTÉ 08.12, provider Soniox TTS): "▶ Počúvať" in the
+ * of the owner's ROZHODNUTÉ 08.12, provider Soniox TTS): "Počúvať" in the
  * verse sheet, the player bar in the chapter bar's place, the verse being read
  * marked and moving on, ⏭ / Space / speed / a tap on a verse, the next chapter
  * after the last verse, a chapter paid once. The server talks to a FAKE Soniox
@@ -90,7 +90,7 @@ const reading = (page: Page, number: number) => verse(page, number);
 async function startListening(page: Page, number: number): Promise<void> {
   await openVerseSheet(page, number);
   const listen = page.locator('[data-role="verse-listen"]');
-  await expect(listen).toHaveText("▶ Počúvať");
+  await expect(listen).toHaveText("Počúvať");
   await expect(listen).toBeEnabled();
   await expect(page.locator('[data-role="verse-listen-why"]')).toHaveCount(0);
   await listen.click();

@@ -5,6 +5,7 @@
  */
 import { test, expect, type Page } from "@playwright/test";
 import {
+  answer,
   assertNoHorizontalOverflow,
   PHONE_390,
   useTestServer,
@@ -644,7 +645,8 @@ test("a double tap creates one sermon and adds one verse", async ({ browser }) =
   // Enter twice in the field: it keeps its text until the verse is in.
   await role(page, "sermon-add-field").fill("heb 11 2");
   await page.evaluate(() => {
-    const form = document.querySelector(".sermon-add") as HTMLFormElement;
+    const field = document.querySelector('[data-role="sermon-add-field"]') as HTMLInputElement;
+    const form = field.form as HTMLFormElement;
     form.requestSubmit();
     form.requestSubmit();
   });
@@ -724,8 +726,9 @@ test("a new sermon gets its date; a deleted one leaves the list and the device",
   await role(page, "study-sermons").tap();
   const row = page.locator('[data-role="sermon-row"][data-date="2031-03-02"]');
   await expect(row).toHaveAttribute("data-active", "true");
-  page.once("dialog", (dialog) => dialog.accept());
   await row.locator('[data-role="sermon-delete"]').tap();
+  await expect(role(page, "question")).toContainText("Zmazať kázeň „Veľká noc“?");
+  await answer(page, true);
   await expect(row).toHaveCount(0);
   const active = await page.evaluate(() => localStorage.getItem("presenter:study.activeSermon"));
   expect(active).toBeNull();

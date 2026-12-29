@@ -14,6 +14,7 @@ use presenter_core::bible::sermon::translation_short_code;
 use super::audio::listen_summary;
 use super::sheet::Sheet;
 use super::{nav, Study};
+use crate::components::icon::{self, icon};
 use crate::components::version_label::VersionLabel;
 use crate::state::session;
 use crate::state::study::{StudySheet, TextSize, KEY_TEXT_SIZE};
@@ -35,29 +36,29 @@ fn TextSizeRow(s: Study) -> impl IntoView {
     view! {
         <div class="study-menu__row" data-role="study-text-size">
             <span class="study-menu__label">"Veľkosť písma"</span>
-            <span class="study-menu__step">
+            <span class="study-steps">
                 <button
                     type="button"
-                    class="study-menu__step-button study-menu__step-button--small"
+                    class="ws-button"
                     data-role="study-text-smaller"
                     aria-label="Menšie písmo"
                     disabled=move || smaller().is_none()
                     on:click=move |_| set_size(s, smaller())
                 >
-                    "A\u{2212}"
+                    "A"
                 </button>
-                <span class="study-menu__step-value" data-role="study-text-size-value">
+                <span class="study-steps__value" data-role="study-text-size-value">
                     {move || s.text_size.get().label()}
                 </span>
                 <button
                     type="button"
-                    class="study-menu__step-button study-menu__step-button--large"
+                    class="ws-button study-steps__larger"
                     data-role="study-text-larger"
                     aria-label="Väčšie písmo"
                     disabled=move || larger().is_none()
                     on:click=move |_| set_size(s, larger())
                 >
-                    "A+"
+                    "A"
                 </button>
             </span>
         </div>
@@ -74,51 +75,49 @@ fn ReadingGroup(s: Study) -> impl IntoView {
     view! {
         <div class="study-menu__group">
             <h3 class="study-menu__heading">"Čítanie"</h3>
-            <div class="study-menu__card">
+            <div>
                 <TextSizeRow s=s />
                 <button
                     type="button"
-                    class="study-menu__row"
+                    class="ws-row study-menu__row"
                     data-role="study-menu-translations"
                     on:click=move |_| nav::sheet_from_menu(s, StudySheet::Translations)
                 >
                     <span class="study-menu__label">"Preklady"</span>
-                    <span class="study-menu__sub">{translation}</span>
-                    <span class="study-menu__chev" aria-hidden="true">"\u{203A}"</span>
+                    <i>{translation}</i>
+                    {icon(icon::FORWARD)}
                 </button>
                 <button
                     type="button"
-                    class="study-menu__row"
+                    class="ws-row study-menu__row"
                     data-role="study-menu-listen"
                     on:click=move |_| nav::sheet_from_menu(s, StudySheet::Listen)
                 >
                     <span class="study-menu__label">"Čítanie nahlas"</span>
-                    <span class="study-menu__sub" data-role="study-menu-listen-summary">
-                        {move || listen_summary(s)}
-                    </span>
-                    <span class="study-menu__chev" aria-hidden="true">"\u{203A}"</span>
+                    <i data-role="study-menu-listen-summary">{move || listen_summary(s)}</i>
+                    {icon(icon::FORWARD)}
                 </button>
                 // #1067: the chronological Gospels, by day (a view, not a sheet).
                 <button
                     type="button"
-                    class="study-menu__row"
+                    class="ws-row study-menu__row"
                     data-role="study-menu-plan"
                     on:click=move |_| super::plan::open_from_menu(s)
                 >
                     <span class="study-menu__label">"Čítací plán"</span>
-                    <span class="study-menu__sub">"Evanjeliá chronologicky"</span>
-                    <span class="study-menu__chev" aria-hidden="true">"\u{203A}"</span>
+                    <i>"Evanjeliá chronologicky"</i>
+                    {icon(icon::FORWARD)}
                 </button>
                 // #1080: a YouTube talk's points, verses and meaning in Slovak.
                 <button
                     type="button"
-                    class="study-menu__row"
+                    class="ws-row study-menu__row"
                     data-role="study-menu-summary"
                     on:click=move |_| super::talk_summary::open_from_menu(s)
                 >
                     <span class="study-menu__label">"Zhrnutie videa"</span>
-                    <span class="study-menu__sub">"Kázeň z YouTube po slovensky"</span>
-                    <span class="study-menu__chev" aria-hidden="true">"\u{203A}"</span>
+                    <i>"Kázeň z YouTube po slovensky"</i>
+                    {icon(icon::FORWARD)}
                 </button>
             </div>
         </div>
@@ -134,11 +133,11 @@ fn HistoryGroup(s: Study) -> impl IntoView {
     view! {
         <div class="study-menu__group">
             <h3 class="study-menu__heading">"Kde si bol"</h3>
-            <div class="study-menu__card">
+            <div>
                 <div class="study-menu__moves">
                     <button
                         type="button"
-                        class="study-menu__move"
+                        class="ws-button"
                         data-role="history-back"
                         aria-disabled=move || if back_steps().is_some() { "false" } else { "true" }
                         on:click=move |_| {
@@ -147,11 +146,12 @@ fn HistoryGroup(s: Study) -> impl IntoView {
                             }
                         }
                     >
-                        "\u{25C0} Späť"
+                        {icon(icon::BACK)}
+                        <span>"Späť"</span>
                     </button>
                     <button
                         type="button"
-                        class="study-menu__move"
+                        class="ws-button"
                         data-role="history-forward"
                         disabled=move || forward_steps().is_none()
                         on:click=move |_| {
@@ -160,7 +160,8 @@ fn HistoryGroup(s: Study) -> impl IntoView {
                             }
                         }
                     >
-                        "Dopredu \u{25B6}"
+                        <span>"Dopredu"</span>
+                        {icon(icon::FORWARD)}
                     </button>
                 </div>
                 <For
@@ -170,26 +171,24 @@ fn HistoryGroup(s: Study) -> impl IntoView {
                         view! {
                             <button
                                 type="button"
-                                class="study-menu__row study-menu__row--small"
+                                class="ws-row study-menu__row"
                                 data-role="history-entry"
                                 on:click=move |_| nav::from_menu(s, steps)
                             >
                                 <span class="study-menu__label">{entry.label.clone()}</span>
-                                <span class="study-menu__chev" aria-hidden="true">
-                                    "\u{203A}"
-                                </span>
+                                {icon(icon::FORWARD)}
                             </button>
                         }
                     }
                 />
                 <button
                     type="button"
-                    class="study-menu__row study-menu__row--small"
+                    class="ws-row study-menu__row"
                     data-role="study-menu-history"
                     on:click=move |_| nav::sheet_from_menu(s, StudySheet::History)
                 >
                     <span class="study-menu__label">"Celá história"</span>
-                    <span class="study-menu__chev" aria-hidden="true">"\u{203A}"</span>
+                    {icon(icon::FORWARD)}
                 </button>
             </div>
         </div>
@@ -200,17 +199,17 @@ fn HistoryGroup(s: Study) -> impl IntoView {
 pub(super) fn MenuSheet(s: Study) -> impl IntoView {
     view! {
         <Sheet s=s role="study-menu-sheet" title=Signal::derive(|| "Menu".to_string()) modal=true>
-            <div class="study-menu">
+            <div>
                 <ReadingGroup s=s />
                 <HistoryGroup s=s />
                 <div class="study-menu__group">
-                    <div class="study-menu__card">
+                    <div>
                         // The mockup's › is left out: nothing opens here (no dead button).
                         <div class="study-menu__row" data-role="study-menu-about">
                             <span class="study-menu__label">"O aplikácii"</span>
-                            <span class="study-menu__sub">
+                            <i>
                                 <VersionLabel />
-                            </span>
+                            </i>
                         </div>
                     </div>
                 </div>

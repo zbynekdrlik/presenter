@@ -56,7 +56,7 @@ for (const [name, profile, touch] of PROFILES) {
       "study-menu",
     ]);
     await expect(role(page, "study-place")).toHaveText("Hebrejom 11");
-    await expect(role(page, "study-place-open")).toContainText("▾");
+    await expect(role(page, "study-place-open")).toHaveAttribute("aria-label", "Iné miesto v Biblii");
     await expect(role(page, "study-bible")).toHaveAttribute("aria-pressed", "true");
     await expect(role(page, "study-sermons")).toHaveAttribute("aria-pressed", "false");
     await assertMinTapTarget(role(page, "study-bookmarks"), 44);
@@ -66,9 +66,9 @@ for (const [name, profile, touch] of PROFILES) {
     await assertMinTapTarget(role(page, "study-sermons"), 44);
     // Záložky carries its name only where there is room for it (mockup 4).
     if (touch) {
-      await expect(page.locator(".study-icon__label")).toBeHidden();
+      await expect(page.locator(".study-head__word")).toBeHidden();
     } else {
-      await expect(page.locator(".study-icon__label")).toBeVisible();
+      await expect(page.locator(".study-head__word")).toBeVisible();
     }
     await assertNoHorizontalOverflow(page);
 
@@ -281,7 +281,7 @@ for (const [name, profile, touch] of PROFILES) {
     await expect(menu(page)).toHaveCount(0);
     await expect(role(page, "study-sermons")).toHaveAttribute("aria-pressed", "true");
     await expect(role(page, "study-bible")).toHaveAttribute("aria-pressed", "false");
-    await expect(role(page, "study-place")).toHaveText("Štúdium");
+    await expect(role(page, "study-place")).toHaveText("Kázne");
     await expect(role(page, "study-bookmarks")).toBeVisible();
     await press(role(page, "study-bible"));
     await expectChapter(page, "slk-seb:HEB.11");

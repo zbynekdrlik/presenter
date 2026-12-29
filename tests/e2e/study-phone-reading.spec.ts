@@ -159,7 +159,7 @@ test("Záložky adds the highlighted verse in one tap, once on a double tap; the
   const sheet = page.locator('[data-role="bookmarks"]');
   await expect(sheet).toHaveAttribute("data-state", "ready");
   const add = sheet.locator('[data-role="bookmarks-add"]');
-  await expect(add).toHaveText("+ Pridať Hebrejom 12:6");
+  await expect(add).toHaveText("Pridať Hebrejom 12:6");
 
   // A quick double tap adds it once.
   await add.evaluate((button: HTMLElement) => {

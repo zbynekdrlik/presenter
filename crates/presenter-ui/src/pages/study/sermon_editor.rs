@@ -20,6 +20,7 @@ use super::sermon_state::{
 };
 use super::sermon_text::{SermonText, WritingBar};
 use super::{ensure_structure, nav, Study};
+use crate::components::icon::{self, icon};
 use crate::state::sermon_edit::SaveState;
 use crate::state::sermon_list::{count_text, short_date};
 use crate::state::study::{StudyRoute, StudySheet};
@@ -42,19 +43,33 @@ fn place_in_view(scroller: &HtmlElement) -> Option<(String, f64)> {
         .last()
 }
 
+/// How much of the scroller's top the head lies over; it is higher while
+/// somebody writes.
+fn head_height(scroller: &HtmlElement) -> f64 {
+    let head = scroller
+        .query_selector(".sermon-editor__head")
+        .ok()
+        .flatten();
+    head.map_or(0.0, |head| head.get_bounding_client_rect().height())
+}
+
 /// To write or to read, with the same place on screen: the rows of the two
-/// have other heights.
+/// have other heights. A name that was seen is not left under the head.
 fn turn(e: Editor, scroller: NodeRef<Main>) {
     save_now(e);
     let held = scroller
         .get_untracked()
-        .and_then(|main| place_in_view(&main));
+        .and_then(|main| Some((place_in_view(&main)?, head_height(&main))));
     e.editing.update(|on| *on = !*on);
     request_animation_frame(move || {
         // The sermon may be closed by now, and its scroller with it.
         let main = scroller.try_get_untracked().flatten();
-        let (Some(main), Some((place, at))) = (main, held) else {
+        let (Some(main), Some(((place, at), head))) = (main, held) else {
             return;
+        };
+        let at = match at >= head {
+            true => at.max(head_height(&main)),
+            false => at,
         };
         let found = main.query_selector(&format!("[data-place=\"{place}\"]"));
         if let Ok(Some(place)) = found {
@@ -138,7 +153,7 @@ fn Head(
                 <Show when=move || here.get()>
                     <button
                         type="button"
-                        class="study-bookmarks__act"
+                        class="ws-button ws-quiet study-link study-writing"
                         data-role="sermon-edit"
                         aria-pressed=move || e.editing.get().to_string()
                         on:click=move |_| turn(e, scroller)
@@ -147,7 +162,7 @@ fn Head(
                     </button>
                     <button
                         type="button"
-                        class="study-bookmarks__act"
+                        class="ws-button ws-quiet study-link"
                         data-role="sermon-preview-open"
                         hidden=move || beside.get()
                         on:click=on_slides
@@ -156,12 +171,12 @@ fn Head(
                     </button>
                     <button
                         type="button"
-                        class="study-icon"
+                        class="ws-button ws-icon"
                         data-role="sermon-done"
                         aria-label="Zavrieť kázeň"
                         on:click=move |_| finish(e)
                     >
-                        "\u{2715}"
+                        {icon(icon::CROSS)}
                     </button>
                 </Show>
             </div>
@@ -177,7 +192,7 @@ fn Head(
                                 <p>{problem}</p>
                                 <button
                                     type="button"
-                                    class="study-button"
+                                    class="ws-button"
                                     data-role="sermon-save-retry"
                                     on:click=move |_| save_now(e)
                                 >
@@ -199,7 +214,7 @@ fn not_here(e: Editor) -> impl IntoView {
             view! {
                 <div class="study-error" data-role="sermon-missing" role="alert">
                     <p>"Nenašlo sa"</p>
-                    <button type="button" class="study-button" on:click=move |_| to_list(s)>
+                    <button type="button" class="ws-button" on:click=move |_| to_list(s)>
                         "Späť na zoznam"
                     </button>
                 </div>
@@ -212,7 +227,7 @@ fn not_here(e: Editor) -> impl IntoView {
                     <p>{message}</p>
                     <button
                         type="button"
-                        class="study-button"
+                        class="ws-button"
                         data-role="study-retry"
                         on:click=move |_| reload(e)
                     >
@@ -258,7 +273,7 @@ fn Reading(e: Editor) -> impl IntoView {
         <div class="sermon-bar">
             <button
                 type="button"
-                class="study-button"
+                class="ws-button"
                 data-role="sermon-reorder-open"
                 on:click=on_order
             >
@@ -312,7 +327,7 @@ pub(super) fn SermonEditor(s: Study, id: BiblePresentationId) -> impl IntoView {
     };
     view! {
         <div class="sermon-view">
-            <main class="study-scroll study-scroll--results" node_ref=scroller>
+            <main class="study-scroll" node_ref=scroller>
                 <section
                     class="sermon-editor"
                     data-role="sermon-editor"

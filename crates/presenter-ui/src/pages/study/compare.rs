@@ -16,6 +16,7 @@ use super::scroll::{self, ScrollPlan};
 use super::swipe::SwipeTracker;
 use super::{nav, study_error, ChapterPlace, Study};
 use crate::api::chapter::load_chapter;
+use crate::components::icon::{self, icon};
 use crate::state::study::{chapter_key, step_chapter, visible_favourites, StudyRoute, StudyView};
 use crate::state::study_compare::{
     fitted, listed_translations, switch_column, verse_numbers, CompareLayout, MISSING_VERSE,
@@ -379,7 +380,7 @@ fn row(
                     <p>{message}</p>
                     <button
                         type="button"
-                        class="study-button"
+                        class="ws-button"
                         data-role="study-retry"
                         on:click=move |_| s.retry.update(|n| *n = n.wrapping_add(1))
                     >
@@ -472,14 +473,16 @@ fn column_chip(s: Study, column: usize, code: String) -> impl IntoView {
         })
         .collect_view();
     view! {
-        <select
-            class="study-compare__column"
-            data-role="compare-column"
-            aria-label=format!("Stĺpec {}", column + 1)
-            on:change=move |ev| switch(s, column, &event_target_value(&ev))
-        >
-            {options}
-        </select>
+        <span class="ws-select study-compare__top">
+            <select
+                class="ws-field"
+                data-role="compare-column"
+                aria-label=format!("Stĺpec {}", column + 1)
+                on:change=move |ev| switch(s, column, &event_target_value(&ev))
+            >
+                {options}
+            </select>
+        </span>
     }
 }
 
@@ -617,20 +620,20 @@ pub(super) fn CompareView(s: Study) -> impl IntoView {
                 <div class="study-compare__grid">{column_chips} {body}</div>
             </section>
         </main>
-        <footer class="study-bar study-bar--compare">
+        <footer class="study-bar">
             <button
                 type="button"
-                class="study-button study-bar__step"
+                class="ws-button ws-quiet study-bar__step"
                 data-role="compare-prev"
                 aria-label="Predchádzajúci"
                 disabled=move || previous.with(Option::is_none)
                 on:click=move |_| turn(s, Step::Prev)
             >
-                <span aria-hidden="true">"\u{25C0}"</span>
+                {icon(icon::BACK)}
             </button>
             <button
                 type="button"
-                class="study-button study-bar__compare"
+                class="ws-button"
                 data-role="compare-read"
                 on:click=move |_| read_here(s)
             >
@@ -638,13 +641,13 @@ pub(super) fn CompareView(s: Study) -> impl IntoView {
             </button>
             <button
                 type="button"
-                class="study-button study-bar__step"
+                class="ws-button ws-quiet study-bar__step"
                 data-role="compare-next"
                 aria-label="Nasledujúci"
                 disabled=move || next.with(Option::is_none)
                 on:click=move |_| turn(s, Step::Next)
             >
-                <span aria-hidden="true">"\u{25B6}"</span>
+                {icon(icon::FORWARD)}
             </button>
         </footer>
     }

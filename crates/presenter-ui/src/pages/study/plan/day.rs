@@ -16,6 +16,7 @@ use super::super::passages::{
 };
 use super::super::Study;
 use super::{open, set_continue_days};
+use crate::components::icon::{self, icon};
 use crate::state::reading_plan::{
     day_title, find_day, play_items, reading_key, step_day, week_of, PlayItem,
 };
@@ -23,7 +24,7 @@ use crate::state::reading_plan::{
 /// The plan day's roles (`plan-…`) and words.
 const COPY: ListCopy = ListCopy {
     prefix: "plan",
-    listen: "\u{25B6} Počúvať deň",
+    listen: "Počúvať deň",
     nothing: "Tento deň sa nedá čítať nahlas",
 };
 
@@ -32,35 +33,36 @@ const COPY: ListCopy = ListCopy {
 fn DayBar(s: Study, previous: Option<u16>, next: Option<u16>) -> impl IntoView {
     view! {
         <nav class="study-plan__bar">
-            <button type="button" class="study-plan__nav" data-role="plan-all-days" on:click=move |_| open(s, None)>
-                "\u{2039} Všetky dni"
+            <button type="button" class="ws-button ws-quiet" data-role="plan-all-days" on:click=move |_| open(s, None)>
+                {icon(icon::BACK)}
+                <span>"Všetky dni"</span>
             </button>
             <span class="study-plan__grow"></span>
             <button
                 type="button"
-                class="study-plan__nav"
+                class="ws-button ws-icon"
                 data-role="plan-day-prev"
                 aria-label="Predchádzajúci deň"
                 disabled=previous.is_none()
                 on:click=move |_| open(s, previous)
             >
-                "\u{25C0}"
+                {icon(icon::BACK)}
             </button>
             <button
                 type="button"
-                class="study-plan__nav"
+                class="ws-button ws-icon"
                 data-role="plan-day-next"
                 aria-label="Nasledujúci deň"
                 disabled=next.is_none()
                 on:click=move |_| open(s, next)
             >
-                "\u{25B6}"
+                {icon(icon::FORWARD)}
             </button>
         </nav>
     }
 }
 
-/// "Pokračovať ďalším dňom" under "▶ Počúvať deň" (owner 10.12.2026): on =
+/// "Pokračovať ďalším dňom" under "Počúvať deň" (owner 10.12.2026): on =
 /// the day read aloud goes on with the next one; per browser, off by default.
 /// Off like the listen button while nothing of the day can be read aloud (no
 /// dead control).
@@ -69,7 +71,7 @@ fn ContinueSwitch(s: Study, items: Vec<PlayItem>) -> impl IntoView {
     let items = StoredValue::new(items);
     let blocked = move || items.with_value(|items| listenable(s, items, "").is_err());
     view! {
-        <label class="study-listen__toggle study-plan__continue">
+        <label class="ws-tick">
             <input
                 type="checkbox"
                 data-role="plan-continue"
@@ -89,7 +91,7 @@ pub(super) fn PlanDayView(s: Study, plan: BoundPlan, number: u16) -> impl IntoVi
             <p class="study-plan__note" data-role="plan-day-missing">
                 "Taký deň plán nemá."
             </p>
-            <button type="button" class="study-button" data-role="plan-all-days" on:click=move |_| open(s, None)>
+            <button type="button" class="ws-button" data-role="plan-all-days" on:click=move |_| open(s, None)>
                 "Všetky dni"
             </button>
         }
@@ -108,7 +110,7 @@ pub(super) fn PlanDayView(s: Study, plan: BoundPlan, number: u16) -> impl IntoVi
         <div class="study-plan__day-view" data-role="plan-day" data-day=number data-state=state node_ref=view_ref>
             <DayBar s=s previous=step_day(&plan, number, -1) next=step_day(&plan, number, 1) />
             <h1 class="study-plan__title" data-role="plan-day-title">{title}</h1>
-            {week.map(|text| view! { <p class="study-plan__week-topic">{text}</p> })}
+            {week.map(|text| view! { <p class="study-plan__topic">{text}</p> })}
             <ListenButton s=s copy=COPY key=key.clone() items=items.clone() plan_day=number />
             <ContinueSwitch s=s items=items.clone() />
             {move || {
@@ -117,7 +119,7 @@ pub(super) fn PlanDayView(s: Study, plan: BoundPlan, number: u16) -> impl IntoVi
                         view! {
                             <div class="study-error" role="alert">
                                 <p>"Text sa nepodarilo načítať."</p>
-                                <button type="button" class="study-button" data-role="plan-day-retry" on:click=move |_| texts.retry(s)>
+                                <button type="button" class="ws-button" data-role="plan-day-retry" on:click=move |_| texts.retry(s)>
                                     "Skúsiť znova"
                                 </button>
                             </div>

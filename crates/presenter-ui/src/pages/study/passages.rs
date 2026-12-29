@@ -29,6 +29,7 @@ use super::long_press::LongPress;
 use super::scroll::ScrollPlan;
 use super::{nav, study_error, Study};
 use crate::api::chapter::load_chapter;
+use crate::components::icon::{self, icon};
 use crate::state::bible_translations::REMOTE;
 use crate::state::reading_plan::{readable_items, PlayItem};
 use crate::state::study::{chapter_key, StudyRoute, StudySheet};
@@ -213,7 +214,7 @@ pub(super) fn ListenButton(
     view! {
         <button
             type="button"
-            class="study-button study-plan__listen"
+            class="ws-button ws-main study-plan__listen"
             data-role=copy.role("listen")
             disabled=move || blocked().is_err()
             on:click=move |_| {
@@ -222,7 +223,8 @@ pub(super) fn ListenButton(
                 }
             }
         >
-            {copy.listen}
+            {icon(icon::PLAY)}
+            <span>{copy.listen}</span>
         </button>
         {move || {
             readable()

@@ -509,7 +509,7 @@ test("a tapped row or chapter leaves its reference in the field", async ({ brows
   await field(page).tap();
   await field(page).fill("j 3:16");
   const row = page.locator('[data-role="study-row"]').first();
-  const label = (await row.locator(".study-row__label").innerText()).trim();
+  const label = (await row.locator("span").first().innerText()).trim();
   await row.tap();
   await expect(chapter(page)).toHaveAttribute("data-state", "ready");
   await expect(field(page)).toHaveValue(label);

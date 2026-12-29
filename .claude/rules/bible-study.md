@@ -11,6 +11,9 @@ paths:
   - "crates/presenter-ui/src/api/chapter.rs"
   - "crates/presenter-api/src/study/**"
   - "crates/presenter-ui/styles/study.css"
+  - "crates/presenter-ui/styles/study_sermons.css"
+  - "crates/presenter-ui/styles/study_places.css"
+  - "crates/presenter-ui/styles/study_listen.css"
   - "crates/presenter-server/src/router/study_pwa.rs"
   - "crates/presenter-server/src/ui/study_sw.js"
   - "tests/e2e/study-*.ts"
@@ -32,7 +35,7 @@ preparation (the sermon views are in `sermon-prep.md`).
   specs ends with `finish()` (`study-support.ts`), which asserts that and the clean console. The test
   that passes through the operator empties `wallRequests` once it is back: the operator polls the
   stage.
-- **Entry from the operator = the Stránky menu item "Štúdium"** (#875 H1, same tab), never a link in the
+- **Entry from the operator = the Stránky menu item "Študovanie Biblie"** (#875 H1, same tab), never a link in the
   Obrazovky surface list (those open a new tab). The page is also entered from `/`.
 - **A chapter comes from `GET /bible/study/chapter`, in ONE function** (`api/chapter.rs::load_chapter`).
   An empty `verses` = this translation lacks it; specs gate it with a URL regex, it has no body.
@@ -87,7 +90,7 @@ preparation (the sermon views are in `sermon-prep.md`).
   history entry; a second tap lets go; with the verse sheet open it grows the selection like the
   number; with Čísla on a KJV word tap highlights AND opens the word sheet, `VerseBody`'s `on_tap` runs first; with Čísla off a word is plain text, #913).
   Owner 2026-11-06: "aby bolo jasné, na ktorý sa fokusujem".
-- **The header names the chapter on screen** (`study-place`, #913): `Chapter::Ready` in the reader, else "Štúdium". A long book gives way, its chapter never.
+- **The header names the chapter on screen** (`study-place`, #913): `Chapter::Ready` in the reader, else the view's name (`view_name`: "Kázne", "Hľadanie", "Čítací plán", …). A long book gives way, its chapter never.
 - **The field and the chips share one row** (`.study-tools`, #913). Up to 932 px the field leaves room while it has no focus (✕ and ▾ hidden, so the whole field is one target: at 360 px ▾ reached its middle and `tap()` hung to the 180 s limit on CI's slightly wider chips only), and with focus takes the row (`data-focused` + a sibling rule, not `:focus-within`: a tapped chip takes the focus too). `.study-suggest` still starts at 100 px.
 - **Every installed translation is one tap behind ▾** (#921, owner 2026-11-09: "chcem mať tieto novo
   pridané preklady aj v štúdiu"): the favourites row = the favourites that fit
@@ -167,8 +170,13 @@ preparation (the sermon views are in `sermon-prep.md`).
 - **No dead buttons.** New actions are one `VerseAction` + its arm in `run` (`verse_actions.rs`).
   A new view is a `StudyView` variant. Scope chips and the quoted phrase are the server's (`scope`, D4):
   never filter on the client.
-- **CSS:** `study.css` carries its own tokens on `.study` (`position: fixed` over the body). No `inset`
-  shorthand: the bundle targets Safari 12. The phone test is `body[data-shell]`, the landscape row
+- **CSS:** the colours are the theme's variables (`theme.css`, wstack's `page.css`), never a number; keys, rows,
+  fields and the two-way switch are wstack's `ws-…` classes. Those come after the page's own sheets, so a rule of
+  ours that changes one needs two classes (`.study .study-…`), and `.study` gives every key its 44 px at every
+  width. Four sheets: `study.css` (reader, header, field, menu, sheets), `study_sermons.css` (also the bookmarks),
+  `study_places.css`, `study_listen.css` (player, plan, summaries). `.study` is `position: fixed` over the body and
+  a stacking context of its own (z 1), so the shared question (z 1000) lies over every sheet. No `inset`, flex `gap`,
+  `min()`/`clamp()`: the preacher's iPad has Safari 12, and a variable with a value it does not know empties the rule. The phone test is `body[data-shell]`, the landscape row
   keys on `(orientation: landscape) and (min-width: 560px)` like the rail. ≥ 1024 px docks the
   sheets as the side pane.
 - **The service worker has no `fetch` handler:** network-only, and a page under test stays
@@ -234,8 +242,8 @@ preparation (the sermon views are in `sermon-prep.md`).
   folder's list is asked only after a folder read asked by THIS sheet answered (`fresh`, `Study::folder_reads`: only
   the newest read lands, the list stays on screen meanwhile) and still holds it, else the default shows
   (`folder_gone`) — no 404 for a gone folder. Writes carry
-  their folder. New / rename = `window.prompt`, delete =
-  `window.confirm` naming the count. E2E: `study-bookmark-folders.spec.ts` (empties folders AND the default list
+  their folder. New / rename = `Talk::ask_name`, delete = `Talk::ask` naming the count (`components/talk.rs`);
+  Back takes an open question away and nothing else (`nav::install`). E2E: `study-bookmark-folders.spec.ts` (empties folders AND the default list
   first).
 
 ## Compare and cross-references (#851 S4, `pages/study/{compare,crossrefs}.rs`)

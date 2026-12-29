@@ -212,7 +212,7 @@ test("the header always names the chapter on screen (#913)", async ({ browser })
   await expect(place).toHaveText("Hebrews 12");
 
   await page.locator('[data-role="study-sermons"]').tap();
-  await expect(place).toHaveText("Štúdium");
+  await expect(place).toHaveText("Kázne");
   await finish(opened);
 });
 
@@ -544,8 +544,8 @@ test("the page installs as its own app and its worker caches nothing", async ({ 
     id: "/ui/study",
     scope: "/ui/study",
     start_url: "/ui/study",
-    name: "Presenter Štúdium",
-    short_name: "Štúdium",
+    name: "Presenter Biblia",
+    short_name: "Biblia",
     orientation: "any",
   });
   for (const icon of body.icons as { src: string }[]) {

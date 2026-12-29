@@ -2,7 +2,7 @@
 //! si mozem samostatne vyberat"; folders, not tags). The folder's name in the
 //! Záložky sheet's head opens the folder list (#1110: a row of chips took more
 //! room with every folder): the default one, "Kde som skončil" (the list #951
-//! always had), the reader's own folders, each with its count, then "+ Nový
+//! always had), the reader's own folders, each with its count, then "Nový
 //! priečinok" and, for an own folder on screen, "Premenovať" and "Zmazať",
 //! which asks first and takes the folder's bookmarks with it. A row shows that
 //! folder (`s=zalozky<id>`, a `nav::replace`, so Back still closes the sheet in
@@ -22,6 +22,7 @@ use presenter_api::study::bookmarks::{
 use super::bookmarks::{BookmarkList, ListUi};
 use super::{nav, sermon_error, study_error, Study};
 use crate::api::call::call;
+use crate::components::icon::{self, icon};
 use crate::state::study::StudySheet;
 use crate::state::study_bookmarks::{folder_delete_question, DEFAULT_FOLDER_NAME};
 
@@ -105,45 +106,38 @@ pub(super) fn folder_name(s: Study, folder: Option<i64>) -> String {
     }
 }
 
-fn ask_name(question: &str, current: &str) -> Option<String> {
-    crate::utils::window::window()
-        .prompt_with_message_and_default(question, current)
-        .ok()
-        .flatten()
-}
-
-/// "+ Nový priečinok": a name, then the new folder is shown (empty).
+/// "Nový priečinok": a name, then the new folder is shown (empty).
 fn create(s: Study) {
-    let Some(name) = ask_name("Názov nového priečinka:", "") else {
-        return;
-    };
-    leptos::task::spawn_local(async move {
-        match call(AddFolder, (), FolderName { name }).await {
-            Ok(made) => {
-                s.tell(format!("Priečinok „{}“ je vytvorený", made.name));
-                show(s, Some(made.id));
+    s.talk.ask_name("Nový priečinok", "", move |name| {
+        leptos::task::spawn_local(async move {
+            match call(AddFolder, (), FolderName { name }).await {
+                Ok(made) => {
+                    s.tell(format!("Priečinok „{}“ je vytvorený", made.name));
+                    show(s, Some(made.id));
+                }
+                // A name in use: the server's own sentence.
+                Err(err) => s.tell(sermon_error(&err)),
             }
-            // An empty name or one in use: the server's own sentence.
-            Err(err) => s.tell(sermon_error(&err)),
-        }
+        });
     });
 }
 
 fn rename(s: Study, folder: Folder) {
-    let Some(name) = ask_name("Nový názov priečinka:", &folder.name) else {
-        return;
-    };
-    if name.trim() == folder.name {
-        return;
-    }
-    leptos::task::spawn_local(async move {
-        match call(RenameFolder, folder.id, FolderName { name }).await {
-            Ok(renamed) => {
-                s.tell(format!("Priečinok sa volá „{}“", renamed.name));
-                load_folders(s);
-            }
-            Err(err) => s.tell(sermon_error(&err)),
+    let now = folder.name.clone();
+    s.talk.ask_name("Premenovať priečinok", &now, move |name| {
+        if name == folder.name {
+            return;
         }
+        let id = folder.id;
+        leptos::task::spawn_local(async move {
+            match call(RenameFolder, id, FolderName { name }).await {
+                Ok(renamed) => {
+                    s.tell(format!("Priečinok sa volá „{}“", renamed.name));
+                    load_folders(s);
+                }
+                Err(err) => s.tell(sermon_error(&err)),
+            }
+        });
     });
 }
 
@@ -160,23 +154,20 @@ fn held_count(s: Study, read: usize) -> usize {
 /// default folder shows.
 fn delete(s: Study, folder: Folder) {
     let question = folder_delete_question(&folder.name, untrack(|| held_count(s, folder.count)));
-    let confirmed = crate::utils::window::window()
-        .confirm_with_message(&question)
-        .unwrap_or(false);
-    if !confirmed {
-        return;
-    }
-    leptos::task::spawn_local(async move {
-        match call(DeleteFolder, (), FolderId { id: folder.id }).await {
-            Ok(gone) => {
-                s.tell(format!("Priečinok „{}“ je zmazaný", gone.name));
-                show(s, None);
+    let id = folder.id;
+    s.talk.ask(question, "Zmazať", move || {
+        leptos::task::spawn_local(async move {
+            match call(DeleteFolder, (), FolderId { id }).await {
+                Ok(gone) => {
+                    s.tell(format!("Priečinok „{}“ je zmazaný", gone.name));
+                    show(s, None);
+                }
+                Err(err) => {
+                    s.tell(sermon_error(&err));
+                    load_folders(s);
+                }
             }
-            Err(err) => {
-                s.tell(sermon_error(&err));
-                load_folders(s);
-            }
-        }
+        });
     });
 }
 
@@ -204,7 +195,7 @@ pub(super) fn FolderMenu(ui: ListUi) -> impl IntoView {
         view! {
             <button
                 type="button"
-                class="study-folders__row"
+                class="ws-row study-folders__row"
                 data-role="bookmark-folder"
                 data-folder=id.map(|id| id.to_string()).unwrap_or_default()
                 aria-pressed=(shown == id).to_string()
@@ -219,7 +210,7 @@ pub(super) fn FolderMenu(ui: ListUi) -> impl IntoView {
                 }
             >
                 <span>{name}</span>
-                <small>{count}</small>
+                <i>{count}</i>
             </button>
         }
     };
@@ -230,25 +221,27 @@ pub(super) fn FolderMenu(ui: ListUi) -> impl IntoView {
             view! {
                 <button
                     type="button"
-                    class="study-folders__do"
+                    class="ws-row study-folders__row"
                     data-role="bookmark-folder-rename"
                     on:click=move |_| {
                         ui.menu.set(false);
                         rename(s, renamed.clone());
                     }
                 >
-                    {format!("Premenovať „{}“", folder.name)}
+                    {icon(icon::PENCIL)}
+                    <span>{format!("Premenovať „{}“", folder.name)}</span>
                 </button>
                 <button
                     type="button"
-                    class="study-folders__do study-folders__do--delete"
+                    class="ws-row study-folders__row study-link--delete"
                     data-role="bookmark-folder-delete"
                     on:click=move |_| {
                         ui.menu.set(false);
                         delete(s, deleted.clone());
                     }
                 >
-                    {format!("Zmazať „{}“", folder.name)}
+                    {icon(icon::BIN)}
+                    <span>{format!("Zmazať „{}“", folder.name)}</span>
                 </button>
             }
         })
@@ -275,14 +268,15 @@ pub(super) fn FolderMenu(ui: ListUi) -> impl IntoView {
                 <div class="study-folders__manage">
                     <button
                         type="button"
-                        class="study-folders__do"
+                        class="ws-row study-folders__row"
                         data-role="bookmark-folder-new"
                         on:click=move |_| {
                             ui.menu.set(false);
                             create(s);
                         }
                     >
-                        "+ Nový priečinok"
+                        {icon(icon::PLUS)}
+                        <span>"Nový priečinok"</span>
                     </button>
                     {own}
                 </div>

@@ -114,7 +114,8 @@ test("phone: a name opens the years, the family tree, the AI text and the verses
 
   // The children by their mothers; the heirs of the line are marked.
   await expect(role(page, "person-tree")).toContainText("Matka: Batšeba");
-  await expect(relative(page, "solomon-2sa-5-14")).toContainText("→");
+  await expect(relative(page, "solomon-2sa-5-14").locator("svg")).toHaveCount(1);
+  await expect(relative(page, "solomon-2sa-5-14")).toHaveClass(/study-tree__chip--heir/);
   await expect(role(page, "person-descendant")).toContainText("Ježiš Kristus");
 
   // The text is made at the first opening, its references are links.

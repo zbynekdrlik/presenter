@@ -1,0 +1,857 @@
+/* `/ui/study`: what can be learned about a word of the text: a place with its map, a person
+   with the family, a thing; photographs, the article, questions, videos
+   (`place_*.rs`, `era_map.rs`, `person_*.rs`, `thing_sheet.rs`, `photo_viewer.rs`,
+   `video_player.rs`). */
+
+/* The sheets of a place and of a person and the bookmarks (#1110) hold a lot: the whole
+   screen of a phone, nearly all of a tablet (#1100, owner 22.12.2026). The ✕ stays in the
+   head. */
+@media (max-width: 1023px) {
+  .study-sheet[data-role="place-sheet"],
+  .study-sheet[data-role="person-sheet"],
+  .study-sheet[data-role="bookmarks"] {
+    height: 94%;
+    max-height: none;
+  }
+
+  body[data-shell="phone"] .study-sheet[data-role="place-sheet"],
+  body[data-shell="phone"] .study-sheet[data-role="person-sheet"],
+  body[data-shell="phone"] .study-sheet[data-role="bookmarks"] {
+    height: 100%;
+    max-height: none;
+    padding-top: calc(6px + env(safe-area-inset-top));
+    border-radius: 0;
+  }
+}
+
+.study-place {
+  padding: 0 4px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.study-place__when,
+.study-place__kind {
+  margin: 0 4px 2px;
+}
+
+.study-place__when b {
+  color: var(--own);
+  font-weight: 600;
+}
+
+.study-place__kind {
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.study-place__section {
+  margin-top: 22px;
+}
+
+.study-place__label {
+  display: flex;
+  align-items: baseline;
+  margin: 0 4px 8px;
+  font: 600 16px/1.4 var(--ui);
+}
+
+.study-place__count {
+  margin-left: 8px;
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 14px;
+}
+
+/* ── The map of the time: parchment land, coloured lands, the name of the time ── */
+.study-era-map {
+  /* What lies over the map, on its drawing and on the satellite's picture. */
+  --over-map: rgba(12, 18, 32, 0.86);
+  --pin: #fb923c;
+  position: relative;
+  height: 340px;
+  margin: 10px 0;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #e7dcc4;
+}
+
+.study-era-map--full {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 30;
+  height: auto;
+  margin: 0;
+  border-radius: 0;
+}
+
+/* Two classes: MapLibre's own css (`.maplibregl-map { position: relative }`) is loaded after
+   this file and would win at one class, leaving the map 0 px high (#1089). */
+.study-era-map .study-era-map__canvas {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+}
+
+.study-era-map__era {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+  max-width: calc(100% - 74px);
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: var(--over-map);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.study-era-map__era b {
+  font-weight: 600;
+}
+
+.study-era-map__era span {
+  color: var(--own);
+}
+
+.study .study-era-map__button.ws-icon {
+  position: absolute;
+  right: 10px;
+  z-index: 2;
+  border-radius: 10px;
+  background: var(--over-map);
+  color: var(--text);
+}
+
+.study .study-era-map__button--full {
+  top: 10px;
+}
+
+.study .study-era-map__button--legend {
+  top: 60px;
+}
+
+.study .study-era-map__look.ws-modes {
+  position: absolute;
+  right: 60px;
+  bottom: 10px;
+  z-index: 2;
+  background: var(--over-map);
+}
+
+.study-era-map__look > button {
+  color: var(--soft);
+}
+
+.study-era-map__legend {
+  position: absolute;
+  top: 60px;
+  right: 62px;
+  z-index: 3;
+  min-width: 190px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--over-map);
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.study-era-map__legend i {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 8px;
+  border-radius: 3px;
+  vertical-align: -1px;
+}
+
+.study-era-map__making,
+.study-era-map__note {
+  position: absolute;
+  bottom: 68px;
+  left: 50%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--over-map);
+  font-size: 13.5px;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.study-era-map .maplibregl-ctrl-attrib {
+  font-size: 9.5px;
+}
+
+.study-era-pin {
+  width: 22px;
+  height: 22px;
+  border: 3px solid #fff7ed;
+  border-radius: 50%;
+  background: var(--pin);
+  animation: study-era-pulse 2s infinite;
+}
+
+@keyframes study-era-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(251, 146, 60, 0.6);
+  }
+  70% {
+    box-shadow: 0 0 0 18px rgba(251, 146, 60, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(251, 146, 60, 0);
+  }
+}
+
+.study-place__era-summary {
+  margin: 0 4px;
+  color: var(--soft);
+}
+
+/* ── Being made: what is stored stays on the page meanwhile ── */
+.study-place__busy,
+.study-place__updating {
+  display: flex;
+  align-items: center;
+  margin: 8px 4px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.study-place__spin {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-right: 10px;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: study-place-spin 0.8s linear infinite;
+}
+
+@keyframes study-place-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.study-place__skeleton {
+  height: 14px;
+  margin: 9px 4px;
+  border-radius: 7px;
+  background: linear-gradient(90deg, var(--hi) 0%, var(--line) 50%, var(--hi) 100%);
+  background-size: 200% 100%;
+  animation: study-place-shimmer 1.4s infinite;
+}
+
+@keyframes study-place-shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* ── Photographs: a strip, then one after another over the whole screen ── */
+.study-photos,
+.study-videos {
+  display: flex;
+  margin: 0 -16px;
+  padding: 0 6px 4px 16px;
+  overflow-x: auto;
+  scroll-padding-left: 16px;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+}
+
+.study-photos__item {
+  position: relative;
+  flex: none;
+  width: 240px;
+  height: 160px;
+  margin: 0 10px 0 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 12px;
+  background: var(--hi);
+  scroll-snap-align: start;
+  cursor: zoom-in;
+}
+
+.study-photos__item img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.study-viewer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  outline: 0;
+  background: #000;
+}
+
+.study-viewer__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px 10px 18px;
+  color: var(--wall-rest);
+  font-size: 14px;
+}
+
+.study .study-viewer__bar > .ws-icon {
+  border-radius: 50%;
+  background: var(--hi);
+  color: var(--text);
+}
+
+.study-viewer__track {
+  display: flex;
+  flex: 1;
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* A finger swipes; the arrows are for a mouse. */
+.study .study-viewer__arrow.ws-icon {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .study .study-viewer__arrow.ws-icon:not([hidden]) {
+    position: absolute;
+    top: 50%;
+    display: flex;
+    width: 56px;
+    height: 56px;
+    margin-top: -28px;
+    border-radius: 50%;
+    background: var(--hi);
+    color: var(--text);
+  }
+}
+
+.study .study-viewer__arrow--prev {
+  left: 16px;
+}
+
+.study .study-viewer__arrow--next {
+  right: 16px;
+}
+
+.study-viewer__figure {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  margin: 0;
+  scroll-snap-align: center;
+  /* One swipe = one photo, a quick flick too. */
+  scroll-snap-stop: always;
+}
+
+.study-viewer__figure img {
+  width: 100%;
+  max-height: 72vh;
+  object-fit: contain;
+  /* One finger swipes, two zoom: `pinch-zoom` alone forbids the swipe (#1098). */
+  touch-action: manipulation;
+}
+
+.study-viewer__figure figcaption {
+  padding: 14px 18px;
+  color: var(--wall-text);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+/* Two lines: longer ones covered nearly half the picture (owner, #1098). */
+.study-viewer__caption {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.study-viewer__figure small,
+.study-viewer__figure a {
+  color: var(--wall-quiet);
+}
+
+.study-viewer__figure small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12.5px;
+}
+
+/* ── The article ── */
+.study-place__article > p,
+.study-place__article > div > p,
+.study-ask__card > p {
+  margin: 0 4px 10px;
+  font: 400 17px/1.6 var(--study-serif);
+}
+
+.study-place__article h4 {
+  margin: 16px 4px 4px;
+  font: 700 18px/1.4 var(--study-serif);
+}
+
+.study-place__article sup {
+  margin-left: 1px;
+  color: var(--link);
+  font: 500 10.5px/1 var(--ui);
+}
+
+/* A reference of the Bible inside the article: text that opens the passage. */
+.study-place__ref {
+  padding: 4px 0;
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.study-place__news {
+  margin: 0 4px;
+  padding: 0;
+  list-style: none;
+}
+
+.study-place__news li {
+  display: grid;
+  grid-template-columns: 76px 1fr;
+  grid-gap: 10px;
+  padding: 7px 0;
+}
+
+.study-place__news time {
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+/* Who wrote it: quiet, it is said at every text of an AI. Two classes: over the article's own
+   paragraph. */
+.study-place p.study-place__ai,
+.study-place p.study-place__warning,
+.study-place p.study-ask__moved,
+.study-place p.study-place__busy {
+  font: 400 13.5px/1.5 var(--ui);
+}
+
+.study-place p.study-place__ai {
+  margin: 10px 4px;
+  color: var(--muted);
+}
+
+.study-place p.study-place__warning {
+  margin: 8px 4px;
+  color: var(--warn);
+}
+
+.study-place__sources {
+  margin: 6px 4px 0;
+  padding-left: 22px;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.study-place__sources a {
+  color: var(--soft);
+}
+
+/* ── The reader's own question (#1101) ── */
+.study-ask__form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.study .study-ask__text {
+  min-height: 70px;
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+
+.study-ask__card {
+  margin-top: 12px;
+  padding: 12px 10px;
+  border-radius: 12px;
+  background: var(--section);
+}
+
+.study-ask__card > p.study-ask__question {
+  font: 600 16px/1.45 var(--ui);
+}
+
+.study-place p.study-ask__moved {
+  margin: 10px 4px 0;
+  color: var(--ok);
+}
+
+.study-ask__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 6px 0 -4px 4px;
+}
+
+.study-ask__buttons > .ws-button {
+  margin: 4px 8px 4px 0;
+}
+
+/* ── Videos: pictures in a strip, then the player over the page ── */
+.study-videos__card {
+  flex: none;
+  width: 250px;
+  margin: 0 10px 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  scroll-snap-align: start;
+  cursor: pointer;
+}
+
+.study-videos__thumb {
+  position: relative;
+  display: block;
+  height: 140px;
+  border-radius: 12px;
+  background: var(--hi) center / cover;
+}
+
+.study-videos__thumb::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  margin: -13px 0 0 -8px;
+  border: solid transparent;
+  border-width: 13px 0 13px 21px;
+  border-left-color: #fff;
+  filter: drop-shadow(0 0 7px rgba(0, 0, 0, 0.9));
+  content: "";
+}
+
+.study-videos__card b {
+  display: block;
+  margin-top: 8px;
+  font-weight: 500;
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.study-videos__card small {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.study-player-sheet {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.92);
+}
+
+.study-player-sheet iframe {
+  width: 100%;
+  max-width: 720px;
+  height: 56vw;
+  max-height: 405px;
+  border: 0;
+  border-radius: 12px;
+  background: #000;
+}
+
+.study-player-bar {
+  display: flex;
+  margin: 14px 0 0;
+}
+
+.study-player-bar > .ws-button {
+  margin: 0 5px;
+}
+
+/* A phone (#1130). Upright the player is square: YouTube puts the captions at its bottom, so
+   they stand under the picture. On its side the picture has the whole height and the keys
+   stand beside it. */
+@media (orientation: portrait) and (max-width: 599px) {
+  .study-player-sheet {
+    padding: 0;
+  }
+
+  .study-player-sheet iframe {
+    height: 100vw;
+    max-height: none;
+    border-radius: 0;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 599px) {
+  .study-player-sheet {
+    flex-direction: row;
+    padding: 0;
+  }
+
+  .study-player-sheet iframe {
+    flex: none;
+    width: 177.78vh;
+    max-width: calc(100vw - 110px);
+    height: 100vh;
+    max-height: none;
+    border-radius: 0;
+  }
+
+  .study-player-bar {
+    flex-direction: column;
+    margin: 0;
+  }
+
+  .study-player-bar > .ws-button {
+    margin: 5px;
+  }
+}
+
+/* ── Where it stands in the Bible, and where all this is from ── */
+.study-place__verses {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0 -6px -6px 0;
+}
+
+.study-place__verses > .ws-button {
+  margin: 0 6px 6px 0;
+  padding: 0 11px;
+  font-weight: 500;
+  font-size: 14.5px;
+}
+
+.study-place__foot {
+  margin-top: 24px;
+}
+
+.study-place__stored {
+  display: flex;
+  align-items: center;
+  margin: 0 4px;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.study-place__stored > .ws-button {
+  flex: none;
+  margin-left: auto;
+}
+
+.study-place__source {
+  margin: 10px 4px 0;
+  color: var(--faint);
+  font-size: 12.5px;
+}
+
+/* ── The family of a person (#1102): fathers above, children below, on one line ── */
+.study-tree__row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 5px 0;
+}
+
+/* The line runs through the dots, from the first to the person. */
+.study-tree__row::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 61px;
+  width: 2px;
+  background: var(--cap);
+  content: "";
+}
+
+.study-tree__row:first-child::before {
+  top: 50%;
+}
+
+.study-tree__row:last-child::before {
+  bottom: 50%;
+}
+
+.study-tree__year {
+  flex: none;
+  width: 50px;
+  margin-right: 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.2;
+  text-align: right;
+}
+
+.study-tree__dot {
+  position: relative;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-right: 12px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: var(--panel);
+}
+
+.study-tree__who {
+  min-width: 0;
+  min-height: 44px;
+  margin: 0 8px 0 0;
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--hi);
+  color: var(--text);
+  font: 400 15.5px/1.4 var(--ui);
+  text-align: left;
+}
+
+.study-tree__who small {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.study-tree__row--fold .study-tree__dot {
+  border-style: dashed;
+}
+
+.study-tree__row--fold .study-tree__who {
+  background: none;
+  color: var(--link);
+}
+
+.study-tree__row--me .study-tree__dot {
+  background: var(--accent);
+}
+
+.study-tree__row--me .study-tree__who {
+  flex: 1;
+  margin-right: 0;
+  background: var(--chosen);
+  font-weight: 600;
+  font-size: 18px;
+}
+
+.study-tree__siblings {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: 400 14px/1.4 var(--ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.study-tree__row--me .study-tree__chips > .ws-button {
+  background: var(--panel);
+}
+
+.study-tree__children {
+  margin-left: 61px;
+  padding: 8px 0 2px 18px;
+  border-left: 2px solid var(--cap);
+}
+
+.study-tree__parent {
+  margin: 12px 0 6px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.study-tree__parent:first-child {
+  margin-top: 0;
+}
+
+.study-tree__partner {
+  min-height: 44px;
+  margin: -14px 0;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: 500 14px/1.4 var(--ui);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.study-tree__chips {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0 -7px -7px 0;
+}
+
+.study-tree__chips > .ws-button {
+  margin: 0 7px 7px 0;
+  color: var(--text);
+  font-weight: 400;
+  font-size: 15px;
+}
+
+/* The one the line to Jesus goes through. */
+.study-tree__chips > .study-tree__chip--heir {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.study-person__book h4 {
+  margin: 10px 4px 6px;
+  font: 500 14.5px/1.4 var(--ui);
+}
+
+.study-person__book h4 span {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+@media (min-width: 1024px) {
+  .study-era-map:not(.study-era-map--full) {
+    height: 380px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .study-era-pin,
+  .study-place__skeleton {
+    animation: none;
+  }
+}

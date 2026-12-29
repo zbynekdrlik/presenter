@@ -569,7 +569,7 @@ pub(super) fn EraMap(
             data-look=move || look.get().key()
         ></div>
         <Show when=move || ready.get()>
-            <div class="study-era-map__look">
+            <div class="ws-modes study-era-map__look">
                 {look_button(MapLook::Drawing, "Kresba")}
                 {look_button(MapLook::Satellite, "Satelit")}
             </div>

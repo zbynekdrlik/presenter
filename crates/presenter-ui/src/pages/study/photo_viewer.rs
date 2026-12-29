@@ -4,6 +4,7 @@
 //! link). A photo never opens the Wikimedia page (owner 17.12.2026: "obrázok
 //! ktorý keď otvorím tak čistý bordel").
 
+use crate::components::icon::{self, icon};
 use leptos::html::Div;
 use leptos::prelude::*;
 use presenter_core::bible::place_story::ArticlePhoto;
@@ -236,12 +237,12 @@ fn PhotoViewer(
                 </span>
                 <button
                     type="button"
-                    class="study-viewer__close"
+                    class="ws-button ws-icon"
                     data-role="place-photo-close"
                     aria-label="Zavrieť"
                     on:click=move |_| open.set(None)
                 >
-                    "\u{2715}"
+                    {icon(icon::CROSS)}
                 </button>
             </div>
             <div class="study-viewer__track" node_ref=track use:follow_swipe=shown>
@@ -249,23 +250,23 @@ fn PhotoViewer(
             </div>
             <button
                 type="button"
-                class="study-viewer__arrow study-viewer__arrow--prev"
+                class="ws-button ws-icon study-viewer__arrow study-viewer__arrow--prev"
                 data-role="place-photo-prev"
                 aria-label="Predchádzajúca fotka"
                 hidden=move || shown.get() == 0
                 on:click=move |_| step(-1)
             >
-                "\u{2039}"
+                {icon(icon::BACK)}
             </button>
             <button
                 type="button"
-                class="study-viewer__arrow study-viewer__arrow--next"
+                class="ws-button ws-icon study-viewer__arrow study-viewer__arrow--next"
                 data-role="place-photo-next"
                 aria-label="Ďalšia fotka"
                 hidden=is_last
                 on:click=move |_| step(1)
             >
-                "\u{203a}"
+                {icon(icon::FORWARD)}
             </button>
         </div>
     }

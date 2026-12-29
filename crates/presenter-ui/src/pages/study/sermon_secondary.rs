@@ -92,8 +92,8 @@ pub(super) fn SecondaryChoice(e: Editor) -> impl IntoView {
     view! {
         <label class="sermon-secondary">
             <span class="sermon-secondary__label">"Druhý preklad"</span>
-            <select
-                class="study-input sermon-secondary__select"
+            <span class="ws-select"><select
+                class="ws-field study-input"
                 data-role="sermon-secondary"
                 node_ref=select_ref
                 on:change=move |ev| pick(e, event_target_value(&ev))
@@ -118,7 +118,7 @@ pub(super) fn SecondaryChoice(e: Editor) -> impl IntoView {
                         })
                         .collect_view()
                 }}
-            </select>
+            </select></span>
         </label>
     }
 }
