@@ -1,5 +1,5 @@
 /**
- * #827: the editor's „Výstup" select must always show the output being edited.
+ * #827: the bar's „Výstup" must always say the output being edited.
  *
  * The bug (PP, 2026-10-09): opening `/ui/stream` on a non-first output showed
  * that output's scenes while the select showed the FIRST output. The select's
@@ -45,6 +45,11 @@ import {
   attachEditorConsoleCollector,
   useTestServer,
 } from "./support";
+import {
+  expectOutput,
+  pickOutput,
+  role,
+} from "./stream-editor-support";
 
 type OutputSummary = { slug: string; name: string };
 type OutputDef = { scenes: Array<{ id: number; name: string }> };
@@ -56,7 +61,6 @@ test.describe.configure({ timeout: 180_000 });
 
 const app = useTestServer();
 
-const outputSelect = (page: Page) => page.locator('[data-role="stream-output-select"]');
 const sceneCard = (page: Page, id: number) =>
   page.locator(`[data-role="stream-scene"][data-scene-id="${id}"]`);
 
@@ -92,8 +96,8 @@ async function holdOutputsList(page: Page): Promise<() => Promise<void>> {
   });
   return async () => {
     release();
-    // Wait until the late list has actually filled the select.
-    await expect(outputSelect(page).locator("option")).not.toHaveCount(0, { timeout: 15_000 });
+    // Wait until the late list has actually come.
+    await expect(role(page, "stream-output-option")).not.toHaveCount(0, { timeout: 15_000 });
     await page.unroute(OUTPUTS_ROUTE);
   };
 }
@@ -119,8 +123,9 @@ test("#827 a non-first output opened via ?output= or localStorage is the one the
   const targetSceneIds = (await getDef(page, target)).scenes.map((s) => s.id);
 
   const assertEditing = async () => {
-    await expect(outputSelect(page).locator("option")).toHaveCount(outputs.length);
-    await expect(outputSelect(page)).toHaveValue(target);
+    await expect(role(page, "stream-output-option")).toHaveCount(outputs.length);
+    await expect(role(page, "stream-output-now")).toHaveText(outputs[outputs.length - 1].name);
+    await expectOutput(page, target);
     await expect(sceneCard(page, targetScene)).toBeVisible();
     const shown = await page
       .locator('[data-role="stream-scene"]')
@@ -182,7 +187,7 @@ test("#827 a remembered output that no longer exists falls back to the first lis
   await expect
     .poll(() => new URL(page.url()).searchParams.get("output"), { timeout: 15_000 })
     .toBe(first);
-  await expect(outputSelect(page)).toHaveValue(first);
+  await expectOutput(page, first);
   expect(await page.evaluate((key) => window.localStorage.getItem(key), OUTPUT_STORAGE_KEY)).toBe(
     first,
   );
@@ -294,7 +299,7 @@ test("#871 an output switch drops the previous output's plates at once, before t
   const answered = page.waitForResponse(
     (res) => res.url() === listUrl && res.request().method() === "GET",
   );
-  await outputSelect(page).selectOption(other);
+  await pickOutput(page, other);
   await expect(plateRow).toHaveCount(0);
   await expect(page.locator('[data-role="stream-nameplate"][data-active="true"]')).toHaveCount(0);
   release();
@@ -356,7 +361,7 @@ test("#871 a plate text whose save failed is saved, not dropped, when the editor
 
   // Another output is picked before that try: the row leaves the list, and
   // the plate (still there) gets the text instead of a "deleted" toast.
-  await outputSelect(page).selectOption(other);
+  await pickOutput(page, other);
   await expect(plateRow).toHaveCount(0);
   // The role (not typed) keeps its saved text: the row's saved texts outlive
   // the list that was cleared by the switch.
@@ -439,7 +444,7 @@ async function switchWhileSaving(
   const listed = page.waitForResponse(
     (res) => res.url() === otherList && res.request().method() === "GET",
   );
-  await outputSelect(page).selectOption(other);
+  await pickOutput(page, other);
   await expect(plateRow).toHaveCount(0);
   await listed;
 
@@ -511,7 +516,7 @@ test("#871 a save that fails after the editor switched output says to type the c
   // The field that held the text is gone with its row, so the toast says to
   // type the change again, never that the text stayed in the field.
   const toast = page.locator('[data-role="toast"]');
-  await expect(toast).toContainText("Zmena menovky sa neuložila — skúste ju zadať znova");
+  await expect(toast).toContainText("Zmena menovky sa neuložila. Napíš ju znova.");
   const toastText = (await toast.textContent()) ?? "";
   expect(toastText).not.toContain("Text ostal v poli");
   expect(bodies).toHaveLength(1);
@@ -629,7 +634,7 @@ test("#871 a Zobraziť waiting for its save is dropped when the editor switches 
   const listed = page.waitForResponse(
     (res) => res.url() === otherList && res.request().method() === "GET",
   );
-  await outputSelect(page).selectOption(other);
+  await pickOutput(page, other);
   await expect(plateRow).toHaveCount(0);
   await listed;
 
@@ -691,7 +696,7 @@ test("#871 a save left waiting when the editor switches output goes at once when
     predicate: (msg) => msg.text() === `nameplate ${plateId}: waits for the save on its way`,
     timeout: 10_000,
   });
-  await outputSelect(page).selectOption(other);
+  await pickOutput(page, other);
   await expect(plateRow).toHaveCount(0);
   await waits;
   expect(bodies).toHaveLength(1);
@@ -754,7 +759,7 @@ test("#871 a save left waiting by an output switch goes when the tab closes, als
     predicate: (msg) => msg.text() === `nameplate ${plateId}: waits for the save on its way`,
     timeout: 10_000,
   });
-  await outputSelect(page).selectOption(other);
+  await pickOutput(page, other);
   await expect(plateRow).toHaveCount(0);
   await waits;
 
@@ -762,7 +767,7 @@ test("#871 a save left waiting by an output switch goes when the tab closes, als
   // in a NEW row with no drafts, while the old row's texts still wait in
   // the store. The row stands on those waiting texts, not on the list's
   // older ones (the server's).
-  await outputSelect(page).selectOption("stream");
+  await pickOutput(page, "stream");
   await expect(plateName).toHaveValue(newest.primaryText, { timeout: 15_000 });
   await expect(plateRole).toHaveValue(newest.secondaryText);
   expect(bodies).toHaveLength(1);
@@ -835,9 +840,9 @@ test("#871 a row rebuilt while its save is on its way stands on the newest texts
   // The editor switches output and back before that save is answered: the
   // plate's row is rebuilt, while the list still has the server's OLDER
   // name.
-  await outputSelect(page).selectOption(other);
+  await pickOutput(page, other);
   await expect(plateRow).toHaveCount(0);
-  await outputSelect(page).selectOption("stream");
+  await pickOutput(page, "stream");
   await expect(plateRole).toHaveValue("hosť", { timeout: 15_000 });
 
   // Only the role is typed in the rebuilt row, then left: its save waits
@@ -909,13 +914,13 @@ test("#871 a name being retyped in a rebuilt row does not hold back the texts wa
     predicate: (msg) => msg.text() === `nameplate ${plateId}: waits for the save on its way`,
     timeout: 10_000,
   });
-  await outputSelect(page).selectOption(other);
+  await pickOutput(page, other);
   await expect(plateRow).toHaveCount(0);
   await waits;
 
   // ... and back: the plate's NEW row stands on the waiting texts. The
   // operator clears the name there to retype it (no role typed in this row).
-  await outputSelect(page).selectOption("stream");
+  await pickOutput(page, "stream");
   await expect(plateName).toHaveValue(newest.primaryText, { timeout: 15_000 });
   await expect(plateRole).toHaveValue(newest.secondaryText);
   await plateName.fill("");
@@ -1036,9 +1041,9 @@ for (const action of ["close", "leave"] as const) {
     await plateName.fill(newest.primaryText);
     await plateName.blur();
     await expect.poll(() => bodies.length).toBe(1);
-    await outputSelect(page).selectOption(other);
+    await pickOutput(page, other);
     await expect(plateRow).toHaveCount(0);
-    await outputSelect(page).selectOption("stream");
+    await pickOutput(page, "stream");
     await expect(plateName).toHaveValue(newest.primaryText, { timeout: 15_000 });
 
     // The save fails. In the same pass as the row's unsaved mark (before the

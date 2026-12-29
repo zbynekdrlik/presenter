@@ -8,14 +8,14 @@
  * it, shown before saving, and never changes on a rename.
  *
  *  - Create: the derived address is previewed, the new output is selected
- *    (select, `?output=`, OBS URL) and the server has it with that name. The
+ *    (the bar, `?output=`, OBS URL) and the server has it with that name. The
  *    same name again is refused inline before any request.
- *  - Rename: the form starts from the current name, the select shows the new
+ *  - Rename: the form starts from the current name, the bar shows the new
  *    name, and the slug and OBS URL stay.
  *  - Phone width: the open form causes no horizontal scroll.
  *
- * #855: delete an output from the bar. The inline confirmation names the
- * output and its OBS address; „Zrušiť" / Escape keep it; „Zmazať" removes it
+ * #855: delete an output from the bar. The page's question names the output,
+ * its OBS address and what goes with it; „Nie" / Escape keep it; „Zmazať" removes it
  * from the bar and the server and moves the editor to the first remaining
  * output. The seeded `stream` output (Companion's default) has its button
  * disabled with the reason in the tooltip. A delete the server answers with a
@@ -26,9 +26,20 @@
  */
 import { test, expect, type Page } from "@playwright/test";
 import {
+  answer,
   attachEditorConsoleCollector,
   useTestServer,
 } from "./support";
+import {
+  answerQuestion,
+  expectOutput,
+  openMenu,
+  openScene,
+  pickInMenu,
+  pickOutput,
+  pressAddElement,
+  role,
+} from "./stream-editor-support";
 
 type OutputSummary = { slug: string; name: string };
 
@@ -36,18 +47,16 @@ test.describe.configure({ timeout: 180_000 });
 
 const app = useTestServer();
 
-const outputSelect = (page: Page) => page.locator('[data-role="stream-output-select"]');
+const outputRow = (page: Page, slug: string) =>
+  page.locator(`[data-role="stream-output-option"][data-slug="${slug}"]`);
 const urlField = (page: Page) => page.locator('[data-role="stream-output-url"]');
 const outputForm = (page: Page) => page.locator('[data-role="stream-output-form"]');
+const outputDialog = (page: Page) => page.locator('[data-role="stream-output-dialog"]');
 const nameField = (page: Page) => page.locator('[data-role="stream-output-name"]');
 const slugPreview = (page: Page) => page.locator('[data-role="stream-output-slug"]');
 const saveButton = (page: Page) => page.locator('[data-role="stream-output-save"]');
 const formError = (page: Page) => page.locator('[data-role="stream-output-error"]');
 const deleteButton = (page: Page) => page.locator('[data-role="stream-output-delete"]');
-const deleteConfirm = (page: Page) => page.locator('[data-role="stream-output-delete-confirm"]');
-const deleteYes = (page: Page) => page.locator('[data-role="stream-output-delete-confirm-yes"]');
-const deleteCancel = (page: Page) =>
-  page.locator('[data-role="stream-output-delete-confirm-cancel"]');
 const toast = (page: Page) => page.locator('[data-role="toast"]');
 const sceneCard = (page: Page, id: number) =>
   page.locator(`[data-role="stream-scene"][data-scene-id="${id}"]`);
@@ -68,20 +77,20 @@ async function defStatus(page: Page, slug: string): Promise<number> {
   return (await page.request.get(`${app.baseURL}/stream/api/outputs/${slug}/def`)).status();
 }
 
-/** The slugs the bar's select lists, in the order the operator sees them. */
+/** The slugs the bar's menu lists, in the order the operator sees them. */
 async function barSlugs(page: Page): Promise<string[]> {
-  return outputSelect(page)
-    .locator("option")
-    .evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value));
+  return role(page, "stream-output-option").evaluateAll((rows) =>
+    rows.map((row) => row.getAttribute("data-slug") ?? ""),
+  );
 }
 
 async function openEditor(page: Page, output?: string): Promise<void> {
   const query = output ? `?output=${output}` : "";
   await page.goto(`${app.baseURL}/ui/stream${query}`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
-  await expect(outputSelect(page).locator("option")).not.toHaveCount(0, { timeout: 15_000 });
+  await expect(role(page, "stream-output-option")).not.toHaveCount(0, { timeout: 15_000 });
   if (output) {
-    await expect(outputSelect(page)).toHaveValue(output);
+    await expectOutput(page, output);
   }
 }
 
@@ -113,19 +122,20 @@ test("#842 a new output is created from its name, selected, and its OBS URL show
   const slug = `vystup-e2e-${n}`;
 
   await openEditor(page);
-  const current = await outputSelect(page).inputValue();
+  const edited = page.locator('[data-role="stream-output-option"][aria-current="true"]');
+  const current = await edited.getAttribute("data-slug");
   await expect(urlField(page)).toHaveValue(`${app.baseURL}/stream/${current}`);
   const before = (await listOutputs(page)).length;
 
-  await page.locator('[data-role="stream-output-new"]').click();
+  await pickInMenu(page, "output", "stream-output-new");
   await expect(outputForm(page)).toHaveAttribute("data-mode", "create");
   await nameField(page).fill(name);
   await expect(slugPreview(page)).toHaveText(`Adresa: /stream/${slug}`);
   await saveButton(page).click();
 
-  await expect(outputForm(page)).toHaveCount(0);
-  await expect(outputSelect(page)).toHaveValue(slug, { timeout: 15_000 });
-  await expect(outputSelect(page).locator(`option[value="${slug}"]`)).toHaveText(name);
+  await expect(outputDialog(page)).toBeHidden();
+  await expectOutput(page, slug);
+  await expect(outputRow(page, slug)).toHaveText(name);
   await expect(urlField(page)).toHaveValue(`${app.baseURL}/stream/${slug}`);
   await expect.poll(() => new URL(page.url()).searchParams.get("output")).toBe(slug);
   const outputs = await listOutputs(page);
@@ -133,13 +143,13 @@ test("#842 a new output is created from its name, selected, and its OBS URL show
   expect(outputs.find((o) => o.slug === slug)?.name).toBe(name);
 
   // The same name again: refused inline, nothing is created.
-  await page.locator('[data-role="stream-output-new"]').click();
+  await pickInMenu(page, "output", "stream-output-new");
   await nameField(page).fill(name);
   await saveButton(page).click();
   await expect(formError(page)).toHaveText(`Výstup s adresou /stream/${slug} už existuje.`);
   expect(await listOutputs(page)).toHaveLength(before + 1);
   await page.locator('[data-role="stream-output-cancel"]').click();
-  await expect(outputForm(page)).toHaveCount(0);
+  await expect(outputDialog(page)).toBeHidden();
 
   expect(errors, `editor console: ${errors.join(" | ")}`).toEqual([]);
 });
@@ -157,19 +167,19 @@ test("#842 renaming an output changes its name only; the slug and OBS URL stay",
   expect(created.ok(), `create output -> ${created.status()}`).toBeTruthy();
 
   await openEditor(page, slug);
-  await page.locator('[data-role="stream-output-rename"]').click();
+  await pickInMenu(page, "output", "stream-output-rename");
   await expect(outputForm(page)).toHaveAttribute("data-mode", "rename");
   await expect(nameField(page)).toHaveValue(`Pôvodný ${n}`);
   await expect(slugPreview(page)).toHaveCount(0);
   await nameField(page).fill(`Nový názov ${n}`);
   await saveButton(page).click();
 
-  await expect(outputForm(page)).toHaveCount(0);
-  await expect(outputSelect(page).locator(`option[value="${slug}"]`)).toHaveText(
+  await expect(outputDialog(page)).toBeHidden();
+  await expect(outputRow(page, slug)).toHaveText(
     `Nový názov ${n}`,
     { timeout: 15_000 },
   );
-  await expect(outputSelect(page)).toHaveValue(slug);
+  await expectOutput(page, slug);
   await expect(urlField(page)).toHaveValue(`${app.baseURL}/stream/${slug}`);
   const renamed = (await listOutputs(page)).find((o) => o.slug === slug);
   expect(renamed?.name).toBe(`Nový názov ${n}`);
@@ -185,7 +195,7 @@ test("#842 the output bar with its form open fits a phone without horizontal scr
   await page.setViewportSize({ width: 360, height: 740 });
 
   await openEditor(page);
-  await page.locator('[data-role="stream-output-new"]').click();
+  await pickInMenu(page, "output", "stream-output-new");
   await nameField(page).fill("Veľmi dlhý názov nového výstupu pre test");
   await expect(slugPreview(page)).toBeVisible();
   const overflow = await page.evaluate(
@@ -196,7 +206,7 @@ test("#842 the output bar with its form open fits a phone without horizontal scr
   expect(errors, `editor console: ${errors.join(" | ")}`).toEqual([]);
 });
 
-test("#842 the rename form closes when the operator switches output, so it never renames another one", async ({
+test("#842 the rename form is always about the output that the bar says", async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -213,11 +223,16 @@ test("#842 the rename form closes when the operator switches output, so it never
   }
 
   await openEditor(page, first);
-  await page.locator('[data-role="stream-output-rename"]').click();
+  await pickInMenu(page, "output", "stream-output-rename");
   await expect(nameField(page)).toHaveValue(`Prvý ${n}`);
-  await outputSelect(page).selectOption(second);
-  await expect(outputSelect(page)).toHaveValue(second);
-  await expect(outputForm(page)).toHaveCount(0);
+  // The dialog lies over the bar: another output can be picked only after it.
+  await page.keyboard.press("Escape");
+  await expect(outputDialog(page)).toBeHidden();
+  await pickOutput(page, second);
+  await expectOutput(page, second);
+  await pickInMenu(page, "output", "stream-output-rename");
+  await expect(nameField(page)).toHaveValue(`Druhý ${n}`);
+  await page.keyboard.press("Escape");
 
   const outputs = await listOutputs(page);
   expect(outputs.find((o) => o.slug === first)?.name).toBe(`Prvý ${n}`);
@@ -233,6 +248,7 @@ test("#842 a click on the OBS URL selects all of it, and an empty rename is refu
   attachEditorConsoleCollector(page, errors);
   await openEditor(page);
 
+  await openMenu(page, "output");
   // The second click lands on the already focused field: no focus event, and
   // the click alone would collapse the selection to a caret.
   await urlField(page).click();
@@ -244,7 +260,7 @@ test("#842 a click on the OBS URL selects all of it, and an empty rename is refu
   expect(selection.length).toBeGreaterThan(0);
   expect(selection).toEqual({ start: 0, end: selection.length, length: selection.length });
 
-  await page.locator('[data-role="stream-output-rename"]').click();
+  await pickInMenu(page, "output", "stream-output-rename");
   await nameField(page).fill("   ");
   await saveButton(page).click();
   await expect(formError(page)).toHaveText("Zadaj názov výstupu.");
@@ -268,38 +284,31 @@ test("#855 an output is deleted from the bar after a confirmation, and the edito
   const sceneId = (await scene.json()).id as number;
 
   await openEditor(page, slug);
+  const question = role(page, "question");
   await expect(sceneCard(page, sceneId)).toBeVisible({ timeout: 15_000 });
   await expect(deleteButton(page)).toBeEnabled();
-  await expect(deleteConfirm(page)).toHaveCount(0);
 
-  // The confirmation names the output, its OBS address and what goes with it,
-  // and nothing is deleted before it is answered.
-  await deleteButton(page).click();
-  await expect(deleteConfirm(page)).toBeVisible();
-  await expect(deleteConfirm(page).locator('[data-role="stream-output-delete-name"]')).toHaveText(
-    `Zmazať výstup „${name}“?`,
-  );
-  await expect(deleteConfirm(page).locator('[data-role="stream-output-delete-url"]')).toHaveText(
-    `${app.baseURL}/stream/${slug}`,
-  );
-  await expect(
-    deleteConfirm(page).locator('[data-role="stream-output-delete-effects"]'),
-  ).toContainText("scény, prvky a menovky");
+  // The question names the output, its OBS address and what goes with it, and
+  // nothing is deleted before it is answered.
+  await pickInMenu(page, "output", "stream-output-delete");
+  await expect(question).toHaveAttribute("data-open", "true");
+  await expect(question).toContainText(`Zmazať výstup „${name}“?`);
+  await expect(question).toContainText(`${app.baseURL}/stream/${slug}`);
+  await expect(question).toContainText("scény, prvky a menovky");
   expect(await defStatus(page, slug)).toBe(200);
 
-  // „Zrušiť" keeps the output.
-  await deleteCancel(page).click();
-  await expect(deleteConfirm(page)).toHaveCount(0);
+  // „Nie" keeps the output.
+  await answer(page, false);
   expect(await defStatus(page, slug)).toBe(200);
-  await expect(outputSelect(page)).toHaveValue(slug);
+  await expectOutput(page, slug);
 
   // Escape cancels too.
-  await deleteButton(page).click();
-  await deleteCancel(page).focus();
+  await pickInMenu(page, "output", "stream-output-delete");
+  await expect(question).toHaveAttribute("data-open", "true");
   await page.keyboard.press("Escape");
-  await expect(deleteConfirm(page)).toHaveCount(0);
+  await expect(question).toHaveAttribute("data-open", "false");
   expect(await defStatus(page, slug)).toBe(200);
-  await expect(outputSelect(page)).toHaveValue(slug);
+  await expectOutput(page, slug);
 
   // „Zmazať": gone from the bar and the server, the editor is on the first
   // remaining output.
@@ -307,18 +316,17 @@ test("#855 an output is deleted from the bar after a confirmation, and the edito
   expect(first, "another output exists").toBeTruthy();
   const firstDef = await page.request.get(`${app.baseURL}/stream/api/outputs/${first}/def`);
   const firstScenes = ((await firstDef.json()) as { scenes: Array<{ id: number }> }).scenes;
-  await deleteButton(page).click();
-  await deleteYes(page).click();
+  await pickInMenu(page, "output", "stream-output-delete");
+  await answer(page, true);
 
-  await expect(deleteConfirm(page)).toHaveCount(0);
-  await expect(outputSelect(page).locator(`option[value="${slug}"]`)).toHaveCount(0, {
+  await expect(outputRow(page, slug)).toHaveCount(0, {
     timeout: 15_000,
   });
-  await expect(outputSelect(page)).toHaveValue(first as string);
+  await expectOutput(page, first as string);
   await expect(urlField(page)).toHaveValue(`${app.baseURL}/stream/${first}`);
   await expect.poll(() => new URL(page.url()).searchParams.get("output")).toBe(first);
   await expect(toast(page)).toHaveText(`Výstup ${name} bol zmazaný.`);
-  await expect(toast(page)).toHaveAttribute("data-state", "success");
+  await expect(toast(page)).toHaveAttribute("data-variant", "success");
   await expect(sceneCard(page, sceneId)).toHaveCount(0);
   if (firstScenes.length > 0) {
     await expect(sceneCard(page, firstScenes[0].id)).toBeVisible({ timeout: 15_000 });
@@ -329,9 +337,9 @@ test("#855 an output is deleted from the bar after a confirmation, and the edito
   // The deleted output does not come back after a reload.
   await page.reload();
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
-  await expect(outputSelect(page).locator("option")).not.toHaveCount(0, { timeout: 15_000 });
-  await expect(outputSelect(page)).toHaveValue(first as string);
-  await expect(outputSelect(page).locator(`option[value="${slug}"]`)).toHaveCount(0);
+  await expect(role(page, "stream-output-option")).not.toHaveCount(0, { timeout: 15_000 });
+  await expectOutput(page, first as string);
+  await expect(outputRow(page, slug)).toHaveCount(0);
 
   expect(errors, `editor console: ${errors.join(" | ")}`).toEqual([]);
 });
@@ -351,13 +359,12 @@ test("#855 the seeded stream output cannot be deleted, and the button follows th
     "title",
     "Predvolený výstup pre Companion – nedá sa zmazať",
   );
-  await expect(deleteConfirm(page)).toHaveCount(0);
 
-  await outputSelect(page).selectOption(slug);
-  await expect(outputSelect(page)).toHaveValue(slug);
+  await pickOutput(page, slug);
+  await expectOutput(page, slug);
   await expect(deleteButton(page)).toBeEnabled();
-  await outputSelect(page).selectOption("stream");
-  await expect(outputSelect(page)).toHaveValue("stream");
+  await pickOutput(page, "stream");
+  await expectOutput(page, "stream");
   await expect(deleteButton(page)).toBeDisabled();
 
   expect(await defStatus(page, "stream"), "the stream output still exists").toBe(200);
@@ -396,17 +403,16 @@ test("#855 a delete of an output another operator already removed is an error to
   const removed = await page.request.delete(deleteUrl);
   expect(removed.status(), "the output is removed behind the editor's back").toBe(204);
 
-  await deleteButton(page).click();
-  await deleteYes(page).click();
+  await pickInMenu(page, "output", "stream-output-delete");
+  await answer(page, true);
   await expect(toast(page)).toHaveText("Výstup už neexistuje.");
-  await expect(toast(page)).toHaveAttribute("data-state", "error");
-  await expect(deleteConfirm(page)).toHaveCount(0);
+  await expect(toast(page)).toHaveAttribute("data-variant", "error");
 
   // The list re-syncs: the vanished output leaves the bar, the editor moves on.
-  await expect(outputSelect(page).locator(`option[value="${slug}"]`)).toHaveCount(0, {
+  await expect(outputRow(page, slug)).toHaveCount(0, {
     timeout: 15_000,
   });
-  await expect(outputSelect(page)).toHaveValue(first as string);
+  await expectOutput(page, first as string);
 
   await expect.poll(() => refusals.length, { message: refusals.join(" | ") }).toBe(1);
   expect(
@@ -425,8 +431,8 @@ test("#855 a long output name and the delete confirmation fit a phone without ho
   attachEditorConsoleCollector(page, errors);
   const n = Date.now() % 100_000;
   const slug = `phone-855-${n}`;
-  // ~90 characters WITHOUT a space: it is an <option> of the header select AND
-  // the confirmation's question, and neither may widen the page.
+  // ~90 characters WITHOUT a space: it stands in the bar, in its menu and in the
+  // question, and none may widen the page.
   await createOutput(page, slug, `${"Dlhý".repeat(22)}${n}`);
   await page.setViewportSize({ width: 360, height: 740 });
 
@@ -436,33 +442,23 @@ test("#855 a long output name and the delete confirmation fit a phone without ho
     );
 
   await openEditor(page, slug);
-  expect(await overflowPx(), "overflow with the long name in the header select").toBeLessThanOrEqual(
+  expect(await overflowPx(), "overflow with the long name in the bar").toBeLessThanOrEqual(
     0,
   );
-  await deleteButton(page).click();
-  await expect(deleteConfirm(page)).toBeVisible();
-  await expect(deleteYes(page)).toBeVisible();
-  await expect(deleteCancel(page)).toBeVisible();
-  expect(await overflowPx(), "overflow with the confirmation open").toBeLessThanOrEqual(0);
+  await pickInMenu(page, "output", "stream-output-delete");
+  await expect(role(page, "question")).toBeVisible();
+  await expect(role(page, "question-yes")).toBeInViewport({ ratio: 1 });
+  await expect(role(page, "question-no")).toBeInViewport({ ratio: 1 });
+  expect(await overflowPx(), "overflow with the question open").toBeLessThanOrEqual(0);
 
   expect(errors, `editor console: ${errors.join(" | ")}`).toEqual([]);
 });
 
-const DISCARD_Q = "Zahodiť neuložené zmeny prvku?";
-
-test("#855 deleting an output asks about unsaved element edits first: declining keeps everything, accepting deletes without a second question", async ({
+test("#855 deleting an output with an unsaved element asks one question that says so: „Nie“ keeps everything, „Zmazať“ deletes", async ({
   page,
 }) => {
   const errors: string[] = [];
   attachEditorConsoleCollector(page, errors);
-  // `window.confirm` is the editor's dirty-draft question; an un-handled one
-  // is auto-dismissed, so every question is recorded and answered here.
-  const questions: string[] = [];
-  let accept = false;
-  page.on("dialog", (dialog) => {
-    questions.push(dialog.message());
-    void (accept ? dialog.accept() : dialog.dismiss());
-  });
   const n = Date.now() % 100_000;
   const slug = `dirty-855-${n}`;
   const name = `Rozpracovaný ${n}`;
@@ -480,9 +476,8 @@ test("#855 deleting an output asks about unsaved element edits first: declining 
 
   // A new colour element, selected, with an UNSAVED frame edit (the default
   // frame is x=10, w=80, so 15 is inside the allowed range and differs).
-  await sceneCard(page, sceneId).locator('[data-role="stream-scene-edit"]').click();
-  await page.waitForSelector('[data-role="stream-element-panel"]', { timeout: 15_000 });
-  await page.locator('[data-role="stream-add-element-color"]').click();
+  await openScene(page, sceneId);
+  await pressAddElement(page, "color");
   await expect(
     page.locator('[data-role="stream-overlay-element"][data-selected="true"]'),
   ).toHaveCount(1, { timeout: 15_000 });
@@ -491,30 +486,26 @@ test("#855 deleting an output asks about unsaved element edits first: declining 
   await frameX.fill("15");
   await expect(saveProps).toHaveAttribute("data-dirty", "true");
 
-  // Declined: asked once, and the output, the confirmation and the edit stay.
-  await deleteButton(page).click();
-  await expect(deleteConfirm(page)).toBeVisible();
-  await deleteYes(page).click();
-  await expect.poll(() => questions.length).toBe(1);
-  expect(questions[0]).toBe(DISCARD_Q);
-  await expect(deleteConfirm(page)).toBeVisible();
+  // „Nie": the output and the edit stay.
+  await pickInMenu(page, "output", "stream-output-delete");
+  await answerQuestion(page, "Neuložené zmeny otvoreného prvku sa zahodia.", false);
   expect(await defStatus(page, slug)).toBe(200);
-  await expect(outputSelect(page)).toHaveValue(slug);
+  await expectOutput(page, slug);
   await expect(frameX).toHaveValue("15");
   await expect(saveProps).toHaveAttribute("data-dirty", "true");
 
-  // Accepted: the output is deleted and the editor moves on. One question per
-  // click, so none was asked again after the DELETE.
-  accept = true;
-  await deleteYes(page).click();
-  await expect(outputSelect(page).locator(`option[value="${slug}"]`)).toHaveCount(0, {
+  // „Zmazať": the output is deleted and the editor moves on, with no second
+  // question about the edit.
+  await pickInMenu(page, "output", "stream-output-delete");
+  await answerQuestion(page, "Neuložené zmeny otvoreného prvku sa zahodia.", true);
+  await expect(outputRow(page, slug)).toHaveCount(0, {
     timeout: 15_000,
   });
-  await expect(outputSelect(page)).toHaveValue(first as string);
+  await expectOutput(page, first as string);
   await expect(page.locator('[data-role="stream-element-panel"]')).toHaveCount(0);
   await expect(toast(page)).toHaveText(`Výstup ${name} bol zmazaný.`);
   expect(await defStatus(page, slug), "the output is deleted").toBe(404);
-  expect(questions, "the question was asked once per click").toEqual([DISCARD_Q, DISCARD_Q]);
+  await expect(role(page, "question"), "nothing more is asked").toHaveAttribute("data-open", "false");
 
   expect(errors, `editor console: ${errors.join(" | ")}`).toEqual([]);
 });

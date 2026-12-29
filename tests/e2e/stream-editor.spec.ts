@@ -5,6 +5,19 @@ import {
   attachEditorConsoleCollector,
   useTestServer,
 } from "./support";
+import {
+  addScene,
+  answerQuestion,
+  closeMenu,
+  elementRow,
+  openElement,
+  openMenu,
+  openScene,
+  pickInMenu,
+  pressAddElement,
+  renameScene,
+  sceneRow,
+} from "./stream-editor-support";
 
 // Operator editor page for stream graphics (#713, epic #718). The default
 // output `stream` is seeded by the migration, so the page loads with zero
@@ -14,14 +27,9 @@ import {
 const sel = {
   page: '[data-role="stream-editor-page"]',
   body: '[data-role="stream-editor"]',
-  baseColumns: '[data-role="stream-base-columns"]',
+  baseSection: '[data-role="stream-base-section"]',
   overlayRow: '[data-role="stream-overlay-row"]',
-  addName: '[data-role="stream-add-name"]',
-  addKind: '[data-role="stream-add-kind"]',
-  addSubmit: '[data-role="stream-add-submit"]',
   scene: '[data-role="stream-scene"]',
-  sceneName: '[data-role="stream-scene-name"]',
-  toast: '[data-role="toast"]',
 };
 
 type ElementDef = {
@@ -74,28 +82,6 @@ async function scenePosition(page: Page, id: string): Promise<number> {
   return scene!.position;
 }
 
-/** Create a scene through the UI and return its server-assigned id (as string). */
-async function addScene(
-  page: Page,
-  name: string,
-  kind: "base" | "overlay",
-): Promise<string> {
-  await page.locator(sel.addName).fill(name);
-  await page.locator(sel.addKind).selectOption(kind);
-  await page.locator(sel.addSubmit).click();
-  const card = page
-    .locator(sel.scene)
-    .filter({ has: page.getByText(name, { exact: true }) });
-  await expect(card).toHaveCount(1, { timeout: 15_000 });
-  const id = await card.getAttribute("data-scene-id");
-  expect(id, `new scene ${name} has a data-scene-id`).toBeTruthy();
-  return id as string;
-}
-
-function cardById(page: Page, id: string) {
-  return page.locator(`${sel.scene}[data-scene-id="${id}"]`);
-}
-
 test("create, rename, reorder, activate, overlay-toggle and delete scenes", async ({
   page,
 }) => {
@@ -104,35 +90,26 @@ test("create, rename, reorder, activate, overlay-toggle and delete scenes", asyn
 
   await openEditor(page);
 
-  // Version label present + correct (dashboard-version mandate).
+  // Version label present + correct (dashboard-version mandate): with the output.
+  await openMenu(page, "output");
   await assertVersionLabel(page, app.baseURL);
+  await closeMenu(page, "output");
 
   // --- Create two base scenes and one overlay scene ---
   const alpha = await addScene(page, "SE_BaseAlpha", "base");
   const beta = await addScene(page, "SE_BaseBeta", "base");
   const overlay = await addScene(page, "SE_OverlayX", "overlay");
 
-  // Base scenes render as columns, overlay in the overlay row.
+  // Each kind has its own list.
   await expect(
-    page.locator(`${sel.baseColumns} ${sel.scene}[data-kind="base"]`),
+    page.locator(`${sel.baseSection} ${sel.scene}[data-kind="base"]`),
   ).toHaveCount(2);
   await expect(
     page.locator(`${sel.overlayRow} ${sel.scene}[data-kind="overlay"]`),
   ).toHaveCount(1);
 
   // --- Rename base alpha ---
-  await cardById(page, alpha)
-    .locator('[data-role="stream-scene-rename"]')
-    .click();
-  await cardById(page, alpha)
-    .locator('[data-role="stream-scene-name-input"]')
-    .fill("SE_BaseAlphaRenamed");
-  await cardById(page, alpha)
-    .locator('[data-role="stream-scene-rename-save"]')
-    .click();
-  await expect(cardById(page, alpha).locator(sel.sceneName)).toHaveText(
-    "SE_BaseAlphaRenamed",
-  );
+  await renameScene(page, alpha, "SE_BaseAlphaRenamed");
   // Persisted in the def.
   await expect
     .poll(async () => {
@@ -145,7 +122,8 @@ test("create, rename, reorder, activate, overlay-toggle and delete scenes", asyn
   const alphaPosBefore = await scenePosition(page, alpha);
   const betaPosBefore = await scenePosition(page, beta);
   expect(betaPosBefore).toBeGreaterThan(alphaPosBefore);
-  await cardById(page, beta).locator('[data-role="stream-scene-up"]').click();
+  await openScene(page, beta);
+  await pickInMenu(page, "scene", "stream-scene-up");
   await expect
     .poll(async () => {
       const a = await scenePosition(page, alpha);
@@ -155,9 +133,9 @@ test("create, rename, reorder, activate, overlay-toggle and delete scenes", asyn
     .toBe(true);
 
   // --- Activate a base scene → exclusive highlight + def reflects it ---
-  await cardById(page, alpha).locator('[data-role="stream-activate"]').click();
-  await expect(cardById(page, alpha)).toHaveAttribute("data-active", "true");
-  await expect(cardById(page, beta)).toHaveAttribute("data-active", "false");
+  await sceneRow(page, alpha).locator('[data-role="stream-activate"]').click();
+  await expect(sceneRow(page, alpha)).toHaveAttribute("data-active", "true");
+  await expect(sceneRow(page, beta)).toHaveAttribute("data-active", "false");
   await expect
     .poll(async () => (await getDef(page)).activeSceneId)
     .toBe(Number(alpha));
@@ -165,17 +143,17 @@ test("create, rename, reorder, activate, overlay-toggle and delete scenes", asyn
   // --- Activation persists across a reload ---
   await page.reload();
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
-  await expect(cardById(page, alpha)).toHaveAttribute("data-active", "true", {
+  await expect(sceneRow(page, alpha)).toHaveAttribute("data-active", "true", {
     timeout: 15_000,
   });
 
   // --- Overlay toggles independently of the base ---
-  await cardById(page, overlay)
+  await sceneRow(page, overlay)
     .locator('[data-role="stream-overlay-toggle"]')
     .click();
-  await expect(cardById(page, overlay)).toHaveAttribute("data-active", "true");
+  await expect(sceneRow(page, overlay)).toHaveAttribute("data-active", "true");
   // Base is still active — overlay is independent.
-  await expect(cardById(page, alpha)).toHaveAttribute("data-active", "true");
+  await expect(sceneRow(page, alpha)).toHaveAttribute("data-active", "true");
   await expect
     .poll(async () => {
       const def = await getDef(page);
@@ -183,12 +161,20 @@ test("create, rename, reorder, activate, overlay-toggle and delete scenes", asyn
     })
     .toBe(true);
 
-  // --- Delete the overlay with the native confirm dialog ---
-  page.once("dialog", (dialog) => dialog.accept());
-  await cardById(page, overlay)
-    .locator('[data-role="stream-scene-delete"]')
-    .click();
-  await expect(cardById(page, overlay)).toHaveCount(0, { timeout: 15_000 });
+  // --- The mark takes it off again, and back on: the base is not touched ---
+  await sceneRow(page, overlay).locator('[data-role="stream-overlay-toggle"]').click();
+  await expect(sceneRow(page, overlay)).toHaveAttribute("data-active", "false");
+  await sceneRow(page, overlay).locator('[data-role="stream-overlay-toggle"]').click();
+  await expect(sceneRow(page, overlay)).toHaveAttribute("data-active", "true");
+
+  // --- Delete the overlay: the page asks, „Nie" keeps it ---
+  await openScene(page, overlay);
+  await pickInMenu(page, "scene", "stream-scene-delete");
+  await answerQuestion(page, "Zmazať scénu „SE_OverlayX“?", false);
+  await expect(sceneRow(page, overlay)).toHaveCount(1);
+  await pickInMenu(page, "scene", "stream-scene-delete");
+  await answerQuestion(page, "Zmazať scénu „SE_OverlayX“?", true);
+  await expect(sceneRow(page, overlay)).toHaveCount(0, { timeout: 15_000 });
 
   expect(errors, "browser console must be clean").toEqual([]);
 });
@@ -219,12 +205,12 @@ test("a second operator context reflects activation live", async ({
   await openEditor(pageB);
 
   // Both see the scene inactive to start.
-  await expect(cardById(pageA, liveId)).toHaveAttribute("data-active", "false");
-  await expect(cardById(pageB, liveId)).toHaveAttribute("data-active", "false");
+  await expect(sceneRow(pageA, liveId)).toHaveAttribute("data-active", "false");
+  await expect(sceneRow(pageB, liveId)).toHaveAttribute("data-active", "false");
 
   // Activate in context A → context B must reflect it live (StreamState WS).
   await pageA.locator(`${sel.scene}[data-scene-id="${liveId}"] [data-role="stream-activate"]`).click();
-  await expect(cardById(pageB, liveId)).toHaveAttribute("data-active", "true", {
+  await expect(sceneRow(pageB, liveId)).toHaveAttribute("data-active", "true", {
     timeout: 15_000,
   });
 
@@ -244,12 +230,6 @@ async function getScene(page: Page, sceneId: string): Promise<SceneDef> {
   return scene as SceneDef;
 }
 
-/** Open a scene's element panel via its "Upraviť prvky" button. */
-async function openPanel(page: Page, sceneId: string) {
-  await cardById(page, sceneId).locator('[data-role="stream-scene-edit"]').click();
-  await page.waitForSelector('[data-role="stream-element-panel"]', { timeout: 15_000 });
-}
-
 /** Add an element of `kind` to the currently-open panel; return its new id. */
 async function addElement(
   page: Page,
@@ -257,7 +237,7 @@ async function addElement(
   kind: "image" | "color" | "countdown" | "lyrics" | "verse",
 ): Promise<string> {
   const before = (await getScene(page, sceneId)).elements.map((e) => e.id);
-  await page.locator(`[data-role="stream-add-element-${kind}"]`).click();
+  await pressAddElement(page, kind);
   let newId = "";
   await expect
     .poll(async () => {
@@ -288,7 +268,7 @@ test("element CRUD, property edit, inline 422 and z-order", async ({ page }) => 
   await openEditor(page);
 
   const scene = await addScene(page, "SE_ElemScene", "base");
-  await openPanel(page, scene);
+  await openScene(page, scene);
 
   // Add one element of each kind.
   const img = await addElement(page, scene, "image");
@@ -301,10 +281,7 @@ test("element CRUD, property edit, inline 422 and z-order", async ({ page }) => 
   }
 
   // --- Edit the countdown's frame + font size + color + shadow + alignment ---
-  await page
-    .locator(`[data-role="stream-element"][data-element-id="${cd}"] [data-role="stream-element-select"]`)
-    .click();
-  await page.waitForSelector('[data-role="stream-prop-form"]', { timeout: 10_000 });
+  await openElement(page, cd);
   await page.locator('[data-role="stream-frame-x"]').fill("12.5");
   const tsCd = '[data-role="stream-ts-countdown"] ';
   await page.locator(`${tsCd}[data-role="stream-ts-size"]`).fill("9.5");
@@ -346,18 +323,15 @@ test("element CRUD, property edit, inline 422 and z-order", async ({ page }) => 
   // --- z-order: move the last element (verse) up one; def order reflects it ---
   const orderBefore = (await getScene(page, scene)).elements.map((e) => String(e.id));
   expect(orderBefore).toEqual([img, cd, lyr, verse]);
-  await page
-    .locator(`[data-role="stream-element"][data-element-id="${verse}"] [data-role="stream-element-up"]`)
-    .click();
+  // Up in the def's order, which begins with the element furthest behind.
+  await elementRow(page, verse).locator('[data-role="stream-element-up"]').click();
   await expect
     .poll(async () => (await getScene(page, scene)).elements.map((e) => String(e.id)))
     .toEqual([img, cd, verse, lyr]);
 
-  // --- Delete the image element via the native confirm ---
-  page.once("dialog", (dialog) => dialog.accept());
-  await page
-    .locator(`[data-role="stream-element"][data-element-id="${img}"] [data-role="stream-element-delete"]`)
-    .click();
+  // --- Delete the image element: the page asks ---
+  await elementRow(page, img).locator('[data-role="stream-element-delete"]').click();
+  await answerQuestion(page, "Zmazať tento prvok?", true);
   await expect
     .poll(async () => (await getScene(page, scene)).elements.some((e) => String(e.id) === img))
     .toBe(false);
@@ -405,8 +379,8 @@ test("a config change reflects live in a second editor context", async ({
 
   await openEditor(pageA);
   await openEditor(pageB);
-  await openPanel(pageA, sceneId);
-  await openPanel(pageB, sceneId);
+  await openScene(pageA, sceneId);
+  await openScene(pageB, sceneId);
 
   await expect(
     pageB.locator('[data-role="stream-element-list"] [data-role="stream-element"]'),
@@ -440,13 +414,10 @@ test("numeric field: off-canvas Y saves without a 422", async ({ page }) => {
   await openEditor(page);
 
   const scene = await addScene(page, "SE_OffCanvas777", "base");
-  await openPanel(page, scene);
+  await openScene(page, scene);
   const img = await addElement(page, scene, "image");
 
-  await page
-    .locator(`[data-role="stream-element"][data-element-id="${img}"] [data-role="stream-element-select"]`)
-    .click();
-  await page.waitForSelector('[data-role="stream-prop-form"]', { timeout: 10_000 });
+  await openElement(page, img);
 
   // Move UP past the top edge: negative Y is a valid partial-off-canvas placement
   // (core allows -200..=300), so it saves with no inline error.
@@ -513,6 +484,7 @@ test("kind transitions: base OFF (cut) + overlay 800ms via UI reach def and outp
 
   // Base layer: toggle the crossfade OFF -> stored as 0 (cut). The control is
   // ON by default (a fresh output inherits the default fade).
+  await openMenu(page, "transition-base");
   const baseToggle = page.locator('[data-role="stream-base-transition-toggle"]');
   await expect(baseToggle).toBeChecked();
   await baseToggle.uncheck();
@@ -521,6 +493,7 @@ test("kind transitions: base OFF (cut) + overlay 800ms via UI reach def and outp
     .toBe(0);
 
   // Overlay layer: set the crossfade to 800 ms (toggle stays ON).
+  await openMenu(page, "transition-overlay");
   const overlayMs = page.locator('[data-role="stream-overlay-transition-ms"]');
   await overlayMs.fill("800");
   await overlayMs.blur();
@@ -572,7 +545,7 @@ test("color element: create below a verse, reorder behind, background-color + op
   await openEditor(page);
 
   const scene = await addScene(page, "SE_Color753", "base");
-  await openPanel(page, scene);
+  await openScene(page, scene);
 
   // Verse first (z 0), then color (z 1, on top initially).
   const verse = await addElement(page, scene, "verse");
@@ -585,17 +558,13 @@ test("color element: create below a verse, reorder behind, background-color + op
   // Reorder: move the color element UP one → it sits BEFORE the verse in the
   // list = lower z_order = rendered BEHIND the verse text (the owner's
   // "semi-transparent background below, verse on top" use case).
-  await page
-    .locator(`[data-role="stream-element"][data-element-id="${colorId}"] [data-role="stream-element-up"]`)
-    .click();
+  await elementRow(page, colorId).locator('[data-role="stream-element-up"]').click();
   await expect
     .poll(async () => (await getScene(page, scene)).elements.map((e) => String(e.id)))
     .toEqual([colorId, verse]);
 
   // Edit the color element: pick a known color + semi-transparent opacity.
-  await page
-    .locator(`[data-role="stream-element"][data-element-id="${colorId}"] [data-role="stream-element-select"]`)
-    .click();
+  await openElement(page, colorId);
   await page.waitForSelector('[data-role="stream-color-fields"]', { timeout: 10_000 });
   await setColorInput(page, '[data-role="stream-color-value"]', "#ff8800");
   // Opacity is now an integer PERCENT (#776): 50% -> stored 0.5. Commit on blur.
@@ -655,13 +624,10 @@ test("opacity field is percent: 35 -> 0.35 persists across reload; 150 clamps to
   await openEditor(page);
 
   const scene = await addScene(page, "SE_Opacity776", "base");
-  await openPanel(page, scene);
+  await openScene(page, scene);
   const img = await addElement(page, scene, "image");
 
-  await page
-    .locator(`[data-role="stream-element"][data-element-id="${img}"] [data-role="stream-element-select"]`)
-    .click();
-  await page.waitForSelector('[data-role="stream-prop-form"]', { timeout: 10_000 });
+  await openElement(page, img);
 
   const opacity = page.locator('[data-role="stream-image-opacity"]');
 
@@ -681,11 +647,8 @@ test("opacity field is percent: 35 -> 0.35 persists across reload; 150 clamps to
   // Reload -> the field re-seeds from the stored 0.35 as the integer percent 35.
   await page.reload();
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
-  await openPanel(page, scene);
-  await page
-    .locator(`[data-role="stream-element"][data-element-id="${img}"] [data-role="stream-element-select"]`)
-    .click();
-  await page.waitForSelector('[data-role="stream-prop-form"]', { timeout: 10_000 });
+  await openScene(page, scene);
+  await openElement(page, img);
   await expect(page.locator('[data-role="stream-image-opacity"]')).toHaveValue("35");
 
   // Out-of-range 150 -> clamped to 100 with an inline Slovak hint, NO server 422
@@ -694,7 +657,7 @@ test("opacity field is percent: 35 -> 0.35 persists across reload; 150 clamps to
   await opacity2.fill("150");
   await opacity2.blur();
   await expect(opacity2).toHaveValue("100");
-  await expect(page.locator('[data-role="stream-opacity-hint"]')).toBeVisible();
+  await expect(page.locator('[data-role="stream-field-hint"]')).toHaveText("Rozsah 0–100");
 
   // A stray 422 would log "Failed to load resource ... 422"; console stays clean.
   expect(errors, "browser console must be clean").toEqual([]);

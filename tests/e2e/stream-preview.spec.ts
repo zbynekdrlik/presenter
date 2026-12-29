@@ -5,6 +5,11 @@ import {
   REPO_ROOT,
   useTestServer,
 } from "./support";
+import {
+  answerQuestion,
+  openElement,
+  openScene,
+} from "./stream-editor-support";
 
 // #715: in-editor live preview iframe (forced selected scene) + asset upload /
 // picker for image elements. The output page (`/stream/{slug}`) and the asset
@@ -58,20 +63,13 @@ async function createImageElement(page: Page, sceneId: number, assetId: number):
   return ((await res.json()) as { id: number }).id;
 }
 
-async function openPanel(page: Page, sceneId: number) {
-  await page
-    .locator(`[data-role="stream-scene"][data-scene-id="${sceneId}"] [data-role="stream-scene-edit"]`)
-    .click();
-  await page.waitForSelector('[data-role="stream-element-panel"]', { timeout: 15_000 });
-}
-
 test("preview iframe forces the selected scene and toggles live", async ({ page }) => {
   const errors: string[] = [];
   attachEditorConsoleCollector(page, errors);
   await openEditor(page);
 
   const sceneId = await createScene(page, "SP_PreviewScene");
-  await openPanel(page, sceneId);
+  await openScene(page, sceneId);
 
   const frame = page.locator('[data-role="stream-preview-frame"]');
   await expect(frame).toHaveCount(1);
@@ -99,20 +97,17 @@ test("upload → picker → assign → visible in preview; guarded delete 409", 
   await openEditor(page);
 
   const sceneId = await createScene(page, "SP_AssetScene");
-  const elementId = await createImageElement(page, sceneId, 1);
-  await openPanel(page, sceneId);
+  // The first upload of a fresh database is picture 1; the element has another.
+  const elementId = await createImageElement(page, sceneId, 2);
+  await openScene(page, sceneId);
 
   // Select the image element → property form + asset picker button.
-  await page
-    .locator(`[data-role="stream-element"][data-element-id="${elementId}"] [data-role="stream-element-select"]`)
-    .click();
-  await page.waitForSelector('[data-role="stream-prop-form"]', { timeout: 10_000 });
+  await openElement(page, elementId);
 
   // Open the picker and upload a PNG through the editor.
   await page.locator('[data-role="stream-asset-pick"]').click();
   await page.waitForSelector('[data-role="stream-asset-picker"]', { timeout: 10_000 });
   await page.locator('[data-role="stream-asset-upload"]').setInputFiles(PNG_FIXTURE);
-  await page.locator('[data-role="stream-asset-upload-btn"]').click();
 
   // The uploaded asset appears in the picker.
   const item = page.locator('[data-role="stream-asset-item"]');
@@ -122,8 +117,8 @@ test("upload → picker → assign → visible in preview; guarded delete 409", 
 
   // Assign it to the image element and save.
   await item.first().locator('[data-role="stream-asset-select"]').click();
-  await expect(page.locator('[data-role="stream-asset-picker"]')).toHaveCount(0);
-  await page.locator('[data-role="stream-image-asset-id"]').fill(String(assetId));
+  await expect(page.locator('[data-role="stream-asset-picker"]')).toBeHidden();
+  await expect(page.locator('[data-role="stream-image-asset-id"]')).toHaveValue(String(assetId));
   await page.locator('[data-role="stream-prop-save"]').click();
 
   // Def reflects the assigned asset_id.
@@ -153,6 +148,7 @@ test("upload → picker → assign → visible in preview; guarded delete 409", 
   await page
     .locator(`[data-role="stream-asset-item"][data-asset-id="${assetId}"] [data-role="stream-asset-delete"]`)
     .click();
+  await answerQuestion(page, "Zmazať obrázok „", true);
   await expect(page.locator('[data-role="stream-asset-error"]')).toBeVisible({ timeout: 10_000 });
   // Still present (delete was refused).
   await expect(

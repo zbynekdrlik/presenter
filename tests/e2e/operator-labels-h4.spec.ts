@@ -5,18 +5,15 @@
  * At 1280×720 and 1920×1080:
  *   - Nastavenia (the operator panel AND the standalone /ui/settings) and the
  *     Stream editor (/ui/stream, every tab, an open scene with an element form,
- *     the output name form) draw nothing ALL CAPS by CSS;
+ *     its menus, the dialog of an output) draw nothing ALL CAPS by CSS;
  *   - the Slovak labels are on screen and no English word of the old copy is
  *     left outside the data containers (host labels and addresses, NDI names,
  *     scene names, server error text, the clip-name tokens, the version);
- *   - on Nastavenia no button or field is smaller than wstack-look makes it for a
- *     mouse, in the Stream editor than 40 px, except its top row (32 px controls
- *     in a 40 px row) — the panel a top-row button opens is full size;
- *   - the buttons are shared ones: wstack-look's on Nastavenia, `.ui-button` and
- *     `.ui-toggle` in the Stream editor; a state toggle carries `data-state` and
- *     `aria-pressed`;
- *   - the Stream editor has ONE top row: Stream, the output, the output bar,
- *     the tabs and the way back fit inside it.
+ *   - no button or field is smaller than wstack-look makes it for a mouse;
+ *   - the buttons are the shared ones of wstack-look; what turns on and off says so
+ *     to a reader too;
+ *   - the Stream editor has ONE top row: the way back, the three parts, the preset
+ *     and the output fit inside it.
  *
  * Also asserts zero browser console errors/warnings per
  * ci/browser-console-zero-errors.md.
@@ -28,6 +25,14 @@ import {
   openView,
   useTestServer,
 } from "./support";
+import {
+  addScene,
+  closeMenu,
+  openMenu,
+  pickInMenu,
+  pressAddElement,
+  sceneRow,
+} from "./stream-editor-support";
 
 test.describe.configure({ timeout: 180_000 });
 
@@ -102,9 +107,19 @@ const DATA = [
   '[data-role="ndi-discovered"] button',
   '[data-role="stream-scene-name"]',
   '[data-testid="version"]',
-  ".stream-editor__font-preview",
+  '[data-role="stream-output-now"]',
+  '[data-role="stream-output-option"]',
+  '[data-role="stream-preset-name"]',
+  '[data-role="stream-preset-option"] span',
+  '[data-role="stream-on-air-names"]',
+  '[data-role="stream-preview-title"]',
   "option",
 ].join(", ");
+
+const EDITOR = '[data-role="stream-editor-page"]';
+/** The mark and the name of a scene, an element's row, a drawn colour and a plate's
+ *  handle have a look of their own. */
+const EDITOR_BUTTONS = ["ws-button", "ws-row", "mark", "scene", "scene-name", "element-name", "plate-handle", "picture"];
 
 const SKIP_TYPES = ["checkbox", "radio", "range", "color", "file", "hidden"];
 
@@ -154,24 +169,35 @@ function englishIn(texts: string[]): string[] {
   );
 }
 
-/** Visible buttons / selects / fields under `root` below `min` px; `.ui-topbar`'s own
- *  controls are left out (the operator header's 32 px look), its panel is not. One of a few choices
- *  has 30 px in a frame of 36, as in the operator's bar. */
+/** What the approved picture of the editor draws lower than 36 px
+ *  (`docs/mockups/look-stream-v1.html`): the rows of a menu, the fields of an
+ *  element, the keys in its row and one of a few choices. */
+const DRAWN_LOWER = [
+  { selector: '[data-role="stream-prop-form"] .ws-modes', min: 28 },
+  { selector: ".ws-modes", min: 30 },
+  { selector: '[data-role="stream-element"]', min: 32 },
+  { selector: '[data-role="stream-prop-form"], [data-role="stream-menu"]', min: 34 },
+];
+
+/** Visible buttons / selects / fields under `root` below `min` px, or below what the
+ *  approved picture draws there. */
 function smallControls(page: Page, root: string, min: number) {
   return page.evaluate(
-    ({ rootSelector, skip, least }) =>
+    ({ rootSelector, skip, least, lower }) =>
       [...document.querySelectorAll<HTMLElement>(
         `${rootSelector} button, ${rootSelector} select, ${rootSelector} input`,
       )]
         .filter((el) => el.getClientRects().length > 0)
         .filter((el) => !(el instanceof HTMLInputElement && skip.includes(el.type)))
-        .filter((el) => !el.closest(".ui-topbar") || !!el.closest(".ui-topbar__panel"))
-        .filter((el) => el.getBoundingClientRect().height < (el.closest(".ws-modes") ? 30 : least) - 0.5)
+        .filter((el) => {
+          const drawn = lower.find(({ selector }) => el.closest(selector));
+          return el.getBoundingClientRect().height < (drawn?.min ?? least) - 0.5;
+        })
         .map(
           (el) =>
             `${el.tagName.toLowerCase()}[${el.dataset.role ?? ""}] "${(el.innerText || el.getAttribute("aria-label") || "").trim().slice(0, 30)}" ${el.getBoundingClientRect().height.toFixed(1)} px`,
         ),
-    { rootSelector: root, skip: SKIP_TYPES, least: min },
+    { rootSelector: root, skip: SKIP_TYPES, least: min, lower: DRAWN_LOWER },
   );
 }
 
@@ -182,8 +208,8 @@ function unsharedButtons(page: Page, root: string, allowed: string[]) {
       [...document.querySelectorAll<HTMLElement>(`${rootSelector} button`)]
         .filter((el) => el.getClientRects().length > 0)
         .filter((el) => !allowedClasses.some((c) => el.classList.contains(c)))
-        // One of a few choices, the shared part of wstack-look.
-        .filter((el) => !el.parentElement?.classList.contains("ws-modes"))
+        // One of a few choices, the areas in the bar, and the picture that is pressed.
+        .filter((el) => !el.parentElement?.matches(".ws-modes, .pick, .film"))
         .map((el) => `button.${el.className} "${el.innerText.trim().slice(0, 30)}"`),
     { rootSelector: root, allowedClasses: allowed },
   );
@@ -195,7 +221,7 @@ function topRow(page: Page) {
     const header = document.querySelector<HTMLElement>('[data-role="stream-editor-header"]')!;
     const box = header.getBoundingClientRect();
     const outside = [...header.querySelectorAll<HTMLElement>("button, select, input, a")]
-      .filter((el) => el.getClientRects().length > 0 && !el.closest(".ui-topbar__panel"))
+      .filter((el) => el.getClientRects().length > 0 && !el.closest(".ws-panel"))
       .filter((el) => {
         const r = el.getBoundingClientRect();
         return r.top < box.top - 1 || r.bottom > box.bottom + 1 || r.right > box.right + 1;
@@ -320,95 +346,82 @@ for (const viewport of VIEWPORTS) {
     expect(errors).toEqual([]);
   });
 
-  test(`Stream editor at ${size}: one top row, Slovak labels, shared 40 px controls`, async ({ page }) => {
+  test(`Stream editor at ${size}: one top row, Slovak labels, shared controls`, async ({ page }) => {
     const errors: string[] = [];
     attachConsoleErrorCollector(page, errors);
     await page.setViewportSize(viewport);
     await page.goto(`${app.baseURL}/ui/stream?tab=scenes&output=stream`);
     await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached" });
     await page.waitForSelector('[data-role="stream-editor"]');
-    const header = page.locator('[data-role="stream-editor-header"]');
-    await expect(header.locator("h1")).toHaveText("Stream");
+    const expectShared = async (where: string) => {
+      expect(await uppercaseElements(page, EDITOR), where).toEqual([]);
+      expect(englishIn(await labelTexts(page, EDITOR)), where).toEqual([]);
+      expect(await smallControls(page, EDITOR, 36), where).toEqual([]);
+      expect(await unsharedButtons(page, EDITOR, EDITOR_BUTTONS), where).toEqual([]);
+      const row = await topRow(page);
+      expect(row.height, where).toBeLessThanOrEqual(56);
+      expect(row.outside, where).toEqual([]);
+    };
     await expect(page.locator('[data-role="stream-editor-tab"]')).toHaveText(["Scény", "Menovky", "Písma"]);
-    await expect(page.locator('[data-role="stream-output-new"]')).toHaveText("Nový výstup");
-    await expect(page.locator('[data-role="stream-output-rename"]')).toHaveText("Premenovať");
-    await expect(page.locator('[data-role="stream-output-delete"]')).toHaveText("Zmazať výstup");
-    await expect(page.locator('[data-role="stream-editor-back"]')).toHaveText("← Operátor");
+    await expect(page.locator('[data-role="stream-editor-back"]')).toHaveAttribute("aria-label", "Späť na operátora");
     await expect(page.locator('[data-role="stream-overlay-row"] h2')).toHaveText("Prekryvné scény");
     await expect(page.locator('[data-role="stream-base-section"] h2')).toHaveText("Základné scény");
-    // Everything of the page header lives in that one row.
-    for (const old of [".stream-editor__header-title", '[data-role="stream-output-manage"] + [data-role="stream-editor-tabs"]']) {
-      expect(await page.locator(`.stream-editor > ${old}`).count(), old).toBe(0);
-    }
-    let row = await topRow(page);
-    expect(row.height).toBeLessThanOrEqual(44);
-    expect(row.outside).toEqual([]);
+    await expectShared("the lists");
 
-    // A scene with a text element: the cards, the element list and its form.
+    // What can be done with an output and with a preset is in their two menus.
+    const outputs = await openMenu(page, "output");
+    await expect(outputs.locator('[data-role="stream-output-new"]')).toHaveText("Nový výstup…");
+    await expect(outputs.locator('[data-role="stream-output-rename"]')).toHaveText("Premenovať…");
+    await expect(outputs.locator('[data-role="stream-output-delete"]')).toHaveText("Zmazať výstup…");
+    await expectShared("the menu of outputs");
+    await closeMenu(page, "output");
+    const presets = await openMenu(page, "preset");
+    await expect(presets.locator('[data-role="stream-preset-new"]')).toHaveText("Nová z tejto…");
+    await expect(presets.locator('[data-role="stream-preset-rename"]')).toHaveText("Premenovať…");
+    await expect(presets.locator('[data-role="stream-preset-delete"]')).toHaveText("Zmazať…");
+    await expectShared("the menu of presets");
+    await closeMenu(page, "preset");
+
+    // A scene with a text element: its mark, its picture, its elements and their form.
     const name = `H4 scéna ${viewport.width}`;
-    await page.locator('[data-role="stream-add-name"]').fill(name);
-    await page.locator('[data-role="stream-add-submit"]').click();
-    const card = page.locator('[data-role="stream-scene"]').filter({ hasText: name });
-    await expect(card).toHaveCount(1);
-    const live = card.locator('[data-role="stream-activate"]');
-    await expect(live).toHaveText("Naživo");
-    await expect(live).toHaveAttribute("data-state", "off");
-    await live.click();
-    await expect(live).toHaveAttribute("data-state", "on");
-    await expect(live).toHaveAttribute("aria-pressed", "true");
-    await expect(card).toHaveAttribute("data-active", "true");
-    await card.locator('[data-role="stream-scene-edit"]').click();
+    const id = await addScene(page, name, "base");
+    const row = sceneRow(page, id);
+    const mark = row.locator('[data-role="stream-activate"]');
+    await expect(mark).toHaveAttribute("aria-label", `${name} naživo`);
+    await expect(mark).toHaveAttribute("aria-checked", "false");
+    await expect(mark).toHaveAttribute("data-state", "off");
+    await mark.click();
+    await expect(mark).toHaveAttribute("aria-checked", "true");
+    await expect(mark).toHaveAttribute("data-state", "on");
+    await expect(row).toHaveAttribute("data-active", "true");
+    await expect(page.locator('[data-role="stream-scene-show"]')).toHaveText("Naživo");
     await expect(page.locator('[data-role="stream-element-panel"]')).toBeVisible();
-    await page.locator('[data-role="stream-add-element-countdown"]').click();
+    await pressAddElement(page, "countdown");
     await expect(page.locator('[data-role="stream-element"]')).toHaveCount(1);
     await expect(page.locator('[data-role="stream-prop-form"]')).toBeVisible();
     const left = page.locator('[data-role="stream-ts-align-left"]').first();
     await expect(left).toHaveAttribute("aria-label", "Zarovnať vľavo");
-    await expect(left).toHaveAttribute("data-state", /^(on|off)$/);
-    const liveToggle = page.locator('[data-role="stream-preview-live-toggle"]');
-    const previewTitle = page.locator('[data-role="stream-preview-title"]');
-    await expect(liveToggle).toHaveText("Naživo");
-    // The title says what the picture shows, in both states.
-    await expect(liveToggle).toHaveAttribute("aria-pressed", "false");
-    await expect(previewTitle).toHaveText("Náhľad — upravovaná scéna");
-    await liveToggle.click();
-    await expect(liveToggle).toHaveAttribute("aria-pressed", "true");
-    await expect(previewTitle).toHaveText("Náhľad — naživo");
-    await liveToggle.click();
-    await expect(previewTitle).toHaveText("Náhľad — upravovaná scéna");
+    await expect(left).toHaveAttribute("aria-pressed", /^(true|false)$/);
 
     for (const tab of ["scenes", "nameplates", "fonts"]) {
       await page.locator(`[data-role="stream-editor-tab"][data-tab="${tab}"]`).click();
       await expect(page.locator(`[data-role="stream-tab-panel"][data-tab="${tab}"]`)).toBeVisible();
-      expect(await uppercaseElements(page, ".stream-editor"), tab).toEqual([]);
-      expect(englishIn(await labelTexts(page, ".stream-editor")), tab).toEqual([]);
-      expect(await smallControls(page, ".stream-editor", 40), tab).toEqual([]);
-      expect(
-        await unsharedButtons(page, ".stream-editor", ["ui-button", "ui-toggle", "ui-topbar__tab", "ui-topbar__button", "stream-editor__element-select"]),
-        tab,
-      ).toEqual([]);
-      row = await topRow(page);
-      expect(row.height, tab).toBeLessThanOrEqual(44);
-      expect(row.outside, tab).toEqual([]);
+      await expectShared(tab);
     }
     await page.locator('[data-role="stream-editor-tab"][data-tab="scenes"]').click();
 
-    // The output name form opens as a panel under the row: the row keeps its
-    // height and the panel's controls are full size.
-    await page.locator('[data-role="stream-output-new"]').click();
-    const form = page.locator('[data-role="stream-output-form"]');
-    await expect(form).toBeVisible();
-    await expect(form).toHaveClass(/\bui-topbar__panel\b/);
-    row = await topRow(page);
-    expect(row.height).toBeLessThanOrEqual(44);
-    expect(englishIn(await labelTexts(page, ".stream-editor"))).toEqual([]);
-    expect(await smallControls(page, ".stream-editor", 40)).toEqual([]);
-    await page.locator('[data-role="stream-output-cancel"]').click();
-    await expect(form).toHaveCount(0);
+    // A new output is named in the page's own dialog.
+    await pickInMenu(page, "output", "stream-output-new");
+    const dialog = page.locator('[data-role="stream-output-dialog"]');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('[data-role="stream-output-save"]')).toHaveText("Vytvoriť");
+    await expectShared("the dialog of an output");
+    await dialog.locator('[data-role="stream-output-cancel"]').click();
+    await expect(dialog).toBeHidden();
 
     // Leave the scene off the output for the next test.
     await page.locator('[data-role="stream-clear-base"]').click();
-    await expect(card).toHaveAttribute("data-active", "false");
+    await expect(row).toHaveAttribute("data-active", "false");
     expect(errors).toEqual([]);
   });
 }
