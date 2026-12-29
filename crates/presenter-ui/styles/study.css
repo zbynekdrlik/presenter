@@ -1023,11 +1023,12 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
   opacity: 0;
   pointer-events: none;
   transform: translateX(-50%);
-  transition: opacity 0.15s linear;
 }
 
+/* It goes at once: its words are gone with it. */
 .study-notice[data-visible="true"] {
   opacity: 1;
+  transition: opacity 0.15s linear;
 }
 
 .study-notice[data-visible="true"][data-undo="true"] {
