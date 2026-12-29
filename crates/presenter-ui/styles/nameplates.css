@@ -275,6 +275,10 @@
 
 /* The keys of a row under its texts. */
 @media (max-width: 560px) {
+  .plate,
+  .plate-new {
+    --handle: 44px;
+  }
   .page-of-one {
     padding: 12px 10px 24px;
   }
