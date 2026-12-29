@@ -4,7 +4,7 @@
  */
 import { test, expect, type Page } from "@playwright/test";
 import { answer, attachEditorConsoleCollector, useTestServer } from "./support";
-import { role } from "./stream-editor-support";
+import { pickOutput, role } from "./stream-editor-support";
 
 test.describe.configure({ timeout: 180_000 });
 
@@ -107,4 +107,44 @@ test("a second press while the scene of the plates is being made makes nothing",
   await expect(role(page, "toast")).toContainText("Scéna s menovkou je vytvorená a naživo.");
   await expect(key).toHaveCount(0);
   expect(sent).toBe(1);
+});
+
+test("a scene of the plates that gets no plate is taken back, so the next press can make it", async ({ page }) => {
+  const made = await page.request.post(`${app.baseURL}/stream/api/outputs`, {
+    data: { slug: "na-druhy-raz", name: "Na druhý raz" },
+  });
+  expect(made.ok()).toBeTruthy();
+  await open(page, "/ui/stream?output=na-druhy-raz&tab=nameplates");
+  await page.route(/\/scenes\/\d+\/elements$/, (route) =>
+    route.fulfill({ status: 500, json: { message: "disk je plný" } }),
+  );
+  const key = role(page, "stream-nameplate-create-layer");
+  await key.click();
+  await expect(role(page, "toast")).toContainText("disk je plný");
+  await page.unrouteAll({ behavior: "wait" });
+  await expect(key).toBeEnabled();
+  await key.click();
+  await expect(role(page, "toast")).toContainText("Scéna s menovkou je vytvorená a naživo.");
+  await expect(key).toHaveCount(0);
+});
+
+test("a refused name does not come back in the form of another output", async ({ page }) => {
+  const made = await page.request.post(`${app.baseURL}/stream/api/outputs`, {
+    data: { slug: "iny-vystup", name: "Iný výstup" },
+  });
+  expect(made.ok()).toBeTruthy();
+  await open(page, "/ui/stream?output=stream&tab=nameplates");
+  let letGo = () => {};
+  const held = new Promise<void>((resolve) => (letGo = resolve));
+  await page.route(plates(), async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await held;
+    return route.fulfill({ status: 500, json: { message: "disk je plný" } });
+  });
+  await role(page, "stream-nameplate-new-name").fill("Patrí inam");
+  await role(page, "stream-nameplate-add-submit").click();
+  await pickOutput(page, "iny-vystup");
+  letGo();
+  await expect(role(page, "toast")).toContainText("disk je plný");
+  await expect(role(page, "stream-nameplate-new-name")).toHaveValue("");
 });

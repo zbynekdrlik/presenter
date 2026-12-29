@@ -169,12 +169,15 @@ impl StreamEditorCtx {
             match call(AddPreset, (), preset).await {
                 Ok(created) => {
                     self.presets.update(|list| list.push(created.clone()));
-                    if self.may_open() {
+                    let opens = self.may_open();
+                    if opens {
                         self.select_preset(created.id);
                     }
                     self.reload_presets();
-                    self.talk
-                        .good("Predvoľba vytvorená. Naživo pôjde, až keď na ňu prepneš výstupy.");
+                    self.talk.good(match opens {
+                        true => "Predvoľba vytvorená. Naživo pôjde, až keď na ňu prepneš výstupy.",
+                        false => "Predvoľba vytvorená, otvoríš ju v zozname predvolieb.",
+                    });
                 }
                 Err(e) => self.talk.bad(format!("Vytvorenie zlyhalo: {e}")),
             }
