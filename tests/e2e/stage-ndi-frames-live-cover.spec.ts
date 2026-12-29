@@ -104,7 +104,7 @@ test("ndi-fullscreen neutral cover drops when frames are presenting and returns 
   // state — #448). It carries a calm neutral message, never a red error.
   await expect(video).toHaveCount(1, { timeout: 10_000 });
   await expect(cover).toBeVisible({ timeout: 10_000 });
-  await expect(cover).toHaveText(/Waiting for video source|Connecting/i);
+  await expect(cover).toHaveText(/Čaká sa na obraz|Pripája sa/);
   await expect(page.locator(".stage-ndi__overlay")).toHaveCount(0);
 
   // #500 core: frames start presenting (rVFC would fire) while the server status
@@ -122,7 +122,7 @@ test("ndi-fullscreen neutral cover drops when frames are presenting and returns 
   // genuinely-dead source is not left showing a frozen last frame with no hint.
   await setNdiFramesLive(page, false);
   await expect(cover).toBeVisible();
-  await expect(cover).toHaveText(/Waiting for video source|Connecting/i);
+  await expect(cover).toHaveText(/Čaká sa na obraz|Pripája sa/);
 
   // And it drops again on the next batch of frames (the steady late-join path).
   await setNdiFramesLive(page, true);

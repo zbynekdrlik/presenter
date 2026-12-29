@@ -189,7 +189,7 @@ mod tests {
 
     #[test]
     fn no_signal_status_text_is_waiting_placeholder() {
-        assert_eq!(ndi_status_text("no-signal"), "Waiting for video source…");
+        assert_eq!(ndi_status_text("no-signal"), "Čaká sa na obraz…");
     }
 
     #[test]
@@ -253,14 +253,14 @@ mod tests {
 
     #[test]
     fn connecting_status_produces_connecting_overlay_text() {
-        assert_eq!(ndi_status_text("connecting"), "Connecting...");
+        assert_eq!(ndi_status_text("connecting"), "Pripája sa…");
     }
 
     #[test]
     fn disconnected_status_produces_signal_lost_overlay_text() {
         assert_eq!(
             ndi_status_text("disconnected"),
-            "Signal Lost — Reconnecting...",
+            "Obraz vypadol, pripája sa znova…",
         );
     }
 
@@ -270,7 +270,7 @@ mod tests {
         // The reason must surface to the operator verbatim so they see WHY.
         assert_eq!(
             ndi_status_text("failed: no hardware H264 encoder registered"),
-            "NDI pipeline failed: no hardware H264 encoder registered",
+            "Obraz zlyhal: no hardware H264 encoder registered",
         );
     }
 
@@ -279,7 +279,7 @@ mod tests {
         // Defensive: if the server publishes `status="failed"` without a
         // reason (e.g. truncated message), the overlay still surfaces SOME
         // signal instead of falling back to "" (silent failure).
-        assert_eq!(ndi_status_text("failed"), "NDI pipeline failed");
+        assert_eq!(ndi_status_text("failed"), "Obraz zlyhal");
     }
 
     #[test]
