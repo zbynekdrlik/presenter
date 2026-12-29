@@ -1,8 +1,7 @@
 use leptos::prelude::*;
 use presenter_api::bible::console::{BibleSlide, Book};
 use presenter_api::bible::prepared::PreparedRow;
-use presenter_core::{BiblePresentationId, BibleSlideId, BibleTranslation};
-use std::collections::HashSet;
+use presenter_core::{BiblePresentationId, BibleTranslation};
 
 use crate::state::newest::Newest;
 
@@ -28,10 +27,6 @@ pub struct BibleState {
     /// The main translation's books: the console's versification.
     pub books: RwSignal<Vec<Book>>,
 
-    // -- Slides: the console's current target only (#850 B2c) --
-    pub slides: RwSignal<Vec<BibleSlide>>,
-    pub selected_slide_ids: RwSignal<HashSet<BibleSlideId>>,
-
     // -- Tabs --
     pub bible_tab: RwSignal<String>,
 
@@ -56,10 +51,6 @@ pub struct BibleState {
 
     // -- Preferences --
     pub character_limit: RwSignal<u32>,
-
-    // -- Presentation edit modal --
-    pub modal_presentation_id: RwSignal<Option<BiblePresentationId>>,
-    pub modal_presentation_name: RwSignal<String>,
 }
 
 /// One presentation-card drag in progress (#874): the dragged card and the
@@ -86,9 +77,6 @@ impl BibleState {
 
             books: RwSignal::new(Vec::new()),
 
-            slides: RwSignal::new(Vec::new()),
-            selected_slide_ids: RwSignal::new(HashSet::new()),
-
             bible_tab: RwSignal::new("live".to_string()),
 
             presentations: RwSignal::new(Vec::new()),
@@ -103,8 +91,6 @@ impl BibleState {
             active_slides_answers: RwSignal::new(Newest::default()),
 
             character_limit: RwSignal::new(320),
-            modal_presentation_id: RwSignal::new(None),
-            modal_presentation_name: RwSignal::new(String::new()),
         }
     }
 }

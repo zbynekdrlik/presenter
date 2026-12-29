@@ -103,16 +103,16 @@ fn run_of(slide: &SermonSlide, stored: &BibleSlide) -> Run {
     }
 }
 
-/// `prázdna snímka`, `2 prázdne snímky`.
+/// `prázdny slajd`, `2 prázdne slajdy`.
 fn gap_label(slides: usize) -> String {
     if slides == 1 {
         return EMPTY_SLIDE.to_string();
     }
-    counted(slides, EMPTY_SLIDE, "prázdne snímky", "prázdnych snímok")
+    counted(slides, EMPTY_SLIDE, "prázdne slajdy", "prázdnych slajdov")
 }
 
 /// How the operator's page calls a slide with nothing on it.
-pub const EMPTY_SLIDE: &str = "prázdna snímka";
+pub const EMPTY_SLIDE: &str = "prázdny slajd";
 
 /// What the next step is called: its reference, else its own words.
 pub fn slide_name(slide: &BibleSlide) -> String {
@@ -296,9 +296,9 @@ mod tests {
             rows(&sermon),
             [
                 ("Hebrejom 11:1-3", 0),
-                ("prázdna snímka", 1),
+                ("prázdny slajd", 1),
                 ("Žalm 103:2", 2),
-                ("2 prázdne snímky", 3),
+                ("2 prázdne slajdy", 3),
             ]
         );
         let gaps: Vec<bool> = sermon.rows.iter().map(|row| row.is_gap).collect();
@@ -311,7 +311,7 @@ mod tests {
         let sermon = prepared_sermon(&detail("a", 1, slides));
         assert_eq!(
             rows(&sermon),
-            [("ref s1", 0), ("prázdna snímka", 1), ("ref s2", 2)]
+            [("ref s1", 0), ("prázdny slajd", 1), ("ref s2", 2)]
         );
     }
 
@@ -352,7 +352,7 @@ mod tests {
             names,
             [
                 "ref s1 (SEB)",
-                "prázdna snímka",
+                "prázdny slajd",
                 "Boh je verný aj vtedy, k\u{2026}"
             ]
         );

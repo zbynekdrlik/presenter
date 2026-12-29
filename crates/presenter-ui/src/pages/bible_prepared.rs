@@ -1,395 +1,153 @@
-use leptos::prelude::*;
-use presenter_api::bible::console::{ReadPreferences, SavePreferences};
-use presenter_api::bible::prepared::{
-    AddPrepared, ArchivePrepared, ListAsk, ListPrepared, Name, RenamePrepared, RepackAsk,
-    RepackPrepared,
-};
-use wasm_bindgen::JsCast;
+//! Pripravené, the left side: the presentations and their archive, and the
+//! dialog that makes a new one or names, renames and archives one.
 
-use crate::api::call::call;
-use crate::pages::bible_prepared_list::{
+use leptos::prelude::*;
+use presenter_api::bible::prepared::{AddPrepared, ArchivePrepared, Name, RenamePrepared};
+
+use super::bible_prepared_list::{
     reload_presentation_lists, PresentationArchive, PresentationList,
 };
+use crate::api::call::call;
+use crate::components::icon::{icon, PLUS};
+use crate::components::modal::{submit, Dialog, DialogBox};
 use crate::state::app_context::AppContext;
 use crate::state::bible::BibleState;
-use presenter_core::bible::CHARACTER_LIMIT_RANGE;
-
-// ---------------------------------------------------------------------------
-// Prepared tab
-// ---------------------------------------------------------------------------
+use crate::state::operator::OperatorState;
 
 #[component]
-pub(super) fn BiblePreparedTab() -> impl IntoView {
-    let bs = use_ctx!(BibleState);
-    let ctx = use_ctx!(AppContext);
-    let bible_tab = bs.bible_tab;
-    let active_presentation_id = bs.active_presentation_id;
-
-    let on_create = {
-        move |_| {
-            let window = crate::utils::window::window();
-            let name = match window.prompt_with_message("Názov prezentácie:") {
-                Ok(Some(n)) if !n.trim().is_empty() => n.trim().to_string(),
-                _ => return,
-            };
-            let toast_message = ctx.toast_message;
-            let toast_variant = ctx.toast_variant;
-            leptos::task::spawn_local(async move {
-                match call(AddPrepared, (), Name { name }).await {
-                    Ok(detail) => {
-                        toast_variant.set("success".to_string());
-                        toast_message.set(Some(format!("Vytvorené: {}", detail.name)));
-                        reload_presentation_lists(bs).await;
-                        active_presentation_id.set(Some(detail.id));
-                    }
-                    Err(e) => {
-                        toast_variant.set("error".to_string());
-                        toast_message.set(Some(format!("Vytvorenie zlyhalo: {e}")));
-                    }
-                }
-            });
-        }
-    };
-
+pub(super) fn PreparedLists() -> impl IntoView {
+    let dialog = use_ctx!(OperatorState).dialog;
     view! {
-        <div
-            class="bible__tab-panel"
-            data-bible-panel="prepared"
-            data-visible=move || if bible_tab.get() == "prepared" { "true" } else { "false" }
-        >
-            <div class="bible__prepared-header">
-                <h3>"Prezentácie"</h3>
-                <button
-                    type="button"
-                    class="operator__list-action"
-                    data-role="presentation-create"
-                    aria-label="Nová prezentácia"
-                    title="Nová prezentácia"
-                    on:click=on_create
-                >"+"</button>
-            </div>
-            <PresentationList />
-            <PresentationArchive />
-        </div>
+        <header class="list-head">
+            <h2>"Pripravené"</h2>
+            <button
+                type="button"
+                class="ws-button ws-quiet ws-icon"
+                data-role="presentation-create"
+                aria-label="Nová prezentácia"
+                title="Nová prezentácia"
+                on:click=move |_| dialog.set(Some(Dialog::NewPrepared))
+            >
+                {icon(PLUS)}
+            </button>
+        </header>
+        <PresentationList />
+        <PresentationArchive />
     }
 }
 
 #[component]
-pub(super) fn BiblePresentationModal() -> impl IntoView {
+pub(super) fn PreparedDialog() -> impl IntoView {
     let bs = use_ctx!(BibleState);
     let ctx = use_ctx!(AppContext);
-    let modal_id = bs.modal_presentation_id;
-    let modal_name = bs.modal_presentation_name;
+    let op = use_ctx!(OperatorState);
+    let dialog = op.dialog;
+    let name = RwSignal::new(String::new());
 
-    let is_open = move || modal_id.get().is_some();
-
-    let on_close = move |_: web_sys::MouseEvent| {
-        modal_id.set(None);
-        modal_name.set(String::new());
-    };
-
-    let on_name_input = move |ev: web_sys::Event| {
-        let target = ev
-            .target()
-            .and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok());
-        if let Some(input) = target {
-            modal_name.set(input.value());
-        }
-    };
-
-    let on_save = {
-        move |ev: web_sys::SubmitEvent| {
-            ev.prevent_default();
-            let Some(id) = modal_id.get_untracked() else {
-                return;
-            };
-            let new_name = modal_name.get_untracked().trim().to_string();
-            if new_name.is_empty() {
-                return;
-            }
-            let toast_message = ctx.toast_message;
-            let toast_variant = ctx.toast_variant;
-            leptos::task::spawn_local(async move {
-                match call(RenamePrepared, id, Name { name: new_name }).await {
-                    Ok(()) => {
-                        toast_variant.set("success".to_string());
-                        toast_message.set(Some("Premenované".to_string()));
-                        reload_presentation_lists(bs).await;
-                        modal_id.set(None);
-                        modal_name.set(String::new());
-                    }
-                    Err(e) => {
-                        toast_variant.set("error".to_string());
-                        toast_message.set(Some(format!("Premenovanie zlyhalo: {e}")));
-                    }
-                }
+    let is_new = move || dialog.get() == Some(Dialog::NewPrepared);
+    let is_open = move || is_new() || matches!(dialog.get(), Some(Dialog::Prepared(_)));
+    Effect::new(move |_| match dialog.get() {
+        Some(Dialog::NewPrepared) => name.set(String::new()),
+        Some(Dialog::Prepared(id)) => {
+            let now = bs.presentations.with_untracked(|all| {
+                let one = all.iter().find(|one| one.id == id)?;
+                Some(one.name.clone())
             });
+            name.set(now.unwrap_or_default());
+        }
+        _ => {}
+    });
+
+    let on_save = move |ev: web_sys::SubmitEvent| {
+        ev.prevent_default();
+        let name = Name {
+            name: name.get_untracked().trim().to_string(),
+        };
+        if name.name.is_empty() {
+            return;
+        }
+        match dialog.get_untracked() {
+            Some(Dialog::Prepared(id)) => submit(ctx, op, "Premenovanie zlyhalo", async move {
+                call(RenamePrepared, id, name).await?;
+                reload_presentation_lists(bs).await;
+                Ok("Premenované".to_string())
+            }),
+            _ => submit(ctx, op, "Vytvorenie zlyhalo", async move {
+                let made = call(AddPrepared, (), name).await?;
+                reload_presentation_lists(bs).await;
+                bs.active_presentation_id.set(Some(made.id));
+                Ok(format!("Vytvorené: {}", made.name))
+            }),
         }
     };
-
     // #874: an active presentation is archived, never deleted; it can be
     // deleted for good only from the archive.
-    let on_archive = {
-        move |_: web_sys::MouseEvent| {
-            let Some(id) = modal_id.get_untracked() else {
-                return;
-            };
-            let active_id = bs.active_presentation_id;
-            let active_slides = bs.active_presentation_slides;
-            let toast_message = ctx.toast_message;
-            let toast_variant = ctx.toast_variant;
-            leptos::task::spawn_local(async move {
-                match call(ArchivePrepared, id, ()).await {
-                    Ok(()) => {
-                        if active_id.get_untracked() == Some(id) {
-                            active_id.set(None);
-                            active_slides.set(Vec::new());
-                        }
-                        toast_variant.set("success".to_string());
-                        toast_message.set(Some("Archivované — nájdete v Archíve dole".to_string()));
-                        reload_presentation_lists(bs).await;
-                        modal_id.set(None);
-                        modal_name.set(String::new());
-                    }
-                    Err(e) => {
-                        toast_variant.set("error".to_string());
-                        toast_message.set(Some(format!("Archivovanie zlyhalo: {e}")));
-                    }
-                }
-            });
-        }
-    };
-
-    let on_backdrop = move |ev: web_sys::MouseEvent| {
-        // Close only if clicking the backdrop itself
-        let target = ev.target();
-        let current = ev.current_target();
-        if target == current {
-            modal_id.set(None);
-            modal_name.set(String::new());
-        }
-    };
-
-    view! {
-        <div
-            class="bible__modal-overlay"
-            data-role="presentation-modal"
-            style:display=move || if is_open() { "flex" } else { "none" }
-            on:click=on_backdrop
-        >
-            <form class="bible__modal" on:submit=on_save>
-                <h3>"Upraviť prezentáciu"</h3>
-                    <label class="operator__field">
-                        <span>"Názov"</span>
-                        <input
-                            type="text"
-                            data-role="modal-presentation-name"
-                            prop:value=move || modal_name.get()
-                            on:input=on_name_input
-                        />
-                    </label>
-                    <div class="bible__modal-actions">
-                        <button
-                            type="button"
-                            class="bible__modal-btn"
-                            data-role="modal-archive"
-                            title="Presunie prezentáciu do Archívu; odtiaľ sa dá obnoviť"
-                            on:click=on_archive
-                        >"Archivovať"</button>
-                        <div class="bible__modal-actions-right">
-                            <button
-                                type="button"
-                                class="bible__modal-btn"
-                                data-role="modal-cancel"
-                                on:click=on_close
-                            >"Zrušiť"</button>
-                            <button
-                                type="submit"
-                                class="bible__modal-btn bible__modal-btn--primary"
-                                data-role="modal-save"
-                            >"Uložiť"</button>
-                        </div>
-                    </div>
-            </form>
-        </div>
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Settings tab
-// ---------------------------------------------------------------------------
-
-#[component]
-pub(super) fn BibleSettingsTab() -> impl IntoView {
-    let bs = use_ctx!(BibleState);
-    let ctx = use_ctx!(AppContext);
-    let bible_tab = bs.bible_tab;
-    let character_limit = bs.character_limit;
-    // #1039: the re-pack offered after a save that changed the limit — the
-    // SAVED limit and how many presentations it covers.
-    let repack_offer: RwSignal<Option<RepackOffer>> = RwSignal::new(None);
-    // Finished saves, the settle marker the E2E waits for (`data-saves`).
-    let saves_done = RwSignal::new(0u32);
-
-    let on_char_limit_change = move |ev: web_sys::Event| {
-        let target = ev
-            .target()
-            .and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok());
-        if let Some(input) = target {
-            if let Ok(val) = input.value().parse::<u32>() {
-                character_limit
-                    .set(val.clamp(*CHARACTER_LIMIT_RANGE.start(), *CHARACTER_LIMIT_RANGE.end()));
-            }
-        }
-    };
-
-    let on_save = {
-        move |_| {
-            let limit = character_limit.get_untracked();
-            let main = bs.selected_translation.get_untracked();
-            let sec = bs.secondary_translation.get_untracked();
-            let toast_message = ctx.toast_message;
-            let toast_variant = ctx.toast_variant;
-
-            let draft = presenter_core::BiblePreferencesDraft {
-                main_translation: main,
-                secondary_translation: sec,
-                character_limit: Some(limit),
-                ..Default::default()
-            };
-
-            leptos::task::spawn_local(async move {
-                // #1039: the limit stored before this save, to offer the
-                // re-pack only when the save changed it.
-                let previous = call(ReadPreferences, (), ())
-                    .await
-                    .ok()
-                    .map(|p| p.character_limit);
-                match call(SavePreferences, (), draft).await {
-                    Ok(()) => {
-                        let _ = toast_variant.try_set("success".to_string());
-                        let _ = toast_message.try_set(Some("Nastavenie uložené".to_string()));
-                        if previous != Some(limit) {
-                            offer_repack(repack_offer, limit).await;
-                        }
-                    }
-                    Err(e) => {
-                        let _ = toast_variant.try_set("error".to_string());
-                        let _ = toast_message.try_set(Some(format!("Uloženie zlyhalo: {e}")));
-                    }
-                }
-                let _ = saves_done.try_update(|n| *n += 1);
-            });
-        }
-    };
-
-    view! {
-        <div
-            class="bible__tab-panel"
-            data-bible-panel="settings"
-            data-visible=move || if bible_tab.get() == "settings" { "true" } else { "false" }
-        >
-            <div class="operator__form-group" data-saves=move || saves_done.get().to_string()>
-                <label class="operator__field">
-                    <span>"Limit znakov na snímku"</span>
-                    <input
-                        type="number"
-                        data-role="char-limit"
-                        min="1"
-                        max="4000"
-                        prop:value=move || character_limit.get().to_string()
-                        on:change=on_char_limit_change
-                    />
-                </label>
-                <button
-                    type="button"
-                    class="operator__list-action operator__list-action--primary"
-                    data-role="save-preferences"
-                    on:click=on_save
-                >"Uložiť nastavenie"</button>
-                <RepackPresentationsButton offer=repack_offer />
-            </div>
-            <crate::pages::bible_preferred::PreferredTranslations />
-        </div>
-    }
-}
-
-/// #1039: the re-pack the button offers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct RepackOffer {
-    /// The limit that was SAVED (the field may hold an unsaved one since).
-    limit: u32,
-    /// Active presentations that are not sermons.
-    count: usize,
-}
-
-/// #1039: count the presentations a re-pack covers (active, not sermons) and
-/// offer the button for the saved `limit` when there is any.
-async fn offer_repack(offer: RwSignal<Option<RepackOffer>>, limit: u32) {
-    let count = call(ListPrepared, (), ListAsk::default())
-        .await
-        .map(|list| list.iter().filter(|p| p.sermon_date.is_none()).count())
-        .unwrap_or(0);
-    let _ = offer.try_set((count > 0).then_some(RepackOffer { limit, count }));
-}
-
-/// #1039: "Použiť aj na prezentácie (N)" — re-packs the saved presentations to
-/// the new character limit; shown only after a save that changed the limit,
-/// never automatic.
-#[component]
-fn RepackPresentationsButton(offer: RwSignal<Option<RepackOffer>>) -> impl IntoView {
-    let bs = use_ctx!(BibleState);
-    let ctx = use_ctx!(AppContext);
-    let busy = RwSignal::new(false);
-    let on_click = move |_| {
-        let Some(RepackOffer { limit, .. }) = offer.get_untracked() else {
+    let on_archive = move |_| {
+        let Some(Dialog::Prepared(id)) = dialog.get_untracked() else {
             return;
         };
-        if busy.get_untracked() {
-            return;
-        }
-        busy.set(true);
-        let toast_message = ctx.toast_message;
-        let toast_variant = ctx.toast_variant;
-        leptos::task::spawn_local(async move {
-            let ask = RepackAsk {
-                character_limit: Some(limit),
-            };
-            match call(RepackPrepared, (), ask).await {
-                Ok(report) => {
-                    let changed = report.presentations.iter().filter(|p| p.changed).count();
-                    let _ = toast_variant.try_set("success".to_string());
-                    let _ = toast_message.try_set(Some(format!(
-                        "Prezentácie upravené na limit {}: zmenené {changed} z {}",
-                        report.character_limit,
-                        report.presentations.len()
-                    )));
-                    let _ = offer.try_set(None);
-                    reload_presentation_lists(bs).await;
-                }
-                Err(e) => {
-                    let _ = toast_variant.try_set("error".to_string());
-                    let _ = toast_message.try_set(Some(e.user_text("Úprava prezentácií")));
-                }
+        submit(ctx, op, "Archivovanie zlyhalo", async move {
+            call(ArchivePrepared, id, ()).await?;
+            if bs.active_presentation_id.get_untracked() == Some(id) {
+                bs.active_presentation_id.set(None);
+                bs.active_presentation_slides.set(Vec::new());
             }
-            let _ = busy.try_set(false);
+            reload_presentation_lists(bs).await;
+            Ok("Archivované. Nájdeš ju v Archíve dole.".to_string())
         });
     };
     view! {
-        <Show when=move || offer.get().is_some()>
-            <button
-                type="button"
-                class="operator__list-action"
-                data-role="repack-presentations"
-                title="Prerozdelí verše uložených prezentácií podľa uloženého limitu znakov (archív a kázne sa nemenia)"
-                prop:disabled=move || busy.get()
-                on:click=on_click
-            >
-                {move || format!(
-                    "Použiť aj na prezentácie ({})",
-                    offer.get().map_or(0, |offer| offer.count)
-                )}
-            </button>
-        </Show>
+        <DialogBox
+            role="presentation-modal"
+            open=Signal::derive(is_open)
+            title=Signal::derive(move || {
+                if is_new() { "Nová prezentácia" } else { "Upraviť prezentáciu" }
+            })
+        >
+            <form class="ask-form" on:submit=on_save>
+                <label class="ask-field">
+                    <span>"Názov"</span>
+                    <input
+                        type="text"
+                        class="ws-field"
+                        data-role="modal-presentation-name"
+                        autocomplete="off"
+                        maxlength="120"
+                        required
+                        prop:value=name
+                        on:input=move |ev| name.set(event_target_value(&ev))
+                    />
+                </label>
+                <footer class="ask-foot">
+                    <button
+                        type="button"
+                        class="ws-button aside"
+                        data-role="modal-archive"
+                        title="Presunie prezentáciu do Archívu; odtiaľ sa dá obnoviť"
+                        hidden=is_new
+                        prop:disabled=move || op.submitting.get()
+                        on:click=on_archive
+                    >
+                        "Archivovať"
+                    </button>
+                    <button
+                        type="button"
+                        class="ws-button"
+                        data-role="modal-cancel"
+                        on:click=move |_| dialog.set(None)
+                    >
+                        "Zrušiť"
+                    </button>
+                    <button
+                        type="submit"
+                        class="ws-button go"
+                        data-role="modal-save"
+                        prop:disabled=move || op.submitting.get()
+                    >
+                        {move || if is_new() { "Vytvoriť" } else { "Uložiť" }}
+                    </button>
+                </footer>
+            </form>
+        </DialogBox>
     }
 }

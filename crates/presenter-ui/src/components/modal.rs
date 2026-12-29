@@ -1,9 +1,9 @@
-//! The dialogs of Piesne: one at a time, each with what it is about.
+//! The dialogs of Piesne and Biblia: one at a time, each with what it is about.
 
 use std::future::Future;
 
 use leptos::prelude::*;
-use presenter_core::{LibraryId, PlaylistId, PresentationId};
+use presenter_core::{BiblePresentationId, LibraryId, PlaylistId, PresentationId};
 use wasm_bindgen::JsCast;
 
 use super::icon::{icon, CROSS};
@@ -23,6 +23,9 @@ pub enum Dialog {
     Playlist(PlaylistId),
     NewSong,
     Song(PresentationId),
+    NewPrepared,
+    Prepared(BiblePresentationId),
+    PutVerses,
 }
 
 /// The box of one dialog over the darkened page. Its content stays in the page

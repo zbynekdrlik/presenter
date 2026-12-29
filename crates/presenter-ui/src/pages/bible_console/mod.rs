@@ -49,7 +49,7 @@ use shown_today::ShownTodaySection;
 use suggested::SuggestedSection;
 use text_search::TextSearch;
 use translation_bar::TranslationBar;
-pub(in crate::pages) use wall::{aim, tap};
+pub(in crate::pages) use wall::{aim, aim_verse, tap};
 
 /// The loaded passage. Every state carries the preview key it was started
 /// for; an answer for an older key is dropped, never shown.
@@ -280,6 +280,11 @@ impl Console {
             self.prepared.with(Option::is_none)
                 && self.target.with(|now| now.as_ref().is_some_and(is_same))
         })
+    }
+
+    /// A slide is on its way to the wall.
+    pub(in crate::pages) fn is_showing(self) -> bool {
+        self.showing.get()
     }
 
     /// Who asks, for the log of what was looked up and shown (#850 §8).

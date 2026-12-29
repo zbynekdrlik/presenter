@@ -152,6 +152,7 @@ impl Console {
         if self.prepared.with(Option::is_some) {
             return self.preview.with(|p| p.slide().map(slide_name));
         }
-        self.target.with(|target| Some(target.as_ref()?.label.clone()))
+        self.target
+            .with(|target| Some(target.as_ref()?.label.clone()))
     }
 }

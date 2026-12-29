@@ -3,8 +3,8 @@
 use leptos::prelude::*;
 use presenter_api::library::playlists::Entry;
 use presenter_core::{
-    AbleSetStatusSnapshot, PlaylistId, Presentation, PresentationId, SearchResult,
-    StageDisplayLayout,
+    AbleSetStatusSnapshot, BiblePresentationId, PlaylistId, Presentation, PresentationId,
+    SearchResult, StageDisplayLayout,
 };
 
 use super::{arrow_step, catalog, on_now, saves, session, slide_saves, song_load};
@@ -91,10 +91,17 @@ pub struct AppContext {
     /// The song a Follow open just showed: its slide list lands on the stage
     /// slide, every other newly shown song opens at the top (#271, #853).
     pub follow_landing: StoredValue<Option<PresentationId>>,
-    /// On a phone the open song lies over the lists (`state::phone_song`).
+    /// On a phone the open song lies over the lists (`state::phone_over`).
     pub song_open: RwSignal<bool>,
     /// The song that is to lie there once it is loaded.
     pub song_asked_for: StoredValue<Option<PresentationId>>,
+    /// The same of Biblia: the open prepared presentation lies over its lists,
+    /// its name while Pripravené shows it, the one a tap asked for and the one
+    /// whose slides are on the page.
+    pub prepared_open: RwSignal<bool>,
+    pub prepared_name: RwSignal<Option<String>>,
+    pub prepared_asked_for: StoredValue<Option<BiblePresentationId>>,
+    pub prepared_shown: StoredValue<Option<BiblePresentationId>>,
     pub stage_layouts: RwSignal<Vec<StageDisplayLayout>>,
     pub stage_monitor_baseline: RwSignal<Option<(usize, usize)>>,
     pub toast_message: RwSignal<Option<String>>,
@@ -131,6 +138,10 @@ impl AppContext {
             follow_pending: StoredValue::new(None),
             follow_landing: StoredValue::new(None),
             song_open: RwSignal::new(false),
+            prepared_open: RwSignal::new(false),
+            prepared_name: RwSignal::new(None),
+            prepared_asked_for: StoredValue::new(None),
+            prepared_shown: StoredValue::new(None),
             song_asked_for: StoredValue::new(None),
             stage_layouts: RwSignal::new(Vec::new()),
             stage_monitor_baseline: RwSignal::new(load_baseline_from_storage()),

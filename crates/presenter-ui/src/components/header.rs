@@ -12,11 +12,11 @@ use crate::components::icon::{icon, BACK, CROSS, MORE, SEARCH, SETTINGS};
 use crate::components::more_sheet::open_more_sheet;
 use crate::components::new_version::NewVersion;
 use crate::components::stage_layout_select::StageLayoutSelect;
-use crate::components::stage_now::{AbletonKeys, ClearKey, DisplayCount, StageStrip};
+use crate::components::stage_now::{AbletonKeys, ClearKey, DisplayCount, StageStrip, VerseStrip};
 use crate::components::stage_text_mode_picker::StageTextModePicker;
 use crate::state::app_context::AppContext;
 use crate::state::operator::OperatorState;
-use crate::state::phone_song;
+use crate::state::phone_over;
 use crate::state::slide_fields::save_what_is_typed;
 use crate::state::view_nav::{label_of, set_view, VIEWS};
 use crate::utils::dom_attr::bool_attr;
@@ -90,6 +90,9 @@ pub fn Header() -> impl IntoView {
             <Show when=move || phone.get() && on("worship")>
                 <StageStrip />
             </Show>
+            <Show when=move || phone.get() && on("bible")>
+                <VerseStrip />
+            </Show>
         </header>
     }
 }
@@ -119,16 +122,25 @@ fn Sections() -> impl IntoView {
     view! { <nav class="bar-sections" aria-label="Sekcie">{buttons.collect_view()}</nav> }
 }
 
-/// What a phone shows: the section, or the song that lies over the lists.
+/// What a phone shows: the section, or what lies over its lists.
 #[component]
 fn PhoneTitle() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
-    let song_open = move || ctx.song_open.get() && ctx.view.with(|view| view == "worship");
+    // The name of the open song or prepared presentation, while it lies there.
+    let over = Memo::new(move |_| {
+        let shown = ctx.selected_presentation;
+        match ctx.view.with(|view| view.clone()).as_str() {
+            "worship" => ctx.song_open.get().then(|| {
+                let song = shown.with(|song| song.as_ref().map(|song| song.name.clone()));
+                song.unwrap_or_else(|| label_of("worship").to_string())
+            }),
+            "bible" => ctx.prepared_name.get().filter(|_| ctx.prepared_open.get()),
+            _ => None,
+        }
+    });
+    let song_open = move || over.with(Option::is_some);
     let title = move || {
-        let song = ctx
-            .selected_presentation
-            .with(|song| song.as_ref().map(|song| song.name.clone()));
-        song.filter(|_| song_open())
+        over.get()
             .unwrap_or_else(|| ctx.view.with(|view| label_of(view).to_string()))
     };
     let is_connected = ctx.ws_connected;
@@ -140,7 +152,7 @@ fn PhoneTitle() -> impl IntoView {
                     class="ws-button ws-icon bar-back"
                     data-role="song-close"
                     aria-label="Späť na zoznam"
-                    on:click=move |_| phone_song::close(ctx)
+                    on:click=move |_| phone_over::close(ctx)
                 >
                     {icon(BACK)}
                 </button>

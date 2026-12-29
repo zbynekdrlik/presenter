@@ -60,7 +60,7 @@ impl CardFields {
     /// The texts to read.
     pub(super) fn shown(self) -> impl IntoView {
         view! {
-            <div class="slide-face">
+            <div class="slide-face" data-role="slide-trigger-zone">
                 {move || shown_texts(self.main.get(), self.translation.get())}
             </div>
         }
@@ -136,10 +136,17 @@ pub(super) fn text_of(slide: &BibleSlide) -> SlideText {
     }
 }
 
+/// Whether the wall shows this slide.
+pub(super) fn shown_now(ctx: AppContext, slide: &BibleSlide) -> bool {
+    let on_air = ctx.on_now.verse;
+    let (main, reference) = (&slide.bible_main, &slide.bible_main_reference);
+    on_air.with(|output| is_on_wall(output.as_ref(), main, reference))
+}
+
 /// The two texts as the wall shows them.
-pub(super) fn shown_texts(main: String, translation: String) -> impl IntoView {
-    let translation = (!translation.is_empty())
-        .then(|| view! { <p class="slide-translation">{translation}</p> });
+fn shown_texts(main: String, translation: String) -> impl IntoView {
+    let translation =
+        (!translation.is_empty()).then(|| view! { <p class="slide-translation">{translation}</p> });
     view! {
         <p class="slide-main">{main}</p>
         {translation}
@@ -231,14 +238,5 @@ fn line(
             }
             on:blur=move |_| on_blur.run(())
         />
-    }
-}
-
-/// An empty slide. `cleared` = it is what the wall was cleared with.
-pub(super) fn gap_words(cleared: bool) -> &'static str {
-    if cleared {
-        "Prázdny slajd, stena je zhasnutá"
-    } else {
-        "Prázdny slajd"
     }
 }

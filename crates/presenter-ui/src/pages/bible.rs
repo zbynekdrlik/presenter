@@ -1,27 +1,154 @@
+//! Biblia: on the left the verses to choose from, the prepared presentations or
+//! the settings, on the right the slides. The console (`bible_console`) says
+//! what is ready for the wall and is the page's own, so both sides show it.
+
 use leptos::prelude::*;
 use presenter_api::bible::console::{
     Book, BooksAsk, ConsoleAsk, ListTranslations, ReadBooks, SavePreferences, StartConsole,
 };
 
+use super::bible_console::{BibleConsole, Console, ConsoleActions};
+use super::bible_deck::VerseDeck;
+use super::bible_prepared::{PreparedDialog, PreparedLists};
+use super::bible_prepared_list::reload_presentation_lists;
+use super::bible_prepared_slides::PreparedDeck;
+use super::bible_put::PutVersesDialog;
+use super::bible_settings::BibleSettings;
 use crate::api::call::call;
 use crate::components::stage_now::VerseNow;
 use crate::state::app_context::AppContext;
 use crate::state::bible::BibleState;
+use crate::utils::dom_attr::bool_attr;
 
-use super::bible_console::BibleConsole;
-use super::bible_prepared::{BiblePreparedTab, BiblePresentationModal, BibleSettingsTab};
-use super::bible_slides::BibleSlidesColumn;
+/// What the left side holds: its name for tests and styles, and on the page.
+const TABS: [(&str, &str); 3] = [
+    ("live", "Verše"),
+    ("prepared", "Pripravené"),
+    ("settings", "Nastavenie"),
+];
 
-/// Bible page — 2-column layout matching the legacy Bible UI.
-/// Rendered inside the operator shell's `<section data-view-panel="bible">`.
+/// Rendered inside the operator page's `<section data-view-panel="bible">`.
 #[component]
 pub fn BiblePage() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
     let bs = BibleState::new();
     provide_context(bs);
+    let console = Console::start(&bs, ctx);
+    provide_context(console);
 
-    // Flag: set to true after initial preferences + translations are loaded.
-    // Prevents the auto-save effect from firing during initial hydration.
+    load_translations(bs);
+    // Again when somebody changed a prepared presentation.
+    let version = ctx.bible_presentations_version;
+    Effect::new(move || {
+        version.track();
+        leptos::task::spawn_local(reload_presentation_lists(bs));
+    });
+    tell_the_style_sheet(ctx, bs);
+
+    let is_on = move |tab: &'static str| bs.bible_tab.with(|now| now == tab);
+    let phone = ctx.phone_shell;
+    view! {
+        <aside class="lists" data-role="catalog">
+            <TabKeys />
+            <div
+                class="verse-side"
+                data-bible-panel="live"
+                data-visible=move || bool_attr(is_on("live"))
+                data-typing=move || bool_attr(console.input.with(|text| !text.is_empty()))
+            >
+                <BibleConsole />
+            </div>
+            <div
+                class="verse-side"
+                data-bible-panel="prepared"
+                data-visible=move || bool_attr(is_on("prepared"))
+            >
+                <PreparedLists />
+            </div>
+            <div
+                class="verse-side"
+                data-bible-panel="settings"
+                data-visible=move || bool_attr(is_on("settings"))
+            >
+                <BibleSettings />
+            </div>
+            // A phone has it in its bar.
+            <Show when=move || !phone.get() && ctx.view.with(|view| view == "bible")>
+                <VerseNow />
+            </Show>
+        </aside>
+        <section class="song" data-role="slides-column">
+            <Show when=move || is_on("prepared") fallback=|| view! { <VerseDeck /> }>
+                <PreparedDeck />
+            </Show>
+        </section>
+        <Show when=move || phone.get() && is_on("live")>
+            <div class="verse-bar">
+                <ConsoleActions />
+            </div>
+        </Show>
+        <PreparedDialog />
+        <PutVersesDialog />
+    }
+}
+
+/// `body[data-bible-tab]`, and on a phone whether the prepared presentation
+/// lies over the lists.
+fn tell_the_style_sheet(ctx: AppContext, bs: BibleState) {
+    let open = Memo::new(move |_| {
+        let id = bs.active_presentation_id.get()?;
+        let name = bs.presentations.with(|all| {
+            let open = all.iter().find(|one| one.id == id)?;
+            Some(open.name.clone())
+        });
+        let name = name.or_else(|| {
+            bs.archived_presentations.with(|all| {
+                let open = all.iter().find(|one| one.id == id)?;
+                Some(open.name.clone())
+            })
+        });
+        name.filter(|_| bs.bible_tab.with(|tab| tab == "prepared"))
+    });
+    Effect::new(move || ctx.prepared_name.set(open.get()));
+    Effect::new(move || {
+        let tab = bs.bible_tab.get();
+        let is_over = ctx.prepared_open.get() && ctx.prepared_name.with(Option::is_some);
+        if let Some(body) = crate::utils::window::document_body() {
+            let _ = body.set_attribute("data-bible-tab", &tab);
+            let _ = body.set_attribute("data-prepared", if is_over { "open" } else { "list" });
+        }
+    });
+}
+
+#[component]
+fn TabKeys() -> impl IntoView {
+    let tab = use_ctx!(BibleState).bible_tab;
+    let key = move |(id, label): (&'static str, &'static str)| {
+        let is_on = move || tab.with(|now| now == id);
+        view! {
+            <button
+                type="button"
+                data-role="bible-tab"
+                data-tab=id
+                data-active=move || bool_attr(is_on())
+                aria-pressed=move || bool_attr(is_on())
+                on:click=move |_| tab.set(id.to_string())
+            >
+                {label}
+            </button>
+        }
+    };
+    view! {
+        <nav class="verse-tabs" data-role="bible-tab-nav" aria-label="Čo je vľavo">
+            {TABS.map(key).collect_view()}
+        </nav>
+    }
+}
+
+/// Which translations there are, which are chosen, and the main one's books: the
+/// console's versification. A choice made here is kept.
+fn load_translations(bs: BibleState) {
+    // Set once the first choice is there, so it is not saved as a new one.
     let translations_loaded = RwSignal::new(false);
     // The books that came with the console start, until the effect takes them.
     let prepared_books = StoredValue::new(None::<(String, Vec<Book>)>);
@@ -128,18 +255,6 @@ pub fn BiblePage() -> impl IntoView {
         });
     }
 
-    // Load presentations (and re-fetch when BibleSlidesChanged arrives)
-    {
-        let version = ctx.bible_presentations_version;
-        // The effect's first run is the initial load.
-        Effect::new(move || {
-            let _v = version.get(); // track the signal
-            leptos::task::spawn_local(
-                crate::pages::bible_prepared_list::reload_presentation_lists(bs),
-            );
-        });
-    }
-
     // Load the main translation's books (the console's versification).
     {
         let selected_translation = bs.selected_translation;
@@ -180,114 +295,4 @@ pub fn BiblePage() -> impl IntoView {
             });
         });
     }
-
-    // Sync data-bible-tab on body for CSS
-    {
-        let bible_tab = bs.bible_tab;
-        let view = ctx.view;
-        Effect::new(move || {
-            let tab = bible_tab.get();
-            if view.get() == "bible" {
-                if let Some(body) = crate::utils::window::document_body() {
-                    let _ = body.set_attribute("data-bible-tab", &tab);
-                }
-            }
-        });
-    }
-
-    // Sync data-mode on body for Bible page (same as operator.rs)
-    {
-        let mode = ctx.mode;
-        let view = ctx.view;
-        Effect::new(move || {
-            let m = mode.get();
-            let v = view.get();
-            if v == "bible" {
-                if let Some(body) = crate::utils::window::document_body() {
-                    let _ = body.set_attribute("data-mode", &m);
-                }
-            }
-        });
-    }
-
-    view! {
-        <aside class="operator__catalog operator__catalog--bible" data-role="catalog">
-            <div class="operator__catalog-top">
-                <BibleTabNav />
-                <BibleLiveTab />
-                <BiblePreparedTab />
-                <BibleSettingsTab />
-            </div>
-            // A phone has the verse and its "Zhasnúť" in the console.
-            <Show when=move || !ctx.phone_shell.get() && ctx.view.get() == "bible">
-                <VerseNow />
-            </Show>
-        </aside>
-        <BibleSlidesColumn />
-        <BiblePresentationModal />
-    }
 }
-
-// ---------------------------------------------------------------------------
-// Tab navigation
-// ---------------------------------------------------------------------------
-
-#[component]
-fn BibleTabNav() -> impl IntoView {
-    let bs = use_ctx!(BibleState);
-    let bible_tab = bs.bible_tab;
-
-    let make_tab_click = move |tab: &'static str| {
-        move |_| {
-            bible_tab.set(tab.to_string());
-        }
-    };
-
-    view! {
-        <nav class="bible__tab-nav" data-role="bible-tab-nav">
-            <button
-                type="button"
-                data-role="bible-tab"
-                data-tab="live"
-                data-active=move || if bible_tab.get() == "live" { "true" } else { "false" }
-                on:click=make_tab_click("live")
-            >"Naživo"</button>
-            <button
-                type="button"
-                data-role="bible-tab"
-                data-tab="prepared"
-                data-active=move || if bible_tab.get() == "prepared" { "true" } else { "false" }
-                on:click=make_tab_click("prepared")
-            >"Pripravené"</button>
-            <button
-                type="button"
-                data-role="bible-tab"
-                data-tab="settings"
-                data-active=move || if bible_tab.get() == "settings" { "true" } else { "false" }
-                on:click=make_tab_click("settings")
-            >"Nastavenie"</button>
-        </nav>
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Live tab
-// ---------------------------------------------------------------------------
-
-#[component]
-fn BibleLiveTab() -> impl IntoView {
-    let bs = use_ctx!(BibleState);
-    let bible_tab = bs.bible_tab;
-
-    view! {
-        <div
-            class="bible__tab-panel"
-            data-bible-panel="live"
-            data-visible=move || if bible_tab.get() == "live" { "true" } else { "false" }
-        >
-            <BibleConsole />
-        </div>
-    }
-}
-
-// SelectionControls (over the slide grid): bible_controls.rs; the Prepared tab: bible_prepared.rs

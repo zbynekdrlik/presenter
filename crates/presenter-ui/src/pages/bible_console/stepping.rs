@@ -8,9 +8,9 @@ use leptos::prelude::*;
 use presenter_core::bible::resolver::Step;
 
 use super::{Console, Picked, Preview};
+use crate::state::app_context::AppContext;
 use crate::state::bible_console::{PreviewTarget, RowTarget};
 use crate::state::bible_console_step::{rebase, step_target};
-use crate::state::app_context::AppContext;
 
 /// Where one step goes: another slide of the split passage, or another passage.
 #[derive(Debug, Clone, PartialEq)]

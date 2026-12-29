@@ -1,5 +1,5 @@
-//! Biblia → Nastavenie → „Preferované preklady" (#921): which translations
-//! get a chip in the console's two rows. One checkbox per installed
+//! Biblia → Nastavenie → "Tlačidlá v riadku …" (#921): which translations
+//! get a key in the console's two rows. One checkbox per installed
 //! translation and row; a tick adds the translation at the end of the row's
 //! list, an untick removes it. Saved at once with the Bible preferences on
 //! the server (`BiblePreferencesDraft::preferred_*`), the shared default every
@@ -92,21 +92,20 @@ fn toggled(list: &[String], code: &str, on: bool) -> Vec<String> {
 }
 
 #[component]
-pub fn PreferredTranslations() -> impl IntoView {
+pub(super) fn PreferredTranslations() -> impl IntoView {
     let queue = StoredValue::new(SaveQueue::default());
     view! {
-        <div class="bible-preferred" data-role="preferred-translations">
-            <h3 class="bible-preferred__title">"Preferované preklady"</h3>
-            <p class="bible-preferred__hint">
+        <div data-role="preferred-translations">
+            <RowChoices row=Row::Main queue=queue />
+            <RowChoices row=Row::Secondary queue=queue />
+            <p class="verse-status">
                 {format!(
-                    "Tlačidlá v riadku prekladov na karte Naživo. Zmestí sa ich {} (na telefóne {}), \
-                     v druhom riadku o jedno menej; všetky ostatné preklady sú v zozname \u{25BE}.",
+                    "V prvom riadku sú najviac {} (na telefóne {}), v druhom o jeden menej. \
+                     Všetky ostatné preklady sú v zozname za šípkou.",
                     console_chip_cap(false, false),
                     console_chip_cap(true, false),
                 )}
             </p>
-            <RowChoices row=Row::Main queue=queue />
-            <RowChoices row=Row::Secondary queue=queue />
         </div>
     }
 }
@@ -116,9 +115,9 @@ fn RowChoices(row: Row, queue: StoredValue<SaveQueue>) -> impl IntoView {
     let bs = use_ctx!(BibleState);
     let ctx = use_ctx!(AppContext);
     let translations = bs.translations;
-    let (preferred, legend) = match row {
-        Row::Main => (bs.preferred_main, "Hlavný preklad"),
-        Row::Secondary => (bs.preferred_secondary, "Druhý preklad"),
+    let (preferred, title) = match row {
+        Row::Main => (bs.preferred_main, "Tlačidlá v riadku Preklad"),
+        Row::Secondary => (bs.preferred_secondary, "Tlačidlá v riadku Pod ním"),
     };
     let kind = row.kind();
     let groups = move || {
@@ -139,50 +138,50 @@ fn RowChoices(row: Row, queue: StoredValue<SaveQueue>) -> impl IntoView {
     };
 
     view! {
-        <fieldset class="bible-preferred__row" data-row=kind>
-            <legend>{legend}</legend>
+        <section data-row=kind role="group" aria-label=title>
+            <header class="list-head">
+                <h2>{title}</h2>
+            </header>
             <For
                 each=groups
                 key=|group: &TranslationGroup| (group.label, group.codes.clone())
                 children=move |group| {
                     view! {
-                        <div class="bible-preferred__group">
-                            <span class="bible-preferred__group-label">{group.label}</span>
-                            {group
-                                .codes
-                                .into_iter()
-                                .map(|code| {
-                                    let name = translations
-                                        .with_untracked(|list| translation_name(list, &code));
-                                    let label = translation_short_code(&code);
-                                    let mine = code.clone();
-                                    let checked = Memo::new(move |_| {
-                                        preferred.with(|list| list.contains(&mine))
-                                    });
-                                    let toggle_code = code.clone();
-                                    view! {
-                                        <label class="bible-preferred__option">
-                                            <input
-                                                type="checkbox"
-                                                data-role="preferred-translation"
-                                                data-kind=kind
-                                                data-translation=code.clone()
-                                                prop:checked=move || checked.get()
-                                                on:change=move |ev| {
-                                                    on_toggle(toggle_code.clone(), event_target_checked(&ev))
-                                                }
-                                            />
-                                            <span class="bible-preferred__code">{label}</span>
-                                            <span class="bible-preferred__name">{name}</span>
-                                        </label>
-                                    }
-                                })
-                                .collect_view()}
-                        </div>
+                        <p class="verse-of">{group.label}</p>
+                        {group
+                            .codes
+                            .into_iter()
+                            .map(|code| {
+                                let name = translations
+                                    .with_untracked(|list| translation_name(list, &code));
+                                let label = translation_short_code(&code);
+                                let mine = code.clone();
+                                let checked = Memo::new(move |_| {
+                                    preferred.with(|list| list.contains(&mine))
+                                });
+                                let toggle_code = code.clone();
+                                view! {
+                                    <label class="tick-row">
+                                        <input
+                                            type="checkbox"
+                                            data-role="preferred-translation"
+                                            data-kind=kind
+                                            data-translation=code.clone()
+                                            prop:checked=move || checked.get()
+                                            on:change=move |ev| {
+                                                on_toggle(toggle_code.clone(), event_target_checked(&ev))
+                                            }
+                                        />
+                                        <b>{label}</b>
+                                        <span>{name}</span>
+                                    </label>
+                                }
+                            })
+                            .collect_view()}
                     }
                 }
             />
-        </fieldset>
+        </section>
     }
 }
 

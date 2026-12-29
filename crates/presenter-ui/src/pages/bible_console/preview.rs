@@ -8,8 +8,9 @@ use leptos::prelude::*;
 
 use super::wall::show;
 use super::{Console, Preview};
+use crate::pages::bible_deck::VerseCard;
 use crate::state::app_context::AppContext;
-use crate::state::bible_grid::slide_verse_label;
+use crate::state::bible_deck::Card;
 use crate::utils::dom_attr::bool_attr;
 
 #[component]
@@ -23,23 +24,28 @@ pub(in crate::pages) fn ConsolePreview() -> impl IntoView {
             .unwrap_or_default()
     };
     let part = move || c.part().unwrap_or_default();
-    let is_live = move || {
-        let ready = c.preview.with(|p| p.slide().cloned());
-        ready.is_some_and(|slide| ctx.on_now.shows(&c.as_written(&slide)))
+    let card = Memo::new(move |_| {
+        c.preview.with(|p| match p {
+            Preview::Ready { slides, index, .. } => Some(Card {
+                slide: slides.get(*index)?.clone(),
+                ready: Some(*index),
+            }),
+            _ => None,
+        })
+    });
+    let id = Memo::new(move |_| card.with(|card| Some(card.as_ref()?.slide.id)));
+    let slide = move || {
+        id.get().filter(|_| c.phone.get())?;
+        Some(view! { <VerseCard card=card /> })
     };
     let body = move || {
         c.preview.with(|p| match p {
             Preview::Ready { warning, .. } => {
-                let warning = warning.clone().map(|text| {
+                let warning = warning.clone();
+                let said = warning.map(|text| {
                     view! { <p class="verse-warning" role="status">{text}</p> }
                 });
-                let slide = p.slide().filter(|_| c.phone.get());
-                let slide = slide.map(|slide| ready_slide(c, &c.as_written(slide)));
-                view! {
-                    {slide}
-                    {warning}
-                }
-                .into_any()
+                said.into_any()
             }
             Preview::Loading { .. } => {
                 view! { <p class="verse-status">"Načítavam\u{2026}"</p> }.into_any()
@@ -57,7 +63,6 @@ pub(in crate::pages) fn ConsolePreview() -> impl IntoView {
     view! {
         <section
             class="verse-ready"
-            class:is-live=is_live
             data-role="console-preview"
             data-state=state
             data-ready=move || bool_attr(c.ready.get())
@@ -67,6 +72,7 @@ pub(in crate::pages) fn ConsolePreview() -> impl IntoView {
             data-slide-count=move || part().1.to_string()
             hidden=move || state() == "empty"
         >
+            {slide}
             {body}
             <Show when=move || c.phone.get() && c.field_focused.get() && c.can_show.get()>
                 <button

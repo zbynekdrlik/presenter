@@ -1,9 +1,8 @@
 //! The slides of the open prepared presentation, also of a sermon (#1150): a
-//! card shows its slide, in Edit mode it is written, moved, deleted and gets an
-//! empty slide after it. An empty slide is a band over the whole row, so the
-//! groups of verses are seen at a glance; shown, it takes the verse off the
-//! wall. Of a sermon's slide only the main text is written; its whole text is
-//! behind the link of the bar.
+//! tap shows a slide, in Úprava it is written, moved, deleted and gets an empty
+//! slide after it. An empty slide is a line over the whole row, so the topics
+//! are seen at a glance; shown, it takes the verse off the wall. Of a sermon's
+//! slide only the main text is written; its whole text is behind the link.
 
 use std::future::Future;
 
@@ -14,18 +13,24 @@ use presenter_api::bible::prepared::{
 };
 use presenter_api::bible::wall::{ShowPreparedSlide, TapAsk};
 use presenter_core::{BiblePresentationId, BibleSlideId};
+use wasm_bindgen::JsCast;
 
+use super::bible_card::{live_tag, shown_now, text_of, CardFields};
+use super::bible_deck::keep_in_sight;
 use crate::api::call::call;
 use crate::api::ApiError;
-use crate::pages::bible_prepared_list::show_slides_on_phone;
-use crate::pages::bible_slides::{
-    card_editor, tell_shown, text_of, trigger_zone_content, CardFields,
-};
+use crate::components::icon::{icon, BIN, HANDLE, PLUS};
+use crate::components::slide_columns::SlideColumnsControl;
+use crate::components::slide_list_scroll::handle_wheel_event;
 use crate::state::app_context::AppContext;
 use crate::state::bible::BibleState;
-use crate::state::bible_grid::slide_caption;
+use crate::state::bible_deck::{topics, Topic};
+use crate::state::bible_grid::slide_verse_label;
 use crate::state::newest::Newest;
+use crate::state::phone_over;
 use crate::state::sermon_list::sermon_badge;
+use crate::utils::dom_attr::bool_attr;
+use crate::utils::tap::is_on_control;
 
 /// The open presentation's slides and every change of them.
 #[derive(Clone, Copy)]
@@ -108,8 +113,8 @@ impl Cards {
             after,
         };
         self.change(
-            "Pridanie snímky",
-            Some("Pridaná prázdna snímka"),
+            "Pridanie slajdu",
+            Some("Pridaný prázdny slajd"),
             call(AppendSlides, id, ask),
         );
     }
@@ -122,15 +127,15 @@ impl Cards {
         let holds_text = self.held(slide, |_, slide| !slide.is_empty());
         let sure = || {
             crate::utils::window::window()
-                .confirm_with_message("Zmazať túto snímku?")
+                .confirm_with_message("Zmazať tento slajd?")
                 .unwrap_or(false)
         };
         if holds_text.unwrap_or(false) && !sure() {
             return;
         }
         self.change(
-            "Zmazanie snímky",
-            Some("Snímka zmazaná"),
+            "Zmazanie slajdu",
+            Some("Slajd zmazaný"),
             call(DeleteSlide, (id, slide), ()),
         );
     }
@@ -153,7 +158,7 @@ impl Cards {
         let slide_ids = slides.iter().map(|slide| slide.id).collect();
         self.bs.active_presentation_slides.set(slides);
         self.change(
-            "Presunutie snímky",
+            "Presunutie slajdu",
             None,
             call(OrderSlides, id, SlideOrder { slide_ids }),
         );
@@ -183,8 +188,9 @@ fn open_sermon(bs: BibleState) -> Memo<Option<String>> {
     })
 }
 
+/// The right side of Pripravené: the name, the map by topics and the slides.
 #[component]
-pub(super) fn PreparedSlides() -> impl IntoView {
+pub(super) fn PreparedDeck() -> impl IntoView {
     let bs = use_ctx!(BibleState);
     let ctx = use_ctx!(AppContext);
     let cards = Cards::new(bs, ctx);
@@ -195,15 +201,14 @@ pub(super) fn PreparedSlides() -> impl IntoView {
         move |before: Option<Option<BiblePresentationId>>| -> Option<BiblePresentationId> {
             bs.presentation_lists_read.track();
             let now = open.get();
-            let is_opened = before.is_some_and(|before| before != now);
-            if is_opened {
+            if before.is_some_and(|before| before != now) {
                 // Cards of the one before must not be shown under the new id.
                 bs.active_presentation_slides.set(Vec::new());
             }
             if let Some(id) = now {
                 leptos::task::spawn_local(async move {
-                    if cards.read(id).await && is_opened {
-                        show_slides_on_phone(bs, ctx.phone_shell, id);
+                    if cards.read(id).await {
+                        phone_over::prepared_shown(ctx, id);
                     }
                 });
             }
@@ -212,6 +217,7 @@ pub(super) fn PreparedSlides() -> impl IntoView {
     );
     let sermon = open_sermon(bs);
     let is_sermon = Memo::new(move |_| sermon.with(Option::is_some));
+    let editing = Memo::new(move |_| ctx.mode.with(|mode| mode == "edit"));
     let dragged = RwSignal::new(None::<BibleSlideId>);
     let slides = bs.active_presentation_slides;
     let nothing = move || {
@@ -219,21 +225,100 @@ pub(super) fn PreparedSlides() -> impl IntoView {
             let text = if open.with(Option::is_none) {
                 "Vyber prezentáciu vľavo."
             } else {
-                "Zatiaľ bez snímok."
+                "Zatiaľ bez slajdov."
             };
-            view! { <p class="operator__slides-empty">{text}</p> }
+            view! { <p class="song-none">{text}</p> }
         })
     };
+    let ids = Memo::new(move |_| {
+        slides.with(|slides| slides.iter().map(|slide| slide.id).collect::<Vec<_>>())
+    });
     view! {
-        {move || sermon.get().map(|badge| view! { <SermonBar badge=badge open=open /> })}
-        {nothing}
-        <For
-            each=move || slides.with(|slides| slides.iter().map(|slide| slide.id).collect::<Vec<_>>())
-            key=|id| *id
-            children=move |id| {
-                view! { <PreparedCard cards=cards id=id sermon=is_sermon dragged=dragged /> }
+        <header class="song-head" hidden=move || open.with(Option::is_none)>
+            <div class="song-title" data-edit=move || bool_attr(editing.get())>
+                <h1>
+                    <span data-role="bible-worktop-title">{move || ctx.prepared_name.get()}</span>
+                </h1>
+                <SlideColumnsControl />
+                <button
+                    type="button"
+                    class="ws-button"
+                    data-role="add-empty-slide"
+                    title="Pridať prázdny slajd na koniec"
+                    on:click=move |_| cards.add_empty(None)
+                >
+                    {icon(PLUS)}
+                    <span>"Slajd"</span>
+                </button>
+            </div>
+            <TopicMap cards=cards />
+            {move || sermon.get().map(|badge| view! { <SermonBar badge=badge open=open /> })}
+        </header>
+        <div class="slides verse-slides" data-role="slides" on:wheel=handle_wheel_event>
+            {nothing}
+            <For
+                each=move || ids.get()
+                key=|id| *id
+                children=move |id| {
+                    view! { <PreparedCard cards=cards id=id sermon=is_sermon dragged=dragged /> }
+                }
+            />
+        </div>
+    }
+}
+
+/// A piece for each slide, together by topics: an empty slide parts them. What
+/// is on the wall is red; a tap on a piece finds its slide.
+#[component]
+fn TopicMap(cards: Cards) -> impl IntoView {
+    let map = Memo::new(move |_| cards.bs.active_presentation_slides.with(|all| topics(all)));
+    let topic = move |topic: Topic| {
+        let width = format!("--slides:{};", topic.slides.len());
+        let name = topic.name;
+        let pieces = topic.slides.into_iter().map(|piece| {
+            let id = piece.id;
+            let is_live = move || cards.held(id, |_, slide| shown_now(cards.ctx, slide));
+            let what = format!("Slajd {}: {}", piece.number, piece.name);
+            view! {
+                <button
+                    type="button"
+                    class:is-own=piece.is_own
+                    class:is-live=move || is_live().unwrap_or(false)
+                    data-role="topic-slide"
+                    aria-label=what.clone()
+                    title=what
+                    on:click=move |_| find_slide(id)
+                ></button>
             }
-        />
+        });
+        let pieces = pieces.collect_view();
+        view! {
+            <div class="map-part" style=width data-role="topic">
+                <div>{pieces}</div>
+                <small>{name}</small>
+            </div>
+        }
+    };
+    view! {
+        <nav
+            class="map"
+            data-role="topic-map"
+            aria-label="Mapa prezentácie"
+            hidden=move || map.with(Vec::is_empty)
+        >
+            {move || map.get().into_iter().map(topic).collect_view()}
+        </nav>
+    }
+}
+
+fn find_slide(id: BibleSlideId) {
+    let slides = crate::utils::window::document()
+        .query_selector("[data-role=\"slides-column\"] [data-role=\"slides\"]")
+        .ok()
+        .flatten()
+        .and_then(|slides| slides.dyn_into::<web_sys::HtmlElement>().ok());
+    if let Some(slides) = slides {
+        keep_in_sight(slides, format!("[data-slide-id=\"{id}\"]"));
     }
 }
 
@@ -245,12 +330,12 @@ fn SermonBar(badge: String, open: RwSignal<Option<BiblePresentationId>>) -> impl
         Some(format!("/ui/study?view=sermon&id={id}"))
     };
     view! {
-        <div class="bible__sermon-bar" data-role="sermon-bar">
-            <span class="bible__sermon-badge" data-role="sermon-badge">{badge}</span>
-            <a class="bible__sermon-link" data-role="sermon-edit-link" href=link>
+        <p class="sermon-of" data-role="sermon-bar">
+            <span data-role="sermon-badge">{badge}</span>
+            <a data-role="sermon-edit-link" href=link>
                 "Celá kázeň ako text"
             </a>
-        </div>
+        </p>
     }
 }
 
@@ -298,7 +383,7 @@ impl Writing {
             let at = (presentation, self.id);
             if let Err(err) = call(EditSlide, at, written.clone()).await {
                 let ctx = self.cards.ctx;
-                ctx.show_toast(&err.user_text("Uloženie snímky"), "error");
+                ctx.show_toast(&err.user_text("Uloženie slajdu"), "error");
                 return;
             }
             self.known.try_set_value(written);
@@ -335,31 +420,38 @@ fn PreparedCard(
             .held(id, |_, slide| text_of(slide))
             .unwrap_or_default()
     });
-    let caption = Memo::new(move |_| cards.held(id, slide_caption).unwrap_or_default());
+    let number = Memo::new(move |_| cards.held(id, |at, _| at + 1).unwrap_or_default());
+    let label = Memo::new(move |_| {
+        let label = cards.held(id, |_, slide| slide_verse_label(slide));
+        label.unwrap_or_default()
+    });
     let is_empty = Memo::new(move |_| cards.held(id, |_, slide| slide.is_empty()).unwrap_or(false));
+    let is_own = Memo::new(move |_| label.with(String::is_empty));
     let editing = Memo::new(move |_| ctx.mode.with(|mode| mode == "edit"));
     let writing = Writing::new(cards, id, stored);
-    let on_wall = writing.fields.on_wall(&ctx);
+    let on_wall = writing.fields.on_wall(ctx);
+    let sending = RwSignal::new(false);
 
-    let on_show = move |_| {
+    let on_show = move |ev: web_sys::MouseEvent| {
         let open = cards.bs.active_presentation_id.get_untracked();
         let (Some(presentation), false) = (open, editing.get_untracked()) else {
             return;
         };
+        if is_on_control(&ev) || sending.get_untracked() {
+            return;
+        }
+        sending.set(true);
         leptos::task::spawn_local(async move {
             let answer = call(ShowPreparedSlide, (presentation, id), TapAsk::default()).await;
-            tell_shown(&ctx, answer.map(drop));
+            let _ = sending.try_set(false);
+            match answer {
+                Ok(_) => ctx.show_toast("Zobrazené na stene", "success"),
+                Err(err) => ctx.show_toast(&format!("Zobrazenie zlyhalo: {err}"), "error"),
+            }
         });
     };
 
     let over = RwSignal::new(false);
-    let on_dragstart = move |ev: web_sys::DragEvent| {
-        dragged.set(Some(id));
-        if let Some(data) = ev.data_transfer() {
-            let _ = data.set_data("text/plain", &id.to_string());
-            data.set_effect_allowed("move");
-        }
-    };
     let on_dragover = move |ev: web_sys::DragEvent| {
         ev.prevent_default();
         over.set(true);
@@ -377,94 +469,112 @@ fn PreparedCard(
         }
     };
 
-    let body = move || {
-        if editing.get() {
-            let on_blur = move |_: web_sys::FocusEvent| writing.store();
-            let main_only = sermon.get() || is_empty.get();
-            return card_editor(writing.fields, main_only, on_blur).into_any();
+    let on_blur = Callback::new(move |()| writing.store());
+    let body = move || match (is_empty.get(), editing.get()) {
+        (true, false) => {
+            view! { <span class="slide-gap" data-role="empty-slide">"Prázdny slajd"</span> }
+                .into_any()
         }
-        let shown_ref = stored.with(|text| text.bible_main_reference.clone());
-        let zone = view! {
-            <div
-                class="operator__slide-trigger-zone operator__slide-trigger-zone--full"
-                data-role="slide-trigger-zone"
-                title="Kliknutím zobrazíš snímku na stene"
-            >
-                {trigger_zone_content(shown_ref, caption.get())}
-            </div>
-        };
-        if is_empty.get() {
-            return view! {
-                {zone}
-                <p class="bible__empty-slide" data-role="empty-slide">"prázdna snímka"</p>
-            }
-            .into_any();
-        }
-        view! {
-            {zone}
-            {writing.fields.body(cards.bs.character_limit)}
-        }
-        .into_any()
+        (true, true) => writing.fields.written(true, on_blur).into_any(),
+        (false, true) => writing.fields.written(sermon.get(), on_blur).into_any(),
+        (false, false) => writing.fields.shown().into_any(),
     };
-
+    let name = move || {
+        if editing.get() && !sermon.get() && !is_empty.get() {
+            return writing.fields.written_reference(on_blur).into_any();
+        }
+        let name = move || {
+            let own = if is_empty.get() { "" } else { "Vlastný text" };
+            label.with(|label| if label.is_empty() { own } else { label }.to_string())
+        };
+        view! { <span class="slide-part" data-role="slide-caption">{name}</span> }.into_any()
+    };
     view! {
-        <div
-            class="operator__slide-card operator__slide-card--bible"
-            class:operator__slide-card--drag-over=move || over.get()
-            class:operator__slide-card--edit=move || editing.get()
-            class:is-on-wall=move || on_wall.get()
-            data-on-wall=move || if on_wall.get() { "true" } else { "false" }
+        <article
+            class="slide verse"
+            class:is-line=is_empty
+            class:is-own=move || is_own.get() && !is_empty.get()
+            class:is-active=on_wall
+            class:is-loading=sending
+            class:is-edited=editing
+            class:is-over=over
             data-role="slide-card"
             data-slide-id=id.to_string()
+            data-on-wall=move || bool_attr(on_wall.get())
             data-empty=move || is_empty.get().then_some("true")
+            title=move || {
+                (is_empty.get() && !editing.get()).then_some("Ťuknutím zhasneš verš na stene")
+            }
             on:click=on_show
             on:dragover=on_dragover
             on:dragleave=move |_| over.set(false)
             on:drop=on_drop
         >
-            <div
-                class="bible__slide-handle"
-                data-role="slide-drag-handle"
-                draggable="true"
-                title="Potiahnutím zmeníš poradie"
-                on:dragstart=on_dragstart
-                on:click=|ev| ev.stop_propagation()
-            >
-                "\u{2630}"
-            </div>
             {body}
-            <Show when=move || editing.get()>
-                <CardActions cards=cards id=id />
-            </Show>
-        </div>
+            <footer class="slide-foot">
+                <span class="slide-number" data-role="slide-number">{number}</span>
+                {name}
+                <Show when=move || !is_empty.get()>
+                    {writing.fields.counts(cards.bs.character_limit)}
+                </Show>
+                {live_tag()}
+                <Show when=move || editing.get()>
+                    <CardKeys cards=cards id=id dragged=dragged />
+                </Show>
+            </footer>
+        </article>
     }
 }
 
-/// An empty slide after this one, and its end.
+/// Moving the slide, an empty one after it, and its end.
 #[component]
-fn CardActions(cards: Cards, id: BibleSlideId) -> impl IntoView {
+fn CardKeys(
+    cards: Cards,
+    id: BibleSlideId,
+    dragged: RwSignal<Option<BibleSlideId>>,
+) -> impl IntoView {
+    let on_dragstart = move |ev: web_sys::DragEvent| {
+        dragged.set(Some(id));
+        if let Some(data) = ev.data_transfer() {
+            let _ = data.set_data("text/plain", &id.to_string());
+            data.set_effect_allowed("move");
+        }
+    };
     view! {
-        <div class="operator__slide-actions">
+        <span class="slide-keys">
             <button
                 type="button"
-                class="bible__add-empty"
+                class="slide-handle"
+                data-role="slide-drag-handle"
+                draggable="true"
+                title="Potiahnutím zmeníš poradie"
+                aria-label="Presunúť slajd"
+                on:dragstart=on_dragstart
+                on:dragend=move |_| dragged.set(None)
+            >
+                {icon(HANDLE)}
+            </button>
+            <button
+                type="button"
+                class="ws-button ws-quiet ws-icon"
                 data-role="slide-add-empty"
-                title="Pridať prázdnu snímku za túto"
+                title="Pridať prázdny slajd za tento"
+                aria-label="Pridať prázdny slajd za tento"
                 on:click=move |_| cards.add_empty(Some(id))
             >
-                "+ Prázdna"
+                {icon(PLUS)}
             </button>
             <button
                 type="button"
-                class="operator__slide-delete-btn"
+                class="ws-button ws-quiet ws-icon"
                 data-action="delete"
                 data-role="slide-delete"
-                title="Zmazať snímku"
-                aria-label="Zmazať snímku"
+                title="Zmazať slajd"
+                aria-label="Zmazať slajd"
                 on:click=move |_| cards.delete(id)
             >
-                "\u{2715}"
+                {icon(BIN)}
             </button>
-        </div>
+        </span>
     }
 }

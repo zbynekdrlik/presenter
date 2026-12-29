@@ -7,7 +7,6 @@ use std::rc::Rc;
 use leptos::prelude::*;
 use presenter_api::library::slides::{DeleteSlide, DuplicateSlide};
 use presenter_core::{PresentationId, Slide, SlideId};
-use wasm_bindgen::JsCast;
 
 use crate::api::call::call;
 use crate::state::operator::{OperatorState, SaveStatus};
@@ -15,6 +14,7 @@ use crate::state::show_slide::show_slide;
 use crate::state::slide_fields::{save_fields, typing};
 use crate::state::slide_saves::SlideAt;
 use crate::utils::dom_attr::bool_attr;
+use crate::utils::tap::is_on_control;
 
 use super::icon::{icon, BIN, HANDLE, LONG, TWO};
 use super::slide_list::SongView;
@@ -171,17 +171,6 @@ pub(super) fn SlideCard(
 fn focused(op: OperatorState, slide: SlideId) {
     op.focused_slide_id.set(Some(slide));
     crate::state::session::set("focusedSlideId", &slide.to_string());
-}
-
-/// The press or click is on a button or a field of the card, not on the slide.
-fn is_on_control(ev: &web_sys::MouseEvent) -> bool {
-    let target = ev
-        .target()
-        .and_then(|target| target.dyn_into::<web_sys::Element>().ok());
-    target.is_some_and(|target| {
-        let control = target.closest("button, input, textarea, select, [data-action]");
-        control.ok().flatten().is_some()
-    })
 }
 
 /// A text as the wall shows it; an empty one takes no place.

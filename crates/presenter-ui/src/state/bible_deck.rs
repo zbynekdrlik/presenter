@@ -5,9 +5,10 @@
 
 use presenter_api::bible::console::{BibleSlide, PassageAsk};
 use presenter_core::bible::resolver::{segment_label, Segment};
-use presenter_core::BibleReference;
+use presenter_core::{BibleReference, BibleSlideId};
 
 use super::bible_console::PreviewTarget;
+use super::bible_grid::slide_verse_label;
 
 /// A chapter read verse by verse, for one pair of translations and one limit.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -131,6 +132,59 @@ pub fn pieces(aim: &PreviewTarget, count: u16, live: Option<&BibleReference>) ->
     (1..=count).map(piece).collect()
 }
 
+/// Slides of a prepared presentation between two empty ones.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Topic {
+    /// What its first slide says: the preacher's own text, or a reference.
+    pub name: String,
+    pub slides: Vec<TopicSlide>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TopicSlide {
+    pub id: BibleSlideId,
+    /// Counted from 1, with the empty ones, as on its card.
+    pub number: usize,
+    pub name: String,
+    /// The preacher's own text, no verse.
+    pub is_own: bool,
+}
+
+/// The map of a prepared presentation.
+pub fn topics(slides: &[BibleSlide]) -> Vec<Topic> {
+    let mut topics = Vec::<Topic>::new();
+    let mut is_parted = true;
+    for (at, slide) in slides.iter().enumerate() {
+        if slide.is_empty() {
+            is_parted = true;
+            continue;
+        }
+        let label = slide_verse_label(slide);
+        let is_own = label.is_empty();
+        let own = || slide.bible_main.split_whitespace();
+        let name = if is_own {
+            own().collect::<Vec<_>>().join(" ")
+        } else {
+            label
+        };
+        let piece = TopicSlide {
+            id: slide.id,
+            number: at + 1,
+            name: name.clone(),
+            is_own,
+        };
+        match topics.last_mut().filter(|_| !is_parted) {
+            Some(topic) => topic.slides.push(piece),
+            None => topics.push(Topic {
+                name,
+                slides: vec![piece],
+            }),
+        }
+        is_parted = false;
+    }
+    topics
+}
+
 /// The first and the last verse; None for a whole chapter.
 fn span(segment: Segment) -> Option<(u16, u16)> {
     let start = segment.verse_start?;
@@ -223,6 +277,47 @@ mod tests {
             shown(&deck(&chapter, &ready, Some(third))),
             ["1", "2", "3a=0", "3b=1", "4"]
         );
+    }
+
+    /// A slide of the preacher's own text, or an empty one.
+    fn own(text: &str) -> BibleSlide {
+        BibleSlide {
+            metadata: None,
+            bible_main: text.to_string(),
+            ..slide(text, 1, 1)
+        }
+    }
+
+    #[test]
+    fn empty_slides_part_a_presentation_into_topics() {
+        let slides = [
+            own(""),
+            own("Kde je\npomoc"),
+            slide("a", 1, 1),
+            own(""),
+            own(" "),
+            slide("b", 2, 3),
+        ];
+        let said: Vec<_> = topics(&slides)
+            .into_iter()
+            .map(|topic| {
+                let pieces = topic.slides.iter().map(|one| (one.number, one.is_own));
+                (topic.name, pieces.collect::<Vec<_>>())
+            })
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("Kde je pomoc".to_string(), vec![(2, true), (3, false)]),
+                ("Žalm 121:2-3".to_string(), vec![(6, false)]),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_presentation_of_empty_slides_has_no_topics() {
+        assert_eq!(topics(&[own(""), own("")]), []);
+        assert_eq!(topics(&[]), []);
     }
 
     #[test]

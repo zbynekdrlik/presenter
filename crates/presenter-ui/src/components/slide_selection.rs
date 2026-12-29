@@ -318,7 +318,7 @@ fn paste_copy(
             Err(err) if err.is_refused_write() => {
                 op.clipboard.set(None);
                 stop_choosing(op);
-                ctx.show_toast("Tieto snímky už neexistujú", "error");
+                ctx.show_toast("Tieto slajdy už neexistujú", "error");
             }
             // The slide they should have gone before is gone: the operator
             // chooses the place again in the song as it is now (#558).
@@ -370,7 +370,7 @@ fn paste_cut(
     let Some(slide_ids) = cut_splice_order(&current_slide_ids(ctx), &cut, gap) else {
         clear_selection_and_clipboard(op);
         op.paste_in_flight.set(false);
-        ctx.show_toast("Tieto snímky už neexistujú", "error");
+        ctx.show_toast("Tieto slajdy už neexistujú", "error");
         return;
     };
     let change = call(OrderSlides, song, SlideOrder { slide_ids });

@@ -203,11 +203,7 @@ fn RowChips(row: Row, open: RwSignal<Option<Row>>) -> impl IntoView {
 /// The list's place beside the row of the pressed ▾ (viewport pixels).
 fn measure(ev: &web_sys::MouseEvent) -> Option<PopoverPlace> {
     let button = ev.current_target()?.dyn_into::<web_sys::Element>().ok()?;
-    let row = button
-        .closest(".verse-tr")
-        .ok()
-        .flatten()
-        .unwrap_or(button);
+    let row = button.closest(".verse-tr").ok().flatten().unwrap_or(button);
     let rect = row.get_bounding_client_rect();
     let viewport = crate::utils::window::window()
         .inner_height()

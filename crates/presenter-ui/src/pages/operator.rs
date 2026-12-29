@@ -30,7 +30,7 @@ use crate::state::arrow_step::{arrow_target, StageSlide};
 use crate::state::global_keys::{global_key, GlobalKey, KeyScope};
 use crate::state::operator::OperatorState;
 use crate::state::page_history;
-use crate::state::phone_song;
+use crate::state::phone_over;
 use crate::state::show_slide::show_slide;
 use crate::state::song_load;
 use crate::state::view_nav::view_from_path;
@@ -58,7 +58,7 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
     setup_body_attributes(ctx);
     // #850 §6.1: phone or desktop shell (`body[data-shell]`).
     crate::state::phone_shell::install_phone_shell(ctx.phone_shell);
-    phone_song::install(ctx);
+    phone_over::install(ctx);
     crate::state::keyboard_inset::install_keyboard_inset();
 
     // Reactive body attribute sync
@@ -146,7 +146,7 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
                 </section>
                 <SlideList />
             </section>
-            <section class="operator__panel operator__panel--bible" data-view-panel="bible">
+            <section class="songs verses" data-view-panel="bible">
                 <BiblePage />
             </section>
             <section class="operator__panel operator__panel--timers" data-view-panel="timers">
@@ -256,9 +256,8 @@ fn setup_keyboard_shortcuts(ctx: AppContext, op: OperatorState) {
                 focus: crate::utils::keyboard::focus_kind(),
                 overlay_open: op.dialog.get_untracked().is_some()
                     || op.more_sheet_open.get_untracked()
-                    || presentation_modal_open()
-                    // #921: the open ▾ translation list takes the keys too.
-                    || element(".console-translations__popover").is_some(),
+                    // #921: the open list of all translations takes the keys too.
+                    || element("[data-role='console-translation-list']").is_some(),
             };
             run_global_key(ctx, &ev, global_key(scope, &key));
         });
@@ -289,7 +288,7 @@ fn run_global_key(ctx: AppContext, ev: &web_sys::KeyboardEvent, action: GlobalKe
             // The button's own click: the same refusals (nothing
             // loaded, a show on its way, the end of the book).
             if let Some(button) =
-                element(&format!("[data-bible-panel='live'] [data-role='{role}']"))
+                element(&format!("[data-view-panel='bible'] [data-role='{role}']"))
             {
                 button.click();
             }
@@ -300,13 +299,6 @@ fn run_global_key(ctx: AppContext, ev: &web_sys::KeyboardEvent, action: GlobalKe
         }
         GlobalKey::Nothing => {}
     }
-}
-
-/// Biblia's "Upraviť prezentáciu" dialog is open (`bible_prepared.rs`).
-fn presentation_modal_open() -> bool {
-    element("[data-role='presentation-modal']")
-        .and_then(|modal| modal.style().get_property_value("display").ok())
-        .is_some_and(|display| display != "none")
 }
 
 /// The first element matching `selector`, as an `HtmlElement`.
@@ -334,6 +326,7 @@ fn setup_popstate_listener(ctx: AppContext, op: OperatorState) {
             let over = page_history::read(&ev.state());
             op.more_sheet_open.set(over.sheet);
             ctx.song_open.set(over.song);
+            ctx.prepared_open.set(over.prepared);
         });
     let window = crate::utils::window::window();
     let _ = window.add_event_listener_with_callback("popstate", handler.as_ref().unchecked_ref());

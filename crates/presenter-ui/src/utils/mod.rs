@@ -5,6 +5,7 @@ pub mod color;
 pub mod dom_attr;
 pub mod keyboard;
 pub mod song_parser;
+pub mod tap;
 pub mod test_helpers;
 pub mod text;
 pub mod window;

@@ -9,9 +9,9 @@ use presenter_core::{PresentationId, SlideId};
 use wasm_bindgen::JsCast;
 
 use crate::state::app_context::AppContext;
-use crate::state::phone_song;
+use crate::state::phone_over;
 
-/// The grid of slides, also Biblia's (`pages/bible_slides.rs`).
+/// The grid of slides, also Biblia's (`pages/bible_deck.rs`).
 const SLIDES: &str = "[data-role=\"slides\"]";
 /// The slides of the open song.
 const SONG_SLIDES: &str = "[data-role=\"song\"] [data-role=\"slides\"]";
@@ -167,7 +167,7 @@ fn cap_wheel_delta(delta_y: f64, step: f64) -> f64 {
 /// neutralises macOS scroll acceleration. Issue #301: per-event delta is
 /// capped at one row so high-frequency trackpad/mouse events can't blast
 /// through the list.
-pub(super) fn handle_wheel_event(ev: web_sys::WheelEvent) {
+pub(crate) fn handle_wheel_event(ev: web_sys::WheelEvent) {
     ev.prevent_default();
     let delta_y = ev.delta_y();
     if delta_y == 0.0 {
@@ -234,7 +234,7 @@ pub(super) fn setup_scroll_on_stage_move(ctx: AppContext) {
 /// that song (#853).
 /// Opening a song by hand, from search, a playlist or a reload always starts
 /// at the top, Follow on or off. On a phone the song somebody asked for then
-/// lies over the lists (`state::phone_song`).
+/// lies over the lists (`state::phone_over`).
 pub(super) fn setup_scroll_on_song_shown(ctx: AppContext) {
     let selected_presentation = ctx.selected_presentation;
     let stage = ctx.on_now.song;
@@ -246,7 +246,7 @@ pub(super) fn setup_scroll_on_song_shown(ctx: AppContext) {
             current_id.is_some() && follow_landing.with_value(|id| *id == current_id);
         follow_landing.set_value(None);
         if let Some(song) = current_id.filter(|_| current_id != prev_id.flatten()) {
-            phone_song::song_shown(ctx, song);
+            phone_over::song_shown(ctx, song);
             let stage_slide = if follow_opened {
                 stage.with_untracked(|snapshot| {
                     snapshot

@@ -385,6 +385,17 @@ mod tests {
     }
 
     #[test]
+    fn only_one_whole_verse_is_the_target_s_verse() {
+        let verse = |input: &str| {
+            let view = view(input);
+            view.default_target().and_then(PreviewTarget::verse)
+        };
+        assert_eq!(verse("jan 3 16"), Some(16));
+        assert_eq!(verse("jan 3 16-18"), None);
+        assert_eq!(verse("jan 3"), None);
+    }
+
+    #[test]
     fn jan_3_16_offers_1_jan_as_a_chip_that_previews_it() {
         let view = view("jan 3 16");
         assert_eq!(view.rows[0].label, "Ján 3:16");

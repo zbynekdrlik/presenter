@@ -13,7 +13,7 @@ use crate::api::call::call;
 use crate::api::ApiError;
 use crate::state::app_context::AppContext;
 use crate::state::bible_console::trigger_request;
-use crate::state::bible_deck::{aim_at, Card};
+use crate::state::bible_deck::{aim_at, verse_target, Card};
 
 /// Sends the ready slide to the wall, then makes the next part ready
 /// (`stepping::advance_after_show`), so the next tap shows it. Over a preview
@@ -115,6 +115,24 @@ pub(in crate::pages) fn aim(c: Console, card: &Card) -> bool {
         warning: None,
     });
     true
+}
+
+/// Makes a verse of the chapter ready: out of the loaded chapter at once.
+pub(in crate::pages) fn aim_verse(c: Console, verse: u16) {
+    if c.showing.get_untracked() {
+        return;
+    }
+    let slides = c
+        .chapter
+        .with_untracked(|chapter| chapter.as_ref().map(|chapter| chapter.verse(verse)));
+    if let Some(slide) = slides.and_then(|slides| slides.into_iter().next()) {
+        if aim(c, &Card { slide, ready: None }) {
+            return;
+        }
+    }
+    if let Some(target) = c.target.get_untracked() {
+        stepping::aim(c, verse_target(&target, verse));
+    }
 }
 
 /// A tap on a card.

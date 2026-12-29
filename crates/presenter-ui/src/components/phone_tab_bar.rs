@@ -6,7 +6,7 @@ use leptos::prelude::*;
 use crate::components::header_menus::SETTINGS_VIEW;
 use crate::components::icon::{icon, of_section};
 use crate::state::app_context::AppContext;
-use crate::state::phone_song;
+use crate::state::phone_over;
 use crate::state::view_nav::{set_view, VIEWS};
 
 #[component]
@@ -24,7 +24,7 @@ pub fn PhoneTabBar() -> impl IntoView {
                 on:click=move |_| {
                     // Piesne once more: from the open song back to the lists.
                     if id == "worship" && view.with_untracked(|now| now == id) {
-                        phone_song::close(ctx);
+                        phone_over::close(ctx);
                     }
                     set_view(view, id);
                 }
