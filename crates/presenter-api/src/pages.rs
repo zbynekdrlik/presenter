@@ -27,13 +27,18 @@ pub struct Health {
 }
 
 impl Health {
-    /// `v1.3.0`, and behind it the channel of a server that is no release.
     #[must_use]
     pub fn label(&self) -> String {
-        match self.channel.as_str() {
-            "release" => format!("v{}", self.version),
-            channel => format!("v{} ({channel})", self.version),
-        }
+        version_label(&self.version, &self.channel)
+    }
+}
+
+/// `v1.3.0`, and behind it the channel of a server that is no release.
+#[must_use]
+pub fn version_label(version: &str, channel: &str) -> String {
+    match channel {
+        "release" => format!("v{version}"),
+        channel => format!("v{version} ({channel})"),
     }
 }
 
