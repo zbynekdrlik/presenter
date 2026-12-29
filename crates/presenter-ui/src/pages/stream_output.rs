@@ -27,6 +27,7 @@ use presenter_core::{
 use crate::api::call::call;
 use crate::components::stream::draft_preview::{install_preview_listener, StreamDraftOverride};
 use crate::components::stream::fonts::OutputFonts;
+use crate::components::stream::music::{self, Music};
 use crate::components::stream::nameplate_preview::install_nameplate_preview_listener;
 use crate::components::stream::scene_render::SceneRender;
 use crate::components::stream::StreamContext;
@@ -329,6 +330,11 @@ pub fn StreamOutputPage(slug: String) -> impl IntoView {
     }
 
     let layers_each = move || layers.get();
+    // #1185: also of a scene that is just leaving, until it is gone. The preview
+    // is seen, not heard.
+    let music = Memo::new(move |_| {
+        layers.with(|layers| music::wanted(layers.iter().map(|layer| &layer.scene)))
+    });
 
     view! {
         <div
@@ -367,6 +373,7 @@ pub fn StreamOutputPage(slug: String) -> impl IntoView {
                     }
                 }
             />
+            {(!preview).then(|| view! { <Music wanted=music /> })}
         </div>
     }
 }
