@@ -22,7 +22,7 @@ The frame, the lists, the slides and the dialogs are those of Piesne (`frame.css
   the open presentation (`bible_prepared_slides.rs`).
 - **The chapter:** its verses as pieces (a tap makes one ready), its slides, the ready passage in its
   place among them. `[data-ready=true]` is the slide Zobraziť sends (one, also of a passage of several),
-  `[data-on-wall=true]` what the wall shows (`is_on_wall`: same main text and reference as
+  `[data-on-wall=true]` what the wall shows (`is_on_wall`: the same text of the same chapter as
   `OnNow::verse`). So in a test the FIRST card is verse 1 of the chapter: use `[data-ready=true]`.
   A phone draws only the ready slide, under the choice (`[data-role=console-preview]`).
 - **A card names its verses without the translation** ("Ján 3:16"); the full references are fields in

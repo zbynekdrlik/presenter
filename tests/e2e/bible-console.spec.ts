@@ -700,6 +700,20 @@ test("a failed show says so inline and in a toast; nothing changes on the strip"
   }
 });
 
+/** The parts of a phone's Verše that lie over the part before them. */
+const lyingOver = (page: Page) =>
+  page.locator('[data-view-panel="bible"]').evaluate((panel) => {
+    const roles = ["bible-tab-nav", "console-preview", "bible-found", "console-pick", "console-translations", "chapter"];
+    const parts = roles.map((role) => {
+      // What stands in a part counts, not the box it was given.
+      const inside = [...panel.querySelectorAll(`[data-role="${role}"], [data-role="${role}"] *`)];
+      const boxes = inside.map((one) => one.getBoundingClientRect()).filter((box) => box.height > 0 && box.width > 0);
+      return { role, top: Math.min(...boxes.map((box) => box.top)), bottom: Math.max(...boxes.map((box) => box.bottom)) };
+    });
+    parts.sort((a, b) => a.top - b.top);
+    return parts.filter(({ top }, at) => !Number.isFinite(top) || (at > 0 && top < parts[at - 1].bottom - 1));
+  });
+
 test("while typing, a tap on the ready verse shows it (the iPhone keyboard may hide the bar)", async ({
   browser,
 }) => {
@@ -713,6 +727,7 @@ test("while typing, a tap on the ready verse shows it (the iPhone keyboard may h
     const ready = page.locator('[data-role="console-preview"] [data-role="slide-card"]');
     await expect(ready).toBeInViewport({ ratio: 1 });
     await assertMinTapTarget(ready, 44);
+    expect(await lyingOver(page)).toEqual([]);
     await ready.tap();
     await expect.poll(() => shows.length).toBe(1);
     expect(shows[0]).toMatchObject({ mainReference: "Hebrejom 11:1 (SEB)" });

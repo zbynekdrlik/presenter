@@ -1390,6 +1390,7 @@
 
 [data-shell="phone"][data-bible-tab="live"] .verses .verses-found {
   order: 7;
+  flex: none;
   margin: 0;
   padding: 0 6px 20px;
   overflow: visible;

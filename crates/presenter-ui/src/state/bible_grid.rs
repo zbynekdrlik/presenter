@@ -105,14 +105,22 @@ fn merge_runs(ranges: &[(u16, u16)]) -> Vec<(u16, u16)> {
     merged
 }
 
-/// Whether the wall shows this card: the same main text and reference as the
-/// output the server holds (a card's ZOBRAZIŤ sends exactly these two).
+/// Whether the wall shows this card: the same text of the same chapter. One
+/// reference may name a whole passage and the other only the verse (#1028).
 pub fn is_on_wall(output: Option<&BibleSlideOutput>, main_text: &str, main_ref: &str) -> bool {
     output.is_some_and(|output| {
         !main_text.trim().is_empty()
             && output.main_text.trim() == main_text.trim()
-            && output.main_reference.trim() == main_ref.trim()
+            && chapter_of(&output.main_reference) == chapter_of(main_ref)
     })
+}
+
+/// "Ján 3:16-18 (SEB)" → "Ján 3" and "(SEB)".
+fn chapter_of(reference: &str) -> (&str, &str) {
+    let code_at = reference.rfind(" (").unwrap_or(reference.len());
+    let (place, code) = reference.split_at(code_at);
+    let chapter = place.rsplit_once(':').map_or(place, |(chapter, _)| chapter);
+    (chapter.trim(), code.trim())
 }
 
 #[cfg(test)]
@@ -268,10 +276,12 @@ mod tests {
     }
 
     #[test]
-    fn on_wall_needs_the_same_text_and_reference() {
+    fn on_wall_needs_the_same_text_of_the_same_chapter() {
         let output = BibleSlideOutput::new("16. Veď", "Ján 3:16 (SEB)", "", "", chrono::Utc::now());
         assert!(is_on_wall(Some(&output), "16. Veď", "Ján 3:16 (SEB)"));
+        assert!(is_on_wall(Some(&output), "16. Veď", "Ján 3:16-18 (SEB)"));
         assert!(!is_on_wall(Some(&output), "16. Veď", "Ján 3:16 (ROH)"));
+        assert!(!is_on_wall(Some(&output), "16. Veď", "Ján 4:16 (SEB)"));
         assert!(!is_on_wall(Some(&output), "17. Lebo", "Ján 3:16 (SEB)"));
         assert!(!is_on_wall(None, "16. Veď", "Ján 3:16 (SEB)"));
         let blank = BibleSlideOutput::new("", "", "", "", chrono::Utc::now());
