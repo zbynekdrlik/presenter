@@ -19,7 +19,9 @@ use leptos::prelude::*;
 use presenter_api::stream::outputs::{InPreset, ReadOutput};
 
 use super::numbering::any_beyond_grid;
-use super::plate_list::{NameplateAddForm, NameplateRows, NameplateSongRow, RowOptions};
+use super::plate_list::{
+    LooseNameplate, NameplateAddForm, NameplateRows, NameplateSongRow, RowOptions,
+};
 use super::{def_has_lower_third, NameplateStore};
 use crate::api::call::call;
 use crate::state::app_context::AppContext;
@@ -120,6 +122,7 @@ fn NameplateList() -> impl IntoView {
                 </p>
             </Show>
             <NameplateSongRow store=store options=options />
+            <LooseNameplate store=store options=options />
             <NameplateRows store=store options=options />
             <Show when=beyond_grid>
                 <p class="hint" data-role="operator-nameplates-grid-note">

@@ -3,11 +3,13 @@
 //!
 //! Every choice counts up. What wants to choose something when its answer comes
 //! (a new element, a new scene) takes a ticket before it asks and chooses only
-//! while no other choice was made: a late answer never wins over a newer choice.
+//! while no other choice was made: a late answer never wins over a newer choice,
+//! nor over a question or a dialog that is open by then (#1142).
 
 use leptos::prelude::*;
 
 use super::StreamEditorCtx;
+use crate::state::page_history::Page;
 
 /// The counter.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -38,6 +40,12 @@ impl StreamEditorCtx {
         } else {
             then();
         }
+    }
+
+    /// Whether an answer that comes now may open something by itself: a question
+    /// of its own would take the place of one that is open.
+    pub(super) fn may_open(self) -> bool {
+        untrack(|| self.boxes()) == 0
     }
 
     /// Open a scene, with its first element chosen so that its values are seen.

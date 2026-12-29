@@ -4,10 +4,14 @@
 use leptos::prelude::*;
 use presenter_api::stream::scenes::{AddElement, DeleteElement, EditElement, OrderElements};
 use presenter_api::stream::Order;
-use presenter_core::StreamElementProps;
+use presenter_core::{StreamElementProps, StreamOutputDef};
 
 use super::{def_sync, one_step, StreamEditorCtx};
 use crate::api::call::call;
+
+fn revision_of(def: &StreamOutputDef) -> u64 {
+    def.config_revision
+}
 
 impl StreamEditorCtx {
     /// A new element on a scene; it is chosen when it is there.
@@ -85,6 +89,8 @@ impl StreamEditorCtx {
             return;
         };
         let props = self.draft.get_untracked();
+        let revision = |def: &Option<_>| def.as_ref().map(revision_of);
+        let sent_at = self.def.with_untracked(revision).unwrap_or_default();
         leptos::task::spawn_local(async move {
             match call(EditElement, element_id, props).await {
                 Ok(saved) => {
@@ -92,7 +98,7 @@ impl StreamEditorCtx {
                     // it is stored and not only when the def comes.
                     self.def.try_update(|def| {
                         if let Some(def) = def.as_mut() {
-                            def_sync::apply_saved_element(def, &saved);
+                            def_sync::apply_saved_element(def, &saved, sent_at);
                         }
                     });
                     self.clear_prop_error_of(element_id);

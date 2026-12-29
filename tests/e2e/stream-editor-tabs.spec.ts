@@ -268,7 +268,22 @@ test("#829 Prehrať in the Menovky tab plays the plate in a preview the operator
   await expect(frame).toBeVisible();
 
   // It was only played in the preview: nothing of it is on the stream.
-  await expect(row.locator('[data-role="stream-nameplate-hide"]')).toHaveCount(0);
+  const off = row.locator('[data-role="stream-nameplate-hide"]');
+  await expect(off).toHaveCount(0);
+
+  // A plate that is taken off the stream leaves the picture too (the picture hears
+  // nothing of the stream, so only the editor can do that).
+  await row.locator('[data-role="stream-nameplate-show"]').click();
+  await expect(off).not.toHaveAttribute("aria-disabled", "true");
+  await expect(
+    preview.locator('[data-role="stream-lower-third-primary"]', { hasText: "Prehrať Test" }),
+  ).toBeVisible();
+  await off.click();
+  await expect(preview.locator('[data-role="stream-lower-third-plate"]')).toHaveCount(0, {
+    timeout: 10_000,
+  });
+  await row.locator('[data-role="stream-nameplate-preview"]').click();
+  await expect(preview.locator('[data-role="stream-lower-third-plate"]').first()).toBeVisible();
 
   // On a phone the picture is over the list while the plate is played, and the key
   // under it takes both away.

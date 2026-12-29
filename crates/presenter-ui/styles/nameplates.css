@@ -167,6 +167,7 @@
   background: none;
   color: var(--soft);
   font: 400 14px/1.4 var(--ui);
+  text-overflow: ellipsis;
 }
 
 .plate-texts .plate-name {

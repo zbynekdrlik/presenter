@@ -96,10 +96,15 @@ pub fn CanvasOverlay(ctx: StreamEditorCtx) -> impl IntoView {
         if let Some(el) = overlay_ref.get_untracked() {
             let _ = el.focus();
         }
+        // The press itself would take the focus back from a question (#1142).
+        ev.prevent_default();
         ctx.deselect_element();
     };
 
     let on_key = move |ev: KeyboardEvent| {
+        if ctx.talk.is_asking() {
+            return;
+        }
         if ev.key() == "Escape" {
             ev.prevent_default();
             on_escape(ctx, gesture);
@@ -145,9 +150,12 @@ pub fn CanvasOverlay(ctx: StreamEditorCtx) -> impl IntoView {
             if ev.button() != PRIMARY_BUTTON {
                 return;
             }
-            // Not while it is asked about the values of the element before.
+            // Not while it is asked about the values of the element before; the
+            // focus belongs to the question then.
             if ctx.select_element(id) {
                 begin(&ev, GestureKind::Move);
+            } else {
+                ev.prevent_default();
             }
         };
         view! {

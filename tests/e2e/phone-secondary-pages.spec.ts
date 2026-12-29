@@ -111,7 +111,9 @@ test("the Stream editor on a phone: a finger hits every control and the mark of 
   }
   await page.goto(new URL("/ui/stream", baseURL).toString());
   await page.waitForSelector('body[data-wasm-ready="true"]');
-  await expect(page.locator('[data-role="stream-scene"]')).toHaveCount(2);
+  // The database may hold scenes of the specs before this one.
+  const mine = page.locator('[data-role="stream-scene"]', { hasText: String(stamp) });
+  await expect(mine).toHaveCount(2);
 
   // A row takes the width of its list: no empty third of the screen beside it.
   const narrowRows = await page.evaluate(() =>
@@ -127,7 +129,7 @@ test("the Stream editor on a phone: a finger hits every control and the mark of 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 
   // The mark that puts a scene on the stream is as wide as a finger too.
-  const marks = page.locator('[data-role="stream-scene"] :is([role="checkbox"], [role="radio"])');
+  const marks = mine.locator(':is([data-role="stream-activate"], [data-role="stream-overlay-toggle"])');
   await expect(marks).toHaveCount(2);
   for (const mark of await marks.all()) {
     expect((await mark.boundingBox())!.width).toBeGreaterThanOrEqual(43.5);
