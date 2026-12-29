@@ -422,7 +422,14 @@
 .verse-or {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   padding: 4px 6px;
+}
+
+.verse-or > span {
+  margin: 0 10px 6px 4px;
+  color: var(--muted);
+  font: 400 13px/1.4 var(--ui);
 }
 
 .verse-or .ws-button {
@@ -1376,7 +1383,7 @@
 
 [data-shell="phone"][data-bible-tab="live"] .verses .verse-ready {
   order: 6;
-  margin-top: 4px;
+  margin-top: 12px;
   margin-bottom: 6px;
 }
 
