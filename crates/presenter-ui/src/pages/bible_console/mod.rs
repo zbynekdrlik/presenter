@@ -21,13 +21,9 @@ mod text_search;
 mod translation_bar;
 mod wall;
 
-use std::collections::HashMap;
-
 use leptos::prelude::*;
 use presenter_api::bible::console::BibleSlide;
-use presenter_api::bible::prepared::SlideText;
 use presenter_core::bible::resolver::{lookup, Resolution, Versification};
-use presenter_core::BibleSlideId;
 
 use crate::state::app_context::AppContext;
 use crate::state::bible::BibleState;
@@ -36,8 +32,10 @@ use crate::state::bible_console::{
 };
 use crate::state::bible_console_prepared::{PreparedPick, PreparedSermon};
 use crate::state::bible_console_step::rebase;
+use crate::state::bible_corrections::Corrections;
 use crate::state::bible_deck::{chapter_key, Chapter};
 use crate::utils::dom_attr::bool_attr;
+use crate::utils::moment::Moment;
 use crate::utils::tap::is_on_field;
 
 pub(in crate::pages) use actions::ConsoleActions;
@@ -133,10 +131,14 @@ pub(in crate::pages) struct Console {
     /// The main translation the books (and so the rows) come from.
     main: Memo<Option<String>>,
     showing: RwSignal<bool>,
+    /// A verse was just asked for: the second click of a double click must not
+    /// send the one that came ready meanwhile.
+    resting: Moment,
     show_error: RwSignal<Option<String>>,
     /// Desktop Enter: move focus to ZOBRAZIŤ once it is enabled (#819 rule).
     focus_show: RwSignal<bool>,
-    /// ZOBRAZIŤ is enabled: the preview is ready and no show is in flight.
+    /// ZOBRAZIŤ is enabled: the preview is ready, no show is in flight and none
+    /// was asked for just now.
     can_show: Memo<bool>,
     /// The main translation's structure (rows and stepping).
     pub structure: Memo<Versification>,
@@ -158,9 +160,12 @@ pub(in crate::pages) struct Console {
     /// Which chapter the cards beside the console are of.
     chapter_key: Memo<Option<String>>,
     pub chapter: RwSignal<Option<Chapter>>,
-    /// The texts corrected in Úprava. They go to the wall in the place of the
-    /// loaded ones and are kept nowhere else.
-    pub written: RwSignal<HashMap<BibleSlideId, SlideText>>,
+    /// The chapter is being read.
+    is_reading: RwSignal<bool>,
+    /// Cards came or went, so the others moved: a finger on its way to one
+    /// would hit another.
+    pub settling: Moment,
+    pub corrections: StoredValue<Corrections>,
 }
 
 impl Console {
@@ -237,7 +242,9 @@ impl Console {
         });
         let showing = RwSignal::new(false);
         let at_end = RwSignal::new(false);
-        let can_show = Memo::new(move |_| ready.get() && !showing.get() && !at_end.get());
+        let resting = Moment::new();
+        let can_show =
+            Memo::new(move |_| ready.get() && !showing.get() && !at_end.get() && !resting.get());
         // The chapter beside is shown on a computer only, and a prepared sermon
         // has slides of its own.
         let chapter_key = Memo::new(move |_| {
@@ -261,6 +268,7 @@ impl Console {
             retry: RwSignal::new(0),
             main,
             showing,
+            resting,
             show_error: RwSignal::new(None),
             focus_show: RwSignal::new(false),
             can_show,
@@ -275,7 +283,9 @@ impl Console {
             limit,
             chapter_key,
             chapter: RwSignal::new(None),
-            written: RwSignal::new(HashMap::new()),
+            is_reading: RwSignal::new(false),
+            settling: Moment::new(),
+            corrections: StoredValue::new(Corrections::default()),
         }
     }
 
@@ -287,6 +297,11 @@ impl Console {
             self.prepared.with(Option::is_none)
                 && self.target.with(|now| now.as_ref().is_some_and(is_same))
         })
+    }
+
+    /// Cards may still come or go.
+    pub(in crate::pages) fn is_busy(self) -> bool {
+        self.is_reading.get() || self.settling.get()
     }
 
     /// A slide is on its way to the wall.

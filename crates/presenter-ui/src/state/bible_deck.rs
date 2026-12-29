@@ -3,12 +3,16 @@
 //! chapter's verses. The console says what is ready; nothing here sends.
 //! Pure, host-tested; the views are `pages/bible_deck.rs`.
 
+use std::collections::HashMap;
+
 use presenter_api::bible::console::{BibleSlide, PassageAsk};
+use presenter_api::bible::prepared::SlideText;
 use presenter_core::bible::resolver::{segment_label, Segment};
 use presenter_core::{BibleReference, BibleSlideId};
 
 use super::bible_console::PreviewTarget;
 use super::bible_grid::slide_verse_label;
+use super::prepared_saves::text_of;
 
 /// A chapter read verse by verse, for one pair of translations and one limit.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -58,23 +62,39 @@ pub struct Card {
     pub ready: Option<usize>,
 }
 
-impl Card {
-    /// What a card on the page is drawn for. The preacher may write another text
-    /// into the same slide of a sermon; that is another card.
-    pub fn key(&self) -> CardKey {
-        CardKey {
-            id: self.slide.id,
-            main: self.slide.bible_main.clone(),
-            second: self.slide.bible_translation.clone(),
+/// What a card on the page is drawn for: its texts, not the id of the slide. A
+/// verse read again is another slide with the same texts; it keeps its card, and
+/// whoever writes in it keeps the caret.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct CardKey {
+    text: SlideText,
+    /// A slide of a sermon; it is not written in here.
+    is_of_sermon: bool,
+    /// How many cards before it have the same texts.
+    before: usize,
+}
+
+impl CardKey {
+    pub fn of(slide: &BibleSlide, is_of_sermon: bool) -> Self {
+        Self {
+            text: text_of(slide),
+            is_of_sermon,
+            before: 0,
         }
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct CardKey {
-    pub id: BibleSlideId,
-    main: String,
-    second: String,
+/// Every card with its key; no two have the same one.
+pub fn keyed(cards: Vec<Card>, is_of_sermon: bool) -> Vec<(CardKey, Card)> {
+    let mut seen = HashMap::<CardKey, usize>::new();
+    let with_key = |card: Card| {
+        let mut key = CardKey::of(&card.slide, is_of_sermon);
+        let count = seen.entry(key.clone()).or_default();
+        key.before = *count;
+        *count += 1;
+        (key, card)
+    };
+    cards.into_iter().map(with_key).collect()
 }
 
 /// The chapter before the ready passage, the passage, the chapter after it. A
@@ -360,6 +380,26 @@ mod tests {
             shown(&deck(&psalm().slides, &[], Some(verse))),
             ["1", "2", "3a", "3b", "4"]
         );
+    }
+
+    #[test]
+    fn a_verse_read_again_keeps_its_card() {
+        let keys = |slides: &[BibleSlide], is_of_sermon| -> Vec<CardKey> {
+            let cards = deck(slides, &[], None);
+            let keyed = keyed(cards, is_of_sermon);
+            keyed.into_iter().map(|(key, _)| key).collect()
+        };
+        let again = BibleSlide {
+            id: test_ids::slide("read again"),
+            ..slide("2", 2, 2)
+        };
+        let one = keys(&[slide("2", 2, 2)], false);
+        assert_eq!(keys(&[again], false), one);
+        // The same text in a sermon is a slide that is written elsewhere.
+        assert_ne!(keys(&[slide("2", 2, 2)], true), one);
+        // An empty slide stands in a sermon more than once.
+        let sermon = keys(&[own(""), slide("2", 2, 2), own("")], true);
+        assert_ne!(sermon[0], sermon[2]);
     }
 
     #[test]

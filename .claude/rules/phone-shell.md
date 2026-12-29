@@ -79,7 +79,9 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
   A list needs `toBeInViewport` in a spec: `toBeVisible` passes for a row that is scrolled away (the
   songs had a height of 0 on every phone for months, #1144).
 - **Biblia the same way:** an open prepared presentation lies over its lists (`state/phone_over.rs` has
-  both, `body[data-prepared]`), and leaving Pripravené forgets one still on its way.
+  both, `body[data-prepared]`), and leaving Pripravené forgets one still on its way. Nobody remembers
+  which one was open: after a reload, or when it was deleted, `prepared_gone` clears the entry, or the
+  next one would open before its slides and without the shield.
 - **ONE scroller under a finger (#941).** A scroller with nothing to scroll inside one that scrolls
   latches the finger: on SNV's data the page "froze" over a sermon's slides until a reload. The suite's
   headless Chromium passes the scroll on anyway, so a spec looks for a second scroller itself

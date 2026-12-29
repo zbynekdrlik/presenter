@@ -5,7 +5,6 @@ use leptos::prelude::*;
 use presenter_api::bible::prepared::{AddPrepared, AppendSlides, Name, NewSlide, NewSlides};
 use presenter_core::BiblePresentationId;
 
-use super::bible_card::text_of;
 use super::bible_console::Console;
 use super::bible_prepared_list::reload_presentation_lists;
 use crate::api::call::call;
@@ -14,6 +13,7 @@ use crate::components::modal::{submit, Dialog, DialogBox};
 use crate::state::app_context::AppContext;
 use crate::state::bible::BibleState;
 use crate::state::operator::OperatorState;
+use crate::state::prepared_saves::text_of;
 use presenter_core::words::counted;
 
 #[component]
@@ -42,15 +42,22 @@ pub(super) fn PutVersesDialog() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
     let op = use_ctx!(OperatorState);
     let name = RwSignal::new(String::new());
+    let field = NodeRef::<leptos::html::Input>::new();
     let is_open = move || op.dialog.get() == Some(Dialog::PutVerses);
     Effect::new(move |_| {
         if is_open() {
             name.set(String::new());
+            // After the render: a field of a closed dialog takes no focus.
+            request_animation_frame(move || {
+                if let Some(field) = field.try_get_untracked().flatten() {
+                    let _ = field.focus();
+                }
+            });
         }
     });
 
     let put = move |into: Option<BiblePresentationId>| {
-        let verses = untrack(|| c.ready_slides());
+        let verses = c.ready_slides();
         let slides: Vec<_> = verses
             .iter()
             .map(|slide| NewSlide {
@@ -115,7 +122,7 @@ pub(super) fn PutVersesDialog() -> impl IntoView {
             role="put-verses-dialog"
             open=Signal::derive(is_open)
             title="Pridať do pripravenej"
-            beside_closes=true
+            beside_closes=Signal::derive(move || name.with(|name| name.trim().is_empty()))
         >
             <form class="ask-form" on:submit=on_new>
                 <div class="ask-with">
@@ -125,6 +132,7 @@ pub(super) fn PutVersesDialog() -> impl IntoView {
                             type="text"
                             class="ws-field"
                             data-role="put-verses-name"
+                            node_ref=field
                             autocomplete="off"
                             maxlength="120"
                             placeholder="Názov"

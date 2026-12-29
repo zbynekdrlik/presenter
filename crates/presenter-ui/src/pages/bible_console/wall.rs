@@ -9,16 +9,28 @@ use presenter_api::bible::wall::{ShowPreparedSlide, ShowSlide, ShownPrepared, Sl
 use presenter_core::{BiblePresentationId, BibleSlideId, BibleSlideOutput};
 
 use super::{stepping, Console, Preview};
-use crate::api::call::call;
+use crate::api::call::call_within;
 use crate::api::ApiError;
 use crate::state::app_context::AppContext;
-use crate::state::bible_console::trigger_request;
+use crate::state::bible_console::{not_shown, trigger_request, SHOW_WITHIN_MS};
+use crate::state::bible_corrections::ChapterAt;
 use crate::state::bible_deck::{aim_at, verse_target, Card};
+use crate::state::prepared_saves::text_of;
+use crate::state::tap_shield::DOUBLE_TAP_MS;
+use crate::utils::tap::is_from_keyboard;
 
 /// Sends the ready slide to the wall, then makes the next part ready
 /// (`stepping::advance_after_show`), so the next tap shows it. Over a preview
 /// that failed it asks again: no tap is a dead one, the keyboard may be away.
-pub(in crate::pages) fn show(c: Console, ctx: AppContext) {
+///
+/// The second tap of a double one sends nothing: the next part is ready by then.
+pub(in crate::pages) fn show(c: Console, ctx: AppContext, ev: &web_sys::MouseEvent) {
+    if is_from_keyboard(ev) || !c.resting.get_untracked() {
+        send_ready(c, ctx);
+    }
+}
+
+fn send_ready(c: Console, ctx: AppContext) {
     let Some(key) = c.target_key.get_untracked() else {
         return;
     };
@@ -34,27 +46,33 @@ pub(in crate::pages) fn show(c: Console, ctx: AppContext) {
             .then(|| p.slide().cloned())
             .flatten()
     });
-    let (Some(slide), false) = (ready, c.showing.get_untracked()) else {
+    let Some(slide) = ready.filter(|_| !c.showing.get_untracked()) else {
         return;
     };
     let stored = c
         .prepared
         .with_untracked(|p| p.as_ref().map(|p| (p.sermon.id, slide.id)));
-    let slide = untrack(|| c.as_written(&slide));
+    let chapter = c.chapter_at().filter(|_| stored.is_none());
+    let slide = c.as_written(&slide);
     let mut request = trigger_request(&slide, &c.main.get_untracked().unwrap_or_default());
     request.source = Some("console".to_string());
     request.device = Some(c.device());
     c.showing.set(true);
+    c.resting.start(DOUBLE_TAP_MS);
     leptos::task::spawn_local(async move {
         match send_to_wall(stored, request).await {
             Ok(_) => {
                 c.show_error.set(None);
+                if let Some(chapter) = chapter {
+                    c.corrections
+                        .update_value(|all| all.end_elsewhere(&chapter));
+                }
                 if c.target_key.get_untracked().as_deref() == Some(key.as_str()) {
                     stepping::advance_after_show(c);
                 }
             }
             Err(e) => {
-                let message = format!("Verš sa nezobrazil: {e}");
+                let message = not_shown(&e);
                 if c.target_key.get_untracked().as_deref() == Some(key.as_str()) {
                     c.show_error.set(Some(message.clone()));
                 }
@@ -71,9 +89,12 @@ async fn send_to_wall(
     request: SlideAsk,
 ) -> Result<BibleSlideOutput, ApiError> {
     let Some(stored) = stored else {
-        return Ok(call(ShowSlide, (), request).await?.output);
+        return Ok(call_within(ShowSlide, (), request, SHOW_WITHIN_MS)
+            .await?
+            .output);
     };
-    match call(ShowPreparedSlide, stored, TapAsk::default()).await? {
+    let shown = call_within(ShowPreparedSlide, stored, TapAsk::default(), SHOW_WITHIN_MS);
+    match shown.await? {
         ShownPrepared::Shown(shown) => Ok(shown.output),
         ShownPrepared::Tapped(_) => Err(ApiError::Status(
             200,
@@ -99,6 +120,7 @@ pub(in crate::pages) fn aim(c: Console, card: &Card) -> bool {
             }
         });
         c.at_end.set(false);
+        c.show_error.set(None);
         return true;
     }
     let aimed = c.chapter.with_untracked(|chapter| {
@@ -139,18 +161,32 @@ pub(in crate::pages) fn aim_verse(c: Console, verse: u16) {
     }
 }
 
-/// A tap on a card.
+/// A tap on a card. The one card of a phone has the next part at once, so there
+/// a second tap waits as on ZOBRAZIŤ; another verse was chosen by the tap itself.
 pub(in crate::pages) fn tap(c: Console, ctx: AppContext, card: &Card) {
+    if card.ready.is_some() && c.resting.get_untracked() {
+        return;
+    }
     if aim(c, card) {
-        show(c, ctx);
+        send_ready(c, ctx);
     }
 }
 
 impl Console {
+    /// The chapter the console is on.
+    pub(in crate::pages) fn chapter_at(self) -> Option<ChapterAt> {
+        self.target.with_untracked(|target| {
+            let target = target.as_ref()?;
+            Some((target.book.code.clone(), target.segment.chapter))
+        })
+    }
+
     /// The slide with the text corrected in Úprava, if there is one.
     pub(in crate::pages) fn as_written(self, slide: &BibleSlide) -> BibleSlide {
-        let written = self.written.with(|all| all.get(&slide.id).cloned());
-        let Some(text) = written else {
+        let corrected = self
+            .corrections
+            .with_value(|all| all.of(&text_of(slide)).cloned());
+        let Some(text) = corrected else {
             return slide.clone();
         };
         let SlideText {
@@ -168,14 +204,16 @@ impl Console {
         }
     }
 
-    /// The slides that are ready, as they go to the wall.
+    /// The slides that are ready, as they go to the wall: the whole passage, or
+    /// of a sermon the one that comes next.
     pub(in crate::pages) fn ready_slides(self) -> Vec<BibleSlide> {
-        if !self.ready.get() {
+        if !self.ready.get_untracked() {
             return Vec::new();
         }
-        let slides = self.preview.with(|p| match p {
-            Preview::Ready { slides, .. } => slides.clone(),
-            _ => Vec::new(),
+        let of_sermon = self.prepared.with_untracked(Option::is_some);
+        let slides = self.preview.with_untracked(|p| match p {
+            Preview::Ready { slides, .. } if !of_sermon => slides.clone(),
+            _ => p.slide().cloned().into_iter().collect(),
         });
         slides.iter().map(|slide| self.as_written(slide)).collect()
     }

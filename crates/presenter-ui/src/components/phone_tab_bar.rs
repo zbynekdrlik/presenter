@@ -22,8 +22,9 @@ pub fn PhoneTabBar() -> impl IntoView {
                 data-view=id
                 aria-current=move || is_shown().then_some("page")
                 on:click=move |_| {
-                    // Piesne once more: from the open song back to the lists.
-                    if id == "worship" && view.with_untracked(|now| now == id) {
+                    // Piesne or Biblia once more: from what is open back to the
+                    // lists.
+                    if view.with_untracked(|now| now == id) {
                         phone_over::close(ctx);
                     }
                     set_view(view, id);

@@ -7,8 +7,8 @@
 use leptos::prelude::*;
 
 use super::{Console, Preview};
-use crate::pages::bible_deck::VerseCard;
-use crate::state::bible_deck::Card;
+use crate::pages::bible_deck::{stand_above_the_keys, VerseCard};
+use crate::state::bible_deck::{Card, CardKey};
 use crate::utils::dom_attr::bool_attr;
 
 #[component]
@@ -33,7 +33,17 @@ pub(in crate::pages) fn ConsolePreview() -> impl IntoView {
             _ => None,
         })
     });
-    let key = Memo::new(move |_| card.with(|card| Some(card.as_ref()?.key())));
+    let key = Memo::new(move |_| {
+        let of_sermon = c.prepared.with(Option::is_some);
+        card.with(|card| Some(CardKey::of(&card.as_ref()?.slide, of_sermon)))
+    });
+    // What the key sends is seen over it, whole if it can be.
+    Effect::new(move |_| {
+        key.track();
+        if c.phone.get() && c.ready.get() {
+            stand_above_the_keys(c.input.with_untracked(String::is_empty));
+        }
+    });
     let slide = move || {
         key.get().filter(|_| c.phone.get())?;
         Some(view! { <VerseCard card=card /> })

@@ -65,10 +65,11 @@ pub(super) fn setup_auto_preview(c: Console) {
     Effect::new(move |_| {
         let key = c.target_key.get();
         c.retry.track();
+        // It was about what was ready before.
+        c.show_error.set(None);
         let Some(key) = key else {
             pending.borrow_mut().take();
             c.preview.set(Preview::Empty);
-            c.show_error.set(None);
             return;
         };
         let is_there = c.preview.with_untracked(|p| {
@@ -78,7 +79,6 @@ pub(super) fn setup_auto_preview(c: Console) {
             return;
         }
         pending.borrow_mut().take();
-        c.show_error.set(None);
         if let Some(ready) = at_hand(c, &key) {
             c.preview.set(ready);
             return;
@@ -153,14 +153,25 @@ pub(super) fn setup_chapter(c: Console) {
             return;
         };
         asked.set_value(Some(key.clone()));
+        c.is_reading.set(true);
         leptos::task::spawn_local(async move {
             let answer = call(ResolvePassage, (), chapter_ask(ask)).await;
-            let _ = asked.try_update_value(|asked| {
+            let is_last = asked.try_update_value(|asked| {
                 if asked.as_ref() == Some(&key) {
                     *asked = None;
                 }
+                asked.is_none()
             });
-            let is_wanted = c.chapter_key.try_get_untracked().flatten().as_ref() == Some(&key);
+            if is_last == Some(true) {
+                c.is_reading.try_set(false);
+            }
+            // Asked for twice: the same chapter once more would only be new cards.
+            let is_there = c.chapter.try_with_untracked(|chapter| {
+                let chapter = chapter.as_ref();
+                chapter.is_some_and(|chapter| chapter.key == key && !chapter.is_short)
+            });
+            let wanted = c.chapter_key.try_get_untracked().flatten();
+            let is_wanted = wanted.as_ref() == Some(&key) && is_there == Some(false);
             match answer {
                 Ok(read) if is_wanted => c.chapter.set(Some(Chapter {
                     key,

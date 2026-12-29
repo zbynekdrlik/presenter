@@ -48,24 +48,6 @@ impl CardFields {
         self.translation_ref.set(text.bible_translation_reference);
     }
 
-    /// Whether the wall shows what this card would send.
-    pub(super) fn on_wall(self, ctx: AppContext) -> Memo<bool> {
-        Memo::new(move |_| {
-            let (main, main_ref) = (self.main.get(), self.main_ref.get());
-            let on_air = ctx.on_now.verse;
-            on_air.with(|output| is_on_wall(output.as_ref(), &main, &main_ref))
-        })
-    }
-
-    /// The texts to read.
-    pub(super) fn shown(self) -> impl IntoView {
-        view! {
-            <div class="slide-face" data-role="slide-trigger-zone">
-                {move || shown_texts(self.main.get(), self.translation.get())}
-            </div>
-        }
-    }
-
     /// The texts to write into. Of a sermon's slide (`main_only`) only the main
     /// text: the reference and the second language are computed from the sermon,
     /// so they are there to read.
@@ -113,27 +95,48 @@ impl CardFields {
             on_blur,
         )
     }
+}
 
-    /// How many characters the two texts have; more than the limit warns (#828).
-    pub(super) fn counts(self, limit: RwSignal<u32>) -> impl IntoView {
-        view! {
-            <span class="slide-chars">
-                {count("main", self.main, limit)}
-                <Show when=move || self.translation.with(|text| !text.is_empty())>
-                    {count("translation", self.translation, limit)}
-                </Show>
-            </span>
-        }
+/// The texts of a card to read.
+pub(super) fn face(text: Memo<SlideText>) -> impl IntoView {
+    let texts = move || {
+        text.with(|text| shown_texts(text.bible_main.clone(), text.bible_translation.clone()))
+    };
+    view! {
+        <div class="slide-face" data-role="slide-trigger-zone">
+            {texts}
+        </div>
     }
 }
 
-pub(super) fn text_of(slide: &BibleSlide) -> SlideText {
-    SlideText {
-        bible_main: slide.bible_main.clone(),
-        bible_translation: slide.bible_translation.clone(),
-        bible_main_reference: slide.bible_main_reference.clone(),
-        bible_translation_reference: slide.bible_translation_reference.clone(),
+/// How many characters its two texts have; more than the limit warns (#828).
+pub(super) fn counts(text: Memo<SlideText>, limit: RwSignal<u32>) -> impl IntoView {
+    let count = move |field: &'static str, of: fn(&SlideText) -> &str| {
+        count(
+            field,
+            Memo::new(move |_| text.with(|text| slide_char_count(of(text), limit.get()))),
+            limit,
+        )
+    };
+    view! {
+        <span class="slide-chars">
+            {count("main", |text| &text.bible_main)}
+            <Show when=move || text.with(|text| !text.bible_translation.is_empty())>
+                {count("translation", |text| &text.bible_translation)}
+            </Show>
+        </span>
     }
+}
+
+/// Whether the wall shows what this card would send.
+pub(super) fn is_live(ctx: AppContext, text: Memo<SlideText>) -> Memo<bool> {
+    Memo::new(move |_| {
+        text.with(|text| {
+            let on_air = ctx.on_now.verse;
+            let (main, reference) = (&text.bible_main, &text.bible_main_reference);
+            on_air.with(|output| is_on_wall(output.as_ref(), main, reference))
+        })
+    })
 }
 
 /// Whether the wall shows this slide.
@@ -158,8 +161,7 @@ pub(super) fn live_tag() -> impl IntoView {
     view! { <span class="slide-live" data-role="slide-live-tag">"Na stene"</span> }
 }
 
-fn count(field: &'static str, text: RwSignal<String>, limit: RwSignal<u32>) -> impl IntoView {
-    let now = Memo::new(move |_| text.with(|text| slide_char_count(text, limit.get())));
+fn count(field: &'static str, now: Memo<(usize, bool)>, limit: RwSignal<u32>) -> impl IntoView {
     let title = move || {
         let (count, is_over) = now.get();
         let limit = limit.get();
@@ -179,6 +181,11 @@ fn count(field: &'static str, text: RwSignal<String>, limit: RwSignal<u32>) -> i
             {move || now.get().0}
         </span>
     }
+}
+
+/// A field was left, or went with its card: then there is nobody to tell.
+fn left(on_blur: Callback<()>) {
+    let _ = on_blur.try_run(());
 }
 
 /// What was typed into a field or an area.
@@ -210,7 +217,7 @@ fn area(
                     text.set(value);
                 }
             }
-            on:blur=move |_| on_blur.run(())
+            on:blur=move |_| left(on_blur)
         ></textarea>
     }
 }
@@ -236,7 +243,7 @@ fn line(
                     text.set(value);
                 }
             }
-            on:blur=move |_| on_blur.run(())
+            on:blur=move |_| left(on_blur)
         />
     }
 }

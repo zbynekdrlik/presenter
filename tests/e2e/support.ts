@@ -39,7 +39,8 @@ export async function openView(page: Page, view: string): Promise<void> {
  * verse console on Biblia's Live tab (any spelling the resolver reads, e.g.
  * "jan 1", "zid 11 1", "Ján 3:16-18"), then wait until the console's preview
  * is ready for it and its slide is on the page: on a computer among the slides
- * of its chapter, on a phone under the choice.
+ * of its chapter, on a phone under the choice. While the chapter is still coming
+ * a tap on a card shows nothing.
  */
 export async function selectPassage(page: Page, query: string): Promise<void> {
   const root = page.locator('[data-bible-panel="live"] [data-role="bible-console"]');
@@ -48,6 +49,7 @@ export async function selectPassage(page: Page, query: string): Promise<void> {
   await expect(root).toHaveAttribute("data-preview-ready", "true");
   const ready = '[data-view-panel="bible"] [data-role="slide-card"][data-ready="true"]';
   await expect(page.locator(ready)).toBeVisible();
+  await expect(page.locator('[data-view-panel="bible"] [data-role="slides"][aria-busy="true"]')).toHaveCount(0);
 }
 
 /** The desktop header menus (#875 H1): `pages` (Stránky), `screens` (Obrazovky), `connections` (Pripojenia). */
@@ -852,13 +854,17 @@ export const TABLET_1180 = {
 
 /** No visible element reaches past the right edge and the page is not wider than the viewport. */
 export async function assertNoHorizontalOverflow(page: Page): Promise<void> {
-  const report = await page.evaluate(() => {
+  // The verses of a chapter are one row on a phone, moved sideways with a finger
+  // inside its own box: that box counts, its verses do not.
+  const goesSideways = '[data-role="chapter"] *';
+  const report = await page.evaluate((goesSideways) => {
     const width = window.innerWidth;
     const pageOverflow =
       Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - width;
     const offenders = Array.from(document.body.querySelectorAll<HTMLElement>("*"))
       .filter((el) => {
         const rect = el.getBoundingClientRect();
+        if (el.matches(goesSideways)) return false;
         return rect.width > 0 && rect.height > 0 && rect.right > width + 1;
       })
       .slice(0, 5)
@@ -869,7 +875,7 @@ export async function assertNoHorizontalOverflow(page: Page): Promise<void> {
           )}`,
       );
     return { pageOverflow, offenders };
-  });
+  }, goesSideways);
   expect(report.offenders, "elements past the right edge").toEqual([]);
   expect(report.pageOverflow, "page wider than the viewport").toBeLessThanOrEqual(0);
 }

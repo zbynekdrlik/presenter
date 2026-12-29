@@ -2,15 +2,8 @@ use leptos::prelude::*;
 use presenter_core::{PresentationId, SlideId};
 use std::collections::{HashMap, HashSet};
 
+use super::save_note::Notes;
 use crate::components::modal::Dialog;
-
-/// Per-slide save status for the worship slide editor's "Saved" indicator (#313).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SaveStatus {
-    Saving,
-    Saved,
-    Failed,
-}
 
 /// Clipboard mode for slide copy/cut (#554): `Copy` pastes clones, `Cut` MOVES
 /// the originals (only when a paste actually succeeds).
@@ -58,9 +51,8 @@ pub struct OperatorState {
     pub dragging_from_search: RwSignal<bool>,
     /// Slide ID currently being triggered (for is-loading class)
     pub triggering_slide_id: RwSignal<Option<SlideId>>,
-    /// Per-slide save status keyed by slide_id, with a monotonic token to
-    /// prevent stale fade timers from clearing a newer save's entry (#313).
-    pub save_status: RwSignal<HashMap<SlideId, (SaveStatus, u64)>>,
+    /// What became of the texts just written on the slides (#313).
+    pub save_status: Notes<SlideId>,
     /// Rises with every change of a slide (a text, the number or the order of
     /// the slides) as it is sent, and again as it is answered. A reading of a
     /// song during which it moved may be from before the change: it is not

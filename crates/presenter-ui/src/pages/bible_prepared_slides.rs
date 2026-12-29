@@ -8,67 +8,38 @@ use std::future::Future;
 
 use leptos::prelude::*;
 use presenter_api::bible::prepared::{
-    AppendSlides, DeleteSlide, EditSlide, NewSlide, NewSlides, OrderSlides, Prepared, ReadPrepared,
-    SlideOrder, SlideText,
+    AppendSlides, DeleteSlide, NewSlide, NewSlides, OrderSlides, Prepared, SlideOrder, SlideText,
 };
-use presenter_api::bible::wall::{ShowPreparedSlide, TapAsk};
 use presenter_core::{BiblePresentationId, BibleSlideId};
 
-use super::bible_card::{live_tag, shown_now, text_of, CardFields};
+use super::bible_card::{counts, face, is_live, live_tag, shown_now, CardFields};
 use crate::api::call::call;
 use crate::api::ApiError;
 use crate::components::icon::{icon, BIN, HANDLE, PLUS};
+use crate::components::save_note::save_note;
 use crate::components::slide_columns::SlideColumnsControl;
 use crate::components::slide_list_scroll::{center, find_slide, handle_wheel_event};
 use crate::state::app_context::AppContext;
 use crate::state::bible::BibleState;
 use crate::state::bible_deck::{topics, Topic};
 use crate::state::bible_grid::slide_verse_label;
-use crate::state::newest::Newest;
-use crate::state::phone_over;
+use crate::state::prepared_saves::{text_of, PreparedAt, PreparedSaves};
 use crate::state::sermon_list::sermon_badge;
 use crate::utils::dom_attr::bool_attr;
-use crate::utils::tap::is_on_control;
+use crate::utils::tap::{is_on_control, is_repeated};
 
-/// The open presentation's slides and every change of them.
+/// The open presentation's slides and every change of them but their texts.
 #[derive(Clone, Copy)]
 pub(super) struct Cards {
     bs: BibleState,
     ctx: AppContext,
+    saves: PreparedSaves,
 }
 
 impl Cards {
     pub(super) fn new(bs: BibleState, ctx: AppContext) -> Self {
-        Self { bs, ctx }
-    }
-
-    fn is_open(self, id: BiblePresentationId) -> bool {
-        self.bs.active_presentation_id.get_untracked() == Some(id)
-    }
-
-    fn ask(self) -> u64 {
-        let answers = self.bs.active_slides_answers;
-        answers.try_update_untracked(Newest::ask).unwrap_or(0)
-    }
-
-    /// Show the answer to question `number`, unless a newer one is shown.
-    fn show(self, id: BiblePresentationId, number: u64, answer: Prepared) {
-        let answers = self.bs.active_slides_answers;
-        let newest = answers.try_update_untracked(|answers| answers.is_newest(number));
-        if self.is_open(id) && newest == Some(true) {
-            self.bs.active_presentation_slides.set(answer.slides);
-        }
-    }
-
-    /// Read the open presentation again; true = the cards are as new as this
-    /// question.
-    async fn read(self, id: BiblePresentationId) -> bool {
-        let number = self.ask();
-        let Ok(answer) = call(ReadPrepared, id, ()).await else {
-            return false;
-        };
-        self.show(id, number, answer);
-        self.is_open(id)
+        let saves = PreparedSaves { ctx, bs };
+        Self { bs, ctx, saves }
     }
 
     /// One change of the open presentation, `told` when it is made. A refused
@@ -80,18 +51,18 @@ impl Cards {
         let Some(id) = self.bs.active_presentation_id.get_untracked() else {
             return;
         };
-        let number = self.ask();
+        let number = self.saves.ask();
         leptos::task::spawn_local(async move {
             match change.await {
                 Ok(answer) => {
-                    self.show(id, number, answer);
+                    self.saves.take(number, answer);
                     if let Some(told) = told {
                         self.ctx.show_toast(told, "success");
                     }
                 }
                 Err(err) => {
                     self.ctx.show_toast(&err.user_text(what), "error");
-                    self.read(id).await;
+                    self.saves.read_again(id);
                 }
             }
         });
@@ -131,11 +102,15 @@ impl Cards {
         if holds_text.unwrap_or(false) && !sure() {
             return;
         }
-        self.change(
-            "Zmazanie slajdu",
-            Some("Slajd zmazaný"),
-            call(DeleteSlide, (id, slide), ()),
-        );
+        let delete = async move {
+            let rest = call(DeleteSlide, (id, slide), ()).await?;
+            self.saves.forget(PreparedAt {
+                presentation: id,
+                slide,
+            });
+            Ok(rest)
+        };
+        self.change("Zmazanie slajdu", Some("Slajd zmazaný"), delete);
     }
 
     /// `moved` goes where `onto` stands. The cards move at once.
@@ -193,40 +168,54 @@ pub(super) fn PreparedDeck() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
     let cards = Cards::new(bs, ctx);
     let open = bs.active_presentation_id;
-    // Another one was opened, or something was changed: here, on another device
-    // or in the sermon's own editor.
-    Effect::new(
-        move |before: Option<Option<BiblePresentationId>>| -> Option<BiblePresentationId> {
-            bs.presentation_lists_read.track();
-            let now = open.get();
-            if before.is_some_and(|before| before != now) {
-                // Cards of the one before must not be shown under the new id.
-                bs.active_presentation_slides.set(Vec::new());
-            }
-            if let Some(id) = now {
-                leptos::task::spawn_local(async move {
-                    if cards.read(id).await {
-                        phone_over::prepared_shown(ctx, id);
-                    }
-                });
-            }
-            now
-        },
-    );
+    // Another one was opened, also while Pripravené was not shown.
+    let come = move |id: Option<BiblePresentationId>| {
+        if ctx.prepared_shown.get_untracked() != id {
+            cards.saves.leave();
+        }
+    };
+    come(open.get_untracked());
+    // Or something was changed: here, on another device or in the sermon's own
+    // editor.
+    Effect::new(move |_| {
+        bs.presentation_lists_read.track();
+        let id = open.get();
+        come(id);
+        if let Some(id) = id {
+            cards.saves.read_again(id);
+        }
+    });
     let sermon = open_sermon(bs);
-    let is_sermon = Memo::new(move |_| sermon.with(Option::is_some));
+    let is_sermon = Memo::new(move |_| open.get().is_some_and(|id| cards.saves.is_sermon(id)));
     let editing = Memo::new(move |_| ctx.mode.with(|mode| mode == "edit"));
     let dragged = RwSignal::new(None::<BibleSlideId>);
     let slides = bs.active_presentation_slides;
+    let is_read = Memo::new(move |_| ctx.prepared_shown.get() == open.get());
     let nothing = move || {
-        slides.with(Vec::is_empty).then(|| {
-            let text = if open.with(Option::is_none) {
-                "Vyber prezentáciu vľavo."
-            } else {
-                "Zatiaľ bez slajdov."
-            };
-            view! { <p class="song-none">{text}</p> }
-        })
+        let Some(id) = open.get() else {
+            return Some(none("Vyber prezentáciu vľavo.").into_any());
+        };
+        if is_read.get() {
+            let is_empty = slides.with(Vec::is_empty);
+            return is_empty.then(|| none("Zatiaľ bez slajdov.").into_any());
+        }
+        let Some(why) = bs.active_slides_failed.get() else {
+            return Some(none("Načítavam…").into_any());
+        };
+        let again = view! {
+            <p class="song-none">
+                {format!("Slajdy sa nenačítali: {why}")}
+                <button
+                    type="button"
+                    class="ws-button"
+                    data-role="prepared-read-again"
+                    on:click=move |_| cards.saves.read_again(id)
+                >
+                    "Skúsiť znova"
+                </button>
+            </p>
+        };
+        Some(again.into_any())
     };
     let ids = Memo::new(move |_| {
         slides.with(|slides| slides.iter().map(|slide| slide.id).collect::<Vec<_>>())
@@ -257,12 +246,20 @@ pub(super) fn PreparedDeck() -> impl IntoView {
             <For
                 each=move || ids.get()
                 key=|id| *id
-                children=move |id| {
-                    view! { <PreparedCard cards=cards id=id sermon=is_sermon dragged=dragged /> }
+                children=move |slide| {
+                    let presentation = open.get_untracked()?;
+                    let at = PreparedAt { presentation, slide };
+                    Some(view! {
+                        <PreparedCard cards=cards at=at sermon=is_sermon dragged=dragged />
+                    })
                 }
             />
         </div>
     }
+}
+
+fn none(text: &'static str) -> impl IntoView {
+    view! { <p class="song-none">{text}</p> }
 }
 
 const SLIDES: &str = "[data-role=\"slides-column\"] [data-role=\"slides\"]";
@@ -332,82 +329,29 @@ fn SermonBar(badge: String, open: RwSignal<Option<BiblePresentationId>>) -> impl
     }
 }
 
-/// The texts of a card: they follow the stored slide until something is
-/// written here, and are stored when the field is left. A refused or lost one
-/// stays in the card.
-#[derive(Clone, Copy)]
-struct Writing {
-    cards: Cards,
-    id: BibleSlideId,
-    fields: CardFields,
-    /// The text the fields were filled with, or the last one stored from here.
-    known: StoredValue<SlideText>,
-}
-
-impl Writing {
-    fn new(cards: Cards, id: BibleSlideId, stored: Memo<SlideText>) -> Self {
-        let writing = Self {
-            cards,
-            id,
-            fields: CardFields::new(stored.get_untracked()),
-            known: StoredValue::new(stored.get_untracked()),
-        };
-        Effect::new(move |_| {
-            let stored = stored.get();
-            if writing.is_untouched() {
-                writing.fields.set(stored.clone());
-            }
-            writing.known.set_value(stored);
-        });
-        writing
-    }
-
-    fn is_untouched(self) -> bool {
-        untrack(|| self.fields.text()) == self.known.get_value()
-    }
-
-    fn store(self) {
-        let open = self.cards.bs.active_presentation_id.get_untracked();
-        let (Some(presentation), false) = (open, self.is_untouched()) else {
-            return;
-        };
-        let written = untrack(|| self.fields.text());
-        leptos::task::spawn_local(async move {
-            let at = (presentation, self.id);
-            if let Err(err) = call(EditSlide, at, written.clone()).await {
-                let ctx = self.cards.ctx;
-                ctx.show_toast(&err.user_text("Uloženie slajdu"), "error");
-                return;
-            }
-            self.known.try_set_value(written);
-            // A sermon may have made more slides of it, and new references.
-            self.cards.read(presentation).await;
-            self.follow();
-        });
-    }
-
-    /// The slide as it is stored now, unless it is written on.
-    fn follow(self) {
-        let stored = untrack(|| self.cards.held(self.id, |_, slide| text_of(slide)));
-        let known = self.known.try_get_value();
-        let (Some(stored), Some(known)) = (stored, known) else {
-            return;
-        };
-        if untrack(|| self.fields.text()) == known {
-            self.known.set_value(stored.clone());
-            self.fields.set(stored);
+/// The texts in the fields of a card follow those of the slide until something
+/// is written here. One the server refused stays in them.
+fn follow(cards: Cards, at: PreparedAt, fields: CardFields, stored: Memo<SlideText>) {
+    let known = StoredValue::new(stored.get_untracked());
+    Effect::new(move |_| {
+        let stored = stored.get();
+        let is_untouched = untrack(|| fields.text()) == known.get_value();
+        if is_untouched && !cards.saves.has_failed(at.slide) {
+            fields.set(stored.clone());
         }
-    }
+        known.set_value(stored);
+    });
 }
 
 #[component]
 fn PreparedCard(
     cards: Cards,
-    id: BibleSlideId,
+    at: PreparedAt,
     sermon: Memo<bool>,
     dragged: RwSignal<Option<BibleSlideId>>,
 ) -> impl IntoView {
-    let ctx = cards.ctx;
+    let id = at.slide;
+    let (ctx, saves) = (cards.ctx, cards.saves);
     let stored = Memo::new(move |_| {
         cards
             .held(id, |_, slide| text_of(slide))
@@ -421,27 +365,23 @@ fn PreparedCard(
     let is_empty = Memo::new(move |_| cards.held(id, |_, slide| slide.is_empty()).unwrap_or(false));
     let is_own = Memo::new(move |_| label.with(String::is_empty));
     let editing = Memo::new(move |_| ctx.mode.with(|mode| mode == "edit"));
-    let writing = Writing::new(cards, id, stored);
-    let on_wall = writing.fields.on_wall(ctx);
-    let sending = RwSignal::new(false);
-
-    let on_show = move |ev: web_sys::MouseEvent| {
-        let open = cards.bs.active_presentation_id.get_untracked();
-        let (Some(presentation), false) = (open, editing.get_untracked()) else {
-            return;
-        };
-        if is_on_control(&ev) || sending.get_untracked() {
-            return;
+    let fields = CardFields::new(stored.get_untracked());
+    follow(cards, at, fields, stored);
+    let on_wall = is_live(ctx, stored);
+    let counted = Memo::new(move |_| {
+        if editing.get() {
+            fields.text()
+        } else {
+            stored.get()
         }
-        sending.set(true);
-        leptos::task::spawn_local(async move {
-            let answer = call(ShowPreparedSlide, (presentation, id), TapAsk::default()).await;
-            let _ = sending.try_set(false);
-            // What is on the wall the card says itself.
-            if let Err(err) = answer {
-                ctx.show_toast(&format!("Verš sa nezobrazil: {err}"), "error");
-            }
-        });
+    });
+
+    // A double click must not send the slide twice: between the two another one
+    // may have been shown.
+    let on_show = move |ev: web_sys::MouseEvent| {
+        if !editing.get_untracked() && !is_on_control(&ev) && !is_repeated(&ev) {
+            saves.show(at);
+        }
     };
 
     let over = RwSignal::new(false);
@@ -462,19 +402,19 @@ fn PreparedCard(
         }
     };
 
-    let on_blur = Callback::new(move |()| writing.store());
+    let on_blur = Callback::new(move |()| saves.commit(at, untrack(|| fields.text())));
     let body = move || match (is_empty.get(), editing.get()) {
         (true, false) => {
             view! { <span class="slide-gap" data-role="empty-slide">"Prázdny slajd"</span> }
                 .into_any()
         }
-        (true, true) => writing.fields.written(true, on_blur).into_any(),
-        (false, true) => writing.fields.written(sermon.get(), on_blur).into_any(),
-        (false, false) => writing.fields.shown().into_any(),
+        (true, true) => fields.written(true, on_blur).into_any(),
+        (false, true) => fields.written(sermon.get(), on_blur).into_any(),
+        (false, false) => face(stored).into_any(),
     };
     let name = move || {
         if editing.get() && !sermon.get() && !is_empty.get() {
-            return writing.fields.written_reference(on_blur).into_any();
+            return fields.written_reference(on_blur).into_any();
         }
         let name = move || {
             let own = if is_empty.get() { "" } else { "Vlastný text" };
@@ -488,7 +428,7 @@ fn PreparedCard(
             class:is-line=is_empty
             class:is-own=move || is_own.get() && !is_empty.get()
             class:is-active=on_wall
-            class:is-loading=sending
+            class:is-loading=move || saves.is_on_its_way(at)
             class:is-edited=editing
             class:is-over=over
             data-role="slide-card"
@@ -499,6 +439,7 @@ fn PreparedCard(
                 (is_empty.get() && !editing.get()).then_some("Ťuknutím zhasneš verš na stene")
             }
             on:click=on_show
+            on:input=move |_| saves.typed(at, untrack(|| fields.text()))
             on:dragover=on_dragover
             on:dragleave=move |_| over.set(false)
             on:drop=on_drop
@@ -508,9 +449,10 @@ fn PreparedCard(
                 <span class="slide-number" data-role="slide-number">{number}</span>
                 {name}
                 <Show when=move || !is_empty.get()>
-                    {writing.fields.counts(cards.bs.character_limit)}
+                    {counts(counted, cards.bs.character_limit)}
                 </Show>
                 {live_tag()}
+                {save_note(cards.bs.prepared_notes, id)}
                 <Show when=move || editing.get()>
                     <CardKeys cards=cards id=id dragged=dragged />
                 </Show>

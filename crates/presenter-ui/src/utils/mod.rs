@@ -1,9 +1,11 @@
 pub mod autofit;
+pub mod caret;
 pub mod clipboard;
 pub mod clock;
 pub mod color;
 pub mod dom_attr;
 pub mod keyboard;
+pub mod moment;
 pub mod sermon_clock;
 pub mod song_parser;
 pub mod tap;

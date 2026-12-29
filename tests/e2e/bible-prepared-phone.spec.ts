@@ -168,6 +168,8 @@ test("a double tap on a presentation opens it and sends none of its slides; turn
   await expect(lists).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(lists).toBeHidden();
+  // Faster than any finger, Back would come before the page knows it was turned.
+  await expect.poll(() => page.evaluate(() => Boolean(history.state?.prepared))).toBe(true);
   await page.goBack();
   await expect(lists).toBeVisible();
   await expect(page.locator("body")).toHaveAttribute("data-view", "bible");
@@ -300,6 +302,74 @@ test("a presentation that comes after the operator left Pripravené does not ope
   await twoFrames(page);
   await expect(page.locator('[data-bible-panel="prepared"]')).toBeVisible();
   await expect(role(page, "slides-column")).toBeHidden();
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+/** A tap where the open presentation's first slide stands, 60 ms after it came. */
+const tapAsItComes = (page: Page) =>
+  page.evaluate(() => {
+    const body = document.body;
+    delete body.dataset.hit;
+    const column = document.querySelector('[data-role="slides-column"]')!;
+    const look = () => {
+      const card = column.querySelector<HTMLElement>('[data-role="slide-card"]');
+      if (body.dataset.prepared !== "open" || !card) return;
+      seen.disconnect();
+      setTimeout(() => {
+        const box = column.getBoundingClientRect();
+        const under = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        body.dataset.hit = under?.closest<HTMLElement>("[data-role]")?.dataset.role ?? "nothing";
+        (under as HTMLElement | null)?.click();
+      }, 60);
+    };
+    const seen = new MutationObserver(look);
+    seen.observe(body, { attributes: true, childList: true, subtree: true });
+  });
+
+/** Taps the presentation in the list, and once more as its slides come. */
+async function doubleTap(page: Page, id: string) {
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/trigger")) sent.push(request.url());
+  });
+  await tapAsItComes(page);
+  await page.locator(`[data-role="presentation-card"][data-presentation-id="${id}"]`).tap();
+  await expect(page.locator("body")).toHaveAttribute("data-hit", /.+/);
+  await page.waitForTimeout(300);
+  expect(sent, "the second tap fell on a slide").toEqual([]);
+  await expect(page.locator("body")).toHaveAttribute("data-prepared", "open");
+}
+
+test("a page loaded again over an open presentation, or one deleted elsewhere: the next one opens as the first did", async ({
+  browser,
+}) => {
+  const [first, second] = [await longPresentation("Pred načítaním"), await longPresentation("Po načítaní")];
+  const { context, page, errors } = await openPhoneOperator(browser);
+  const lists = page.locator('[data-view-panel="bible"] [data-role="catalog"]');
+  const prepared = page.locator('[data-role="bible-tab"][data-tab="prepared"]');
+  await prepared.tap();
+  await doubleTap(page, first);
+  await page.reload();
+  await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached", timeout: 30_000 });
+  await expect(page.locator("body")).toHaveAttribute("data-prepared", "list");
+  await prepared.tap();
+  await doubleTap(page, second);
+  await page.goBack();
+  await expect(lists).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute("data-prepared", "list");
+
+  // Deleted for good from a computer while the phone has it open.
+  await doubleTap(page, second);
+  const at = `${app.baseURL}/bible/presentations/${second}`;
+  expect((await fetch(`${at}/archive`, { method: "POST" })).ok).toBeTruthy();
+  expect((await fetch(at, { method: "DELETE" })).ok).toBeTruthy();
+  await expect(lists).toBeVisible();
+  await doubleTap(page, first);
+  // Biblia tapped once more leads back to the lists, as Piesne does.
+  await page.locator('[data-role="phone-tab"][data-view="bible"]').tap();
+  await expect(lists).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute("data-view", "bible");
   expect(errors).toEqual([]);
   await context.close();
 });

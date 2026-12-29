@@ -30,7 +30,7 @@ pub enum Dialog {
 
 /// The box of one dialog over the darkened page. Its content stays in the page
 /// while it is closed. A tap beside it closes it where nothing can be lost
-/// (`beside_closes`): a list, not what somebody is writing.
+/// (`beside_closes`): over a list, not over what somebody is writing.
 #[component]
 pub fn DialogBox(
     role: &'static str,
@@ -41,7 +41,7 @@ pub fn DialogBox(
     /// The name of its cross in the usage log.
     #[prop(default = "dialog-close")]
     close_role: &'static str,
-    #[prop(optional)] beside_closes: bool,
+    #[prop(default = Signal::stored(false), into)] beside_closes: Signal<bool>,
     children: Children,
 ) -> impl IntoView {
     let dialog = use_ctx!(OperatorState).dialog;
@@ -53,7 +53,7 @@ pub fn DialogBox(
             data-open=move || bool_attr(open.get())
             style:display=move || if open.get() { "flex" } else { "none" }
             on:click=move |ev| {
-                if beside_closes && ev.target() == ev.current_target() {
+                if beside_closes.get_untracked() && ev.target() == ev.current_target() {
                     dialog.set(None);
                 }
             }

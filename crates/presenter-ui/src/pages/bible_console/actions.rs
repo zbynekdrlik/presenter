@@ -45,7 +45,7 @@ pub(in crate::pages) fn ConsoleActions() -> impl IntoView {
     });
 
     let failed = Memo::new(move |_| c.preview.with(|p| matches!(p, Preview::Failed { .. })));
-    let label = move || {
+    let label = Memo::new(move |_| {
         if c.showing.get() {
             return "Zobrazujem\u{2026}".to_string();
         }
@@ -71,6 +71,12 @@ pub(in crate::pages) fn ConsoleActions() -> impl IntoView {
         };
         let what = what.map(|what| format!(" {what}")).unwrap_or_default();
         format!("Zobraziť{what}")
+    });
+    // A phone's key has room for the longest name of a book in smaller letters.
+    let length = move || match label.with(|label| label.chars().count()) {
+        ..=24 => None,
+        25..=40 => Some("long"),
+        _ => Some("longest"),
     };
 
     view! {
@@ -101,9 +107,9 @@ pub(in crate::pages) fn ConsoleActions() -> impl IntoView {
                         ev.prevent_default();
                     }
                 }
-                on:click=move |_| show(c, ctx)
+                on:click=move |ev| show(c, ctx, &ev)
             >
-                <span>{label}</span>
+                <span data-length=length>{label}</span>
             </button>
             {step_key(c, Step::Next)}
         </div>

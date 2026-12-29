@@ -11,6 +11,8 @@ use presenter_core::bible::sermon::translation_short_code;
 use presenter_core::slide::BibleSlideMetadata;
 use presenter_core::BibleSlideOutput;
 
+use crate::api::ApiError;
+
 /// Chapters beyond this in a `/bible/books` row are malformed and skipped.
 const MAX_CHAPTER: u16 = 200;
 
@@ -295,6 +297,18 @@ pub fn preview_key(
         target_key("preview", target),
         secondary.unwrap_or("")
     )
+}
+
+/// A server that did not answer within this gives the keys back: the operator
+/// must be able to show another verse.
+pub const SHOW_WITHIN_MS: u32 = 5_000;
+
+/// What the page says of a slide that did not get to the wall.
+pub fn not_shown(error: &ApiError) -> String {
+    if error.is_cut_off() {
+        return "Verš sa nezobrazil: server neodpovedal".to_string();
+    }
+    format!("Verš sa nezobrazil: {error}")
 }
 
 /// What the wall is asked for one slide: exactly the text and labels its card
