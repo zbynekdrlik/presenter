@@ -45,17 +45,28 @@ right column. He never sees the wall.
   alone within 20 s (`name_translation`).
 - **UI (`components/interpreter/{places,reader}.rs`, pure half `state/interpreter_places.rs`):** the
   list renders only with places; ≥ 3 in full, older dimmed; the newest has a yellow edge for 60 s,
-  the place he read last is teal with "Späť". The reader replaces the side column
+  the place he read last has the ground `--chosen` with "Späť". The reader replaces the side column
   (`data-reading="true"` hides list / tips / numbers, they stay MOUNTED); its state is the device's
   (`PlacesModel::reading`), nothing else moves it. Chapter = `GET /bible/study/chapter`
   (`api::chapter::load_chapter`, whose `ChapterText` carries `prev`/`next` across books); settle marker
   `interpreter-reader-text[data-loaded-for="<code>:<BOOK>.<ch>"][data-state]`, only the newest read
   lands; landing = scroll the verse's `offsetTop` in a rAF (`try_` reads). A newer settled place = the
-  yellow bar "Nové miesto … Otvoriť", never a jump; "‹ Miesta" stores the verse at the top for Späť.
+  yellow bar "Nové miesto … Otvoriť", never a jump; "Miesta" (back) stores the verse at the top for Späť.
 - **No wall:** the page reads no `BibleSlide` / `BibleCleared` / `/bible/active-slide`; the E2E
   asserts no wall request from the tablet and that a wall show never appears on it.
 - **While he reads, the tips and numbers are hidden too** (mockup v1 screen 2: the reader is the
-  whole side column); they stay mounted, so nothing is lost and they are back on "‹ Miesta".
+  whole side column); they stay mounted, so nothing is lost and they are back on "Miesta". The column scrolls when its
+  parts need more room than it has, on a phone always, and there the reader fills it;
+  `components/interpreter/mod.rs::show` brings what he opened to its top and moves nothing but the
+  column (`scroll_into_view` moved the page too). On its side and in usual letters the numbers and names stay
+  at the bottom of the column (`position: sticky`).
+- **Room is tested** (`interpreter-room.spec.ts`): the names of the places stand whole and break only
+  before the verses, at least three places are seen in full, text on `--chosen` is `--soft` or
+  stronger (`--muted` is 4.1:1 there), small and low phones keep a readable line of the chapter under
+  the yellow bar. For that a row of the list (`--place-scale`) and what stands around the chapter
+  (`--around-scale`) stop growing before A+ 2.0 where the screen is small, and from 1.5 on
+  (`LARGE_LETTERS`) the key of a row stands under the name. What opens, closes or leaves the list under a
+  finger raises the `TapShield`, also the cross of a tip.
 - **Translation names that are everyday words** ("the message", "amplified", "amp",
   `tokens::EVERYDAY_NAMES`) stay a barrier but carry a label only with "in / from / per / using
   (the) …" before or "translation / version / Bible / paraphrase / classic" after — "the message of
@@ -75,7 +86,7 @@ right column. He never sees the wall.
   underlined; an open sentence adds none (its words may still change, and a tail stays no event).
   The column cuts each CLOSED sentence with the pure `mark_runs(text, mic, place_words(items))`
   (`state/interpreter_places.rs`: every exact occurrence of a wording on ITS mic, overlaps merged,
-  blank words ignored) into `<mark data-role="transcript-place">` (teal inset underline, no
+  blank words ignored) into `<mark data-role="transcript-place">` (underlined in `--accent`, no
   background); the open tail is never marked (mockup: the partial words are plain). Known limit: a
   relative wording ("verse 38") is underlined wherever that mic says it again while the place lives
   (4 h). Marks follow the places list (an expired place loses its marks). No second detection path,

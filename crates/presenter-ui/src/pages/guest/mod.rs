@@ -29,6 +29,7 @@ use wasm_bindgen::JsCast;
 
 use self::audio::{AudioOut, PlayerReport};
 use crate::api::call::call;
+use crate::components::icon::{icon, PLAY, STOP};
 use crate::live::line::Line;
 use crate::live::{self, GuestHeard};
 use crate::state::guest::{cost_text, refusal_text, state_text, DayCost, Transcript};
@@ -222,12 +223,12 @@ pub fn GuestPage() -> impl IntoView {
                     <div class="guest__controls">
                         <button
                             type="button"
-                            class="guest__play"
+                            class="ws-button ws-main guest__play"
                             data-role="guest-play"
                             data-playing=move || if page.playing.get() { "true" } else { "false" }
                             aria-label=move || if page.playing.get() { "Stop" } else { "Play" }
                             on:click=toggle_play
-                        >{move || if page.playing.get() { "■" } else { "▶" }}</button>
+                        >{move || icon(if page.playing.get() { STOP } else { PLAY })}</button>
                         <div class="guest__status">
                             <span class="guest__state" data-role="guest-state" data-state=move || status_line(page).0>
                                 {move || status_line(page).1}
@@ -236,10 +237,10 @@ pub fn GuestPage() -> impl IntoView {
                         </div>
                     </div>
                     <div class="guest__row">
-                        <button type="button" class="guest__small" data-role="guest-change-language" on:click=move |_| pick.with_value(|f| f(None))>
+                        <button type="button" class="ws-button guest__change" data-role="guest-change-language" on:click=move |_| pick.with_value(|f| f(None))>
                             "Change language"
                         </button>
-                        <label class="guest__small">
+                        <label class="ws-tick">
                             <input type="checkbox" data-role="guest-original-toggle" on:change=move |ev| show_original.set(event_target_checked(&ev)) />
                             "Slovak original"
                         </label>
@@ -269,7 +270,7 @@ fn language_buttons(
             view! {
                 <button
                     type="button"
-                    class="guest__language"
+                    class="ws-button guest__language"
                     data-role="guest-language"
                     data-code=code
                     data-active=if active { "true" } else { "false" }
@@ -541,7 +542,7 @@ fn install_pwa() {
                 ("content", "Translation"),
             ],
         ),
-        ("meta", &[("name", "theme-color"), ("content", "#0f172a")]),
+        ("meta", &[("name", "theme-color"), ("content", "#0e1726")]),
     ];
     for (tag, attrs) in tags {
         if let Ok(element) = document.create_element(tag) {

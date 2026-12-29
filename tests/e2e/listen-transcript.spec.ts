@@ -28,7 +28,7 @@ import { MIC, MICS, TEST_IFACE, fallSilent, speak } from "./test-mics";
 // fixture's words and the closed sentence appears; the fake saw the Bearer key,
 // the measured config and NO `api_key`. An outage of the fake shows the C-S7
 // banner within 3 s and the words come back after it; scrolling the column up
-// shows "▼ Naživo · N nové", a tap returns to the bottom. The fake must never
+// shows "Naživo · N nové vety", a tap returns to the bottom. The fake must never
 // receive a WebSocket ping. The no-key warning is pinned in
 // settings-listen.spec.ts (its server has no key).
 
@@ -268,7 +268,7 @@ test("the interpreter reads the guest live, through an outage, and can look back
     });
     const live = column.locator('[data-role="transcript-live"]');
     await expect(live).toBeVisible();
-    await expect(live).toHaveText(/^▼ Naživo · [1-9]\d* nové$/);
+    await expect(live).toHaveText(/^Naživo · [1-9]\d* (nová veta|nové vety|nových viet)$/);
     await live.tap();
     await expect(live).toHaveCount(0);
     await expect
@@ -296,8 +296,8 @@ test("the interpreter reads the guest live, through an outage, and can look back
   expect(errors).toEqual([]);
 });
 
-// #852 C5a (spec §8.2 / §8.4): ⏸ Pauza freezes the column while sentences
-// keep arriving ("N nové"), ▶ jumps back; A+ grows every text and is kept per
+// #852 C5a (spec §8.2 / §8.4): Pauza freezes the column while sentences
+// keep arriving ("N nové vety"), Naživo jumps back; A+ grows every text and is kept per
 // device; the verse on the wall is NOT shown (#1042, ROZHODNUTÉ 6.12.2026:
 // the interpreter never sees the wall); the numbers and names of the last
 // sentences show in their strip; the TV layout reads the same data without a
@@ -323,22 +323,22 @@ test("the interpreter pauses, scales the text, never sees the wall and shows the
     await expect(numbers).toContainText("James");
     await expect(numbers).toContainText("12");
 
-    // ⏸ Pauza: the view stays, the new sentences are counted
+    // Pauza: the view stays, the new sentences are counted
     const pause = column.locator('[data-role="transcript-pause"]');
-    await expect(pause).toHaveText("⏸ Pauza");
+    await expect(pause).toHaveText("Pauza");
     await pause.tap();
     await expect(pause).toHaveAttribute("aria-pressed", "true");
-    await expect(pause).toHaveText("▶ Naživo");
+    await expect(pause).toHaveText("Naživo");
     const frozen = await sentences.count();
     const lastFrozen = await sentences.last().getAttribute("data-id");
     const live = column.locator('[data-role="transcript-live"]');
-    await expect(live).toHaveText(/^▼ Naživo · ([2-9]|\d{2,}) nové$/, { timeout: 30_000 });
+    await expect(live).toHaveText(/^Naživo · ([2-9]|\d{2,}) (nové vety|nových viet)$/, { timeout: 30_000 });
     expect(await sentences.count()).toBe(frozen);
     expect(await sentences.last().getAttribute("data-id")).toBe(lastFrozen);
     // listening never stopped
     expect((await transcription(owner)).mics.map((m) => m.state)).toContain("streaming");
 
-    // ▶ jumps back to the live end
+    // Naživo jumps back to the live end
     await pause.tap();
     await expect(pause).toHaveAttribute("aria-pressed", "false");
     await expect(live).toHaveCount(0);

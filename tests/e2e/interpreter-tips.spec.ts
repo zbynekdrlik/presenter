@@ -22,6 +22,7 @@ import {
   type WebSocketRoute,
 } from "@playwright/test";
 import {
+  answer,
   assertMinFontSize,
   assertMinTapTarget,
   assertNoHorizontalOverflow,
@@ -286,17 +287,13 @@ test("Skryť všetky asks first, then hides every tip", async ({ browser }) => {
   await expect(cards(page)).toHaveCount(2);
   const button = page.locator('[data-role="interpreter-tips-dismiss-all"]');
 
-  let asked = "";
-  page.once("dialog", (dialog) => {
-    asked = dialog.message();
-    void dialog.dismiss();
-  });
   await button.click();
-  expect(asked).toBe("Skryť všetky tipy?");
+  await expect(page.locator('[data-role="question"]')).toContainText("Skryť všetky tipy?");
+  await answer(page, false);
   await expect(cards(page)).toHaveCount(2);
 
-  page.once("dialog", (dialog) => void dialog.accept());
   await button.click();
+  await answer(page, true);
   await expect(cards(page)).toHaveCount(0);
   await expect(page.locator('[data-role="interpreter-tips-empty"]')).toBeVisible();
   await expect(button).toBeDisabled();

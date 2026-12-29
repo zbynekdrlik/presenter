@@ -8,6 +8,8 @@ use presenter_core::interpreter_tips::TipDto;
 pub const TEXT_SCALES: [f64; 8] = [0.8, 0.9, 1.0, 1.15, 1.3, 1.5, 1.75, 2.0];
 /// The scale without a stored choice.
 pub const DEFAULT_TEXT_SCALE: f64 = 1.0;
+/// From this scale on a row of the list of places is laid out differently.
+pub const LARGE_LETTERS: f64 = 1.5;
 /// Per device (`state::session::get_persistent`).
 pub const TEXT_SCALE_KEY: &str = "interpreterTextScale";
 

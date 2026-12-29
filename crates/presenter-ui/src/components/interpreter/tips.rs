@@ -11,10 +11,13 @@
 
 use crate::api::call::call;
 use crate::api::ApiError;
+use crate::components::icon::{icon, CARET, CROSS};
+use crate::components::talk::Talk;
 use crate::state::interpreter::{
     failure_status, fresh_ids, swipe_decision, swipe_offset, tip_error_text, tip_meta, tip_pair,
     visible_tips, SwipeDecision,
 };
+use crate::state::tap_shield::TapShield;
 use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
 use presenter_api::interpreter::{DismissAllTips, DismissTip, RestoreTip};
@@ -37,6 +40,8 @@ struct UndoOffer {
 /// the socket handler and the cards.
 #[derive(Clone, Copy)]
 pub struct TipsModel {
+    /// After a hide the next tip lies where the finger is.
+    shield: TapShield,
     tips: RwSignal<Vec<TipDto>>,
     /// What the server told last.
     told: StoredValue<Vec<TipDto>>,
@@ -56,8 +61,9 @@ pub struct TipsModel {
 }
 
 impl TipsModel {
-    pub fn new() -> Self {
+    pub fn new(shield: TapShield) -> Self {
         Self {
+            shield,
             tips: RwSignal::new(Vec::new()),
             told: StoredValue::new(Vec::new()),
             ready: RwSignal::new(false),
@@ -106,6 +112,7 @@ impl TipsModel {
 
     /// ✕ / swipe: hide at once, tell the server, offer "Späť" for 5 s.
     fn dismiss(self, id: i64) {
+        self.shield.raise();
         self.clear_error();
         self.pending_dismiss.update_value(|pending| {
             pending.insert(id);
@@ -159,6 +166,7 @@ impl TipsModel {
         let Some(offer) = self.undo_offer.get_untracked() else {
             return;
         };
+        self.shield.raise();
         self.clear_error();
         self.undo_offer.set(None);
         let in_flight = self
@@ -182,12 +190,6 @@ impl TipsModel {
     }
 
     fn dismiss_all(self) {
-        let confirmed = crate::utils::window::window()
-            .confirm_with_message("Skryť všetky tipy?")
-            .unwrap_or(false);
-        if !confirmed {
-            return;
-        }
         self.clear_error();
         leptos::task::spawn_local(async move {
             if let Err(err) = call(DismissAllTips, (), ()).await {
@@ -222,14 +224,14 @@ impl TipsModel {
     }
 }
 
-impl Default for TipsModel {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[component]
 pub fn TipsArea(model: TipsModel) -> impl IntoView {
+    let talk = use_ctx!(Talk);
+    let hide_all = move |_| {
+        talk.ask("Skryť všetky tipy?", "Skryť", move || {
+            model.dismiss_all()
+        })
+    };
     let tips = move || model.tips.get();
     let empty = move || model.ready.get() && model.tips.with(Vec::is_empty);
     // Portrait tablet (spec §8.2): the tips are a strip the interpreter can
@@ -242,20 +244,20 @@ pub fn TipsArea(model: TipsModel) -> impl IntoView {
             data-ready=move || model.ready.get().to_string()
             data-collapsed=move || collapsed.get().to_string()
         >
-            <header class="interpreter-tips__header">
+            <header class="interpreter-head">
                 <button
                     type="button"
-                    class="interpreter-tips__collapse"
+                    class="ws-button ws-icon interpreter-key interpreter-fold"
                     data-role="interpreter-tips-collapse"
                     aria-expanded=move || (!collapsed.get()).to_string()
                     aria-label="Zbaliť alebo rozbaliť tipy"
                     on:click=move |_| collapsed.update(|c| *c = !*c)
                 >
-                    {move || if collapsed.get() { "▸" } else { "▾" }}
+                    {icon(CARET)}
                 </button>
-                <h2 class="interpreter-tips__title">
-                    "TIPY OD ŠEPKÁRA"
-                    <span class="interpreter-tips__count" data-role="interpreter-tips-count">
+                <h2>
+                    "Tipy od šepkára"
+                    <span data-role="interpreter-tips-count">
                         {move || {
                             let n = model.tips.with(Vec::len);
                             if collapsed.get() && n > 0 { format!(" · {n}") } else { String::new() }
@@ -264,10 +266,10 @@ pub fn TipsArea(model: TipsModel) -> impl IntoView {
                 </h2>
                 <button
                     type="button"
-                    class="interpreter-tips__clear"
+                    class="ws-button ws-quiet interpreter-key"
                     data-role="interpreter-tips-dismiss-all"
                     prop:disabled=move || model.tips.with(Vec::is_empty)
-                    on:click=move |_| model.dismiss_all()
+                    on:click=hide_all
                 >
                     "Skryť všetky"
                 </button>
@@ -279,7 +281,7 @@ pub fn TipsArea(model: TipsModel) -> impl IntoView {
             </Show>
             <Show when=empty>
                 <p class="interpreter-tips__empty" data-role="interpreter-tips-empty">
-                    "Zatiaľ žiadne tipy. Šepkár ich posiela zo stránky /ui/sepkar."
+                    "Zatiaľ žiadne tipy. Šepkár ich posiela zo svojej stránky."
                 </p>
             </Show>
             <ul class="interpreter-tips__list" data-role="interpreter-tips-list">
@@ -298,7 +300,7 @@ pub fn TipsArea(model: TipsModel) -> impl IntoView {
                         <span>"Skryté"</span>
                         <button
                             type="button"
-                            class="interpreter-undo__button"
+                            class="ws-button ws-main interpreter-key"
                             data-role="interpreter-undo-button"
                             on:click=move |_| model.undo_dismiss()
                         >
@@ -410,12 +412,12 @@ fn TipCard(tip: TipDto, model: TipsModel) -> impl IntoView {
             <span class="interpreter-tip__meta" data-role="interpreter-tip-meta">{meta}</span>
             <button
                 type="button"
-                class="interpreter-tip__dismiss"
+                class="ws-button ws-icon interpreter-key"
                 data-role="interpreter-tip-dismiss"
                 aria-label="Skryť tip"
                 on:click=move |_| model.dismiss(id)
             >
-                "✕"
+                {icon(CROSS)}
             </button>
         </li>
     }
