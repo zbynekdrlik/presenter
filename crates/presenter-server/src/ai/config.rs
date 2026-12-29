@@ -29,6 +29,9 @@ pub struct AiConfig {
     pub(crate) spend: SpendConfig,
 }
 
+/// The site name of the development server.
+const DEVELOPMENT: &str = "DEV";
+
 /// Which server this is and who else is asked what it spent.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct SpendConfig {
@@ -67,6 +70,11 @@ impl SpendConfig {
             other_hall: shared.peer(),
             development: development.as_deref().and_then(Peer::at),
         }
+    }
+
+    /// Its database is SNV's at every deploy, so the ledger there is not its own.
+    pub(crate) fn is_development(&self) -> bool {
+        self.site.as_deref() == Some(DEVELOPMENT)
     }
 }
 

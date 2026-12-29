@@ -162,7 +162,7 @@ impl Transcription {
             rows,
             decided,
             view: Mutex::new(View {
-                key_configured: env.key.is_some(),
+                key_configured: env.key().is_some(),
                 model: env.model.clone(),
                 meter: Meter::new(None, NaiveDate::MIN),
                 sessions: Vec::new(),

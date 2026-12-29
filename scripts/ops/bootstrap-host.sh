@@ -55,6 +55,7 @@ APT_PACKAGES=(
   libatk1.0-data
   libfontconfig1
   libfreetype6
+  ffmpeg
   gstreamer1.0-libav
   gstreamer1.0-plugins-bad
   gstreamer1.0-plugins-base

@@ -24,6 +24,16 @@
  * - #868, video release (`@video-codec`): a video layer that left the DOM has
  *   no `src` and `networkState` NETWORK_EMPTY (its media player is gone).
  *
+ * - #1185, music (default chromium project; two short tones as mp3): the songs go
+ *   round under the photographs, the same player goes on through changes of the
+ *   photograph and of the output's configuration, rests while the page is hidden,
+ *   and the editor's preview has none.
+ *
+ * - #1188, copies (default chromium project: Playwright's own Chromium has
+ *   neither H.264 nor AAC, like vswitcher's and streamer's): the film and the
+ *   `m4a` play from the server's `webm` copies, to their end and round again.
+ *   The same page in Chrome (`@video-codec`) goes on with the originals.
+ *
  * Every test asserts a clean browser console last.
  */
 
@@ -61,12 +71,26 @@ const FOLDER_LINK = `https://drive.google.com/drive/folders/${FOLDER_ID}?usp=sha
 /** #868: a second folder holding only the two photos (no H.264 needed). */
 const PHOTO_FOLDER_ID = "1E2EPhotoFolderAAAAAAAAAAAAAAAA6";
 const PHOTO_LINK = `https://drive.google.com/drive/folders/${PHOTO_FOLDER_ID}?usp=sharing`;
+/** #1185: a third folder with two songs, 3 s and 2 s. */
+const MUSIC_FOLDER_ID = "1E2EMusicFolderAAAAAAAAAAAAAAAA7";
+const MUSIC_LINK = `https://drive.google.com/drive/folders/${MUSIC_FOLDER_ID}?usp=sharing`;
+const LOW = "1E2ELowSongAAAAAAAAAAAAAAAAAAAAA8";
+const HIGH = "1E2EHighSongAAAAAAAAAAAAAAAAAAAA9";
+/** #1188: a fourth folder, one film with sound (H.264, AAC) and one `m4a`. */
+const FILM_FOLDER_ID = "1E2EFilmFolderAAAAAAAAAAAAAAAAA10";
+const FILM_LINK = `https://drive.google.com/drive/folders/${FILM_FOLDER_ID}?usp=sharing`;
+const FILM = "1E2EFilmAAAAAAAAAAAAAAAAAAAAAAAA11";
+const SONG = "1E2ESongAAAAAAAAAAAAAAAAAAAAAAAA12";
 const LAST_MODIFIED = "Mon, 12 Oct 2026 08:00:00 GMT";
 
 type MockFile = { mime: string; name: string; bytes: Buffer };
 const FILES: Record<string, MockFile> = {
   [RED]: { mime: "image/png", name: "red.png", bytes: readFileSync(path.join(FIXTURES, "red.png")) },
   [BLUE]: { mime: "image/png", name: "blue.png", bytes: readFileSync(path.join(FIXTURES, "blue.png")) },
+  [LOW]: { mime: "audio/mpeg", name: "low.mp3", bytes: readFileSync(path.join(FIXTURES, "low.mp3")) },
+  [HIGH]: { mime: "audio/mpeg", name: "high.mp3", bytes: readFileSync(path.join(FIXTURES, "high.mp3")) },
+  [FILM]: { mime: "video/mp4", name: "film.mp4", bytes: readFileSync(path.join(FIXTURES, "film.mp4")) },
+  [SONG]: { mime: "audio/x-m4a", name: "song.m4a", bytes: readFileSync(path.join(FIXTURES, "song.m4a")) },
   [CLIP]: { mime: "video/mp4", name: "clip.mp4", bytes: readFileSync(path.join(FIXTURES, "clip.mp4")) },
 };
 
@@ -120,6 +144,16 @@ function photoListingPage(): string {
   return listingHtml(fileEntry(RED, "image/png", "red.png") + fileEntry(BLUE, "image/png", "blue.png"));
 }
 
+/** #1185: the folder of songs. */
+function musicListingPage(): string {
+  return listingHtml(fileEntry(LOW, "audio/mpeg", "low.mp3") + fileEntry(HIGH, "audio/mpeg", "high.mp3"));
+}
+
+/** #1188: the folder of the film and its song. */
+function filmListingPage(): string {
+  return listingHtml(fileEntry(FILM, "video/mp4", "film.mp4") + fileEntry(SONG, "audio/x-m4a", "song.m4a"));
+}
+
 function startMockDrive(): Promise<http.Server> {
   const mock = http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -133,6 +167,16 @@ function startMockDrive(): Promise<http.Server> {
     if (req.method === "GET" && url.pathname === "/embeddedfolderview" && id === PHOTO_FOLDER_ID) {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       res.end(photoListingPage());
+      return;
+    }
+    if (req.method === "GET" && url.pathname === "/embeddedfolderview" && id === MUSIC_FOLDER_ID) {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(musicListingPage());
+      return;
+    }
+    if (req.method === "GET" && url.pathname === "/embeddedfolderview" && id === FILM_FOLDER_ID) {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(filmListingPage());
       return;
     }
     const file = FILES[id];
@@ -188,9 +232,11 @@ test.afterAll(async () => {
 
 // ── Shared REST helpers ────────────────────────────────────────────────────────
 
+type Copy = { state: "making" | "ready" | "failed"; url?: string; reason?: string };
 type Playlist = {
   folderId: string;
-  items: { fileId: string; kind: string; name: string; url: string }[];
+  items: { fileId: string; kind: string; name: string; url: string; copy?: Copy }[];
+  songs: { fileId: string; name: string; url: string; copy?: Copy }[];
   syncedAt: string | null;
   error: string | null;
   syncing: boolean;
@@ -331,13 +377,64 @@ test("#843 editor: a playback element takes a Drive folder link and shows its sy
   expect(errors).toEqual([]);
 });
 
+test("#1185 editor: the folder of music has its own link, state and volume", async ({ page }) => {
+  const errors: string[] = [];
+  attachEditorConsoleCollector(page, errors);
+  await openEditor(page);
+  const sceneId = await addScene(page, "SC_1185_Music", "base");
+  const elementId = await addPlayback(page, sceneId);
+  const link = page.locator('[data-role="stream-music-link"]');
+  const status = page.locator('[data-role="stream-music-status"]');
+  const volume = page.locator('[data-role="stream-music-volume"]');
+
+  // No music yet: nothing to be loud or copied.
+  await expect(link).toHaveValue("");
+  await expect(status).toHaveCount(0);
+  await expect(volume).toHaveCount(0);
+
+  await link.fill("https://example.com/music");
+  await expect(page.locator('[data-role="stream-music-link-error"]')).toContainText("Google Drive");
+  await expect(page.locator(sel.linkError)).toHaveCount(0);
+
+  await link.fill(MUSIC_LINK);
+  await expect(page.locator('[data-role="stream-music-link-error"]')).toHaveCount(0);
+  await expect(volume).toHaveValue("10");
+  await volume.fill("8");
+  await page.locator(sel.save).click();
+  await expect(page.locator(sel.save)).toHaveAttribute("data-dirty", "false", { timeout: 15_000 });
+  const def = await getDef(page.request, "stream");
+  const saved = def.scenes
+    .find((s) => String(s.id) === sceneId)
+    ?.elements.find((e) => String(e.id) === elementId);
+  expect(saved?.props.music.source_url).toBe(MUSIC_LINK);
+  expect(saved?.props.music.volume).toBeCloseTo(0.08, 5);
+
+  // The save has the folder copied; it counts the songs, not photographs.
+  await expect(status).toHaveAttribute("data-state", "synced", { timeout: 60_000 });
+  await expect(status).toContainText(/^2 skladby, synchronizované \d\d:\d\d/);
+  await expect(page.locator(sel.status)).toHaveCount(0);
+
+  // The preview beside the form is seen, not heard.
+  const preview = page.frameLocator('[data-role="stream-preview-frame"]');
+  await expect(preview.locator('[data-role="stream-element-playback"]')).toHaveCount(1);
+  await expect(preview.locator('[data-role="stream-music"]')).toHaveCount(0);
+
+  expect(errors).toEqual([]);
+});
+
 // ── Output loop (real Chrome: H.264 + strict autoplay policy) ───────────────────
 
 const LOOP_SLUG = "t843-loop";
 
 /** The output a loop test seeds: its slug, the folder link, how many items
  *  the mirror must hold before the page opens and the photo time (default 1 s). */
-type LoopSeed = { slug: string; link: string; items: number; imageSeconds?: number };
+type LoopSeed = {
+  slug: string;
+  link: string;
+  items: number;
+  imageSeconds?: number;
+  music?: { source_url: string; volume: number };
+};
 
 /** Seed an own output whose base scene holds one playback element: photos 1 s
  *  (or `imageSeconds`), hard cuts, muted. Returns once the mirror holds all the
@@ -346,7 +443,7 @@ async function seedLoopOutput(
   request: APIRequestContext,
   seed: LoopSeed = { slug: LOOP_SLUG, link: FOLDER_LINK, items: 3 },
 ): Promise<void> {
-  const { slug, link, items, imageSeconds = 1 } = seed;
+  const { slug, link, items, imageSeconds = 1, music } = seed;
   const created = await request.post(`${baseURL}/stream/api/outputs`, {
     data: { slug, name: `Playback loop ${slug}` },
   });
@@ -366,6 +463,7 @@ async function seedLoopOutput(
       image_seconds: imageSeconds,
       muted: true,
       content_transition: { mode: "cut" },
+      ...(music ? { music } : {}),
     },
   });
   expect(element.ok(), `create element -> ${element.status()}`).toBeTruthy();
@@ -617,4 +715,178 @@ test("#868 output: a video layer that left the page has no source and no media r
     .toContainEqual({ fileId: CLIP, src: null, networkState: 0 });
 
   expect(errors).toEqual([]);
+});
+
+// ── #1185: music under the photographs ───────────────────────────────────────
+
+/** What the page's player is doing. `mine` is a mark this test puts on it: a
+ *  player made anew does not have it. */
+async function musicNow(page: Page) {
+  return page.locator('[data-role="stream-music"]').evaluate((node) => {
+    const audio = node as HTMLAudioElement & { mine?: boolean };
+    return {
+      song: audio.dataset.song,
+      paused: audio.paused,
+      at: audio.currentTime,
+      volume: audio.volume,
+      mine: audio.mine === true,
+    };
+  });
+}
+
+test("#1185 output: the music goes round under the photographs and nothing makes it begin anew", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  attachConsoleErrorCollector(page, errors);
+  const slug = "t1185-music";
+  await seedLoopOutput(page.request, {
+    slug,
+    link: PHOTO_LINK,
+    items: 2,
+    music: { source_url: MUSIC_LINK, volume: 0.08 },
+  });
+  await expect
+    .poll(async () => (await playlist(page.request, MUSIC_LINK)).songs.map((s) => s.name), {
+      timeout: 60_000,
+    })
+    .toEqual(["low.mp3", "high.mp3"]);
+  await installLoopRecorder(page);
+
+  await page.goto(`${baseURL}/stream/${slug}`);
+  await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
+  await expect(page.locator('[data-role="stream-music"]')).toHaveAttribute("data-song", LOW, {
+    timeout: 30_000,
+  });
+  // A browser may refuse sound until somebody clicks; the click starts it.
+  await page.mouse.click(5, 5);
+  await expect.poll(async () => (await musicNow(page)).at, { timeout: 10_000 }).toBeGreaterThan(0.2);
+  expect((await musicNow(page)).volume).toBeCloseTo(0.08, 5);
+  await page.locator('[data-role="stream-music"]').evaluate((node) => {
+    (node as HTMLAudioElement & { mine?: boolean }).mine = true;
+  });
+
+  // The photograph changes every second; the songs go round over it.
+  const photosBefore = (await loopRecord(page)).shown.length;
+  const song = page.locator('[data-role="stream-music"]');
+  await expect(song).toHaveAttribute("data-song", HIGH, { timeout: 15_000 });
+  await expect(song).toHaveAttribute("data-song", LOW, { timeout: 15_000 });
+  expect((await loopRecord(page)).shown.length).toBeGreaterThan(photosBefore + 1);
+
+  // Somebody changes the output: every element is drawn anew, the player stays,
+  // and only its volume follows.
+  const canvas = page.locator('[data-role="stream-canvas"]');
+  const revision = await canvas.getAttribute("data-config-revision");
+  const element = (await getDef(page.request, slug)).scenes[0].elements[0];
+  const changed = await page.request.patch(`${baseURL}/stream/api/elements/${element.id}`, {
+    data: { ...element.props, opacity: 0.5, music: { source_url: MUSIC_LINK, volume: 0.5 } },
+  });
+  expect(changed.ok(), `change -> ${changed.status()}`).toBeTruthy();
+  await expect(canvas).not.toHaveAttribute("data-config-revision", revision ?? "");
+  await expect.poll(async () => (await musicNow(page)).volume).toBeCloseTo(0.5, 5);
+  expect(await musicNow(page)).toMatchObject({ mine: true, paused: false });
+
+  // Nobody shows the page: the music rests, and goes on from there.
+  await setPageHidden(page, true);
+  await expect.poll(async () => (await musicNow(page)).paused).toBe(true);
+  const rested = await musicNow(page);
+  await page.waitForTimeout(1_200);
+  expect(await musicNow(page)).toEqual(rested);
+  await setPageHidden(page, false);
+  await expect.poll(async () => (await musicNow(page)).paused).toBe(false);
+  expect((await musicNow(page)).mine).toBe(true);
+
+  // The scene goes and takes its music along.
+  const cleared = await page.request.put(`${baseURL}/stream/api/outputs/${slug}/active-scene`, {
+    data: { sceneId: null },
+  });
+  expect(cleared.ok(), `clear -> ${cleared.status()}`).toBeTruthy();
+  await expect(song).toHaveCount(0, { timeout: 15_000 });
+
+  expect(errors).toEqual([]);
+});
+
+test("#1185 output: a song that stands still without a word is passed over", async ({ page }) => {
+  const errors: string[] = [];
+  attachConsoleErrorCollector(page, errors);
+  const slug = "t1185-still";
+  await seedLoopOutput(page.request, {
+    slug,
+    link: PHOTO_LINK,
+    items: 2,
+    music: { source_url: MUSIC_LINK, volume: 0.1 },
+  });
+  await expect
+    .poll(async () => (await playlist(page.request, MUSIC_LINK)).songs.length, { timeout: 60_000 })
+    .toBe(2);
+  // The first song is asked for and never comes: no end, no error.
+  await page.route(`**/stream/playback/${MUSIC_FOLDER_ID}/${LOW}*`, () => {});
+  await page.goto(`${baseURL}/stream/${slug}`);
+  await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
+  await expect(page.locator('[data-role="stream-music"]')).toHaveAttribute("data-song", LOW, {
+    timeout: 30_000,
+  });
+  await page.mouse.click(5, 5);
+  await expect
+    .poll(
+      async () => {
+        const now = await musicNow(page);
+        return now.song === HIGH && now.at > 0.2;
+      },
+      { timeout: 40_000, intervals: [200] },
+    )
+    .toBe(true);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  expect(errors).toEqual([]);
+});
+
+/** The film and the song of the fourth folder play here, from the originals or
+ *  from the copies, to their end and round again. */
+async function filmPlays(page: Page, slug: string, from: "original" | "copy"): Promise<void> {
+  const errors: string[] = [];
+  attachConsoleErrorCollector(page, errors);
+  await seedLoopOutput(page.request, {
+    slug,
+    link: FILM_LINK,
+    items: 1,
+    music: { source_url: FILM_LINK, volume: 0.1 },
+  });
+  // Two seconds of film and of a song: their copies are made in a moment.
+  const copies = async () => {
+    const list = await playlist(page.request, FILM_LINK);
+    return [list.items[0]?.copy, list.songs[0]?.copy].map((c) => c?.reason ?? c?.state);
+  };
+  await expect.poll(copies, { timeout: 60_000 }).toEqual(["ready", "ready"]);
+  await installLoopRecorder(page);
+
+  await page.goto(`${baseURL}/stream/${slug}`);
+  await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
+  const song = page.locator('[data-role="stream-music"]');
+  await expect(song).toHaveAttribute("data-song", SONG, { timeout: 30_000 });
+  // A browser may refuse sound until somebody clicks; the click starts it.
+  await page.mouse.click(5, 5);
+  await expect.poll(async () => (await musicNow(page)).at, { timeout: 10_000 }).toBeGreaterThan(0.2);
+  await expect
+    .poll(async () => (await loopRecord(page)).ended.length, { timeout: 30_000 })
+    .toBeGreaterThan(1);
+
+  const isCopy = from === "copy";
+  const played = await page.evaluate(() =>
+    performance
+      .getEntriesByType("resource")
+      .map((entry) => new URL(entry.name).pathname)
+      .filter((path) => path.startsWith("/stream/playback/")),
+  );
+  const addressOf = (id: string) => `/stream/playback/${FILM_FOLDER_ID}/${id}${isCopy ? "/copy" : ""}`;
+  expect([...new Set(played)].sort()).toEqual([addressOf(FILM), addressOf(SONG)].sort());
+  expect((await loopRecord(page)).errors).toEqual([]);
+  expect(errors).toEqual([]);
+}
+
+test("#1188 output: a browser without the licensed codecs plays the copies", async ({ page }) => {
+  await filmPlays(page, "t1188-plain", "copy");
+});
+
+test("#1188 output: a browser with them goes on with the originals @video-codec", async ({ page }) => {
+  await filmPlays(page, "t1188-chrome", "original");
 });

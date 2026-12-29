@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use presenter_kit::ApiKey;
+use presenter_kit::{Account, ApiKey};
 use serde_json::json;
 use thiserror::Error;
 
@@ -55,11 +55,13 @@ pub(super) struct TtsClient {
     http: reqwest::Client,
     url: String,
     key: ApiKey,
+    /// For Soniox's own log (#1187).
+    call_name: String,
     model: String,
 }
 
 impl TtsClient {
-    pub(super) fn new(api_url: &str, key: ApiKey, model: &str) -> Result<Self, TtsError> {
+    pub(super) fn new(api_url: &str, account: &Account, model: &str) -> Result<Self, TtsError> {
         let http = reqwest::Client::builder()
             .timeout(REQUEST_TIMEOUT)
             .build()
@@ -67,7 +69,8 @@ impl TtsClient {
         Ok(Self {
             http,
             url: format!("{}/tts", api_url.trim_end_matches('/')),
-            key,
+            key: account.key.clone(),
+            call_name: account.call_name("study-audio"),
             model: model.to_string(),
         })
     }
@@ -80,6 +83,7 @@ impl TtsClient {
         voice: &str,
     ) -> Result<Vec<u8>, TtsError> {
         let body = json!({
+            "client_reference_id": self.call_name,
             "model": self.model,
             "language": language,
             "voice": voice,

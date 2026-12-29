@@ -12,7 +12,7 @@ use crate::stage_connections::StageHeartbeatConfig;
 use crate::state::{stream_assets, CompanionConfig, StartupMode};
 use crate::turn::TurnKey;
 use anyhow::Context;
-use presenter_kit::{ApiKey, Env, Peer};
+use presenter_kit::{Account, ApiKey, Env, Peer};
 use presenter_listen::ListenConfig;
 use presenter_scripture::NltConfig;
 use presenter_study::StudyConfig;
@@ -59,7 +59,7 @@ pub(crate) struct Shared {
     /// The guests' public name, as [`bare_host`] gives it.
     pub(crate) guest_host: Option<String>,
     /// Listening, reading aloud and the transcripts of talks are all Soniox.
-    pub(crate) soniox_key: Option<ApiKey>,
+    pub(crate) soniox: Option<Account>,
 }
 
 impl ServerConfig {
@@ -120,11 +120,16 @@ impl Shared {
         let database_url = env.raw("PRESENTER_DB_URL").unwrap_or(DEFAULT_DATABASE_URL);
         let peer = env.text("PRESENTER_SYNC_PEER_URL");
         let peer = peer.map(|url| url.trim_end_matches('/').to_string());
+        let site = env.text_or("PRESENTER_SITE", "unnamed");
+        let soniox = |key| Account {
+            key: ApiKey(key),
+            holder: format!("presenter {}", site.to_lowercase()),
+        };
         Self {
             database_url: database_url.to_string(),
             sync_peer_url: peer.filter(|url| !url.is_empty()),
             guest_host: env.text(GUEST_HOST_VAR).map(|host| bare_host(&host)),
-            soniox_key: env.text("PRESENTER_LISTEN_SONIOX_API_KEY").map(ApiKey),
+            soniox: env.text("PRESENTER_LISTEN_SONIOX_API_KEY").map(soniox),
         }
     }
 
@@ -137,7 +142,7 @@ impl Shared {
         presenter_listen::Given {
             folder: stream_assets::dir_of_db(&self.database_url),
             guest_host: self.guest_host.clone(),
-            soniox_key: self.soniox_key.clone(),
+            soniox: self.soniox.clone(),
         }
     }
 
@@ -145,7 +150,7 @@ impl Shared {
         presenter_study::Given {
             folder: stream_assets::dir_of_db(&self.database_url),
             peer: self.peer(),
-            soniox_key: self.soniox_key.clone(),
+            soniox: self.soniox.clone(),
         }
     }
 }
@@ -279,13 +284,14 @@ mod tests {
             ("PRESENTER_LISTEN_SONIOX_API_KEY", " test-key-not-real\n"),
         ]);
         assert_eq!(set.guest_host.as_deref(), Some("listen.example.org"));
-        let key = set.soniox_key.map(|key| key.0);
-        assert_eq!(key.as_deref(), Some("test-key-not-real"));
+        let soniox = set.soniox.unwrap();
+        assert_eq!(soniox.key.0, "test-key-not-real");
+        assert_eq!(soniox.holder, "presenter unnamed");
         let blank = given(&[
             (GUEST_HOST_VAR, " "),
             ("PRESENTER_LISTEN_SONIOX_API_KEY", "  "),
         ]);
-        assert!(blank.guest_host.is_none() && blank.soniox_key.is_none());
+        assert!(blank.guest_host.is_none() && blank.soniox.is_none());
     }
 
     #[test]
@@ -297,6 +303,7 @@ mod tests {
             ),
             ("PRESENTER_SYNC_PEER_URL", "http://hall.example.org/"),
             ("PRESENTER_LISTEN_SONIOX_API_KEY", "test-key-not-real"),
+            ("PRESENTER_SITE", "SNV"),
         ]);
         let (aloud, stories) = (&config.study.aloud, &config.study.stories);
         assert!(aloud.dir.starts_with("/opt/presenter-dev"));
@@ -305,9 +312,10 @@ mod tests {
             assert_eq!(peer, Some("http://hall.example.org"));
         }
         let speech = &config.study.talks.speech;
-        for key in [&aloud.key, &speech.key] {
-            let key = key.as_ref().map(|key| key.0.as_str());
-            assert_eq!(key, Some("test-key-not-real"));
+        for account in [&aloud.account, &speech.account] {
+            let account = account.as_ref().unwrap();
+            assert_eq!(account.key.0, "test-key-not-real");
+            assert_eq!(account.call_name("talk"), "presenter snv talk");
         }
     }
 

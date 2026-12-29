@@ -15,7 +15,7 @@ use crate::ai::test_support::use_ai_at;
 use crate::config::ServerConfig;
 use crate::router::asked::raw;
 use crate::state::AppState;
-use presenter_kit::ApiKey;
+use presenter_kit::{Account, ApiKey};
 use presenter_study::testing::{fake_ytdlp, AUDIO};
 
 const VIDEO: &str = "5Ct8xlTMhiY";
@@ -111,7 +111,10 @@ async fn state_with(
     talks.daily_max = fake.daily_max;
     if let Some(url) = fake.stt_url {
         talks.speech.api_url = url;
-        talks.speech.key = Some(ApiKey("fake-soniox".to_string()));
+        talks.speech.account = Some(Account {
+            key: ApiKey("fake-soniox".to_string()),
+            holder: "presenter snv".to_string(),
+        });
     }
     talks.speech.poll = Duration::from_millis(20);
     talks.speech.max_wait = Duration::from_secs(5);

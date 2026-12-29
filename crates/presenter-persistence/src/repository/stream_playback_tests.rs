@@ -4,7 +4,9 @@
 
 use super::stream_tests::{as_repo_error, frame, repo};
 use super::RepositoryError;
-use presenter_core::stream::{ContentTransition, ImageFit, SceneKind, StreamElementProps};
+use presenter_core::stream::{
+    ContentTransition, ImageFit, PlaybackMusic, SceneKind, StreamElementProps,
+};
 
 fn playback(source_url: &str) -> StreamElementProps {
     StreamElementProps::Playback {
@@ -15,6 +17,10 @@ fn playback(source_url: &str) -> StreamElementProps {
         image_seconds: 9,
         muted: false,
         content_transition: ContentTransition::FadeThrough { duration_ms: 500 },
+        music: PlaybackMusic {
+            source_url: source_url.to_string(),
+            volume: 0.077,
+        },
     }
 }
 

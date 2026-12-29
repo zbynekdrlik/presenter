@@ -172,7 +172,9 @@ keeps playing. A file that keeps failing is retried with a growing pause
 (5 min … 6 h; „Obnoviť" retries at once) and its reason shows in the editor.
 The whole mirror stops at a byte budget (all folders together,
 `PRESENTER_PLAYBACK_MAX_GB`); a single file is capped at 2 GiB. There is no
-free-space check, so set the budget well below the free disk space next to
+free-space check. Films (`mp4`) and songs (`m4a`) get a second copy, made by `ffmpeg`, for browsers without the
+licensed codecs. A copy is made only while the mirror stays under half of the budget, so it never takes the room of
+an original. Set the budget well below the free disk space next to
 `presenter.db` (the dev unit uses 2 GiB; the dev box is the CI runner host).
 Needs internet only to sync.
 
@@ -235,12 +237,12 @@ env vars; the transcription ships OFF.
 
 | Variable | Default | Purpose |
 | -------- | ------- | ------- |
-| `PRESENTER_LISTEN_SONIOX_API_KEY` | unset | The Soniox API key, sent only as the `Authorization: Bearer` header of the WebSocket upgrade (never in a log, status or `Debug`). Unset → status "Chýba kľúč služby prepisu (Soniox)", nothing connects. Deployed instances get it from `listen.env` (below). |
+| `PRESENTER_LISTEN_SONIOX_API_KEY` | unset | The Soniox API key, sent only as the `Authorization: Bearer` header of the WebSocket upgrade (never in a log, status or `Debug`). Unset → status "Chýba kľúč služby prepisu (Soniox)", nothing connects. Deployed instances get it from `listen.env` (below). Every request carries the name `presenter <PRESENTER_SITE> <purpose>` (`listening`, `check`, `study-audio`, `talk`), under which its price stands in Soniox's log (#1187). |
 | `PRESENTER_TALK_SUMMARY` | unset | #1080: `on` = this site makes the Study page's talk summaries (YouTube captions + one paid AI call). Written by deploy-site.yml's step "Install yt-dlp for talk summaries (#1080)" as the drop-in `talk-summary.conf` when the caller sets `talk_summary: true` (SNV only; PP stays off until the owner allows paid AI). |
 | `PRESENTER_TALK_DAILY_MAX` | `20` | #1080: talk summaries started per local day at most (each is one paid AI call, ≈ $0.07 for a 2 h talk); past it the start answers 429 with a Slovak sentence, stored summaries still open. |
 | `PRESENTER_TALK_YTDLP` | `yt-dlp` next to the server binary, else on `PATH` | #1080: the yt-dlp binary; the deploy installs the pinned one (`scripts/deploy/yt_dlp_pin.json`) as `<deploy dir>/yt-dlp`. |
 | `PRESENTER_TALK_STT_MODEL` | `stt-async-v6` | #1080: the Soniox async model that transcribes the audio of a video without English captions (key: `PRESENTER_LISTEN_SONIOX_API_KEY`, the listening's own, from `listen.env`; unset = such a video is refused). |
-| `PRESENTER_TALK_STT_URL` | `https://api.soniox.com` | #1080: the Soniox async API base (tests use a fake; the E2E default is a dead loopback). |
+| `PRESENTER_TALK_STT_URL` | `https://api.soniox.com` | #1080: the Soniox async API base (tests use a fake; the E2E default is a dead loopback). Its usage log, read once an hour for the prices, is asked at the same address (#1187). |
 | `PRESENTER_STUDY_TTS_VOICES` | `sk:Adrian;en:Adrian;cs:Adrian` | #1051: the study read-aloud's Soniox voice per translation language (first = default). The key is `PRESENTER_LISTEN_SONIOX_API_KEY` above; unset = the study page says "Čítanie nahlas nie je nastavené". |
 | `PRESENTER_STUDY_TTS_MODEL` | `tts-rt-v2` | #1051: the Soniox TTS model. |
 | `PRESENTER_STUDY_TTS_MONTHLY_CHARS` | `1000000` | #1051: characters synthesised per calendar month at most (≈ 20 h of speech); past it the page shows the Slovak limit message, cached chapters still play. |

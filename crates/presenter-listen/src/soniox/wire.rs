@@ -44,6 +44,8 @@ const REDACTED: &str = "<redacted>";
 /// One connection's config.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SonioxConfig {
+    /// Whose request it is and what for, for Soniox's own log (#1187).
+    pub call_name: Option<String>,
     pub model: String,
     pub context: ContextTerms,
     /// `None` = no endpoint detection (the measured config); `Some` turns it
@@ -57,6 +59,8 @@ pub struct SonioxConfig {
 #[derive(Serialize)]
 #[serde(rename_all = "snake_case")]
 struct ConfigJson<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    client_reference_id: Option<&'a str>,
     model: &'a str,
     audio_format: &'a str,
     sample_rate: u32,
@@ -98,6 +102,7 @@ pub fn config_message(c: &SonioxConfig) -> String {
         .endpoint_delay_ms
         .map(|ms| ms.clamp(ENDPOINT_DELAY_MIN_MS, ENDPOINT_DELAY_MAX_MS));
     let json = ConfigJson {
+        client_reference_id: c.call_name.as_deref(),
         model: &c.model,
         audio_format: AUDIO_FORMAT,
         sample_rate: SAMPLE_RATE,
