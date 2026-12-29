@@ -58,6 +58,11 @@ fn make_slide(i: usize, s: &Value) -> Slide {
     Slide::new(i as u32, content)
 }
 
+/// Did a tool answer that it did nothing? Every such answer is an object with `error`.
+pub fn has_failed(result: &str) -> bool {
+    serde_json::from_str::<Value>(result).is_ok_and(|result| result.get("error").is_some())
+}
+
 /// `3 slajdy`
 fn slides_said(count: usize) -> String {
     counted(count, "slajd", "slajdy", "slajdov")

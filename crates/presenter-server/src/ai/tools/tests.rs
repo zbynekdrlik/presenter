@@ -1041,3 +1041,11 @@ async fn what_is_left_after_a_slide_is_deleted_is_said_in_slovak() {
         ]
     );
 }
+
+#[test]
+fn a_tool_that_did_nothing_says_error() {
+    use super::has_failed;
+    assert!(has_failed(r#"{"error":"not_found"}"#));
+    assert!(!has_failed(r#"{"ok":true,"remaining":3}"#));
+    assert!(!has_failed(r#"[{"id":"1"}]"#));
+}

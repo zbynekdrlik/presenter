@@ -510,25 +510,7 @@ async fn execute_tool_calls(
             })
             .to_string();
             let preview = "Nič sa nezmazalo: treba o to výslovne požiadať".to_string();
-
-            if let Some(tx) = progress_tx {
-                let _ = tx.send(Step::ToolDone {
-                    tool: tc.function.name.clone(),
-                    preview: preview.clone(),
-                });
-            }
-            actions.push(ToolAction {
-                tool: tc.function.name.clone(),
-                result_preview: preview.clone(),
-            });
-            conversation.push(ChatMessage {
-                role: "tool".to_string(),
-                content: Some(error_json),
-                tool_calls: None,
-                tool_call_id: Some(tc.id.clone()),
-                name: Some(tc.function.name.clone()),
-                preview: Some(preview),
-            });
+            take_result(tc, error_json, preview, conversation, actions, progress_tx);
             continue;
         }
 
@@ -541,56 +523,49 @@ async fn execute_tool_calls(
             });
         }
 
-        let (result, preview) = match super::tools::execute_tool(
+        let done = super::tools::execute_tool(
             &tc.function.name,
             &tc.function.arguments,
             state,
             char_limit,
         )
-        .await
-        {
-            Ok((result, preview)) => {
-                // Send progress: tool done
-                if let Some(tx) = progress_tx {
-                    let _ = tx.send(Step::ToolDone {
-                        tool: tc.function.name.clone(),
-                        preview: preview.clone(),
-                    });
-                }
-                actions.push(ToolAction {
-                    tool: tc.function.name.clone(),
-                    result_preview: preview.clone(),
-                });
-                (result, preview)
-            }
-            Err(err) => {
-                warn!(tool = %tc.function.name, ?err, "AI tool call failed");
-                let preview = format!("Nepodarilo sa: {err}");
-                if let Some(tx) = progress_tx {
-                    let _ = tx.send(Step::ToolDone {
-                        tool: tc.function.name.clone(),
-                        preview: preview.clone(),
-                    });
-                }
-                actions.push(ToolAction {
-                    tool: tc.function.name.clone(),
-                    result_preview: preview.clone(),
-                });
-                (json!({"error": err.to_string()}).to_string(), preview)
-            }
-        };
-
-        // Add tool result to conversation (preview is internal-only,
-        // not sent to the LLM — it's used for UI badges after reload).
-        conversation.push(ChatMessage {
-            role: "tool".to_string(),
-            content: Some(result),
-            tool_calls: None,
-            tool_call_id: Some(tc.id.clone()),
-            name: Some(tc.function.name.clone()),
-            preview: Some(preview),
+        .await;
+        let (result, preview) = done.unwrap_or_else(|err| {
+            warn!(tool = %tc.function.name, ?err, "AI tool call failed");
+            let told = serde_json::json!({"error": err.to_string()});
+            (told.to_string(), format!("Nepodarilo sa: {err}"))
         });
+        take_result(tc, result, preview, conversation, actions, progress_tx);
     }
+}
+
+/// What came of one tool: the page hears it at once, the answer lists it, and
+/// the model reads `result`. The `preview` is for people only.
+fn take_result(
+    tc: &ToolCall,
+    result: String,
+    preview: String,
+    conversation: &mut Vec<ChatMessage>,
+    actions: &mut Vec<ToolAction>,
+    progress_tx: Option<&tokio::sync::mpsc::UnboundedSender<Step>>,
+) {
+    let action = ToolAction {
+        tool: tc.function.name.clone(),
+        result_preview: preview.clone(),
+        failed: super::tools::has_failed(&result),
+    };
+    if let Some(tx) = progress_tx {
+        let _ = tx.send(Step::ToolDone(action.clone()));
+    }
+    actions.push(action);
+    conversation.push(ChatMessage {
+        role: "tool".to_string(),
+        content: Some(result),
+        tool_calls: None,
+        tool_call_id: Some(tc.id.clone()),
+        name: Some(tc.function.name.clone()),
+        preview: Some(preview),
+    });
 }
 
 /// Enforce the per-iteration context budget BEFORE building the outgoing

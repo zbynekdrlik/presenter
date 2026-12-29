@@ -24,7 +24,7 @@ use steps::Steps;
 #[derive(Clone)]
 struct ToolRun {
     tool: String,
-    result: Option<String>,
+    done: Option<ToolAction>,
 }
 
 /// The talk on the page.
@@ -35,7 +35,8 @@ struct Talk {
     /// An answer is on its way.
     waits: RwSignal<bool>,
     error: RwSignal<Option<String>>,
-    connected: RwSignal<bool>,
+    /// Does the AI answer? Not known before it was asked.
+    connected: RwSignal<Option<bool>>,
     /// How many times the conversation was cleared.
     clears: RwSignal<u32>,
 }
@@ -47,7 +48,7 @@ impl Talk {
             tools: RwSignal::new(Vec::new()),
             waits: RwSignal::new(false),
             error: RwSignal::new(None),
-            connected: RwSignal::new(false),
+            connected: RwSignal::new(None),
             clears: RwSignal::new(0),
         }
     }
@@ -66,10 +67,11 @@ impl Talk {
 
     /// Does the AI answer? One that cannot be asked does not.
     fn look_at_status(self) {
+        self.connected.set(None);
         leptos::task::spawn_local(async move {
             let status = call(ReadAiStatus, (), ()).await;
             self.connected
-                .set(status.is_ok_and(|status| status.connected));
+                .set(Some(status.is_ok_and(|status| status.connected)));
         });
     }
 
@@ -119,12 +121,12 @@ impl Talk {
         match step {
             Step::ToolStart { tool } => {
                 self.tools
-                    .update(|tools| tools.push(ToolRun { tool, result: None }));
+                    .update(|tools| tools.push(ToolRun { tool, done: None }));
                 scroll_to_the_end();
             }
-            Step::ToolDone { tool, preview } => self.tools.update(|tools| {
-                if let Some(run) = tools.iter_mut().rev().find(|run| run.tool == tool) {
-                    run.result = Some(preview);
+            Step::ToolDone(done) => self.tools.update(|tools| {
+                if let Some(run) = tools.iter_mut().rev().find(|run| run.tool == done.tool) {
+                    run.done = Some(done);
                 }
             }),
             Step::Response { response, actions } => {
@@ -174,8 +176,14 @@ pub fn AiPage() -> impl IntoView {
                     title="Kliknutím overíš pripojenie"
                     on:click=move |_| talk.look_at_status()
                 >
-                    <i class="ws-dot" data-connected=move || bool_attr(talk.connected.get())></i>
-                    <span>{move || if talk.connected.get() { "Pripojený" } else { "Odpojený" }}</span>
+                    <i class="ws-dot" data-connected=move || talk.connected.get().map(bool_attr)></i>
+                    <span>
+                        {move || match talk.connected.get() {
+                            None => "Overujem…",
+                            Some(true) => "Pripojený",
+                            Some(false) => "Odpojený",
+                        }}
+                    </span>
                 </button>
                 <button
                     type="button"
@@ -229,7 +237,7 @@ fn Messages(talk: Talk) -> impl IntoView {
                 <div class="talk-waits" data-role="ai-loading">
                     <p>"AI pracuje" <span class="talk-dots" aria-hidden="true"></span></p>
                     <ul class="talk-done">
-                        {move || talk.tools.get().into_iter().map(|run| done(&run.tool, run.result)).collect_view()}
+                        {move || talk.tools.get().into_iter().map(|run| step(&run.tool, run.done)).collect_view()}
                     </ul>
                 </div>
             </Show>
@@ -243,19 +251,23 @@ fn Messages(talk: Talk) -> impl IntoView {
 /// What the assistant did for an answer.
 #[component]
 fn Done(actions: Vec<ToolAction>) -> impl IntoView {
-    let line = |action: ToolAction| done(&action.tool, Some(action.result_preview));
+    let line = |action: ToolAction| step(&action.tool.clone(), Some(action));
     (!actions.is_empty()).then(|| {
         view! { <ul class="talk-done">{actions.into_iter().map(line).collect_view()}</ul> }
     })
 }
 
 /// One tool: its name and, once it is done, what came of it.
-fn done(tool: &str, result: Option<String>) -> impl IntoView {
-    let is_done = bool_attr(result.is_some());
+fn step(tool: &str, done: Option<ToolAction>) -> impl IntoView {
+    let state = match &done {
+        None => "runs",
+        Some(done) if done.failed => "failed",
+        Some(_) => "done",
+    };
     view! {
-        <li data-done=is_done>
+        <li data-state=state>
             <b>{tools::said(tool).to_string()}</b>
-            <span>{result}</span>
+            <span>{done.map(|done| done.result_preview)}</span>
         </li>
     }
 }

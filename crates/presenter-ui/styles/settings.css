@@ -10,9 +10,11 @@ body.settings {
   background: var(--bg);
 }
 
-/* It scrolls itself, alone and in the operator's page (#462). */
+/* It scrolls itself, alone and in the operator's page (#462). What gets the
+   focus stops under the head of the page. */
 .settings-layout {
   height: 100%;
+  scroll-padding: 72px 0 16px;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   color: var(--text);
@@ -506,13 +508,6 @@ body.settings {
   .settings__form {
     padding: 16px;
   }
-  .settings__form-row .settings__form-checkbox {
-    min-height: 44px;
-  }
-  .settings__form-checkbox input {
-    width: 22px;
-    height: 22px;
-  }
   .settings__toast {
     right: 12px;
     left: 12px;
@@ -526,6 +521,51 @@ body.settings {
   .settings__spend-calls {
     display: block;
     margin: 0;
+  }
+}
+
+/* For a finger, also on a phone held on its side and on a tablet. */
+@media (max-width: 760px), (pointer: coarse) {
+  .settings-layout .ws-button,
+  .settings-layout .ws-field,
+  .settings-layout .settings__discovered-name {
+    height: 44px;
+  }
+  .settings-layout textarea.ws-field {
+    height: auto;
+  }
+  .settings-layout .ws-icon {
+    width: 44px;
+  }
+  .settings-layout .ws-modes {
+    padding: 0 3px;
+  }
+  /* 44 px to hit, 38 px of it filled. */
+  .settings-layout .ws-modes > button {
+    height: 44px;
+    border: solid transparent;
+    border-width: 3px 0;
+    border-radius: 10px;
+    background-clip: padding-box;
+  }
+  /* A line of text, and what a finger hits is higher than it. */
+  .settings__link {
+    position: relative;
+  }
+  .settings__link::after {
+    content: "";
+    position: absolute;
+    top: -12px;
+    right: -8px;
+    bottom: -12px;
+    left: -8px;
+  }
+  .settings__form-row .settings__form-checkbox {
+    min-height: 44px;
+  }
+  .settings__form-checkbox input {
+    width: 22px;
+    height: 22px;
   }
 }
 

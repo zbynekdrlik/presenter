@@ -86,10 +86,7 @@ pub enum Step {
     ToolStart {
         tool: String,
     },
-    ToolDone {
-        tool: String,
-        preview: String,
-    },
+    ToolDone(ToolAction),
     Response {
         response: String,
         actions: Vec<ToolAction>,
@@ -105,6 +102,8 @@ pub enum Step {
 pub struct ToolAction {
     pub tool: String,
     pub result_preview: String,
+    /// Nothing came of it: the assistant was told so and may try again.
+    pub failed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

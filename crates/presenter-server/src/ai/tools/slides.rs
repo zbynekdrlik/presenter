@@ -4,6 +4,7 @@ use super::{slides_said, str_field, uuid_field};
 use crate::state::AppState;
 use presenter_api::library::slides::SlideTexts;
 use presenter_api::stage::SlideOnStage;
+use presenter_core::words::plural;
 use presenter_core::{PresentationId, SlideId};
 use presenter_library::Edit;
 use serde_json::{json, Value};
@@ -58,7 +59,8 @@ pub(super) async fn delete_slide(
         .slides
         .edit(pres_id, Edit::Delete(slide_id))
         .await?;
-    let preview = format!("Zostáva {}", slides_said(slides.len()));
+    let left = plural(slides.len(), "Zostáva", "Zostávajú", "Zostáva");
+    let preview = format!("{left} {}", slides_said(slides.len()));
     Ok((
         json!({"ok": true, "remaining": slides.len()}).to_string(),
         preview,

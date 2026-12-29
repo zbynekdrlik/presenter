@@ -377,9 +377,6 @@
   .settings__source-item > .settings__status {
     margin-right: auto;
   }
-  .settings__discovered-name {
-    height: 44px;
-  }
   .settings__status-panel {
     padding: 14px 16px;
   }

@@ -1,11 +1,14 @@
 /* The section AI (`pages/ai`): a talk in the middle of the page, what is asked on
    the right, what is answered as plain text, the field under it. */
 
+/* Its own settings over a talk on a low screen: then it scrolls as a whole. */
 .talk {
   display: flex;
   flex-direction: column;
   height: 100%;
   box-sizing: border-box;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 /* As wide as a line that reads well; the talk scrolls over the whole width. */
@@ -36,7 +39,17 @@
   margin: 0;
 }
 
-.talk-clear {
+/* Not known yet whether the AI answers. */
+.talk-head .ws-dot:not([data-connected]) {
+  background: var(--muted);
+}
+
+.talk-head .ws-button {
+  flex: none;
+}
+
+/* Away from the key beside it: it takes the talk away at once. */
+.talk-head .talk-clear {
   margin-left: auto;
 }
 
@@ -50,9 +63,9 @@
 
 .talk-messages {
   display: flex;
-  flex: 1 1 0;
+  flex: 1 0 0;
   flex-direction: column;
-  min-height: 0;
+  min-height: 120px;
   box-sizing: border-box;
   padding: 8px 24px 24px;
   overflow-y: auto;
@@ -113,7 +126,8 @@
   background: var(--chosen);
 }
 
-@media (min-width: 825px) {
+/* 776 px, the room at its sides and the tabs of a phone on its side. */
+@media (min-width: 890px) {
   .talk-said[data-message-role="user"] {
     margin-right: calc(50% - 388px);
   }
@@ -145,8 +159,12 @@
   background: var(--muted);
 }
 
-.talk-done li[data-done="true"]::before {
+.talk-done li[data-state="done"]::before {
   background: var(--ok);
+}
+
+.talk-done li[data-state="failed"]::before {
+  background: var(--red);
 }
 
 .talk-done b {
@@ -233,6 +251,13 @@
   }
   .talk-said[data-message-role="user"] {
     max-width: 88%;
+  }
+}
+
+/* The narrowest phones have room for its sign only. */
+@media (max-width: 359px) {
+  .talk-clear > span {
+    display: none;
   }
 }
 
