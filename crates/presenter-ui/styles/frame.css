@@ -775,7 +775,7 @@ body.operator[data-shell="phone"] {
   padding: 0 3px;
 }
 
-[data-shell="phone"] .ws-modes > button {
+[data-shell="phone"] .ws-modes.ws-modes > button {
   height: 44px;
   border: solid transparent;
   border-width: 3px 0;
