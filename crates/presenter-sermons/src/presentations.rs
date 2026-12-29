@@ -14,6 +14,7 @@ use presenter_core::{
 };
 use presenter_kit::Refusal;
 use presenter_persistence::{Repository, RepositoryError};
+use presenter_scripture::slide_limit;
 use tokio::sync::Mutex;
 
 use crate::compose::repack_bible_slides;
@@ -315,12 +316,14 @@ impl Presentations {
     /// wall is not shown again.
     ///
     /// # Errors
-    /// One could not be read or stored; those before it stay divided.
+    /// The limit is refused ([`slide_limit`]), or one could not be read or
+    /// stored; those before it stay divided.
     pub async fn divide_again(
         &self,
         character_limit: u32,
         by: &Writer,
     ) -> anyhow::Result<Repacked> {
+        let character_limit = slide_limit(character_limit)?;
         let rows = self.repository.list_bible_presentation_summaries().await?;
         let mut presentations = Vec::new();
         for row in rows.into_iter().filter(|row| row.sermon_date.is_none()) {
