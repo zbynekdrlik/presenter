@@ -328,9 +328,9 @@ mod tests {
         let copying = line(&list);
         assert_eq!(copying.state, "copying");
         assert!(copying.text.starts_with("1 fotka / 2 videá, "));
-        assert!(copying
-            .text
-            .contains(". 1 súbor sa ešte prevádza pre programy"));
+        assert!(copying.text.ends_with(
+            ". 1 súbor sa ešte pripravuje pre iné programy než OBS, v OBS už hrá všetko."
+        ));
         assert!(should_poll(&list, 9));
 
         list.items[1].copy = PlainCopy::Ready {
@@ -338,7 +338,9 @@ mod tests {
         };
         let failed = line(&list);
         assert_eq!(failed.state, "copy-failed");
-        assert!(failed.text.contains("film.mp4: na počítači chýba"));
+        assert!(failed
+            .text
+            .contains(". V OBS hrá všetko, v iných programoch nebude hrať film.mp4: na počítači"));
         assert!(!should_poll(&list, 9));
         // The music of the same folder has nothing to say of the films.
         let music = status_line(Wants::Songs, Some(&list), fixed);

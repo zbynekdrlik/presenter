@@ -3,17 +3,20 @@
 //! temp dir, and the playlist / file routes serve it — with Range support.
 
 use crate::drive::DriveClient;
+use crate::playback::manifest::{read_manifest, write_manifest, ItemCopy};
 use crate::playback::plain::Converter;
 use crate::playback::SyncTrigger;
 use crate::router::asked::{asked, bytes_of, raw, request, respond};
 use crate::state::AppState;
 use axum::http::{header, Method, StatusCode};
+use chrono::{TimeDelta, Utc};
 use presenter_api::stream::files::{Folder, ReadPlayback};
 use presenter_core::stream::{
     ContentTransition, Frame, ImageFit, PlaybackMusic, SceneKind, StreamElementProps,
 };
 use presenter_core::{PlainCopy, PlaybackPlaylist};
 use serde_json::json;
+use std::time::Duration;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -285,7 +288,7 @@ async fn a_copy_that_cannot_be_made_says_why() {
     state.make_playback_copies().await;
 
     let list = playlist(&state, &folder_link()).await;
-    let reason = "na počítači chýba program ffmpeg".to_string();
+    let reason = "na počítači chýba program na prevod (ffmpeg)".to_string();
     assert_eq!(list.items[1].copy, PlainCopy::Failed { reason });
     assert_eq!(list.error, None, "the film itself is there");
 
@@ -295,6 +298,100 @@ async fn a_copy_that_cannot_be_made_says_why() {
     state.run_playback_pass(SyncTrigger::Forced).await;
     let list = playlist(&state, &folder_link()).await;
     assert_eq!(list.items[1].copy, PlainCopy::Making);
+}
+
+/// A program that never ends, in place of `ffmpeg`.
+fn endless(dir: &tempfile::TempDir) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let program = dir.path().join("endless");
+    std::fs::write(&program, "#!/bin/sh\nexec sleep 600\n").expect("write");
+    let may_run = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(&program, may_run).expect("chmod");
+    program
+}
+
+/// #1188: a film that is replaced while it is converted would hold up every
+/// other copy for nothing.
+#[tokio::test]
+async fn a_copy_of_a_film_that_is_gone_is_given_up() {
+    let drive = MockServer::start().await;
+    mount_drive(&drive).await;
+    let (state, dir) = test_state(&drive).await;
+    seed_element(&state, "t1188-gone", &folder_link()).await;
+    state.run_playback_pass(SyncTrigger::Periodic).await;
+    state.playback_converter(Converter::of(endless(&dir)));
+    let at_work = tokio::spawn({
+        let state = state.clone();
+        async move { state.make_playback_copies().await }
+    });
+    // Give it a moment to begin; a pass that finds the same film changes nothing.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    state.run_playback_pass(SyncTrigger::Periodic).await;
+    assert!(!at_work.is_finished());
+
+    drive.reset().await; // Drive has no such folder any more: still the last film
+    state.run_playback_pass(SyncTrigger::Periodic).await;
+    assert!(!at_work.is_finished());
+    state
+        .repository()
+        .delete_stream_output("t1188-gone")
+        .await
+        .expect("delete");
+    let folder = state.playback_dir().join(FOLDER_ID);
+    std::fs::remove_dir_all(&folder).expect("remove the mirror");
+    state.run_playback_pass(SyncTrigger::Periodic).await;
+    let ended = tokio::time::timeout(Duration::from_secs(10), at_work).await;
+    ended.expect("the program was ended").expect("no panic");
+}
+
+/// #1188: a film that takes too long would take as long at every try.
+#[tokio::test]
+async fn a_film_that_takes_too_long_is_not_tried_again_by_itself() {
+    let drive = MockServer::start().await;
+    mount_drive(&drive).await;
+    let (state, dir) = test_state(&drive).await;
+    seed_element(&state, "t1188-long", &folder_link()).await;
+    state.run_playback_pass(SyncTrigger::Periodic).await;
+    let hasty = Converter::of(endless(&dir)).within(Duration::from_millis(200));
+    state.playback_converter(hasty);
+    state.make_playback_copies().await;
+
+    let manifest = read_manifest(&state.playback_dir().join(FOLDER_ID)).await;
+    let clip = &manifest.expect("manifest").items[2];
+    assert!(matches!(clip.copy, Some(ItemCopy::Failed { .. })));
+    assert!(!clip.wants_copy(Utc::now() + TimeDelta::days(3650)));
+    // Somebody asks for it: once more.
+    state.run_playback_pass(SyncTrigger::Forced).await;
+    let list = playlist(&state, &folder_link()).await;
+    assert_eq!(list.items[1].copy, PlainCopy::Making);
+}
+
+/// #1188: a copy that a power cut left half written is made again, and a film
+/// that the folder names twice gets its copy once.
+#[tokio::test]
+async fn a_broken_copy_is_made_again_and_a_film_named_twice_once() {
+    let drive = MockServer::start().await;
+    mount_drive_with(&drive, &film(), LAST_MODIFIED).await;
+    let (state, _dir) = test_state(&drive).await;
+    seed_element(&state, "t1188-again", &folder_link()).await;
+    state.run_playback_pass(SyncTrigger::Periodic).await;
+    let folder = state.playback_dir().join(FOLDER_ID);
+    let mut manifest = read_manifest(&folder).await.expect("manifest");
+    manifest.items.push(manifest.items[2].clone());
+    write_manifest(&folder, &manifest).await.expect("write");
+    let copies = state.make_playback_copies();
+    let made = tokio::time::timeout(Duration::from_secs(60), copies).await;
+    made.expect("not again and again");
+    let items = read_manifest(&folder).await.expect("manifest").items;
+    assert_eq!(items[2].copy, items[3].copy);
+    let Some(ItemCopy::Ready { size }) = items[2].copy else {
+        panic!("no copy: {:?}", items[2].copy);
+    };
+
+    let copy = folder.join(items[2].copy_name());
+    std::fs::write(&copy, b"half").expect("write");
+    state.make_playback_copies().await;
+    assert_eq!(std::fs::metadata(&copy).expect("copy").len(), size);
 }
 
 /// #1185: a folder that only the music names is copied as well.

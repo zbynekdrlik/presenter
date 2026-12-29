@@ -184,7 +184,8 @@ mod tests {
         let broken = ffmpeg.make(&from, &to, FileKind::Video).await;
         let why = broken.expect_err("no film");
         assert!(matches!(&why, NoCopy::Refused(said) if !said.is_empty()));
-        assert!(why.to_string().starts_with("súbor sa nedá previesť"));
+        // What the program said is for the log, not for the editor.
+        assert_eq!(why.to_string(), "súbor sa nedá previesť");
 
         let nobody = Converter::of("/nowhere/ffmpeg");
         let missing = nobody.make(&from, &to, FileKind::Video).await;

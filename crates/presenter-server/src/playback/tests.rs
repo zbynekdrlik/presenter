@@ -851,3 +851,16 @@ fn an_unused_mirror_is_pruned_only_after_the_grace_period() {
     };
     assert!(!should_prune_unreferenced(Some(&failed_recently), now));
 }
+
+/// #1188: a copy is a kindness; it must never be the reason why a new film of
+/// the church is refused.
+#[test]
+fn the_copies_leave_half_of_the_room_to_the_originals() {
+    let budget = Budget {
+        limit: 100,
+        used: 40,
+    };
+    assert!(budget.has_room_for_a_copy(10));
+    assert!(!budget.has_room_for_a_copy(11));
+    assert_eq!(budget.remaining(), 60);
+}

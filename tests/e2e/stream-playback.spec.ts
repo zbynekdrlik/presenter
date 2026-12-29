@@ -806,6 +806,40 @@ test("#1185 output: the music goes round under the photographs and nothing makes
   expect(errors).toEqual([]);
 });
 
+test("#1185 output: a song that stands still without a word is passed over", async ({ page }) => {
+  const errors: string[] = [];
+  attachConsoleErrorCollector(page, errors);
+  const slug = "t1185-still";
+  await seedLoopOutput(page.request, {
+    slug,
+    link: PHOTO_LINK,
+    items: 2,
+    music: { source_url: MUSIC_LINK, volume: 0.1 },
+  });
+  await expect
+    .poll(async () => (await playlist(page.request, MUSIC_LINK)).songs.length, { timeout: 60_000 })
+    .toBe(2);
+  // The first song is asked for and never comes: no end, no error.
+  await page.route(`**/stream/playback/${MUSIC_FOLDER_ID}/${LOW}*`, () => {});
+  await page.goto(`${baseURL}/stream/${slug}`);
+  await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
+  await expect(page.locator('[data-role="stream-music"]')).toHaveAttribute("data-song", LOW, {
+    timeout: 30_000,
+  });
+  await page.mouse.click(5, 5);
+  await expect
+    .poll(
+      async () => {
+        const now = await musicNow(page);
+        return now.song === HIGH && now.at > 0.2;
+      },
+      { timeout: 40_000, intervals: [200] },
+    )
+    .toBe(true);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  expect(errors).toEqual([]);
+});
+
 /** The film and the song of the fourth folder play here, from the originals or
  *  from the copies, to their end and round again. */
 async function filmPlays(page: Page, slug: string, from: "original" | "copy"): Promise<void> {
