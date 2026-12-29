@@ -81,4 +81,11 @@ impl Page for StreamEditorCtx {
 
 pub fn install(ctx: StreamEditorCtx) {
     page_history::follow(ctx, ctx.talk.shield);
+    // A sheet of the phone is a menu on a computer: it does not come back when the
+    // window is narrow again.
+    Effect::new(move |_| {
+        if !ctx.phone.get() && ctx.sheet.with_untracked(Option::is_some) {
+            ctx.sheet.set(None);
+        }
+    });
 }

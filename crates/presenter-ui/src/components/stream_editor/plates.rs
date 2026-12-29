@@ -18,7 +18,7 @@ use super::StreamEditorCtx;
 use crate::api::call::call;
 use crate::components::icon::{icon, PLUS};
 use crate::components::nameplates::plate_list::{
-    NameplateAddForm, NameplateRows, NameplateSongRow, RowOptions, ToPreview,
+    LooseNameplate, NameplateAddForm, NameplateRows, NameplateSongRow, RowOptions, ToPreview,
 };
 use crate::components::stream::nameplate_preview::serialize_message;
 
@@ -27,37 +27,36 @@ const ON_STREAM_DECK: &str = "stream";
 
 impl StreamEditorCtx {
     /// Make a scene „Menovky“ with a nameplate and put it on the stream.
-    pub fn create_nameplate_layer(self) {
+    /// `is_making` until the page has it: a second press would make another.
+    fn create_nameplate_layer(self, is_making: RwSignal<bool>) {
+        is_making.set(true);
         leptos::task::spawn_local(async move {
-            let slug = self.output_slug.get_untracked();
-            let scene = NewScene {
-                name: "Menovky".to_string(),
-                kind: SceneKind::Overlay,
-                // #1022: it goes on air at once, so into the preset on air.
-                preset_id: None,
-            };
-            let scene = match call(AddScene, slug.clone(), scene).await {
-                Ok(scene) => scene,
-                Err(e) => {
-                    self.talk.bad(format!("Vytvorenie scény zlyhalo: {e}"));
-                    return;
-                }
-            };
-            let props = default_element_props("lower_third");
-            if let Err(e) = call(AddElement, scene.id, props).await {
-                self.talk.bad(format!("Pridanie prvku zlyhalo: {e}"));
-                return;
+            let made = self.make_nameplate_layer().await;
+            self.reload_def().await;
+            match made {
+                Ok(()) => self.talk.good("Scéna s menovkou je vytvorená a naživo."),
+                Err(what) => self.talk.bad(what),
             }
-            let shown = call(ShowOverlay, (slug, scene.id), Overlay { active: true }).await;
-            if let Err(e) = shown {
-                self.refresh();
-                self.talk
-                    .bad(format!("Scéna je vytvorená, ale nie je naživo: {e}"));
-                return;
-            }
-            self.refresh();
-            self.talk.good("Scéna s menovkou je vytvorená a naživo.");
+            is_making.try_set(false);
         });
+    }
+
+    async fn make_nameplate_layer(self) -> Result<(), String> {
+        let slug = self.output_slug.get_untracked();
+        let scene = NewScene {
+            name: "Menovky".to_string(),
+            kind: SceneKind::Overlay,
+            // #1022: it goes on air at once, so into the preset on air.
+            preset_id: None,
+        };
+        let scene = call(AddScene, slug.clone(), scene).await;
+        let scene = scene.map_err(|e| format!("Vytvorenie scény zlyhalo: {e}"))?;
+        let plate = default_element_props("lower_third");
+        let plate = call(AddElement, scene.id, plate).await;
+        plate.map_err(|e| format!("Pridanie prvku zlyhalo: {e}"))?;
+        let shown = call(ShowOverlay, (slug, scene.id), Overlay { active: true }).await;
+        shown.map_err(|e| format!("Scéna je vytvorená, ale nie je naživo: {e}"))?;
+        Ok(())
     }
 
     /// A scene of the output has a nameplate.
@@ -125,6 +124,7 @@ pub fn NameplatePanel(ctx: StreamEditorCtx) -> impl IntoView {
     let picture = NodeRef::<leptos::html::Iframe>::new();
     // On a phone the picture is there only while something plays in it.
     let is_playing = RwSignal::new(false);
+    let is_making = RwSignal::new(false);
     let show = Callback::new(move |plate: Option<ToPreview>| {
         is_playing.set(plate.is_some());
         play(picture, plate);
@@ -144,7 +144,8 @@ pub fn NameplatePanel(ctx: StreamEditorCtx) -> impl IntoView {
             let _ = field.focus();
         }
     };
-    // The page of an output is a whole live client: no hidden one runs.
+    // The page of an output is a whole live client: this one is there only while
+    // it is seen.
     let has_picture =
         Memo::new(move |_| ctx.area.get() == Area::Nameplates && ctx.has_lower_third());
     view! {
@@ -169,13 +170,15 @@ pub fn NameplatePanel(ctx: StreamEditorCtx) -> impl IntoView {
                             type="button"
                             class="ws-button ws-main"
                             data-role="stream-nameplate-create-layer"
-                            on:click=move |_| ctx.create_nameplate_layer()
+                            prop:disabled=move || is_making.get()
+                            on:click=move |_| ctx.create_nameplate_layer(is_making)
                         >
                             "Vytvoriť scénu s menovkou"
                         </button>
                     </div>
                 </Show>
                 <NameplateSongRow store=ctx.plates options=options />
+                <LooseNameplate store=ctx.plates options=options />
                 <NameplateRows store=ctx.plates options=options />
                 <NameplateAddForm store=ctx.plates />
             </div>

@@ -182,10 +182,17 @@ pub fn TalkParts() -> impl IntoView {
             (asked.then)(());
         }
     };
+    let field = NodeRef::<leptos::html::Input>::new();
     let named = move |ev: web_sys::SubmitEvent| {
         ev.prevent_default();
         let written = typed.with_untracked(|typed| typed.trim().to_string());
         if written.is_empty() {
+            // The browser says at an empty field that it has to be filled in.
+            typed.set(String::new());
+            if let Some(field) = field.get_untracked() {
+                field.set_value("");
+                field.report_validity();
+            }
             return;
         }
         let wanted = name.get_untracked();
@@ -243,6 +250,7 @@ pub fn TalkParts() -> impl IntoView {
                     <input
                         type="text"
                         class="ws-field"
+                        node_ref=field
                         data-role="name-field"
                         data-ws-first=""
                         autocomplete="off"

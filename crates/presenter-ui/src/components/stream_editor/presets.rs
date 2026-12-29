@@ -169,7 +169,9 @@ impl StreamEditorCtx {
             match call(AddPreset, (), preset).await {
                 Ok(created) => {
                     self.presets.update(|list| list.push(created.clone()));
-                    self.select_preset(created.id);
+                    if self.may_open() {
+                        self.select_preset(created.id);
+                    }
                     self.reload_presets();
                     self.talk
                         .good("Predvoľba vytvorená. Naživo pôjde, až keď na ňu prepneš výstupy.");
@@ -221,8 +223,11 @@ impl StreamEditorCtx {
         leptos::task::spawn_local(async move {
             match call(DeletePreset, id, ()).await {
                 Ok(()) => {
-                    // Its scenes are gone with it, the open one too.
-                    self.close_scene();
+                    // Its scenes are gone with it, the open one too, unless
+                    // another preset is edited by now.
+                    if self.preset.get_untracked() == Some(id) {
+                        self.close_scene();
+                    }
                     self.reload_presets();
                     self.talk.good("Predvoľba zmazaná.");
                 }
@@ -240,7 +245,11 @@ impl StreamEditorCtx {
             match call(ForkScene, (preset, scene_id), ()).await {
                 Ok(copy) => {
                     let was_open = self.selected_scene.get_untracked() == Some(scene_id);
-                    if self.reload_def().await && was_open {
+                    let is_here = self.reload_def().await;
+                    let open = self.selected_scene.get_untracked();
+                    // Another scene may have been opened meanwhile.
+                    let is_still = open.is_none_or(|open| open == scene_id);
+                    if is_here && was_open && is_still && self.may_open() {
                         self.select_scene(copy.id);
                     }
                     self.talk

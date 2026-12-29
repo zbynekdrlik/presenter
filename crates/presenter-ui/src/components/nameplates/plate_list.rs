@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 
 use leptos::prelude::*;
+use presenter_api::stream::nameplates::PlateText as PersonText;
 use presenter_core::{ActiveNameplate, NameplateSource};
 use wasm_bindgen::JsCast;
 use web_sys::{KeyboardEvent, PointerEvent};
@@ -74,17 +75,57 @@ fn OnStream(
             </button>
         </Show>
         <Show when=move || is_on.get()>
-            <button
-                type="button"
-                class="ws-button puts-live"
-                data-role="stream-nameplate-hide"
-                aria-pressed="true"
-                title="Zložiť zo streamu"
-                aria-disabled=move || key.rests()
-                on:click=move |ev| if key.takes(&ev) { hide.run(()) }
-            >
-                "Naživo"
-            </button>
+            <Off key=key hide=hide />
+        </Show>
+    }
+}
+
+/// „Naživo“: it takes the plate off the stream.
+#[component]
+fn Off(key: TurningKey, hide: Callback<()>) -> impl IntoView {
+    view! {
+        <button
+            type="button"
+            class="ws-button puts-live"
+            data-role="stream-nameplate-hide"
+            aria-pressed="true"
+            title="Zložiť zo streamu"
+            aria-disabled=move || key.rests()
+            on:click=move |ev| if key.takes(&ev) { hide.run(()) }
+        >
+            "Naživo"
+        </button>
+    }
+}
+
+/// A person's plate that is on the stream while the list has no such person: it
+/// was deleted, here or elsewhere. It can be taken off all the same.
+#[component]
+pub fn LooseNameplate(store: NameplateStore, options: RowOptions) -> impl IntoView {
+    let shown = Memo::new(move |_| {
+        // Before the list came it is not known who is in it.
+        let active = store.active.get().filter(|_| store.is_listed.get())?;
+        let is_song = active.source == NameplateSource::Song;
+        (!is_song && !store.has_plate(active.nameplate_id))
+            .then_some((active.primary, active.secondary))
+    });
+    let is_there = Memo::new(move |_| shown.with(Option::is_some));
+    let words = move || {
+        let (name, role) = shown.get().unwrap_or_default();
+        song_line(&name, &role)
+    };
+    let key = TurningKey::new(move || ((), is_there.get()));
+    view! {
+        <Show when=move || is_there.get()>
+            <div class="plate is-song" data-role="stream-nameplate-loose" data-active="true">
+                <span class="plate-song">
+                    <b>{words}</b>
+                    <span>"Je na streame, ale v zozname nie je."</span>
+                </span>
+                <span class="plate-keys">
+                    <Off key=key hide=Callback::new(move |()| hide(store, options)) />
+                </span>
+            </div>
         </Show>
     }
 }
@@ -453,7 +494,18 @@ pub fn NameplateAddForm(store: NameplateStore) -> impl IntoView {
     let new_role = RwSignal::new(String::new());
     let add = move |ev: web_sys::SubmitEvent| {
         ev.prevent_default();
-        if store.add(new_name.get_untracked(), new_role.get_untracked()) {
+        // The fields are free for the next one at once. What the server refused is
+        // written there again, unless somebody writes there already.
+        let refused = move |text: PersonText| {
+            let is_free = |field: RwSignal<String>| {
+                field.try_with_untracked(String::is_empty).unwrap_or(false)
+            };
+            if is_free(new_name) && is_free(new_role) {
+                new_name.set(text.primary_text);
+                new_role.set(text.secondary_text);
+            }
+        };
+        if store.add(new_name.get_untracked(), new_role.get_untracked(), refused) {
             new_name.set(String::new());
             new_role.set(String::new());
         }
