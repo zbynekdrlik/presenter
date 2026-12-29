@@ -5,12 +5,13 @@
 
 use presenter_api::bible::console::BibleSlide;
 use presenter_core::bible::BibleIngestionBatch;
+use presenter_kit::Why;
 use presenter_scripture::NLT;
 use wiremock::matchers::{path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
-use crate::fixture::{Site, SEB};
+use crate::fixture::{refusal, Site, SEB};
 
 const FIRST_JOHN: &str =
     include_str!("../../../presenter-scripture/src/nlt/fixtures/nlt_1jn_1_1-3.html");
@@ -194,6 +195,25 @@ async fn a_whole_chapter_names_the_verses_on_each_slide() {
     let found = found.expect("slides").slides;
     let named: Vec<&str> = found.iter().map(|slide| references(slide)[0]).collect();
     assert_eq!(named, ["Hebrejom 11:1 (SEB)", "Hebrejom 11:2-3 (SEB)"]);
+}
+
+/// The AI may ask for any number; no slide of 5000 letters can be stored.
+#[tokio::test]
+async fn slides_longer_than_a_slide_can_be_are_refused() {
+    let site = Site::hebrews().await;
+    for limit in [0, 5000] {
+        let ask = PassageAsk {
+            main_translation: "slk-seb".to_string(),
+            book: "Hebrejom".to_string(),
+            chapter: 11,
+            verse_start: 1,
+            character_limit: Some(limit),
+            ..PassageAsk::default()
+        };
+        let refused = site.preparation.passages.resolve(&ask).await;
+        let refused = refused.expect_err("no such slide");
+        assert_eq!(refusal(&refused).why, Why::Unfit, "{limit}");
+    }
 }
 
 /// The Bible page shows the whole chapter; a card of it goes to the wall as the
