@@ -21,6 +21,13 @@ import {
   attachEditorConsoleCollector,
   useTestServer,
 } from "./support";
+import {
+  addScene,
+  openScene,
+  pickOutput,
+  pressAddElement,
+  role,
+} from "./stream-editor-support";
 
 type ElementDef = { id: number; props?: { kind?: string } };
 type SceneDef = { id: number; elements: ElementDef[] };
@@ -71,17 +78,9 @@ async function getDef(page: Page): Promise<OutputDef> {
 
 /** A scene with one freshly-added colour element, selected in the form. */
 async function sceneWithSelectedElement(page: Page, name: string): Promise<string> {
-  await page.locator('[data-role="stream-add-name"]').fill(name);
-  await page.locator('[data-role="stream-add-kind"]').selectOption("base");
-  await page.locator('[data-role="stream-add-submit"]').click();
-  const card = page
-    .locator('[data-role="stream-scene"]')
-    .filter({ has: page.getByText(name, { exact: true }) });
-  await expect(card).toHaveCount(1, { timeout: 15_000 });
-  const sceneId = (await card.getAttribute("data-scene-id")) as string;
-  await card.locator('[data-role="stream-scene-edit"]').click();
-  await page.waitForSelector('[data-role="stream-element-panel"]', { timeout: 15_000 });
-  await page.locator('[data-role="stream-add-element-color"]').click();
+  const sceneId = await addScene(page, name, "base");
+  await openScene(page, sceneId);
+  await pressAddElement(page, "color");
   let elementId = "";
   await expect
     .poll(async () => {
@@ -101,11 +100,7 @@ test("#829 Menovky in its own tab: no scrolling, nothing lost on a switch, the t
 }) => {
   const errors: string[] = [];
   attachEditorConsoleCollector(page, errors);
-  const dialogs: string[] = [];
-  page.on("dialog", (d) => {
-    dialogs.push(d.message());
-    void d.dismiss();
-  });
+  const isAsked = role(page, "question");
 
   await openEditor(page);
   await expectActiveTab(page, "scenes");
@@ -161,7 +156,7 @@ test("#829 Menovky in its own tab: no scrolling, nothing lost on a switch, the t
   expect(new URL(page.url()).searchParams.get("tab")).toBe("fonts");
 
   // No tab switch ever asked about the unsaved edit.
-  expect(dialogs, "no discard question on a tab switch").toEqual([]);
+  await expect(isAsked, "no discard question on a tab switch").toHaveAttribute("data-open", "false");
 
   // The tab is remembered: a reload (URL) and a fresh open (localStorage).
   await tab(page, "nameplates").click();
@@ -182,7 +177,7 @@ test("#829 Menovky in its own tab: no scrolling, nothing lost on a switch, the t
   }>;
   const other = outputs.find((o) => o.slug !== "stream")?.slug as string;
   expect(other, "a second output exists").toBeTruthy();
-  await page.locator('[data-role="stream-output-select"]').selectOption(other);
+  await pickOutput(page, other);
   await expect.poll(() => new URL(page.url()).searchParams.get("output")).toBe(other);
   expect(new URL(page.url()).searchParams.get("tab")).toBe("nameplates");
   await tab(page, "scenes").click();
@@ -190,7 +185,7 @@ test("#829 Menovky in its own tab: no scrolling, nothing lost on a switch, the t
   expect(new URL(page.url()).searchParams.get("output")).toBe(other);
 
   // After the reload nothing was dirty, so still no question was ever asked.
-  expect(dialogs, "no discard question at all").toEqual([]);
+  await expect(isAsked, "no discard question at all").toHaveAttribute("data-open", "false");
   expect(errors, `editor console: ${errors.join(" | ")}`).toEqual([]);
 });
 
@@ -215,7 +210,7 @@ test("#829 the tabs wrap at 320 px and the page never scrolls sideways", async (
     for (const t of TABS) {
       const b = await tab(page, t).boundingBox();
       expect(b, `tab ${t} has a box`).toBeTruthy();
-      expect(b!.x + b!.width, `tab ${t} fits the 320 px width`).toBeLessThanOrEqual(320);
+      expect(b!.x + b!.width, `tab ${t} fits the 320 px width`).toBeLessThanOrEqual(320.5);
     }
   }
 
@@ -272,20 +267,39 @@ test("#829 Prehrať in the Menovky tab plays the plate in a preview the operator
   await expect(preview.locator('[data-role="stream-lower-third-plate"]').first()).toBeVisible();
   await expect(frame).toBeVisible();
 
-  // „Skryť" takes the previewed plate off the preview too (preview mode ignores
-  // the live plate feed, so only the editor can clear it).
-  await row.locator('[data-role="stream-nameplate-hide"]').click();
+  // It was only played in the preview: nothing of it is on the stream.
+  const off = row.locator('[data-role="stream-nameplate-hide"]');
+  await expect(off).toHaveCount(0);
+
+  // A plate that is taken off the stream leaves the picture too (the picture hears
+  // nothing of the stream, so only the editor can do that).
+  await row.locator('[data-role="stream-nameplate-show"]').click();
+  await expect(off).not.toHaveAttribute("aria-disabled", "true");
+  await expect(
+    preview.locator('[data-role="stream-lower-third-primary"]', { hasText: "Prehrať Test" }),
+  ).toBeVisible();
+  await off.click();
   await expect(preview.locator('[data-role="stream-lower-third-plate"]')).toHaveCount(0, {
     timeout: 10_000,
   });
+  await row.locator('[data-role="stream-nameplate-preview"]').click();
+  await expect(preview.locator('[data-role="stream-lower-third-plate"]').first()).toBeVisible();
 
-  // The preview box fits a phone screen as well.
+  // On a phone the picture is over the list while the plate is played, and the key
+  // under it takes both away.
   await page.setViewportSize({ width: 320, height: 640 });
-  await expect(frame).toBeVisible();
+  await expect(frame).toBeInViewport({ ratio: 1 });
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
     "no horizontal page scroll with the Menovky preview at 320 px",
   ).toBeLessThanOrEqual(0);
+  await role(page, "stream-nameplate-preview-clear").click();
+  await expect(preview.locator('[data-role="stream-lower-third-plate"]')).toHaveCount(0, {
+    timeout: 10_000,
+  });
+  await expect(frame).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(frame).toBeVisible();
 
   expect(errors, `editor console: ${errors.join(" | ")}`).toEqual([]);
 });

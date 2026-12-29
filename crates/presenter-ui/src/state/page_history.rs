@@ -18,20 +18,29 @@ use crate::state::tap_shield::TapShield;
 pub enum Thing {
     Song,
     Prepared,
-    /// The sheet "Viac".
+    /// A scene of the stream's editor.
+    Scene,
+    /// A sheet from the lower edge: "Viac", or a menu of the editor.
     Sheet,
     /// A dialog or a question; one can lie over another.
     Box,
 }
 
 impl Thing {
-    const ALL: [Self; 4] = [Self::Song, Self::Prepared, Self::Sheet, Self::Box];
+    const ALL: [Self; 5] = [
+        Self::Song,
+        Self::Prepared,
+        Self::Scene,
+        Self::Sheet,
+        Self::Box,
+    ];
 
     /// What the entries call it.
     const fn name(self) -> &'static str {
         match self {
             Self::Song => "song",
             Self::Prepared => "prepared",
+            Self::Scene => "scene",
             Self::Sheet => "sheet",
             Self::Box => "boxes",
         }
@@ -46,8 +55,15 @@ impl Thing {
 
 /// A page whose Back closes what lies over it.
 pub trait Page: Copy + Send + Sync + 'static {
+    /// Back goes to the section before. Where it does not, the address only says
+    /// what is shown, for a bookmark and a reload.
+    const SECTIONS_ARE_STEPS: bool = true;
     /// The address of what is shown.
     fn address(self) -> String;
+    /// The address of the tab, as far as [`Self::address`] names it.
+    fn address_here() -> String {
+        crate::utils::window::current_pathname()
+    }
     /// What lies over it, the lowest first; on a computer nothing does.
     fn over(self) -> Vec<Thing>;
     /// How many dialogs and questions are open, on a computer too.
@@ -71,7 +87,7 @@ struct Entry {
 
 impl Entry {
     /// The entry the tab is on; one that is not ours has nothing over the page.
-    fn here() -> Self {
+    fn here<P: Page>() -> Self {
         let state = history().and_then(|history| history.state().ok());
         let state = state.unwrap_or(JsValue::NULL);
         let count = |thing: &Thing| {
@@ -79,7 +95,7 @@ impl Entry {
             said.ok().and_then(|said| said.as_f64()).unwrap_or(0.0) as usize
         };
         Self {
-            address: crate::utils::window::current_pathname(),
+            address: P::address_here(),
             over: Thing::ALL
                 .iter()
                 .flat_map(|thing| std::iter::repeat_n(*thing, count(thing)))
@@ -101,18 +117,24 @@ enum Step {
     Back(usize),
     /// Another section. Picked in the sheet, it takes the place of its entry.
     Section { in_place: bool },
+    /// The same entry under another address.
+    Name,
     /// The lowest so many things lie over the page now.
     Lay(usize),
 }
 
-fn next_step(said: &Entry, shown: &Entry) -> Option<Step> {
-    if said.address != shown.address {
+fn next_step(said: &Entry, shown: &Entry, sections_are_steps: bool) -> Option<Step> {
+    let is_named = said.address == shown.address;
+    if !is_named && sections_are_steps {
         let in_place = said.over.last().is_some_and(|thing| thing.is_passing());
         return Some(Step::Section { in_place });
     }
     let common = said.common(shown);
     if said.over.len() > common {
         return Some(Step::Back(said.over.len() - common));
+    }
+    if !is_named {
+        return Some(Step::Name);
     }
     (shown.over.len() > common).then_some(Step::Lay(common + 1))
 }
@@ -127,8 +149,8 @@ struct Entries<P: Page> {
 
 /// From now on the history of the tab is that of `page`, and what comes or goes
 /// over it raises `shield`.
-pub fn follow(page: impl Page, shield: TapShield) {
-    let loaded = Entry::here();
+pub fn follow<P: Page>(page: P, shield: TapShield) {
+    let loaded = Entry::here::<P>();
     for thing in &loaded.over {
         page.open(*thing);
     }
@@ -180,8 +202,8 @@ impl<P: Page> Entries<P> {
             return;
         }
         let shown = self.shown.get_untracked();
-        let mut said = Entry::here();
-        while let Some(step) = next_step(&said, &shown) {
+        let mut said = Entry::here::<P>();
+        while let Some(step) = next_step(&said, &shown, P::SECTIONS_ARE_STEPS) {
             let done = match step {
                 Step::Back(count) => {
                     self.is_going.set_value(true);
@@ -196,6 +218,10 @@ impl<P: Page> Entries<P> {
                         over: Vec::new(),
                     };
                     write(&said.over, Some(&said.address), in_place)
+                }
+                Step::Name => {
+                    said.address = shown.address.clone();
+                    write(&said.over, Some(&said.address), true)
                 }
                 Step::Lay(count) => {
                     said.over = shown.over[..count].to_vec();
@@ -215,7 +241,7 @@ impl<P: Page> Entries<P> {
         let was_sent = self.is_going.get_value();
         self.is_going.set_value(false);
         if !was_sent {
-            let now = Entry::here();
+            let now = Entry::here::<P>();
             untrack(|| self.show(&now));
         }
         self.settle();
@@ -262,7 +288,7 @@ fn write(over: &[Thing], address: Option<&str>, in_place: bool) -> Result<(), Js
 
 #[cfg(test)]
 mod tests {
-    use super::Thing::{Box, Prepared, Sheet, Song};
+    use super::Thing::{Box, Prepared, Scene, Sheet, Song};
     use super::*;
 
     fn entry(address: &str, over: &[Thing]) -> Entry {
@@ -274,12 +300,16 @@ mod tests {
 
     /// The steps from an entry to the page, as `settle` and the browser do them.
     fn steps(from: &[Thing], to: &[Thing]) -> Vec<Step> {
-        let (mut said, shown) = (entry("a", from), entry("a", to));
+        steps_between(entry("a", from), entry("a", to), true)
+    }
+
+    fn steps_between(mut said: Entry, shown: Entry, sections_are_steps: bool) -> Vec<Step> {
         let mut steps = Vec::new();
-        while let Some(step) = next_step(&said, &shown) {
+        while let Some(step) = next_step(&said, &shown, sections_are_steps) {
             match step {
                 Step::Back(count) => said.over.truncate(said.over.len() - count),
                 Step::Lay(count) => said.over = shown.over[..count].to_vec(),
+                Step::Name => said.address = shown.address.clone(),
                 Step::Section { .. } => panic!("the section is the same"),
             }
             steps.push(step);
@@ -319,12 +349,24 @@ mod tests {
     #[test]
     fn a_section_picked_in_the_sheet_takes_the_place_of_the_sheet() {
         let picked = entry("settings", &[]);
-        let in_place = |over| next_step(&entry("songs", over), &picked);
+        let in_place = |over| next_step(&entry("songs", over), &picked, true);
         assert_eq!(
             in_place(&[Song, Sheet]),
             Some(Step::Section { in_place: true })
         );
         assert_eq!(in_place(&[Song]), Some(Step::Section { in_place: false }));
         assert_eq!(in_place(&[]), Some(Step::Section { in_place: false }));
+    }
+
+    #[test]
+    fn an_address_that_is_no_step_is_written_over_the_one_before() {
+        let turn = |from: &[Thing], to: &[Thing]| {
+            steps_between(entry("?tab=scenes", from), entry("?tab=fonts", to), false)
+        };
+        assert_eq!(turn(&[], &[]), [Step::Name]);
+        // The tab is left with a scene open, or a scene is opened under another
+        // address than the entry had.
+        assert_eq!(turn(&[Scene], &[]), [Step::Back(1), Step::Name]);
+        assert_eq!(turn(&[], &[Scene]), [Step::Name, Step::Lay(1)]);
     }
 }

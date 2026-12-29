@@ -35,6 +35,13 @@ import {
   REPO_ROOT,
   useTestServer,
 } from "./support";
+import {
+  type ElementKind,
+  addScene,
+  openElement,
+  openScene,
+  pressAddElement,
+} from "./stream-editor-support";
 import { withItalicFlag, withNames } from "./font-surgery";
 
 const SLUG = "stream"; // the migration-seeded default output.
@@ -52,11 +59,7 @@ const sel = {
   fontsTab: '[data-role="stream-editor-tab"][data-tab="fonts"]',
   scenesTab: '[data-role="stream-editor-tab"][data-tab="scenes"]',
   fontUpload: '[data-role="stream-font-upload"]',
-  fontUploadBtn: '[data-role="stream-font-upload-btn"]',
   fontItem: '[data-role="stream-font-item"]',
-  addName: '[data-role="stream-add-name"]',
-  addKind: '[data-role="stream-add-kind"]',
-  addSubmit: '[data-role="stream-add-submit"]',
   scene: '[data-role="stream-scene"]',
   save: '[data-role="stream-prop-save"]',
   propForm: '[data-role="stream-prop-form"]',
@@ -117,44 +120,27 @@ async function uploadFaces(page: Page, faces: FaceFile[], total: number) {
     sel.fontUpload,
     faces.map((f) => ({ name: f.name, mimeType: "font/ttf", buffer: f.buffer })),
   );
-  await page.locator(sel.fontUploadBtn).click();
   await expect(page.locator(`${sel.fontItem}[data-font-family="${FAMILY}"]`)).toHaveCount(total, {
     timeout: 30_000,
   });
 }
 
-/** The label of the font panel's row for FAMILY's Heavy face. */
+/** FAMILY's Heavy face in the list, under the family's name. */
 function heavyLabel(page: Page) {
   return page
+    .locator(`[data-role="stream-font-family"][data-font-family="${FAMILY}"]`)
     .locator(sel.fontItem)
-    .filter({ hasText: `${FAMILY} Heavy —` })
-    .locator(".stream-editor__font-preview");
-}
-
-async function addScene(page: Page, name: string): Promise<string> {
-  await page.locator(sel.addName).fill(name);
-  await page.locator(sel.addKind).selectOption("base");
-  await page.locator(sel.addSubmit).click();
-  const card = page.locator(sel.scene).filter({ has: page.getByText(name, { exact: true }) });
-  await expect(card).toHaveCount(1, { timeout: 15_000 });
-  const id = await card.getAttribute("data-scene-id");
-  expect(id, "new scene has a data-scene-id").toBeTruthy();
-  return id as string;
-}
-
-async function openPanel(page: Page, sceneId: string) {
-  await page
-    .locator(`${sel.scene}[data-scene-id="${sceneId}"] [data-role="stream-scene-edit"]`)
-    .click();
-  await page.waitForSelector('[data-role="stream-element-panel"]', { timeout: 15_000 });
+    .filter({ hasText: /^Heavy/ })
+    .locator("span")
+    .first();
 }
 
 /** Add an element of `kind`; returns its id once the page selected AND seeded it. */
-async function addElement(page: Page, sceneId: string, kind: string): Promise<string> {
+async function addElement(page: Page, sceneId: string, kind: ElementKind): Promise<string> {
   const before = ((await getDef(page)).scenes.find((s) => String(s.id) === sceneId)?.elements ?? []).map(
     (e) => e.id,
   );
-  await page.locator(`[data-role="stream-add-element-${kind}"]`).click();
+  await pressAddElement(page, kind);
   let newId = "";
   await expect
     .poll(async () => {
@@ -187,9 +173,9 @@ test("#830 every face of a mislabelled family is offered by name; Black Italic r
   // its style, and the Heavy row follows its weight when Black arrives later.
   await page.locator(sel.fontsTab).click();
   await uploadFaces(page, FIRST_FACES, 2);
-  await expect(heavyLabel(page)).toHaveText(`${FAMILY} Heavy — 900`);
+  await expect(heavyLabel(page)).toHaveText("Heavy 900");
   await uploadFaces(page, SECOND_FACES, 4);
-  await expect(heavyLabel(page)).toHaveText(`${FAMILY} Heavy — 800`);
+  await expect(heavyLabel(page)).toHaveText("Heavy 800");
   await page.locator(sel.scenesTab).click();
 
   // Server: one distinct weight/style per face, each named by its style.
@@ -205,8 +191,8 @@ test("#830 every face of a mislabelled family is offered by name; Black Italic r
     "900/normal/Black",
   ]);
 
-  const scene = await addScene(page, `SC_830_${Date.now()}`);
-  await openPanel(page, scene);
+  const scene = await addScene(page, `SC_830_${Date.now()}`, "base");
+  await openScene(page, scene);
   const el = await addElement(page, scene, "countdown");
 
   const group = page.locator('[data-role="stream-ts-countdown"]');
@@ -343,12 +329,8 @@ test("#830 a saved uploaded family stays selected when the font list arrives aft
   });
 
   await openEditor(page);
-  await openPanel(page, sceneId);
-  await page
-    .locator(
-      `[data-role="stream-element"][data-element-id="${elementId}"] [data-role="stream-element-select"]`,
-    )
-    .click();
+  await openScene(page, sceneId);
+  await openElement(page, elementId);
   const group = page.locator('[data-role="stream-ts-countdown"]');
   const fontSelect = group.locator('[data-role="stream-ts-font"]');
   await expect(fontSelect).toBeVisible({ timeout: 15_000 });

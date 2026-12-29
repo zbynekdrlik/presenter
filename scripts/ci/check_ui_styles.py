@@ -15,7 +15,7 @@ So for every program:
 - a variable (`--x`) and an animation that a listed sheet uses, and some sheet
   defines, is defined in a listed one.
 
-Only names of several words count (`stage__current-slide`, `ui-button`): `empty`
+Only names of several words count (`stage__current-slide`, `scene-name`): `empty`
 or `stage` are also words of other texts. `base` is every program's.
 
 Usage: check_ui_styles.py <crates/presenter-ui> <dist dir>
@@ -53,7 +53,7 @@ class Sheet:
         flat = re.sub(r"\([^()]*\)", "", re.sub(r"\([^()]*\)", "", code))  # `:is(a, b)`, also one in another
         selectors = [part.strip() for head in HEAD.findall(flat) for part in head.split(",")]
         self.bare = sorted({s for s in selectors if BARE.fullmatch(s) and s not in ("from", "to")})
-        self.defines = set(re.findall(r"(--[\w-]+)\s*:", code))
+        self.defines = set(re.findall(r"(?<![\w-])(--[\w-]+)\s*:", code))
         self.uses = set(re.findall(r"var\(\s*(--[\w-]+)", code))
         self.keyframes = set(re.findall(r"@keyframes\s+([\w-]+)", code))
         named = re.findall(r"animation(?:-name)?\s*:\s*([^;}]+)", code)

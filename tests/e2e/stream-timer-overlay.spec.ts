@@ -4,6 +4,11 @@ import {
   attachEditorConsoleCollector,
   useTestServer,
 } from "./support";
+import {
+  openElement,
+  openScene,
+  pickOutput,
+} from "./stream-editor-support";
 
 // #785: the OBS timer overlay is now a stream-graphics OUTPUT (`slug=timer`),
 // designable in the same editor as everything else. `/overlays/timer` redirects
@@ -87,9 +92,7 @@ test("output switcher: design the timer countdown and it reflects on /stream/tim
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
   await page.locator('[data-role="stream-editor"]').waitFor({ timeout: 30_000 });
 
-  await page
-    .locator('[data-role="stream-output-select"]')
-    .selectOption("timer");
+  await pickOutput(page, "timer");
 
   // The timer output's base scene "Timer" + its countdown element must load.
   const def = await (async () => {
@@ -106,14 +109,8 @@ test("output switcher: design the timer countdown and it reflects on /stream/tim
   const elementId = String(def.scenes[0].elements[0].id);
 
   // Open the Timer base scene panel + select the countdown element.
-  await page
-    .locator(`[data-role="stream-scene"][data-scene-id="${sceneId}"] [data-role="stream-scene-edit"]`)
-    .click();
-  await page.waitForSelector('[data-role="stream-element-panel"]', { timeout: 15_000 });
-  await page
-    .locator(`[data-role="stream-element"][data-element-id="${elementId}"] [data-role="stream-element-select"]`)
-    .click();
-  await page.waitForSelector('[data-role="stream-prop-form"]', { timeout: 10_000 });
+  await openScene(page, sceneId);
+  await openElement(page, elementId);
 
   // Change size + letter spacing + enable a shadow, then save.
   const tsCd = '[data-role="stream-ts-countdown"] ';

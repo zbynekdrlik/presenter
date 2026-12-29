@@ -216,8 +216,7 @@ impl RowSave {
         let newest = pending.clone().unwrap_or_else(|| self.saved().0);
         if why == Why::FieldLeft {
             leptos::logging::log!("nameplate {id}: the name is empty; the old one stays");
-            self.store
-                .notify("Meno nesmie byť prázdne.".to_string(), "error");
+            self.store.talk.bad("Meno nesmie byť prázdne.");
             self.name.draft.set(pending);
         } else {
             leptos::logging::log!("nameplate {id}: the name is empty; kept as typed");
@@ -284,7 +283,7 @@ impl RowSave {
         }
         if self.has_drafts() && (self.name.value(), self.role.value()) != self.saved() {
             leptos::logging::log!("nameplate {id}: deleted with an unsaved text");
-            self.store.notify(DELETED_UNSAVED.to_string(), "error");
+            self.store.talk.bad(DELETED_UNSAVED);
         }
         self.store.drop_saves(id);
     }

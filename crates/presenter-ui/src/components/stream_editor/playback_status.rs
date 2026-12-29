@@ -90,11 +90,18 @@ pub fn status_line(
     }
 }
 
-/// `true` while the status is still expected to change on its own (a sync
-/// queued/running, or a saved link the worker has not reached yet) — the
-/// form polls the status meanwhile.
-pub fn should_poll(playlist: &PlaybackPlaylist) -> bool {
-    playlist.syncing || (playlist.synced_at.is_none() && playlist.error.is_none())
+/// A failure read this many times after a save is no longer the one from before
+/// it: the worker begins about two seconds after the save.
+const OLD_FAILURE_POLLS: u32 = 4;
+
+/// Whether the state can still change by itself after it was read `polls` times
+/// before: the folder is being read, or a saved link was not reached yet.
+pub fn should_poll(playlist: &PlaybackPlaylist, polls: u32) -> bool {
+    playlist.syncing
+        || match playlist.error {
+            Some(_) => polls < OLD_FAILURE_POLLS,
+            None => playlist.synced_at.is_none(),
+        }
 }
 
 /// The wait before status poll number `polls` (0-based): every 2 s for the
@@ -200,14 +207,23 @@ mod tests {
     #[test]
     fn the_form_polls_until_the_sync_settled() {
         let mut list = playlist(0, 0);
-        assert!(should_poll(&list), "saved, not reached yet");
+        assert!(should_poll(&list, 9), "saved, not reached yet");
         list.syncing = true;
-        assert!(should_poll(&list));
+        assert!(should_poll(&list, 9));
         list.syncing = false;
         list.synced_at = Some(Utc::now());
-        assert!(!should_poll(&list));
+        assert!(!should_poll(&list, 9));
         list.synced_at = None;
         list.error = Some("x".to_string());
-        assert!(!should_poll(&list));
+        assert!(!should_poll(&list, 9));
+    }
+
+    #[test]
+    fn right_after_a_save_the_old_failure_is_not_the_last_word() {
+        let mut list = playlist(0, 0);
+        list.error = Some("priečinok nie je verejný".to_string());
+        assert!(should_poll(&list, 0), "the worker begins a moment later");
+        assert!(should_poll(&list, 3));
+        assert!(!should_poll(&list, 4), "it failed again");
     }
 }

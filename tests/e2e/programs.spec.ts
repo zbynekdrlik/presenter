@@ -21,7 +21,7 @@ const PAGES: [string, string, string][] = [
   ["/ui/operator/bible", "operator", '[data-role="console-field"]'],
   ["/ui/study", "study", ".study"],
   ["/ui/settings", "settings", ".settings-layout"],
-  ["/ui/stream", "editor", ".stream-editor"],
+  ["/ui/stream", "editor", '[data-role="stream-editor-page"]'],
   ["/ui/interpreter", "listen", "body.interpreter"],
   ["/ui/sepkar", "listen", "body.sepkar"],
   ["/ui/guest-qr", "listen", ".guest-qr"],

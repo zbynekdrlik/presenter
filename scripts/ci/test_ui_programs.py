@@ -109,6 +109,10 @@ class StylesTests(unittest.TestCase):
         self.assertIn("--gap", found[0])
         self.assertIn("turn", found[1])
 
+    def test_the_end_of_a_class_is_no_variable(self):
+        self.assertEqual(Sheet(".study__row--ok::before{} .study__row--ok:hover{}").defines, set())
+        self.assertEqual(Sheet(".study__row{--ok:#0f0;--gap : 1px}").defines, {"--ok", "--gap"})
+
     def test_a_brace_or_a_class_in_a_comment_is_no_class(self):
         self.assertEqual(Sheet("/* .old__name { */ .new__name{}").classes, {"new__name"})
 

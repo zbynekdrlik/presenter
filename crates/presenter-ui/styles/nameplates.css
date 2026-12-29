@@ -1,230 +1,315 @@
-/* Lower-third nameplate ("Menovky") plate list (#779), shared since #871 by the
- * stream editor's Menovky tab (inside .stream-editor__nameplates) and the
- * operator's Menovky view (.nameplates-view). Markup: components/nameplates/
- * plate_list.rs. Every row wraps, so the list never forces a horizontal scroll. */
+/* Menovky (`components/nameplates`): the song's row, a row for each person and
+   the form for a new one. In the operator and in the stream editor. */
 
-.nameplates__list {
-  list-style: none;
-  margin: 0.75rem 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
+.page-of-one {
+  box-sizing: border-box;
+  max-width: 940px;
+  padding: 18px 24px 32px;
+  font: 400 14px/1.4 var(--ui);
 }
 
-.nameplates__row {
+.page-of-one > h1 {
+  margin: 0 0 6px;
+  font: 650 25px/1.2 var(--display);
+  letter-spacing: -0.018em;
+}
+
+/* The bar of a phone says it. */
+[data-shell="phone"] .page-of-one > h1 {
+  display: none;
+}
+
+.hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.hint.is-warning {
+  margin-top: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--warn);
+  font-size: 14px;
+}
+
+.hint a {
+  color: var(--link);
+}
+
+.page-of-one > .hint:last-child {
+  margin-top: 12px;
+}
+
+.plate,
+.plate-new {
+  --handle: 38px;
+}
+
+.plates {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plate {
   position: relative;
   display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.5rem;
-  background: #111c30;
-  border: 1px solid #1e293b;
-  border-radius: 6px;
   flex-wrap: wrap;
+  align-items: center;
+  min-height: 52px;
+  padding: 0 6px 0 0;
+  border-radius: 10px;
+  color: var(--text);
 }
 
-/* Drag to reorder (#871): the handle never scrolls the page under a finger;
- * the dragged row dims and a line marks where it would land. */
-.nameplates__handle {
-  touch-action: none;
+.plate:hover {
+  background: var(--panel);
+}
+
+.plate[data-active="true"] {
+  background: var(--live-soft);
+}
+
+.plate.is-song {
+  margin: 10px 0 4px;
+  padding-left: var(--handle);
+}
+
+.plate-handle {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--handle);
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
   cursor: grab;
-  user-select: none;
-  line-height: 1;
+  touch-action: none;
 }
 
-.nameplates__row[data-dragging="true"] {
+.plate[data-dragging="true"] {
   opacity: 0.55;
 }
 
-.nameplates__row[data-dragging="true"] .nameplates__handle {
+.plate[data-dragging="true"] .plate-handle {
   cursor: grabbing;
 }
 
-.nameplates__row[data-drop="before"]::before,
-.nameplates__row[data-drop="after"]::after {
+/* Where the row lands. */
+.plate[data-drop]::before {
   content: "";
   position: absolute;
-  left: 0;
   right: 0;
+  left: 0;
+  z-index: 1;
   height: 3px;
   border-radius: 2px;
-  background: #38bdf8;
-  pointer-events: none;
+  background: var(--accent);
 }
 
-.nameplates__row[data-drop="before"]::before {
-  top: -6px;
+.plate[data-drop="before"]::before {
+  top: -2px;
 }
 
-.nameplates__row[data-drop="after"]::after {
-  bottom: -6px;
+.plate[data-drop="after"]::before {
+  bottom: -2px;
 }
 
-.nameplates__row--song {
-  justify-content: space-between;
-  margin-bottom: 0.5rem;
-}
-
-.nameplates__row[data-active="true"] {
-  border-color: #22c55e;
-  box-shadow: 0 0 0 1px #22c55e inset;
-}
-
-/* A row whose last save failed (#871 review): marked until its text is saved
- * (the toast is gone after 3.5 s). After the on-air rule, so it wins the
- * border; the label says it in words. */
-.nameplates__row[data-unsaved="true"] {
-  border-color: #f59e0b;
-}
-
-.nameplates__unsaved {
-  align-self: flex-start;
-  padding: 0.1rem 0.4rem;
-  border-radius: 4px;
-  background: rgba(245, 158, 11, 0.15);
-  color: #fcd34d;
-  font-size: 0.8rem;
-  font-weight: 600;
-}
-
-.nameplates__texts {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  flex: 1 1 auto;
-  min-width: 12rem;
-}
-
-/* The field look is the shared one (controls.css, #875 H4). */
-.nameplates__texts input,
-.nameplates__add input {
-  max-width: 100%;
-}
-
-.nameplates__song-live {
-  color: #94a3b8;
-  font-size: 0.9rem;
-}
-
-.nameplates__actions {
-  display: flex;
-  gap: 0.25rem;
-  flex-wrap: wrap;
-}
-
-.nameplates__add {
-  display: flex;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-  margin-top: 0.75rem;
-}
-
-.nameplates__add input {
-  flex: 1 1 10rem;
-  min-width: 8rem;
-}
-
-/* Buttons are the shared `.ui-button` (controls.css, #875 H4). */
-
-/* The Stream Deck button number (operator view, #870 grid order). A plate
- * past button 12 has no grid button: dashed and dimmer. */
-.nameplates__button {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 2.25rem;
-  height: 2.25rem;
-  border-radius: 6px;
-  background: #1e3a5f;
-  color: #f8fafc;
-  font-weight: 700;
+/* The key on the Stream Deck: as it looks there. */
+.plate-no {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin-right: 6px;
+  border-radius: 7px;
+  background: var(--wall);
+  color: var(--wall-text);
+  font: 600 14px/1 var(--ui);
   font-variant-numeric: tabular-nums;
 }
 
-.nameplates__row[data-beyond-grid="true"] .nameplates__button {
-  background: transparent;
-  border: 1px dashed #64748b;
-  color: #cbd5e1;
+.plate[data-active="true"] .plate-no {
+  background: var(--live);
+  color: var(--on-live);
 }
 
-/* ── The operator's Menovky view (#871) ── */
-
-.plates-page {
-  padding: 24px;
-  background: var(--bg);
+.plate[data-beyond-grid="true"] .plate-no {
+  background: none;
+  color: var(--muted);
 }
 
-.nameplates-view {
-  max-width: 56rem;
-  margin: 0 auto;
-  color: var(--operator-text, #f8fafc);
+.plate-texts {
+  flex: 1 1 280px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
 }
 
-.nameplates-view__title {
+.plate-texts input {
+  box-sizing: border-box;
+  flex: 2 1 96px;
+  min-width: 0;
+  height: 36px;
   margin: 0;
-  font-size: 1.25rem;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  outline: 0;
+  background: none;
+  color: var(--soft);
+  font: 400 14px/1.4 var(--ui);
+  text-overflow: ellipsis;
 }
 
-.nameplates-view__help {
-  margin: 0.35rem 0 0.75rem;
-  color: #cbd5e1;
-  font-size: 0.95rem;
-  line-height: 1.4;
+.plate-texts .plate-name {
+  flex: 3 1 150px;
+  color: var(--text);
+  font-weight: 600;
 }
 
-.nameplates-view__hint {
-  margin: 0 0 0.75rem;
-  padding: 0.6rem 0.75rem;
-  border: 1px solid #a16207;
-  border-radius: 6px;
-  background: rgba(161, 98, 7, 0.15);
-  color: #fde68a;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
+.plate-texts input:hover {
+  background: var(--hi);
 }
 
-.nameplates-view__hint a {
-  color: #fde68a;
-  text-decoration: underline;
+.plate-texts input:focus {
+  background: var(--hi);
+  box-shadow: 0 0 0 2px var(--accent);
 }
 
-.nameplates-view__note {
-  margin: 0 0 0.75rem;
-  color: #cbd5e1;
-  font-size: 0.9rem;
-  line-height: 1.4;
+.plate-unsaved {
+  flex: none;
+  margin-left: 8px;
+  color: var(--warn);
+  font-weight: 600;
+  font-size: 12.5px;
 }
 
-/* Operated by touch too (#850 phone use): every control at least 44 px, and
- * 16 px inputs so a phone does not zoom in on focus. */
-.nameplates-view .ui-button {
-  min-height: 44px;
-  min-width: 44px;
-  padding: 0.5rem 0.75rem;
-  font-size: 0.95rem;
+.plate-song {
+  flex: 1 1 200px;
+  min-width: 0;
+  padding: 6px 8px;
 }
 
-.nameplates-view .nameplates__texts input,
-.nameplates-view .nameplates__add input {
-  min-height: 44px;
-  font-size: 1rem;
+.plate-song b,
+.plate-song span {
+  display: block;
 }
 
-.nameplates-view .nameplates__button {
-  min-width: 44px;
-  height: 44px;
-  font-size: 1.1rem;
+.plate-song b {
+  font-weight: 600;
 }
 
-@media (max-width: 480px) {
-  .plates-page {
-    padding: 16px;
+.plate-song span {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
+
+.plate-tools,
+.plate-keys {
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+
+.plate-tools {
+  margin-left: auto;
+}
+
+.plate-keys {
+  min-width: 100px;
+}
+
+.plate-keys .ws-button {
+  flex: 1;
+  justify-content: center;
+  margin-left: 8px;
+}
+
+.ws-button.puts-live[aria-pressed="true"],
+.ws-button.puts-live[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--live);
+  color: var(--on-live);
+}
+
+.plate-new {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 14px 0 0 var(--handle);
+}
+
+.plate-new > .ws-field {
+  flex: 1 1 170px;
+  width: auto;
+  min-width: 0;
+  margin: 0 8px 8px 0;
+}
+
+.plate-new > .ws-button {
+  flex: none;
+}
+
+/* A finger, also on the phone's side. */
+@media (pointer: coarse), (max-width: 560px) {
+  .plate,
+  .plate-new {
+    --handle: 44px;
   }
+  .plate {
+    min-height: 60px;
+  }
+  .plate-texts input {
+    height: 44px;
+    font-size: 16px;
+  }
+}
 
-  .nameplates-view .nameplates__texts {
-    min-width: 0;
-    flex-basis: 10rem;
+/* The keys of a row under its texts. */
+@media (max-width: 560px) {
+  .page-of-one {
+    padding: 12px 10px 24px;
+  }
+  .plate {
+    padding: 4px 6px 6px 0;
+  }
+  .plate-texts {
+    flex-basis: 200px;
+  }
+  .plate-tools {
+    margin-left: 32px;
+  }
+  .plate-keys {
+    margin-left: auto;
+  }
+  .plate.is-song {
+    padding-left: 6px;
+  }
+  .plate-song {
+    flex-basis: 150px;
+  }
+  .is-song > .plate-tools {
+    margin-left: 0;
+  }
+  .plate-new {
+    margin-left: 6px;
+  }
+}
+
+@media (max-width: 350px) {
+  .plate-tools {
+    margin-left: 0;
+  }
+  .plate-keys {
+    min-width: 92px;
   }
 }

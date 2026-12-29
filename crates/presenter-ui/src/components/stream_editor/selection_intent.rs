@@ -1,23 +1,17 @@
-//! Monotonic selection-intent counter for the stream editor (#787 reopen).
+//! What is opened and chosen in the editor, and the one question before unsaved
+//! values are lost (#787).
 //!
-//! Every local selection change (pick / deselect / scene open / panel close /
-//! the start of an element create) bumps the counter. An async action that
-//! wants to select something when its response lands (e.g. `add_element`
-//! selecting the element it created) captures a ticket BEFORE awaiting and
-//! applies the selection only if the ticket is still current — so a late
-//! response can never override a newer choice the operator made meanwhile.
-//! Pure + host-tested; the ctx holds it in a `StoredValue`.
-//!
-//! The ctx's selection-changing methods live here too, next to the one shared
-//! dirty guard (`confirm_discard_draft`): every path that drops the element
-//! draft — scene open, panel close, element pick / deselect, element create,
-//! output switch — asks „Zahodiť neuložené zmeny prvku?" first (#787 reopen).
+//! Every choice counts up. What wants to choose something when its answer comes
+//! (a new element, a new scene) takes a ticket before it asks and chooses only
+//! while no other choice was made: a late answer never wins over a newer choice,
+//! nor over a question or a dialog that is open by then (#1142).
 
 use leptos::prelude::*;
 
 use super::StreamEditorCtx;
+use crate::state::page_history::Page;
 
-/// The counter. `Default` starts at 0.
+/// The counter.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SelectionIntent {
     seq: u64,
@@ -37,90 +31,107 @@ impl SelectionIntent {
 }
 
 impl StreamEditorCtx {
-    /// The dirty guard shared by every selection change: unsaved edits ask
-    /// „Zahodiť neuložené zmeny prvku?" first. Returns whether to proceed
-    /// (always true for a clean draft).
-    pub(super) fn confirm_discard_draft(self) -> bool {
-        if !self.draft_is_dirty() {
-            return true;
+    /// `then` at once, or after the question when it would lose values that
+    /// nobody saved. Every way that drops the draft goes through here.
+    pub(super) fn without_draft(self, then: impl Fn() + Send + Sync + 'static) {
+        if untrack(|| self.draft_is_dirty()) {
+            self.talk
+                .ask("Zahodiť neuložené zmeny prvku?", "Zahodiť", then);
+        } else {
+            then();
         }
-        crate::utils::window::window()
-            .confirm_with_message("Zahodiť neuložené zmeny prvku?")
-            .unwrap_or(true)
     }
 
-    /// Open a scene for element authoring; clears any element selection + error.
-    /// Unsaved element edits ask first (#787 reopen) — declining keeps them.
+    /// Whether an answer that comes now may open something by itself: a question
+    /// of its own would take the place of one that is open.
+    pub(super) fn may_open(self) -> bool {
+        untrack(|| self.boxes()) == 0
+    }
+
+    /// Open a scene, with its first element chosen so that its values are seen.
     pub fn select_scene(self, scene_id: i64) {
-        if !self.confirm_discard_draft() {
+        self.watches.set(false);
+        if self.selected_scene.get_untracked() == Some(scene_id) {
             return;
         }
-        self.bump_selection();
-        self.selected_scene.set(Some(scene_id));
-        self.selected_element.set(None);
-        self.draft_element_id.set(None);
-        self.prop_error.set(None);
-    }
-
-    /// Close the element panel (no scene selected). The raw reset, used by
-    /// `switch_output` / `delete_scene` after their own decision — the „Zavrieť"
-    /// button goes through the guarded [`Self::request_close_panel`].
-    pub fn close_panel(self) {
-        self.bump_selection();
-        self.selected_scene.set(None);
-        self.selected_element.set(None);
-        self.draft_element_id.set(None);
-        self.prop_error.set(None);
-    }
-
-    /// Open an element in the property form; clears any prior inline error.
-    /// Switching away from an element with UNSAVED edits asks first (the draft is
-    /// discarded on confirm, per the design's dirty guard).
-    pub fn select_element(self, element_id: i64) {
-        if let Some(current) = self.draft_element_id.get_untracked() {
-            if current != element_id && !self.confirm_discard_draft() {
-                return;
+        self.without_draft(move || {
+            self.let_go_of_element();
+            self.selected_scene.set(Some(scene_id));
+            let first = untrack(|| {
+                self.scene(scene_id, |scene| {
+                    let is_ours = scene.shared_from.is_none();
+                    scene.elements.first().filter(|_| is_ours).map(|one| one.id)
+                })
+            });
+            if let Some(first) = first.flatten() {
+                self.take_element(first);
             }
-        }
-        self.bump_selection();
-        self.selected_element.set(Some(element_id));
-        self.prop_error.set(None);
+        });
     }
 
-    /// Deselect the current element (canvas Escape / empty-canvas click, #787),
-    /// keeping the scene open. Unsaved edits ask first, like [`Self::select_element`].
-    /// Returns whether the element was actually deselected.
-    pub fn deselect_element(self) -> bool {
-        if self.selected_element.get_untracked().is_none()
-            && self.draft_element_id.get_untracked().is_none()
-        {
+    /// No scene is open any more. Nothing is asked: whoever calls it has asked,
+    /// or the scene is gone.
+    pub fn close_scene(self) {
+        self.let_go_of_element();
+        self.selected_scene.set(None);
+    }
+
+    /// Back to the lists of a phone.
+    pub fn leave_scene(self) {
+        self.watches.set(false);
+        self.without_draft(move || self.close_scene());
+    }
+
+    /// Choose an element. False when the question about the one before it is
+    /// open; the element is chosen with the answer then.
+    pub fn select_element(self, element_id: i64) -> bool {
+        if self.selected_element.get_untracked() == Some(element_id) {
+            return true;
+        }
+        if untrack(|| self.draft_is_dirty()) {
+            self.without_draft(move || self.take_element(element_id));
             return false;
         }
-        if !self.confirm_discard_draft() {
-            return false;
-        }
-        self.bump_selection();
-        self.selected_element.set(None);
-        self.draft_element_id.set(None);
-        self.prop_error.set(None);
+        self.take_element(element_id);
         true
     }
 
-    /// The „Zavrieť" button: close the element panel through the same dirty
-    /// guard as every other selection change (#787 reopen). Declining keeps the
-    /// panel, the element and its unsaved edits.
-    pub fn request_close_panel(self) {
-        if self.confirm_discard_draft() {
-            self.close_panel();
+    /// Its stored values become the draft in the same step, so a finger that goes
+    /// on moving on the picture moves this element and not the one before.
+    pub(super) fn take_element(self, element_id: i64) {
+        if let Some(stored) = untrack(|| self.stored_props(element_id)) {
+            self.bump_selection();
+            self.draft.set(stored);
+            self.selected_element.set(Some(element_id));
+            self.prop_error.set(None);
         }
     }
 
-    /// Record a new local selection intent; returns its ticket.
+    /// No element is chosen any more (Escape and a press beside them all); the
+    /// scene stays open.
+    pub fn deselect_element(self) {
+        if self.selected_element.get_untracked().is_some() {
+            self.without_draft(move || {
+                self.let_go_of_element();
+                leptos::logging::log!("stream editor: no element is selected");
+            });
+        }
+    }
+
+    /// The raw reset, and the ticket of this choice.
+    pub(super) fn let_go_of_element(self) -> u64 {
+        let ticket = self.bump_selection();
+        self.selected_element.set(None);
+        self.prop_error.set(None);
+        ticket
+    }
+
+    /// Record a new choice; returns its ticket.
     pub(super) fn bump_selection(self) -> u64 {
         self.selection.try_update_value(|s| s.bump()).unwrap_or(0)
     }
 
-    /// True when no selection change happened since `ticket` was issued.
+    /// No choice was made since `ticket` was given.
     pub(super) fn selection_is_current(self, ticket: u64) -> bool {
         self.selection
             .try_with_value(|s| s.is_current(ticket))
