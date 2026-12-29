@@ -7,8 +7,10 @@
 //! (`ui-usage.md`).
 
 use axum::response::Html;
+use presenter_api::pages::version_label;
 
 use super::styles;
+use crate::router::{BUILD_CHANNEL, VERSION};
 
 /// One link of the page.
 struct Surface {
@@ -35,17 +37,17 @@ const MOST_USED: [Surface; 4] = [
         "Operátor",
         "Piesne, Biblia, časovače — ovládanie stien",
     ),
-    surface("/ui/study", "Štúdium", "Biblia na čítanie a príprava kázne"),
+    surface(
+        "/ui/study",
+        "Študovanie Biblie",
+        "Čítanie, miesta, čítací plán a príprava kázne",
+    ),
     surface(
         "/ui/operator/ai",
         "AI asistent",
         "Operátor rovno na karte AI",
     ),
-    surface(
-        "/ui/tablet",
-        "Tablet",
-        "Piesne a kázeň na dotykovom tablete",
-    ),
+    surface("/ui/tablet", "Tablet", "Verše a kázeň na dotykovom tablete"),
 ];
 
 /// The other sections: a heading and its links.
@@ -94,6 +96,15 @@ const SECTIONS: [(&str, &[Surface]); 4] = [
 fn role(href: &str) -> String {
     format!("home{}", href.replace('/', "-"))
 }
+
+/// The colours that were chosen in Nastavenia for this browser, before the first
+/// picture (`presenter-ui/src/state/theme.rs` stores them).
+const THEME_SCRIPT: &str = r#"(function () {
+  try {
+    var chosen = JSON.parse(localStorage.getItem("presenter:theme"));
+    if (chosen === "turquoise") document.documentElement.setAttribute("data-ws-theme", chosen);
+  } catch (_) {}
+})();"#;
 
 /// The usage log of this SSR page (#1061, `.claude/rules/ui-usage.md`): the
 /// WASM pages' rule in a few lines — a press on a `[data-role]` goes to
@@ -149,9 +160,12 @@ pub fn render_home_ui() -> Html<String> {
     for (title, links) in SECTIONS {
         sections.push_str(&section(title, "home__links", "home__link", links));
     }
-    let (style, script) = (styles::HOME, usage_script());
+    // The shared tones stand in front: a rule of ours that says as much wins.
+    let (tones, style) = (wstack_look::PAGE, styles::HOME);
+    let version = version_label(VERSION, BUILD_CHANNEL);
+    let script = usage_script();
     Html(format!(
-        r#"<!DOCTYPE html><html lang="sk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Presenter</title><style>{style}</style></head><body class="home"><main class="home__container"><header class="home__header"><h1>Presenter</h1></header>{sections}</main><script>{script}</script></body></html>"#
+        r#"<!DOCTYPE html><html lang="sk" data-ws-theme="blue"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Presenter</title><style>{tones}{style}</style><script>{THEME_SCRIPT}</script></head><body class="home"><main class="home__container"><header class="home__header"><h1>Presenter</h1><span class="home__version" data-testid="version">{version}</span></header>{sections}</main><script>{script}</script></body></html>"#
     ))
 }
 
@@ -169,5 +183,6 @@ mod tests {
         // The script is served as written: no HTML escaping inside `<script>`.
         assert!(html.contains(&usage_script()));
         assert!(html.contains(presenter_core::phone_shell::PHONE_SHELL_QUERY));
+        assert!(html.contains(THEME_SCRIPT));
     }
 }

@@ -64,9 +64,9 @@ test("the Bible Tablet on a phone: the list takes the screen, a pick opens the s
   await page.waitForSelector('body[data-wasm-ready="true"]');
   await expect(page.locator('[data-role="presentation-list"]')).toContainText(name);
 
-  const sidebar = page.locator(".tablet-sidebar");
+  const sidebar = page.locator('[data-role="presentations"]');
   expect((await sidebar.boundingBox())!.width).toBe(390);
-  expect(await offScreen(page, ".tablet-header")).toEqual([]);
+  expect(await offScreen(page, ".tablet-bar")).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   expect(await smallTargets(page, "body.tablet")).toEqual([]);
   // The close button sits above the list, not on its first row.
@@ -93,8 +93,8 @@ test("a tablet held wide keeps its sidebar next to the slides", async ({ page })
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.goto(new URL("/ui/tablet", baseURL).toString());
   await page.waitForSelector('body[data-wasm-ready="true"]');
-  expect((await page.locator(".tablet-sidebar").boundingBox())!.width).toBe(260);
-  expect((await page.locator(".tablet-main").boundingBox())!.width).toBe(764);
+  expect((await page.locator('[data-role="presentations"]').boundingBox())!.width).toBe(280);
+  expect((await page.locator(".tablet-main").boundingBox())!.width).toBe(744);
   expect(errors).toEqual([]);
 });
 

@@ -164,7 +164,7 @@ pub fn PlaceReader(model: PlacesModel) -> impl IntoView {
             Ok(list) => {
                 let _ = view_state.translations.try_set(list);
             }
-            Err(err) => leptos::logging::log!("interpreter: translations read failed: {err}"),
+            Err(err) => leptos::logging::log!("interpreter: translations read failed: {err:?}"),
         }
     });
     // A new key (place, chapter, translation) reads its chapter.

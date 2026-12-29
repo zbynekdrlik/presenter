@@ -339,7 +339,7 @@ fn fetch_playlist(player: Player, source_url: String) {
         };
         match call(ReadPlayback, (), folder).await {
             Ok(playlist) => apply_playlist(player, codecs::films(playlist.items)),
-            Err(err) => leptos::logging::log!("stream playback: playlist fetch failed: {err}"),
+            Err(err) => leptos::logging::log!("stream playback: playlist fetch failed: {err:?}"),
         }
         let empty = player
             .items

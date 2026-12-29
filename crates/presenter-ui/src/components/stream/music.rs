@@ -255,7 +255,7 @@ fn read_songs(player: Player, source_url: String) {
         };
         match call(ReadPlayback, (), folder).await {
             Ok(playlist) => take_songs(player, codecs::songs(playlist.songs)),
-            Err(err) => leptos::logging::log!("stream music: the songs were not read: {err}"),
+            Err(err) => leptos::logging::log!("stream music: the songs were not read: {err:?}"),
         }
         let none = player.songs.try_with_untracked(Vec::is_empty);
         Timeout::new(refetch_delay_ms(none.unwrap_or(true)), move || {

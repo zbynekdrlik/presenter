@@ -164,7 +164,7 @@ const PLACES: Place[] = [
     name: "the tablet",
     url: "/ui/tablet",
     surface: "tablet",
-    shows: [['[data-role="timer-state"]', /PAUSED/]],
+    shows: [['[data-role="timer-state"]', /pauza/]],
   },
   {
     name: "the stream",
