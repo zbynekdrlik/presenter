@@ -112,13 +112,38 @@ const under = (page: Page, at: { x: number; y: number }) =>
 
 const state = (card: Locator) => role(card, "slide-state");
 
+/** "Viac" is open, and the moment in which no tap counts is over. */
+async function openMore(page: Page): Promise<Locator> {
+  const more = role(page, "info-popover");
+  await role(page, "info-button").tap();
+  await expect(more).toBeVisible();
+  await expect(role(page, "tap-shield")).toBeHidden();
+  return more;
+}
+
+/** The live line, which the test can cut and speak into. */
+interface Line {
+  isCut: boolean;
+  say: (message: object) => void;
+}
+
+async function holdLine(page: Page): Promise<Line> {
+  const line: Line = { isCut: false, say: () => {} };
+  await page.routeWebSocket(/\/live\/ws/, (ws) => {
+    const end = () => void ws.close({ code: 4000, reason: "cut" });
+    if (line.isCut) return end();
+    const upstream = ws.connectToServer();
+    line.say = (message) => ws.send(JSON.stringify(message));
+    upstream.onMessage((message) => (line.isCut ? end() : ws.send(message)));
+  });
+  return line;
+}
+
 for (const [shell, profile] of [["tablet", TABLET], ["phone", PHONE_390]] as const) {
   test(`a tap beside the open "Viac" only closes it (${shell})`, async ({ browser }) => {
     const { page, id, sent, finish } = await openTablet(browser, { ...profile, hasTouch: true });
     await openSermon(page, id);
-    const more = role(page, "info-popover");
-    await role(page, "info-button").tap();
-    await expect(more).toBeVisible();
+    const more = await openMore(page);
     const at = await besideTheMenu(page);
     // A double tap, as somebody does who is not sure that the first one was felt.
     await page.touchscreen.tap(at.x, at.y);
@@ -153,21 +178,70 @@ for (const [shell, profile] of [["tablet", TABLET], ["phone", PHONE_390]] as con
   });
 }
 
+test('a mouse closes "Viac" beside it too, and "Zmazať" works while it is open', async ({ browser }) => {
+  const { page, id, sent, finish } = await openTablet(browser, TABLET);
+  const cards = await openSermon(page, id);
+  await cards.nth(1).tap();
+  await expect(state(cards.nth(1))).toHaveText("na stene");
+  const more = await openMore(page);
+  const at = await besideTheMenu(page);
+  await page.mouse.click(at.x, at.y, { delay: 80 });
+  await expect(more).toBeHidden();
+  await openMore(page);
+  await role(page, "clear-bible").tap();
+  await expect(state(cards.nth(1))).toHaveText("");
+  await expect(more).toBeHidden();
+  expect(sent).toHaveLength(1);
+  await finish();
+});
+
+test('the second tap of a double tap on "Načítať znova" sends no verse', async ({ browser }) => {
+  const { page, id, sent, finish } = await openTablet(browser, TABLET);
+  await openSermon(page, id);
+  await openMore(page);
+  const { x, y } = await centre(role(page, "tablet-reload"));
+  expect(await under(page, { x, y }), "a verse lies under the key").toBe(true);
+  // The page stays for a while on a slow network.
+  await page.route("**/ui/tablet", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    await route.continue();
+  });
+  const loaded = page.waitForEvent("load");
+  await page.touchscreen.tap(x, y);
+  await page.waitForTimeout(150);
+  await page.touchscreen.tap(x, y);
+  await loaded;
+  expect(sent).toEqual([]);
+  await finish();
+});
+
+test("the message about a tap that failed goes away with a tap on it, and sends nothing", async ({ browser }) => {
+  const { page, id, sent } = await openTablet(browser, { ...PHONE_390, hasTouch: true });
+  const cards = await openSermon(page, id);
+  await page.route(TRIGGER, (route) => route.fulfill({ status: 404, contentType: "application/json", body: '{"message":"x"}' }));
+  await cards.nth(0).tap();
+  const toast = role(page, "toast");
+  await expect(toast).toHaveAttribute("data-variant", "error");
+  const at = await centre(toast);
+  expect(await under(page, at), "a verse lies under the message").toBe(true);
+  await page.touchscreen.tap(at.x, at.y);
+  await expect(toast).toHaveAttribute("data-visible", "false");
+  await page.waitForTimeout(500);
+  expect(sent).toHaveLength(1);
+  await page.context().close();
+});
+
 test("without the live line only the verse tapped last is on the wall", async ({ browser }) => {
-  let cut = false;
+  let line!: Line;
   const { page, id, finish } = await openTablet(browser, TABLET, async (tablet) => {
-    await tablet.routeWebSocket(/\/live\/ws/, (ws) => {
-      if (cut) return void ws.close({ code: 4000, reason: "cut" });
-      const upstream = ws.connectToServer();
-      upstream.onMessage((message) => (cut ? void ws.close({ code: 4000, reason: "cut" }) : ws.send(message)));
-    });
+    line = await holdLine(tablet);
   });
   const cards = await openSermon(page, id);
   await cards.nth(0).tap();
   await expect(state(cards.nth(0))).toHaveText("na stene");
   await expect(role(page, "clear-bible")).toHaveClass(/is-shown/);
 
-  cut = true;
+  line.isCut = true;
   // The server says something every 1.5 s; the first word of it ends the line.
   await page.waitForTimeout(2_500);
   await cards.nth(1).tap();
@@ -182,13 +256,84 @@ test("without the live line only the verse tapped last is on the wall", async ({
   await expect(role(page, "clear-bible")).not.toHaveClass(/is-shown/);
 
   // The line comes back and says once more that no verse is on: the empty slide is.
-  cut = false;
+  line.isCut = false;
   const spoken = page.waitForEvent("websocket", { timeout: 20_000 }).catch(() => null);
   await spoken;
   await page.waitForTimeout(12_000);
   await expect(state(cards.nth(2))).toHaveText("na stene");
   await finish();
 });
+
+test("an empty slide on the wall stays empty when another presentation is opened", async ({ browser }) => {
+  const other = await sermon();
+  const { page, id, finish } = await openTablet(browser, TABLET);
+  const cards = await openSermon(page, id);
+  await cards.nth(2).tap();
+  await expect(state(cards.nth(2))).toHaveText("na stene");
+  await expect(role(page, "clear-bible")).not.toHaveClass(/is-shown/);
+  await role(page, "sidebar-toggle").tap();
+  await openSermon(page, other.id);
+  await expect(role(page, "context-title")).toContainText(other.name);
+  await expect(role(page, "clear-bible")).not.toHaveClass(/is-shown/);
+  await finish();
+});
+
+test("a tap that lost against another device leaves no old verse marked", async ({ browser }) => {
+  let line!: Line;
+  const { page, id, finish } = await openTablet(browser, TABLET, async (tablet) => {
+    line = await holdLine(tablet);
+  });
+  const cards = await openSermon(page, id);
+  await cards.nth(1).tap();
+  await expect(state(cards.nth(1))).toHaveText("na stene");
+  line.isCut = true;
+  await page.waitForTimeout(2_500);
+  // The server knows of a newer change by somebody else.
+  await page.route(TRIGGER, async (route) => {
+    const answer = await route.fetch({ url: `${app.baseURL}/bible/wall`, method: "GET", postData: undefined });
+    const { serverId, now } = await answer.json();
+    const change = { changedAt: now, otherChangedAt: now };
+    await route.fulfill({ json: { applied: false, refusal: "superseded", serverId, now: now + 1, ...change } });
+  });
+  await cards.nth(0).tap();
+  await expect(role(page, "toast")).toContainText("medzitým ju zmenilo iné zariadenie");
+  await expect(page.locator(".tablet-slide.is-active")).toHaveCount(0);
+  await expect(role(page, "clear-bible")).not.toHaveClass(/is-shown/);
+  await page.unroute(TRIGGER);
+  await finish();
+});
+
+for (const [width, height] of [[1024, 768], [844, 390], [768, 1024], [390, 844], [320, 568]] as const) {
+  test(`nothing in the bar lies over the sermon's time without a line (${width})`, async ({ browser }) => {
+    let line!: Line;
+    const { page, id, finish } = await openTablet(browser, { viewport: { width, height }, hasTouch: true }, async (tablet) => {
+      line = await holdLine(tablet);
+    });
+    await openSermon(page, id);
+    const overview = (await (await fetch(new URL("/timers/overview", app.baseURL))).json()) as object;
+    line.say({ type: "timers", overview: { ...overview, preachTimer: { state: "running", secondsElapsed: 3_725, limitSeconds: 3_600 } } });
+    await expect(role(page, "timer-elapsed")).toHaveText("1:02:05");
+    line.isCut = true;
+    await expect(role(page, "network-indicator")).toHaveText("bez spojenia", { timeout: 25_000 });
+    await expect(role(page, "timer-state")).toHaveText("naposledy");
+    const boxes: Record<string, { x: number; y: number; width: number; height: number }> = {};
+    for (const name of ["sidebar-toggle", "timer-clock", "timer-elapsed", "timer-state", "network-indicator", "clear-bible", "info-button"]) {
+      boxes[name] = (await role(page, name).boundingBox())!;
+      expect(boxes[name].x + boxes[name].width, `${name} is on the screen`).toBeLessThanOrEqual(width);
+    }
+    const names = Object.keys(boxes);
+    const over = names.flatMap((one, i) =>
+      names.slice(i + 1).filter((two) => {
+        const [a, b] = [boxes[one], boxes[two]];
+        const across = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+        const down = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+        return across > 1 && down > 1;
+      }).map((two) => `${one} + ${two}`),
+    );
+    expect(over).toEqual([]);
+    await finish();
+  });
+}
 
 test("a second tap that fails does not deny the verse that is on the wall", async ({ browser }) => {
   const { page, id, finish } = await openTablet(browser, TABLET);
@@ -252,7 +397,20 @@ test("a list that could not be read does not say that nothing is prepared", asyn
   await row.tap();
   await expect(role(page, "slides")).toHaveText("Slajdy sa nepodarilo načítať, skúšam to znova.");
   await expect(role(page, "toast")).toHaveText("Načítanie prezentácie zlyhalo: server neodpovedá");
+  // Another one that is only on its way did not fail.
+  const other = await sermon();
+  const next = page.locator(`[data-role="presentation-button"][data-presentation-id="${other.id}"]`);
   fails = false;
+  await role(page, "sidebar-toggle").tap();
+  await expect(next).toBeVisible({ timeout: 15_000 });
+  let answer = () => {};
+  await page.route(`**/bible/presentations/${other.id}`, async (route) => {
+    await new Promise<void>((resolve) => (answer = resolve));
+    await route.continue();
+  });
+  await next.tap();
+  await expect(role(page, "slides")).toHaveText("Načítavam…");
+  answer();
   await expect(role(page, "tablet-slide").first()).toBeVisible({ timeout: 15_000 });
   expect(errors.filter((text) => !text.includes("net::ERR_FAILED"))).toEqual([]);
   await page.context().close();
