@@ -46,9 +46,13 @@ pub fn ElementPanel(ctx: StreamEditorCtx) -> impl IntoView {
                     >
                         <div class="inside">
                             <Elements ctx=ctx />
-                            <Show when=move || ctx.selected_element.get().is_some()>
-                                <ElementForm ctx=ctx />
-                            </Show>
+                            // Another element, another form: what is typed in a field and
+                            // what is said under it is about that one.
+                            <For
+                                each=move || ctx.selected_element.get()
+                                key=|id| *id
+                                children=move |_| view! { <ElementForm ctx=ctx /> }
+                            />
                         </div>
                         <Show when=move || ctx.selected_element.get().is_some()>
                             <Foot ctx=ctx />

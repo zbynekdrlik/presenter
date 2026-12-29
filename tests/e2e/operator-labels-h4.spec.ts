@@ -388,10 +388,10 @@ for (const viewport of VIEWPORTS) {
     const row = sceneRow(page, id);
     const mark = row.locator('[data-role="stream-activate"]');
     await expect(mark).toHaveAttribute("aria-label", `${name} naživo`);
-    await expect(mark).toHaveAttribute("aria-checked", "false");
+    await expect(mark).toHaveAttribute("aria-pressed", "false");
     await expect(mark).toHaveAttribute("data-state", "off");
     await mark.click();
-    await expect(mark).toHaveAttribute("aria-checked", "true");
+    await expect(mark).toHaveAttribute("aria-pressed", "true");
     await expect(mark).toHaveAttribute("data-state", "on");
     await expect(row).toHaveAttribute("data-active", "true");
     await expect(page.locator('[data-role="stream-scene-show"]')).toHaveText("Naživo");

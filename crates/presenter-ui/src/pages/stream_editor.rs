@@ -38,6 +38,7 @@ pub fn StreamEditorPage() -> impl IntoView {
     ctx.reload_fonts();
     follow_the_line(ctx, on_now);
     lies_over::install(ctx);
+    ask_before_values_go(ctx);
 
     let is_scene_open = move || ctx.area.get() == Area::Scenes && ctx.scene_is_over();
     // The preset whose scenes are shown: the page is settled when it is the
@@ -77,6 +78,17 @@ pub fn StreamEditorPage() -> impl IntoView {
         <ImagePicker ctx=ctx />
         <TalkParts />
     }
+}
+
+/// Values that nobody saved go with the page, also from an area in which they are
+/// not seen: the browser asks before that.
+fn ask_before_values_go(ctx: StreamEditorCtx) {
+    let asks = window_event_listener(leptos::ev::beforeunload, move |event| {
+        if untrack(|| ctx.draft_is_dirty()) {
+            event.prevent_default();
+        }
+    });
+    on_cleanup(move || asks.remove());
 }
 
 fn follow_the_line(ctx: StreamEditorCtx, on_now: OnNow) {

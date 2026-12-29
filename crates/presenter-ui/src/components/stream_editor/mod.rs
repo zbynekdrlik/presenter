@@ -210,7 +210,7 @@ impl StreamEditorCtx {
                     return true;
                 }
                 self.active.set(show_state_from_def(&def));
-                self.def.set(Some(def));
+                self.install(def);
                 self.leave_what_is_gone();
                 true
             }
@@ -218,6 +218,25 @@ impl StreamEditorCtx {
                 self.talk.bad(format!("Načítanie zlyhalo: {e}"));
                 false
             }
+        }
+    }
+
+    /// The new def, and with it the values of the chosen element that nobody
+    /// changed here (#1142).
+    fn install(self, def: StreamOutputDef) {
+        let stored = || {
+            let chosen = self.selected_element.get_untracked()?;
+            untrack(|| self.stored_props(chosen))
+        };
+        let was = stored();
+        self.def.set(Some(def));
+        let (Some(was), Some(now)) = (was, stored()) else {
+            return;
+        };
+        let draft = self.draft.get_untracked();
+        let next = def_sync::follow(&draft, &was, &now);
+        if next != draft {
+            self.draft.set(next);
         }
     }
 

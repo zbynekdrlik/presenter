@@ -98,7 +98,7 @@ impl StreamEditorCtx {
             match call(AddScene, self.slug(), scene).await {
                 Ok(added) => {
                     let is_here = self.reload_def().await;
-                    if is_here && self.selection_is_current(ticket) {
+                    if is_here && self.selection_is_current(ticket) && self.may_open() {
                         self.select_scene(added.id);
                     }
                     self.talk.good("Scéna pridaná.");
@@ -185,21 +185,19 @@ impl StreamEditorCtx {
     }
 
     /// How long the scenes of one kind change into each other (#752); 0 = a cut.
-    pub fn set_kind_transition(self, kind: SceneKind, ms: u32) {
+    pub async fn set_kind_transition(self, kind: SceneKind, ms: u32) {
         let mut edit = OutputEdit::default();
         match kind {
             SceneKind::Base => edit.base_transition_ms = Some(Some(ms)),
             SceneKind::Overlay => edit.overlay_transition_ms = Some(Some(ms)),
         }
-        leptos::task::spawn_local(async move {
-            match call(EditOutput, self.slug(), edit).await {
-                Ok(_) => {
-                    self.refresh();
-                    self.talk.good("Prechod uložený.");
-                }
-                Err(e) => self.talk.bad(format!("Uloženie prechodu zlyhalo: {e}")),
+        match call(EditOutput, self.slug(), edit).await {
+            Ok(_) => {
+                self.reload_def().await;
+                self.talk.good("Prechod uložený.");
             }
-        });
+            Err(e) => self.talk.bad(format!("Uloženie prechodu zlyhalo: {e}")),
+        }
     }
 }
 
