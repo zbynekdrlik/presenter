@@ -180,7 +180,10 @@ test("the second tap of a double tap is no answer", async ({ browser }) => {
     while (box && box.scrollHeight <= box.clientHeight + 5) box = box.parentElement;
     box?.scrollBy(0, by);
   }, at.y - yes.y);
-  await expect.poll(async () => Math.round((await middle(bin)).y)).toBe(Math.round(yes.y));
+  // A list scrolls by whole points of the screen, so "right" is within a point or two.
+  await expect
+    .poll(async () => Math.abs((await middle(bin)).y - yes.y))
+    .toBeLessThanOrEqual(2);
   await pressTwice(page, bin, true);
   await isOpen(question, true);
   await expect(slideCards(page)).toHaveCount(12);
