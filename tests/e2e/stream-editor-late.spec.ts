@@ -247,6 +247,21 @@ test("an output whose making was taken back moves nothing when it is made", asyn
   ).toHaveCount(1);
 });
 
+test("a preset that comes while a dialog is open says where it is", async ({ page }) => {
+  await seed(page, "cakajuca-predvolba");
+  const editor = role(page, "stream-editor");
+  const edited = (await editor.getAttribute("data-preset-id"))!;
+  const late = await hold(page, /\/stream\/api\/presets$/, "POST");
+  await pickInMenu(page, "preset", "stream-preset-new");
+  await giveName(page, "Čakajúca");
+  await late.came;
+  await pickInMenu(page, "output", "stream-output-rename");
+  late.letGo();
+  await expect(role(page, "toast")).toContainText("Predvoľba vytvorená, otvoríš ju v zozname predvolieb.");
+  await expect(role(page, "stream-output-form")).toBeVisible();
+  await expect(editor).toHaveAttribute("data-preset-id", edited);
+});
+
 test("a scene that comes late does not take the place of an open question", async ({ page }) => {
   const { scene, first, second } = await seed(page, "neskora-scena");
   await openScene(page, scene);
