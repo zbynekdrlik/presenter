@@ -66,7 +66,7 @@ fn load_layer(has_layer: RwSignal<Option<bool>>, revision: StoredValue<u64>) {
                 def.config_revision
             ),
             Err(e) => {
-                leptos::logging::log!("operator menovky: loading {OPERATOR_OUTPUT:?} failed: {e}")
+                leptos::logging::log!("operator menovky: loading {OPERATOR_OUTPUT:?} failed: {e:?}")
             }
         }
     });

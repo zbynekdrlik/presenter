@@ -195,7 +195,7 @@ impl TipsModel {
     /// Show a Slovak refusal (the raw error goes to the console only) and the
     /// tips as the server has them.
     fn fail(self, what: &str, err: &ApiError) {
-        leptos::logging::log!("interpreter: {what}: {err}");
+        leptos::logging::log!("interpreter: {what}: {err:?}");
         self.show_error(tip_error_text(what, failure_status(err)));
         self.show_told();
     }

@@ -186,16 +186,18 @@ impl ApiError {
     }
 }
 
+/// For whoever works with the page. What exactly the browser said is in `Debug`,
+/// for the log.
 impl std::fmt::Display for ApiError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Network(err) => write!(f, "Network error: {err}"),
+            Self::Network(_) => f.write_str("server neodpovedá"),
             Self::Status(code, text) | Self::Refused(code, text) => {
                 write!(f, "HTTP {code}: {text}")
             }
-            Self::Serialize(err) => write!(f, "Serialization error: {err}"),
-            Self::Deserialize(err) => write!(f, "Deserialization error: {err}"),
-            Self::NotFound(msg) => write!(f, "Not found: {msg}"),
+            Self::Serialize(_) => f.write_str("požiadavka sa nedá odoslať"),
+            Self::Deserialize(_) => f.write_str("odpoveď servera sa nedá prečítať"),
+            Self::NotFound(message) => f.write_str(message),
         }
     }
 }
@@ -223,6 +225,11 @@ mod tests {
         assert_eq!(
             status.user_text("Pridanie slajdov"),
             "Pridanie slajdov zlyhalo: HTTP 500: boom"
+        );
+        let lost = gloo_net::Error::GlooError("TypeError: Failed to fetch".to_string());
+        assert_eq!(
+            ApiError::Network(lost).user_text("Pridanie slajdov"),
+            "Pridanie slajdov zlyhalo: server neodpovedá"
         );
     }
 

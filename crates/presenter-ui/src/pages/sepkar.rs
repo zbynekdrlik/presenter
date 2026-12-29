@@ -118,7 +118,7 @@ impl SepkarForm {
                     self.list_failed.set(false);
                 }
                 Err(err) => {
-                    leptos::logging::log!("sepkar: today's tips failed: {err}");
+                    leptos::logging::log!("sepkar: today's tips failed: {err:?}");
                     self.list_failed.set(true);
                 }
             }
@@ -182,7 +182,7 @@ impl SepkarForm {
     /// Show the Slovak line for a refused / failed send (the raw error goes
     /// to the console only).
     fn fail(self, err: &ApiError) {
-        leptos::logging::log!("sepkar: send failed: {err}");
+        leptos::logging::log!("sepkar: send failed: {err:?}");
         self.error.set(Some(sepkar_error_text(failure_status(err))));
     }
 }

@@ -279,7 +279,15 @@ pub fn TalkParts() -> impl IntoView {
             attr:data-visible=move || bool_attr(said.with(Option::is_some))
             attr:data-variant=variant
         />
-        // A press on it leaves the focus where the dialog has just put it.
+        <Shield shield=shield />
+    }
+}
+
+/// What a tap falls on while the page's [`TapShield`] is up: nothing.
+#[component]
+pub fn Shield(shield: TapShield) -> impl IntoView {
+    view! {
+        // A press on it leaves the focus where a dialog has just put it.
         <div
             class="tap-shield"
             data-role="tap-shield"

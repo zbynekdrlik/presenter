@@ -7,13 +7,18 @@ use presenter_api::bible::prepared::PreparedRow;
 use super::load_presentation_slides;
 use crate::components::icon::{icon, CROSS};
 use crate::state::sermon_list::sermon_badge;
-use crate::state::tablet::TabletContext;
+use crate::state::tablet::{Reading, TabletContext};
 use crate::utils::dom_attr::bool_attr;
 
 #[component]
 pub(super) fn OpenList() -> impl IntoView {
     let ctx = use_ctx!(TabletContext);
-    let (is_open, all) = (ctx.sidebar_open, ctx.presentations);
+    let (is_open, all, read) = (ctx.sidebar_open, ctx.presentations, ctx.list_read);
+    let nothing = move || match read.get() {
+        Reading::Underway => "Načítavam…",
+        Reading::Done => "Zatiaľ nie je pripravená žiadna prezentácia.",
+        Reading::Failed => "Zoznam sa nepodarilo načítať, skúšam to znova.",
+    };
     view! {
         <aside
             class="tablet-list"
@@ -37,10 +42,7 @@ pub(super) fn OpenList() -> impl IntoView {
                 {move || {
                     let all = all.get();
                     if all.is_empty() {
-                        return view! {
-                            <p class="tablet-empty">"Zatiaľ nie je pripravená žiadna prezentácia."</p>
-                        }
-                            .into_any();
+                        return view! { <p class="tablet-empty">{nothing}</p> }.into_any();
                     }
                     all.into_iter().map(|one| view! { <Row one=one /> }).collect_view().into_any()
                 }}

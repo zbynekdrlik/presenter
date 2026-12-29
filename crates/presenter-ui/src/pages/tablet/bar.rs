@@ -40,7 +40,7 @@ pub(super) fn TabletBar() -> impl IntoView {
             <OpenKey />
             <div class="tablet-time">
                 <Clock />
-                <Sermon sermon=sermon />
+                <Sermon sermon=sermon is_old=ctx.is_cut_off />
             </div>
             <div class="tablet-keys">
                 <NetworkMark network=network />
@@ -94,12 +94,14 @@ fn Clock() -> impl IntoView {
     }
 }
 
-/// How long the sermon goes on, and a word when its clock does not run.
-fn sermon_words(sermon: Option<&PreachTimerSnapshot>) -> (String, &'static str) {
+/// How long the sermon goes on, and a word for its clock. `is_old`: nobody has
+/// told of it for a while, so the time is the last one that is known.
+fn sermon_words(sermon: Option<&PreachTimerSnapshot>, is_old: bool) -> (String, &'static str) {
     let Some(sermon) = sermon.filter(|sermon| sermon.state != TimerState::Idle) else {
         return ("\u{2014}".to_string(), "nebeží");
     };
     let word = match sermon.state {
+        TimerState::Running if is_old => "naposledy",
         TimerState::Idle | TimerState::Running => "beží",
         TimerState::Paused => "pauza",
         TimerState::Completed => "koniec",
@@ -108,8 +110,9 @@ fn sermon_words(sermon: Option<&PreachTimerSnapshot>) -> (String, &'static str) 
 }
 
 #[component]
-fn Sermon(sermon: Memo<Option<PreachTimerSnapshot>>) -> impl IntoView {
-    let words = Memo::new(move |_| sermon.with(|sermon| sermon_words(sermon.as_ref())));
+fn Sermon(sermon: Memo<Option<PreachTimerSnapshot>>, is_old: RwSignal<bool>) -> impl IntoView {
+    let words =
+        Memo::new(move |_| sermon.with(|sermon| sermon_words(sermon.as_ref(), is_old.get())));
     view! {
         <span class="tablet-sermon">
             <span>"Kázeň"</span>
@@ -143,12 +146,10 @@ fn ClearKey() -> impl IntoView {
     let ctx = use_ctx!(TabletContext);
     let wall = use_ctx!(WallSender);
     let (pending, failed) = (ctx.pending_tap, ctx.failed_tap);
-    let (broadcast, slides, shown) = (ctx.active_broadcast, ctx.slides, ctx.active_slide_id);
-    // Without a line only the tap knows what is on; an empty slide shows nothing.
-    let shows_a_verse =
-        move |id| slides.with(|all| all.iter().any(|slide| slide.id == id && !slide.is_empty()));
-    let is_shown =
-        move || broadcast.with(Option::is_some) || shown.get().is_some_and(shows_a_verse);
+    let is_shown = {
+        let ctx = ctx.clone();
+        move || ctx.is_verse_on_wall()
+    };
     view! {
         <button
             type="button"
@@ -164,10 +165,19 @@ fn ClearKey() -> impl IntoView {
     }
 }
 
+fn is_on_the_key(event: &web_sys::MouseEvent) -> bool {
+    event_target::<web_sys::Element>(event)
+        .closest("[data-role='info-button']")
+        .is_ok_and(|key| key.is_some())
+}
+
 /// The size of the letters, the version, and what helps when something is wrong.
 #[component]
 fn More(network: RwSignal<Option<NetworkMode>>) -> impl IntoView {
     let ctx = use_ctx!(TabletContext);
+    // Its key covers the page while it is open (`tablet.css`), so every tap
+    // beside it is one on the key and closes it.
+    let shield = ctx.shield;
     let scale = ctx.text_scale;
     let resize = move |event: web_sys::Event| {
         if let Ok(percent) = event_target_value(&event).parse::<u32>() {
@@ -188,6 +198,11 @@ fn More(network: RwSignal<Option<NetworkMode>>) -> impl IntoView {
             called="Viac"
             button_attrs=vec![role_of("info-button")]
             attr:data-role="tablet-more"
+            on:click=move |event| {
+                if is_on_the_key(&event) {
+                    shield.raise();
+                }
+            }
         >
             <div class="tablet-more" data-role="info-popover">
                 <label class="ws-named">
@@ -241,8 +256,8 @@ mod tests {
             seconds_elapsed,
             limit_seconds: None,
         };
-        let said = |sermon: PreachTimerSnapshot| sermon_words(Some(&sermon));
-        assert_eq!(sermon_words(None), ("—".to_string(), "nebeží"));
+        let said = |sermon: PreachTimerSnapshot| sermon_words(Some(&sermon), false);
+        assert_eq!(sermon_words(None, false), ("—".to_string(), "nebeží"));
         assert_eq!(
             said(sermon(TimerState::Idle, 0)),
             ("—".to_string(), "nebeží")
@@ -255,5 +270,18 @@ mod tests {
             said(sermon(TimerState::Paused, 60)),
             ("1:00".to_string(), "pauza")
         );
+    }
+
+    #[test]
+    fn a_time_nobody_tells_any_more_is_the_last_one_known() {
+        let sermon = |state| PreachTimerSnapshot {
+            state,
+            seconds_elapsed: 187,
+            limit_seconds: None,
+        };
+        let word = |state| sermon_words(Some(&sermon(state)), true).1;
+        assert_eq!(word(TimerState::Running), "naposledy");
+        assert_eq!(word(TimerState::Paused), "pauza");
+        assert_eq!(word(TimerState::Idle), "nebeží");
     }
 }
