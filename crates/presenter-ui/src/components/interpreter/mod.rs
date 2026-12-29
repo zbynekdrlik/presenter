@@ -23,12 +23,18 @@ pub use words::{WordCard, WordsModel};
 use leptos::html::Section;
 use leptos::prelude::*;
 
-/// On a phone the side column scrolls: what he has just opened comes to its
-/// top once it is drawn. Elsewhere it is in sight already and nothing moves.
+/// The side column scrolls when its parts need more room than it has: what he
+/// has just opened comes to its top once it is drawn. Only the column moves;
+/// `scroll_into_view` would move the whole page too.
 fn show(part: NodeRef<Section>) {
     request_animation_frame(move || {
-        if let Some(part) = part.try_get_untracked().flatten() {
-            part.scroll_into_view();
+        let Some(part) = part.try_get_untracked().flatten() else {
+            return;
+        };
+        if let Ok(Some(column)) = part.closest("[data-role='interpreter-side']") {
+            let top =
+                part.get_bounding_client_rect().top() - column.get_bounding_client_rect().top();
+            column.set_scroll_top(column.scroll_top() + top as i32);
         }
     });
 }
