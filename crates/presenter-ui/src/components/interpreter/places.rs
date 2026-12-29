@@ -143,11 +143,12 @@ fn row_key(place: &PlaceDto) -> RowKey {
     )
 }
 
-/// `Rimanom 8:28-30`; only the name of the book is ever broken into lines.
+/// `Rimanom 8:28-30`; a line may end only between the book and its verses, not
+/// after the number of the book.
 pub(super) fn place_name(label: &str) -> AnyView {
     match label.rsplit_once(' ') {
         Some((book, verses)) => view! {
-            {format!("{book} ")}<span class="interpreter-place__verses">{verses.to_string()}</span>
+            {format!("{} ", book.replace(' ', "\u{a0}"))}<span class="interpreter-place__verses">{verses.to_string()}</span>
         }
         .into_any(),
         None => label.to_string().into_any(),
