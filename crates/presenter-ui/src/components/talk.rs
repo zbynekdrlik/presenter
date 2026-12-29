@@ -287,12 +287,15 @@ pub fn TalkParts() -> impl IntoView {
 #[component]
 pub fn Shield(shield: TapShield) -> impl IntoView {
     view! {
-        // A press on it leaves the focus where a dialog has just put it.
+        // A press on it leaves the focus where a dialog has just put it. A finger
+        // that comes down on it makes no click at all: one that is still down when
+        // the shield goes would click what lies under it.
         <div
             class="tap-shield"
             data-role="tap-shield"
             hidden=move || !shield.is_up()
             on:mousedown=|ev| ev.prevent_default()
+            on:touchstart=|ev| ev.prevent_default()
         ></div>
     }
 }

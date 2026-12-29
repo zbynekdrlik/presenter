@@ -153,7 +153,7 @@ fn TabletSlideCard(slide_id: BibleSlideId, row_meta: Memo<Vec<SlideRowMeta>>) ->
 
     let on_click = {
         let ctx = ctx.clone();
-        move |_| trigger_slide(&ctx, wall, slide_id)
+        move |_| trigger_slide(&ctx, wall, slide_id, is_gap.get_untracked())
     };
 
     // #1009: pending / failed are about the TAP. Only `is-active` says what

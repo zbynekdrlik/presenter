@@ -10,6 +10,9 @@ use crate::utils::tap::is_from_keyboard;
 /// The second tap of a double tap lands within this.
 pub const DOUBLE_TAP_MS: u32 = 350;
 
+/// A page that has not gone by then can be used again.
+const LEAVING_MS: u32 = 15_000;
+
 /// While it is up, a tap falls on nothing. `components/talk.rs` draws it over
 /// everything the page has.
 #[derive(Clone, Copy, Default)]
@@ -19,6 +22,12 @@ impl TapShield {
     /// Up from now on, for a moment.
     pub fn raise(self) {
         self.0.start(DOUBLE_TAP_MS);
+    }
+
+    /// The page is about to go. On a slow network it stays for a while, and
+    /// somebody taps the key again.
+    pub fn stay(self) {
+        self.0.start(LEAVING_MS);
     }
 
     pub fn is_up(self) -> bool {
