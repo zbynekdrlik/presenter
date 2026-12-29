@@ -73,6 +73,7 @@ import {
 } from "@playwright/test";
 import { createCompanionSocket, enableCompanionSocket } from "./companion-socket";
 import {
+  answer,
   assertMinFontSize,
   assertMinTapTarget,
   deriveTestConfig,
@@ -383,9 +384,9 @@ test("#871 the Menovky tab lists the plates in Stream Deck order: add, rename, r
   await expect(view(page).locator('[data-role="operator-nameplates-help"]')).toContainText(
     "tlačidlo na Stream Decku",
   );
-  // Both ways to move a plate: the ↑ ↓ keys and dragging by the handle (its icon).
+  // Both ways to move a plate: its keys up and down, and dragging it.
   await expect(view(page).locator('[data-role="operator-nameplates-help"]')).toContainText(
-    "Šípkami ↑ ↓ alebo potiahnutím za úchyt ⠿ presuniete menovku na iné tlačidlo.",
+    "Šípkami alebo potiahnutím presunieš menovku na iné tlačidlo.",
   );
 
   // Button 1 is the song. A fresh DB: no plates, and `stream` has no lower
@@ -436,14 +437,17 @@ test("#871 the Menovky tab lists the plates in Stream Deck order: add, rename, r
   await createLowerThirdLayer(request);
   await expect(noLayerHint(page)).toHaveCount(0);
 
-  // ── Zobraziť → on air (highlight + REST); Skryť → off.
+  // ── Zobraziť → on air (highlight + REST), and the key says „Naživo“; that key → off.
   await row(page, anna).locator('[data-role="stream-nameplate-show"]').click();
   await expect(row(page, anna)).toHaveAttribute("data-active", "true");
   await expect(row(page, boris)).toHaveAttribute("data-active", "false");
   await expect
     .poll(async () => (await activePlate(request))?.nameplateId)
     .toBe(anna);
-  await row(page, anna).locator('[data-role="stream-nameplate-hide"]').click();
+  await expect(row(page, anna).locator('[data-role="stream-nameplate-show"]')).toHaveCount(0);
+  const live = row(page, anna).locator('[data-role="stream-nameplate-hide"]');
+  await expect(live).toHaveText("Naživo");
+  await live.click();
   await expect(row(page, anna)).toHaveAttribute("data-active", "false");
   await expect.poll(() => activePlate(request)).toBeNull();
 
@@ -475,14 +479,10 @@ test("#871 the Menovky tab lists the plates in Stream Deck order: add, rename, r
   await expect(row(page, cyril)).toHaveAttribute("data-active", "false");
 
   // ── Delete asks first, then the row and the plate are gone.
-  const dialogs: string[] = [];
-  page.once("dialog", (dialog) => {
-    dialogs.push(dialog.message());
-    void dialog.accept();
-  });
   await row(page, cyril).locator('[data-role="stream-nameplate-delete"]').click();
+  await expect(page.locator('[data-role="question"]')).toContainText("Zmazať menovku „Op Cyril“?");
+  await answer(page, true);
   await expect(row(page, cyril)).toHaveCount(0);
-  expect(dialogs).toEqual(["Zmazať túto menovku?"]);
   await expect
     .poll(async () => (await listPlates(request)).map((p) => p.id))
     .toEqual([boris, anna]);
@@ -871,7 +871,7 @@ function splitConsole(lines: string[], pattern: RegExp): { expected: string[]; o
 }
 
 const NETWORK_FAILED = /^\[error\] Failed to load resource: net::ERR_FAILED$/;
-const DELETED_TOAST = "Menovka bola medzičasom zmazaná — zmena sa neuložila.";
+const DELETED_TOAST = "Menovku medzičasom niekto zmazal. Zmena sa neuložila.";
 const UNSAVED = '[data-role="stream-nameplate-unsaved"]';
 
 type PatchBody = { primaryText: string; secondaryText: string };
@@ -1357,7 +1357,7 @@ test("#871 a plate deleted elsewhere while its text is half-typed: a toast says 
   await deletePlate(request, b);
   await expect(row(page, b)).toHaveCount(0);
   const toast = page.locator('[data-role="toast"]');
-  await expect(toast).toHaveText("Menovka bola medzičasom zmazaná — zmena sa neuložila.");
+  await expect(toast).toHaveText("Menovku medzičasom niekto zmazal. Zmena sa neuložila.");
   await expect(toast).toHaveAttribute("data-visible", "true");
   expect(patches, "nothing is saved for a deleted plate").toEqual([]);
   await expect.poll(() => rowOrder(page)).toEqual([a]);

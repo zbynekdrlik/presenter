@@ -25,7 +25,7 @@ paths:
   which one. A page therefore downloads only its own kind; a link to a page of another program must be a real
   page load (`<a href>`), never a change of the address inside the page. `page.html` is the page of all of them.
 - **A style sheet missing in `programs.json` shows only as an ugly page.** `check_ui_styles.py` runs in the
-  build: a class of several words the program sets (`ui-button`, never `empty`), a variable or an animation
+  build: a class of several words the program sets (`scene-name`, never `empty`), a variable or an animation
   whose sheet is not listed fails it, and so does a rule for bare elements (`input {}`) outside `base.css`: such
   a rule reaches every page or it is a bug (the 16 px of the touch fields were lost on six programs that way).
 - **`scripts/build-ui.sh` shrinks and precompresses.** `wasm-opt -Oz --mvp-features

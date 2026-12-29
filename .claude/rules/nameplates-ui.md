@@ -1,8 +1,8 @@
 ---
 paths:
   - "crates/presenter-ui/src/components/nameplates/**"
-  - "crates/presenter-ui/src/components/stream_editor/editor_nameplates.rs"
-  - "crates/presenter-ui/src/components/stream_editor/output_switch.rs"
+  - "crates/presenter-ui/src/components/stream_editor/plates.rs"
+  - "crates/presenter-ui/src/components/stream_editor/outputs.rs"
   - "crates/presenter-ui/styles/nameplates.css"
   - "tests/e2e/operator-nameplates.spec.ts"
   - "tests/e2e/stream-editor-tabs.spec.ts"
@@ -19,8 +19,8 @@ paths:
   copy elsewhere.
 - `components/nameplates/plate_list.rs` — the shared views: `NameplateSongRow`,
   `NameplateRows` (keyed `<For>` by plate id, owns the drag state), `NameplateAddForm`.
-  `RowOptions` carries the per-page extras as `fn` pointers (`preview`, `after_hide`) +
-  `numbered`, so it stays `Copy`.
+  `RowOptions` carries what one page adds (`preview`, `after_hide`) + `numbered` (the
+  output `stream` alone has Stream Deck buttons, so the editor shows the numbers there too).
 - `components/nameplates/order.rs` — pure order logic: ↑/↓ step, drop slot, drop marker,
   local `apply_order`. `drag.rs` — the DOM side of the drag (pointer capture, row boxes).
 - `components/nameplates/focus.rs` — `keep_focus` (the list keeps its focus across a row
@@ -39,17 +39,15 @@ paths:
   person at list index i = button i + 2, grid 4 × 3 = 12 buttons). Host-tested.
 - `components/nameplates/operator_view.rs` — the operator's Menovky view
   (`/ui/operator/menovky`, tab after AI in `header.rs`), always the `stream` output.
-- `stream_editor/editor_nameplates.rs` — the editor's Menovky tab = the shared list + its
-  extras: Prehrať (`preview_nameplate`) in the tab's own preview frame, Skryť also clears that
-  frame, "Vytvoriť menovkovú vrstvu".
+- `stream_editor/plates.rs` — the editor's Menovky = the shared list + Prehrať in a picture
+  beside it (taking a plate off clears that picture too) + the key that makes a scene with a
+  nameplate.
 - `utils/dom_attr.rs::bool_attr` — the `"true"`/`"false"` attribute helper, shared by the
   editor and the plate list (the shared component imports nothing from `stream_editor`).
-- CSS: the list is `nameplates__*` in `styles/nameplates.css` (after
-  `stream_editor.css` in `programs.json`). Its buttons are the shared `.ui-button` (`--primary`
-  Pridať, `--danger` Zmazať; the drag handle `ui-button nameplates__handle`) and its fields the
-  shared field look (controls.css, #875 H4) in both places; no `nameplates__btn` any more. The
-  operator view's touch sizes (44 px controls, 16 px inputs) are scoped to `.nameplates-view`
-  (`.nameplates-view .ui-button`); in the editor the 40 px controls.css rule applies.
+- CSS: `styles/nameplates.css`, the same in both places; keys and fields are wstack-look's.
+- **A row has one key for the stream:** „Zobraziť", and the red „Naživo" while its plate is on (it
+  takes the plate off). Both („Zobraziť znova") while the plate on the stream has another text than
+  its row. The key rests for a moment after it has turned (`TurningKey`).
 
 ## Rules
 - **The DOM contract is the editor's (#779):** `stream-nameplate-song`, `stream-nameplate`
@@ -175,7 +173,7 @@ paths:
   no line, and an `Effect` in `NameplateRows` ends a drag whose plate is gone (its handle is
   gone, so no release or cancel would ever reach it).
 - **The store owns the slug.** It holds the editor's `output_slug` signal itself, so an output
-  switch reloads the right list; `output_switch.rs` calls `plates.clear()` first (the old
+  switch reloads the right list; `stream_editor/outputs.rs` calls `plates.clear()` first (the old
   output's rows go at once), then `reload_list()`; a response for a slug that is no longer current is dropped.
 - **The plate on air and the song are read from `OnNow`** (`stream/nameplates` of the output, the song of the
   stage); the store never asks for them. The list is read again on `StreamNameplatesChanged` and after every
@@ -189,8 +187,7 @@ paths:
   `is_song_plate_snapshot` drops `Stage` events of other layouts. The selected layout's
   snapshot is wrong here: on SNV (`api-ambient`) it carries AbleSet's song, a different
   song than the plate's.
-- **What the list says goes through a `Callback<(String, &'static str)>`:** in the operator it is
-  `ctx.talk`, in the stream editor its own toast (`show_editor_toast`).
+- What the list says and asks goes through the page's `Talk` (`components/talk.rs`).
 - **The operator view mounts lazily** (a latching `Memo` on `ctx.view`): no request until the
   view is first opened, then it stays mounted like the other views.
 - The operator header overflows at phone width (pre-existing). Phone E2E for this view checks

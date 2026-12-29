@@ -98,7 +98,7 @@ test("a tablet held wide keeps its sidebar next to the slides", async ({ page })
   expect(errors).toEqual([]);
 });
 
-test("the Stream editor on a phone: 44 px targets and checkboxes a finger can hit", async ({ page }) => {
+test("the Stream editor on a phone: a finger hits every control and the mark of a scene", async ({ page }) => {
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
   // A fresh database has no scenes: without them the cards are not under test.
@@ -111,33 +111,29 @@ test("the Stream editor on a phone: 44 px targets and checkboxes a finger can hi
   }
   await page.goto(new URL("/ui/stream", baseURL).toString());
   await page.waitForSelector('body[data-wasm-ready="true"]');
-  await expect(page.locator('[data-role="stream-output-select"]')).toBeVisible();
-  await expect(page.locator('[data-role="stream-scene"]')).toHaveCount(2);
+  // The database may hold scenes of the specs before this one.
+  const mine = page.locator('[data-role="stream-scene"]', { hasText: String(stamp) });
+  await expect(mine).toHaveCount(2);
 
-  // A card takes the width of its list: no empty third of the screen beside it.
-  const narrowCards = await page.evaluate(() =>
+  // A row takes the width of its list: no empty third of the screen beside it.
+  const narrowRows = await page.evaluate(() =>
     [...document.querySelectorAll<HTMLElement>('[data-role="stream-scene"]')]
       .map((el) => ({
-        card: el.getBoundingClientRect().width,
+        row: el.getBoundingClientRect().width,
         list: el.parentElement!.getBoundingClientRect().width,
       }))
-      .filter((w) => w.card < w.list - 0.5),
+      .filter((w) => w.row < w.list - 0.5),
   );
-  expect(narrowCards).toEqual([]);
+  expect(narrowRows).toEqual([]);
   expect(await smallTargets(page, "body")).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 
-  const boxes = await page.evaluate(() =>
-    [...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')]
-      .filter((el) => el.getClientRects().length > 0)
-      .map((el) => {
-        const box = el.getBoundingClientRect();
-        const label = el.closest("label")?.getBoundingClientRect();
-        return { w: box.width, labelH: label?.height ?? 0 };
-      }),
-  );
-  expect(boxes.length).toBeGreaterThan(0);
-  expect(boxes.filter((b) => b.w < 20 || b.labelH < 43.5)).toEqual([]);
+  // The mark that puts a scene on the stream is as wide as a finger too.
+  const marks = mine.locator(':is([data-role="stream-activate"], [data-role="stream-overlay-toggle"])');
+  await expect(marks).toHaveCount(2);
+  for (const mark of await marks.all()) {
+    expect((await mark.boundingBox())!.width).toBeGreaterThanOrEqual(43.5);
+  }
   expect(errors).toEqual([]);
 });
 

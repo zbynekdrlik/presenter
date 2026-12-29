@@ -42,6 +42,11 @@ import {
   stopServer,
   type ServerHandle,
 } from "./support";
+import {
+  addScene,
+  openScene,
+  pressAddElement,
+} from "./stream-editor-support";
 
 test.describe.configure({ timeout: 180_000 });
 
@@ -210,9 +215,6 @@ async function getDef(request: APIRequestContext, slug: string): Promise<OutputD
 
 const sel = {
   editor: '[data-role="stream-editor"]',
-  addName: '[data-role="stream-add-name"]',
-  addKind: '[data-role="stream-add-kind"]',
-  addSubmit: '[data-role="stream-add-submit"]',
   scene: '[data-role="stream-scene"]',
   save: '[data-role="stream-prop-save"]',
   propForm: '[data-role="stream-prop-form"]',
@@ -228,25 +230,11 @@ async function openEditor(page: Page) {
   await page.waitForSelector(sel.editor, { timeout: 30_000 });
 }
 
-async function addScene(page: Page, name: string): Promise<string> {
-  await page.locator(sel.addName).fill(name);
-  await page.locator(sel.addKind).selectOption("base");
-  await page.locator(sel.addSubmit).click();
-  const card = page.locator(sel.scene).filter({ has: page.getByText(name, { exact: true }) });
-  await expect(card).toHaveCount(1, { timeout: 15_000 });
-  const id = await card.getAttribute("data-scene-id");
-  expect(id, "new scene has a data-scene-id").toBeTruthy();
-  return id as string;
-}
-
 /** Add a playback element through the panel; returns its id once the page
  *  selected it and seeded its draft. */
 async function addPlayback(page: Page, sceneId: string): Promise<string> {
-  await page
-    .locator(`${sel.scene}[data-scene-id="${sceneId}"] [data-role="stream-scene-edit"]`)
-    .click();
-  await page.waitForSelector('[data-role="stream-element-panel"]', { timeout: 15_000 });
-  await page.locator('[data-role="stream-add-element-playback"]').click();
+  await openScene(page, sceneId);
+  await pressAddElement(page, "playback");
   let newId = "";
   await expect
     .poll(async () => {
@@ -270,7 +258,7 @@ test("#843 editor: a playback element takes a Drive folder link and shows its sy
   const errors: string[] = [];
   attachEditorConsoleCollector(page, errors);
   await openEditor(page);
-  const sceneId = await addScene(page, "SC_843_Playback");
+  const sceneId = await addScene(page, "SC_843_Playback", "base");
   const elementId = await addPlayback(page, sceneId);
 
   // The row is labelled and the new element has no link yet: no status line.
@@ -297,7 +285,7 @@ test("#843 editor: a playback element takes a Drive folder link and shows its sy
   await page.locator('[data-role="stream-playback-seconds"]').fill("7");
   await page.locator('[data-role="stream-playback-muted"]').uncheck();
   await page.locator('[data-role="stream-playback-fit"]').selectOption("cover");
-  await page.locator('[data-role="stream-transition-cut"]').check();
+  await page.locator('[data-role="stream-transition-cut"]').click();
   await page.locator(sel.save).click();
   await expect(page.locator(sel.save)).toHaveAttribute("data-dirty", "false", {
     timeout: 15_000,

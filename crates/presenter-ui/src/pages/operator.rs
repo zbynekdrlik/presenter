@@ -167,7 +167,7 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
 
 fn setup_body_attributes(ctx: AppContext) {
     if let Some(body) = crate::utils::window::document_body() {
-        let _ = body.set_attribute("class", "operator");
+        let _ = body.set_attribute("class", "framed");
         let _ = body.set_attribute("data-view", &ctx.view.get_untracked());
         let _ = body.set_attribute("data-mode", &ctx.mode.get_untracked());
     }

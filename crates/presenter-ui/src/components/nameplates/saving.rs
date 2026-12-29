@@ -99,7 +99,7 @@ impl Kept for NameplateStore {
             self.drop_waiting_show();
         }
         if let Some(message) = toast(step, error, has_failed && was_waiting) {
-            self.notify(message, "error");
+            self.talk.bad(message);
         }
         let settle = self
             .saves

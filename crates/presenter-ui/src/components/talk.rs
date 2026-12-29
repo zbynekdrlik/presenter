@@ -31,8 +31,8 @@ type Then<T> = Arc<dyn Fn(T) + Send + Sync>;
 #[derive(Clone)]
 struct Question {
     words: String,
-    /// What else is to be known before the answer.
-    more: &'static str,
+    /// What else is to be known before the answer; a line of its own for each.
+    more: String,
     /// On the key that does it.
     yes: &'static str,
     then: Then<()>,
@@ -41,8 +41,13 @@ struct Question {
 #[derive(Clone)]
 struct NameWanted {
     title: &'static str,
+    /// So many letters the server takes.
+    limit: usize,
     then: Then<String>,
 }
+
+/// So many letters the name of a song or of a list may have.
+const NAME_LIMIT: usize = 160;
 
 impl Talk {
     pub fn good(self, words: impl Into<String>) {
@@ -75,14 +80,14 @@ impl Talk {
     pub fn ask_with(
         self,
         words: impl Into<String>,
-        more: &'static str,
+        more: impl Into<String>,
         yes: &'static str,
         then: impl Fn() + Send + Sync + 'static,
     ) {
-        let_go_of_the_pressed_button();
+        self.come_up();
         self.question.set(Some(Question {
             words: words.into(),
-            more,
+            more: more.into(),
             yes,
             then: Arc::new(move |()| then()),
         }));
@@ -95,12 +100,31 @@ impl Talk {
         now: &str,
         then: impl Fn(String) + Send + Sync + 'static,
     ) {
-        let_go_of_the_pressed_button();
+        self.ask_name_within(NAME_LIMIT, title, now, then);
+    }
+
+    /// The same for a name of at most `limit` letters.
+    pub fn ask_name_within(
+        self,
+        limit: usize,
+        title: &'static str,
+        now: &str,
+        then: impl Fn(String) + Send + Sync + 'static,
+    ) {
+        self.come_up();
         self.typed.set(now.to_string());
         self.name.set(Some(NameWanted {
             title,
+            limit,
             then: Arc::new(then),
         }));
+    }
+
+    /// One question may come out of the answer to another: the second tap of a
+    /// double tap must not answer that one too.
+    fn come_up(self) {
+        let_go_of_the_pressed_button();
+        self.shield.raise();
     }
 
     /// Whether it waits for an answer: the keys of the page are not for it then.
@@ -158,10 +182,17 @@ pub fn TalkParts() -> impl IntoView {
             (asked.then)(());
         }
     };
+    let field = NodeRef::<leptos::html::Input>::new();
     let named = move |ev: web_sys::SubmitEvent| {
         ev.prevent_default();
         let written = typed.with_untracked(|typed| typed.trim().to_string());
         if written.is_empty() {
+            // The browser says at an empty field that it has to be filled in.
+            typed.set(String::new());
+            if let Some(field) = field.get_untracked() {
+                field.set_value("");
+                field.report_validity();
+            }
             return;
         }
         let wanted = name.get_untracked();
@@ -171,7 +202,8 @@ pub fn TalkParts() -> impl IntoView {
         }
     };
     let cross = |role: &'static str| vec![role_of(role)];
-    let more = move || question.with(|one| one.as_ref().map_or("", |one| one.more));
+    let more =
+        move || question.with(|one| one.as_ref().map_or(String::new(), |one| one.more.clone()));
 
     view! {
         <Dialog
@@ -218,11 +250,14 @@ pub fn TalkParts() -> impl IntoView {
                     <input
                         type="text"
                         class="ws-field"
+                        node_ref=field
                         data-role="name-field"
                         data-ws-first=""
                         autocomplete="off"
                         required
-                        maxlength="160"
+                        maxlength=move || {
+                            name.with(|one| one.as_ref().map_or(NAME_LIMIT, |one| one.limit)).to_string()
+                        }
                         prop:value=typed
                         on:input=move |ev| typed.set(event_target_value(&ev))
                     />

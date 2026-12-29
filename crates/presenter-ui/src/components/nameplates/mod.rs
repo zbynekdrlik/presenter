@@ -5,9 +5,8 @@
 //! and the live song (the virtual "Pieseň" row), and owns every plate REST call:
 //! list / add / edit / delete / reorder / show / hide. [`plate_list`] renders
 //! it. Each page adds its own extras around the shared views: the editor its
-//! Prehrať preview and "Vytvoriť menovkovú vrstvu"
-//! (`stream_editor/editor_nameplates.rs`), the operator the Stream Deck button
-//! numbers and the no-layer hint ([`operator_view`]). There is no second copy of
+//! Prehrať preview and „Vytvoriť scénu s menovkou“ (`stream_editor/plates.rs`),
+//! the operator the no-layer hint ([`operator_view`]). There is no second copy of
 //! the plate logic anywhere else.
 
 mod drag;
@@ -28,12 +27,14 @@ use presenter_api::stream::nameplates::{
 };
 use presenter_api::stream::Order;
 use presenter_core::{
-    ActiveNameplate, Nameplate, StageDisplaySnapshot, StreamElementProps, StreamOutputDef,
+    ActiveNameplate, Nameplate, NameplateSource, StageDisplaySnapshot, StreamElementProps,
+    StreamOutputDef,
 };
 use save_rules::Texts;
 pub use saving::PlateSave;
 
 use crate::api::call::call;
+use crate::components::talk::Talk;
 use crate::state::on_now::OnNow;
 use crate::state::saves::Saves;
 
@@ -85,8 +86,7 @@ struct OrderSync {
 }
 
 /// One output's plates, the plate on air and the live song, plus every plate
-/// REST call. `Copy` (signals, stored values and a callback), so it threads
-/// into each row.
+/// REST call. `Copy` (signals and stored values), so it threads into each row.
 #[derive(Clone, Copy)]
 pub struct NameplateStore {
     /// The output whose plates are listed: the editor's selected output (its
@@ -95,13 +95,16 @@ pub struct NameplateStore {
     pub output_slug: RwSignal<String>,
     /// The person plates in list order (`position`, then id).
     pub plates: RwSignal<Vec<Nameplate>>,
+    /// The list was read, or it was tried: until then nobody is known to be
+    /// missing in it.
+    pub is_listed: RwSignal<bool>,
     /// The plate on air (drives the on-air highlight).
     pub active: Memo<Option<ActiveNameplate>>,
     /// The live song title + library (the "Pieseň" row): the song the server
     /// makes the plate of, never the one of an API layout (#956).
     pub song: Memo<(String, String)>,
-    /// The page's own toast: `(message, "success" | "error")`.
-    toast: Callback<(String, &'static str)>,
+    /// What the page says and asks.
+    talk: Talk,
     /// Bumped by every list request AND every local change of the list: a
     /// list response is applied only while its number is still the newest, so
     /// an older (or slower) response never replaces a newer state.
@@ -119,11 +122,7 @@ pub struct NameplateStore {
 
 impl NameplateStore {
     /// The store of `output_slug`; [`Self::reload_list`] reads its plates.
-    pub fn new(
-        output_slug: RwSignal<String>,
-        on_now: OnNow,
-        toast: Callback<(String, &'static str)>,
-    ) -> Self {
+    pub fn new(output_slug: RwSignal<String>, on_now: OnNow, talk: Talk) -> Self {
         let active = Memo::new(move |_| {
             let slug = output_slug.get();
             on_now.nameplates.with(|plates| plates.get(&slug).cloned())
@@ -137,20 +136,16 @@ impl NameplateStore {
         Self {
             output_slug,
             plates: RwSignal::new(Vec::new()),
+            is_listed: RwSignal::new(false),
             active,
             song,
-            toast,
+            talk,
             list_gen: StoredValue::new(0),
             order_sync: StoredValue::new(OrderSync::default()),
             saves: StoredValue::new(Saves::default()),
             waiting_show: StoredValue::new(None),
             save_views: RwSignal::new(HashMap::new()),
         }
-    }
-
-    /// Report through the page's toast.
-    fn notify(self, message: String, variant: &'static str) {
-        self.toast.run((message, variant));
     }
 
     /// The next list generation (see `list_gen`).
@@ -181,7 +176,14 @@ impl NameplateStore {
     pub fn clear(self) {
         self.next_gen();
         self.drop_waiting_show();
+        self.is_listed.set(false);
         self.plates.set(Vec::new());
+    }
+
+    /// Whether the list has this person, tracked.
+    pub fn has_plate(self, id: Option<i64>) -> bool {
+        self.plates
+            .with(|list| list.iter().any(|plate| Some(plate.id) == id))
     }
 
     fn drop_waiting_show(self) {
@@ -217,34 +219,47 @@ impl NameplateStore {
             }
             match result {
                 Ok(list) => focus::keep_focus(|| self.plates.set(list)),
-                Err(e) => self.notify(format!("Načítanie menoviek zlyhalo: {e}"), "error"),
+                Err(e) => self.talk.bad(format!("Načítanie menoviek zlyhalo: {e}")),
             }
+            self.is_listed.set(true);
         });
     }
 
-    /// Add a person plate, then refetch the list.
-    pub fn add(self, primary: String, secondary: String) {
+    /// Add a person plate, then refetch the list. False when it has no name and
+    /// is not added. `refused` gets the texts back when the server did not take
+    /// them and the same output is still listed.
+    pub fn add(
+        self,
+        primary: String,
+        secondary: String,
+        refused: impl Fn(PlateText) + 'static,
+    ) -> bool {
         let Some(text) = self.text_of(primary, secondary) else {
-            return;
+            return false;
         };
         let slug = self.output_slug.get_untracked();
         leptos::task::spawn_local(async move {
-            match call(AddNameplate, slug, text).await {
+            match call(AddNameplate, slug.clone(), text.clone()).await {
                 Ok(_) => {
                     self.reload_list();
-                    self.notify("Menovka pridaná.".to_string(), "success");
+                    self.talk.good("Menovka pridaná.");
                 }
-                Err(e) => self.notify(format!("Pridanie zlyhalo: {e}"), "error"),
+                Err(e) => {
+                    if self.output_slug.get_untracked() == slug {
+                        refused(text);
+                    }
+                    self.talk.bad(format!("Pridanie zlyhalo: {e}"));
+                }
             }
         });
+        true
     }
 
-    /// The trimmed texts of an add, or `None` (with a toast) when the name is
-    /// empty.
+    /// The trimmed texts of an add; without a name it says so.
     fn text_of(self, primary: String, secondary: String) -> Option<PlateText> {
         let primary_text = primary.trim().to_string();
         if primary_text.is_empty() {
-            self.notify("Meno nesmie byť prázdne.".to_string(), "error");
+            self.talk.bad("Meno nesmie byť prázdne.");
             return None;
         }
         Some(PlateText {
@@ -253,22 +268,31 @@ impl NameplateStore {
         })
     }
 
-    /// Delete a plate (native confirm first), then refetch the list.
+    /// Ask, delete the plate and read the list again.
     pub fn delete(self, id: i64) {
-        let confirmed = crate::utils::window::window()
-            .confirm_with_message("Zmazať túto menovku?")
-            .unwrap_or(false);
-        if !confirmed {
-            return;
-        }
-        leptos::task::spawn_local(async move {
-            match call(DeleteNameplate, id, ()).await {
-                Ok(()) => {
-                    self.reload_list();
-                    self.notify("Menovka zmazaná.".to_string(), "success");
+        let name = self.plates.with_untracked(|list| {
+            let plate = list.iter().find(|plate| plate.id == id);
+            plate.map(|plate| plate.primary_text.clone())
+        });
+        let question = format!("Zmazať menovku „{}“?", name.unwrap_or_default());
+        let is_on = self.active.with_untracked(|active| {
+            let on = active.as_ref();
+            on.is_some_and(|on| on.nameplate_id == Some(id) && on.source == NameplateSource::Person)
+        });
+        let effect = match is_on {
+            true => "Je na streame a zostane tam, kým ju nezložíš.",
+            false => "",
+        };
+        self.talk.ask_with(question, effect, "Zmazať", move || {
+            leptos::task::spawn_local(async move {
+                match call(DeleteNameplate, id, ()).await {
+                    Ok(()) => {
+                        self.reload_list();
+                        self.talk.good("Menovka zmazaná.");
+                    }
+                    Err(e) => self.talk.bad(format!("Zmazanie zlyhalo: {e}")),
                 }
-                Err(e) => self.notify(format!("Zmazanie zlyhalo: {e}"), "error"),
-            }
+            });
         });
     }
 
@@ -327,7 +351,7 @@ impl NameplateStore {
             let mut job = Some((slug, ids));
             while let Some((slug, ids)) = job {
                 if let Err(e) = call(OrderNameplates, slug, Order { ids }).await {
-                    self.notify(format!("Zmena poradia zlyhala: {e}"), "error");
+                    self.talk.bad(format!("Zmena poradia zlyhala: {e}"));
                 }
                 job = self
                     .order_sync
@@ -362,7 +386,7 @@ impl NameplateStore {
         let slug = self.output_slug.get_untracked();
         leptos::task::spawn_local(async move {
             if let Err(e) = call(Show, slug, shown).await {
-                self.notify(format!("Menovku sa nepodarilo prepnúť: {e}"), "error");
+                self.talk.bad(format!("Menovku sa nepodarilo prepnúť: {e}"));
             }
         });
     }
