@@ -291,11 +291,10 @@ test("phone: a double tap on a song opens it and sends none of its slides", asyn
     await page.touchscreen.tap(x, y);
     await page.touchscreen.tap(x, y);
     await expectSongOver(page, 2);
+    await page.waitForTimeout(600);
+    expect(sent).toEqual([]);
     // The next tap is meant for the slide.
-    await expect(async () => {
-      await slide(page, 2, 0).tap();
-      expect(sent).toEqual(["/stage/state"]);
-    }).toPass({ timeout: 5_000 });
+    await slide(page, 2, 0).tap();
     await expect(slide(page, 2, 0)).toHaveClass(/is-active/);
     expect(sent).toEqual(["/stage/state"]);
     expect(errors).toEqual([]);
@@ -360,8 +359,8 @@ test("phone: what was typed is saved also when the phone's own Back closes the s
     await text.fill("Nový riadok");
     await page.goBack();
     await expectLists(page);
-    const saved = async () => (await send("GET", `/presentations/${songs[0]!.id}`)).slides[0].content.main;
-    await expect.poll(async () => JSON.stringify(await saved())).toContain("Nový riadok");
+    const saved = async () => (await send("GET", `/presentations/${songs[0]!.id}`)).presentation.slides[0].content.main.value;
+    await expect.poll(saved).toBe("Nový riadok");
     expect(errors).toEqual([]);
   } finally {
     await context.close();

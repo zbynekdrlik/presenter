@@ -176,7 +176,7 @@ for (const [name, options, columns] of [
     const consoleMessages = collectConsoleMessages(page);
     try {
       await openOperator(page);
-      await page.evaluate((columns) => localStorage.setItem("presenter:slideColumns", JSON.stringify(columns)), columns);
+      await page.evaluate((columns) => localStorage.setItem("presenter:operatorSlideColumns", JSON.stringify(columns)), columns);
       await page.reload();
       await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
       await openSong(page);
