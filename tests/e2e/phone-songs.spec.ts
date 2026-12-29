@@ -106,9 +106,11 @@ async function expectLists(page: Page) {
   await expect(back(page)).toBeHidden();
 }
 
-/** Where a finger taps `target`: nothing scrolls it into view first. */
+/** Where a finger taps `target`: nothing scrolls it into view first, and the
+ * lists have come to rest. */
 async function placeOf(target: Locator) {
   await expect(target).toBeInViewport({ ratio: 1 });
+  await target.tap({ trial: true });
   const box = (await target.boundingBox())!;
   return { x: box.x + box.width / 3, y: box.y + box.height / 2 };
 }
@@ -237,6 +239,31 @@ test("phone on its side: the lists and the song beside each other", async ({ bro
     expect(errors).toEqual([]);
   } finally {
     await context.close();
+  }
+});
+
+test("a small phone on its side: a song of many parts leaves + Slajd and the slides per row on the screen", async ({
+  browser,
+}) => {
+  const PARTS = ["Verse 1", "Pre-Chorus", "Chorus", "Verse 2", "Bridge"];
+  const slides = Array.from({ length: 24 }, (_, i) => ({ main: `Časť ${i + 1}`, group: PARTS[i % PARTS.length] }));
+  const library = await send("POST", "/libraries", { name: "_E2E Dlhé piesne" });
+  await send("POST", `/libraries/${library.id}/favorite`, { favorite: true });
+  await send("POST", `/libraries/${library.id}/presentations`, { name: "_E2E Dlhá pieseň", slides });
+  const { context, page, errors } = await openSongs(browser, { ...PHONE_LANDSCAPE, viewport: { width: 667, height: 375 } });
+  try {
+    await row(page, "library-list", "_E2E Dlhé piesne").tap();
+    await page.locator('[data-role="presentation-item"]').filter({ hasText: "_E2E Dlhá pieseň" }).tap();
+    await expect(page.locator('[data-role="song-map-part"]')).toHaveCount(24);
+    await page.locator('[data-role="mode-toggle"][data-mode="edit"]:visible').tap();
+    await expect(page.locator('[data-role="add-slide"]')).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('[data-role="slide-columns-control"]:visible')).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('[data-role="song-map-slide"]').last()).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('[data-role="song"] article[data-slide-id]').first()).toBeInViewport({ ratio: 0.3 });
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+    await send("DELETE", `/libraries/${library.id}`);
   }
 });
 

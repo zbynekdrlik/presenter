@@ -155,8 +155,9 @@ test("a phone: one slide under another upright, 2 per row on its side, and there
 /** The tools of the slides in Úprava that a finger or a mouse cannot press. */
 const toolsOutOfReach = (page: Page) =>
   page.locator('[data-role="song"] article[data-slide-id]').first().evaluate((slide) => {
-    slide.scrollIntoView({ block: "center" });
-    const tools = [...slide.querySelectorAll("header button, header select, header input")];
+    const head = slide.querySelector("header")!;
+    head.scrollIntoView({ block: "center" });
+    const tools = [...head.querySelectorAll("button, select, input")];
     const covered = tools.filter((tool) => {
       const { left, top, width, height } = tool.getBoundingClientRect();
       const corners = [0.1, 0.9].map((at) => document.elementFromPoint(left + width * at, top + height / 2));
