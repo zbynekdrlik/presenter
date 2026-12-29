@@ -1,16 +1,12 @@
 /**
  * #832 — Operator: per-browser "slides per row" (1–8), remembered in
- * localStorage, default 3. The control in the slides toolbar drives every
- * `.operator__slides` grid (worship + Bible live/prepared); an explicit choice
- * beats the ≤480 px phone default of 2; cards stay readable at 8 with no
- * horizontal overflow.
+ * localStorage, default 3. The control beside a song's name and in the Bible's
+ * toolbar drives the grids of both; an explicit choice beats the default 2 of
+ * a phone on its side; cards stay readable at 8 with no horizontal overflow.
  */
 
 import { test, expect, type Browser, type Page } from "@playwright/test";
-import {
-  selectPassage,
-  useTestServer,
-} from "./support";
+import { PHONE_LANDSCAPE, selectPassage, useTestServer } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
@@ -38,14 +34,21 @@ async function openOperator(page: Page, path = "/ui/operator"): Promise<void> {
   });
 }
 
+/** The control is beside the name of the song that is open. */
+async function openSong(page: Page): Promise<void> {
+  await page.locator('[data-role="library-item"]').first().click();
+  await page.locator('[data-role="presentation-item"]').first().click();
+  await expect(page.locator('[data-role="song"] article[data-slide-id]').first()).toBeVisible();
+}
+
 /**
- * Column count of every VISIBLE `.operator__slides` grid: a rendered grid
+ * Column count of every VISIBLE grid of slides: a rendered grid
  * reports its resolved tracks ("120px 120px …"); a hidden one only the
  * specified `repeat(…)` text, so hidden grids are skipped.
  */
 async function gridColumns(page: Page): Promise<number[]> {
   return page.evaluate(() =>
-    Array.from(document.querySelectorAll(".operator__slides"))
+    Array.from(document.querySelectorAll('[data-role="slides"]'))
       .filter((grid) => (grid as HTMLElement).offsetParent !== null)
       .map(
         (grid) =>
@@ -85,6 +88,7 @@ test("slides per row: set 5, it survives a reload, a fresh browser keeps the def
 }) => {
   const consoleMessages = collectConsoleMessages(page);
   await openOperator(page);
+  await openSong(page);
 
   await expect(control(page).locator('[data-role="slide-columns-value"]')).toHaveText("3");
   await expectColumns(page, 3);
@@ -110,6 +114,7 @@ test("slides per row: set 5, it survives a reload, a fresh browser keeps the def
   const fresh = await newContextPage(browser);
   try {
     await openOperator(fresh.page);
+    await openSong(fresh.page);
     await expect(
       control(fresh.page).locator('[data-role="slide-columns-value"]'),
     ).toHaveText("3");
@@ -121,35 +126,71 @@ test("slides per row: set 5, it survives a reload, a fresh browser keeps the def
   expect(consoleMessages).toEqual([]);
 });
 
-test("a phone keeps 2 per row by default, an explicit choice wins", async ({
+test("a phone: one slide under another upright, 2 per row on its side, and there a choice wins", async ({
   browser,
 }) => {
-  const phone = await newContextPage(browser, { width: 400, height: 800 });
-  const consoleMessages = collectConsoleMessages(phone.page);
+  const context = await browser.newContext(PHONE_LANDSCAPE);
+  const page = await context.newPage();
+  const consoleMessages = collectConsoleMessages(page);
   try {
-    await openOperator(phone.page);
-    await expectColumns(phone.page, 2);
-    // The control shows what the phone grid shows.
-    await expect(
-      control(phone.page).locator('[data-role="slide-columns-value"]'),
-    ).toHaveText("2");
+    await openOperator(page);
+    await openSong(page);
+    await expect(page.locator("body")).toHaveAttribute("data-shell", "phone");
+    await expectColumns(page, 2);
+    // The control shows what the grid shows.
+    await expect(control(page).locator('[data-role="slide-columns-value"]')).toHaveText("2");
+    await control(page).locator('[data-role="slide-columns-increase"]').click();
+    await expectColumns(page, 3);
 
-    // An explicit choice made in this browser beats the phone default.
-    await phone.page.setViewportSize({ width: 1280, height: 800 });
-    await expect(
-      control(phone.page).locator('[data-role="slide-columns-value"]'),
-    ).toHaveText("3");
-    await control(phone.page)
-      .locator('[data-role="slide-columns-increase"]')
-      .click();
-    await expectColumns(phone.page, 4);
-    await phone.page.setViewportSize({ width: 400, height: 800 });
-    await expectColumns(phone.page, 4);
+    // Upright the words need the whole width: one under another, nothing to choose.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expectColumns(page, 1);
+    await expect(control(page)).toHaveCount(0);
     expect(consoleMessages).toEqual([]);
   } finally {
-    await phone.close();
+    await context.close();
   }
 });
+
+/** The tools of the slides in Úprava that a finger or a mouse cannot press. */
+const toolsOutOfReach = (page: Page) =>
+  page.locator('[data-role="song"] article[data-slide-id]').first().evaluate((slide) => {
+    const head = slide.querySelector("header")!;
+    head.scrollIntoView({ block: "center" });
+    const tools = [...head.querySelectorAll("button, select, input")];
+    const covered = tools.filter((tool) => {
+      const { left, top, width, height } = tool.getBoundingClientRect();
+      const corners = [0.1, 0.9].map((at) => document.elementFromPoint(left + width * at, top + height / 2));
+      return !corners.every((found) => tool.contains(found));
+    });
+    return { count: tools.length, covered: covered.map((tool) => tool.getAttribute("aria-label")) };
+  });
+
+for (const [name, options, columns] of [
+  ["1366×768", { viewport: { width: 1366, height: 768 } }, "8"],
+  ["1024×768", { viewport: { width: 1024, height: 768 } }, "6"],
+  ["a phone on its side", { ...PHONE_LANDSCAPE, viewport: { width: 667, height: 375 } }, "2"],
+] as const) {
+  test(`${columns} per row at ${name}: every tool of a slide in Úprava can be pressed`, async ({ browser }) => {
+    const context = await browser.newContext(options);
+    const page = await context.newPage();
+    const consoleMessages = collectConsoleMessages(page);
+    try {
+      await openOperator(page);
+      await page.evaluate((columns) => localStorage.setItem("presenter:operatorSlideColumns", JSON.stringify(columns)), columns);
+      await page.reload();
+      await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
+      await openSong(page);
+      await expectColumns(page, Number(columns));
+      await page.locator('[data-role="mode-toggle"][data-mode="edit"]:visible').click();
+      await expect(page.locator('[data-role="song"] article[data-slide-id] header').first()).toBeVisible();
+      expect(await toolsOutOfReach(page)).toEqual({ count: 5, covered: [] });
+      expect(consoleMessages).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+}
 
 test("8 per row: Bible cards stay readable with no horizontal overflow", async ({
   page,
@@ -177,7 +218,7 @@ test("8 per row: Bible cards stay readable with no horizontal overflow", async (
   await expectColumns(page, 8);
 
   const overflow = await page.evaluate(() =>
-    Array.from(document.querySelectorAll(".operator__slides"))
+    Array.from(document.querySelectorAll('[data-role="slides"]'))
       .filter((grid) => (grid as HTMLElement).offsetParent !== null)
       .map((grid) => grid.scrollWidth - grid.clientWidth),
   );

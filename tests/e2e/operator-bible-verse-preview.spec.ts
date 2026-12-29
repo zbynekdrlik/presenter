@@ -84,7 +84,7 @@ test("switching worship <-> bible toggles the header preview reactively", async 
   // use before reading the embedded stage.
   await expect(
     page
-      .frameLocator("iframe.operator__stage-iframe")
+      .frameLocator('[data-role="stage-mirror"]')
       .locator(".stage-container"),
   ).toBeVisible({ timeout: 30_000 });
 

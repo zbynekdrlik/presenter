@@ -1,9 +1,11 @@
-//! Operator Preferences card — the #272 line-limit pref persisted in
-//! localStorage. Pure client-side; no server round-trip.
+//! Operator Preferences card — the colours of the page and the #272 line-limit
+//! pref, both kept in localStorage. Pure client-side; no server round-trip.
 
 use leptos::prelude::*;
 
 use crate::state::session;
+use crate::state::theme::Theme;
+use crate::utils::dom_attr::bool_attr;
 
 #[component]
 pub fn PreferencesCard() -> impl IntoView {
@@ -35,6 +37,7 @@ pub fn PreferencesCard() -> impl IntoView {
                 </div>
             </header>
             <form class="settings__form" autocomplete="off" on:submit=|ev| ev.prevent_default()>
+                <ThemeChoice />
                 <div class="settings__form-row settings__form-row--inline">
                     <label class="settings__form-control--tiny">
                         <span>"Najviac znakov v riadku"</span>
@@ -54,5 +57,35 @@ pub fn PreferencesCard() -> impl IntoView {
                 </p>
             </form>
         </section>
+    }
+}
+
+/// The page changes at once; every other tab when it is loaded again.
+#[component]
+fn ThemeChoice() -> impl IntoView {
+    let chosen = RwSignal::new(Theme::chosen());
+    let choice = move |theme: Theme| {
+        view! {
+            <button
+                type="button"
+                data-role="pref-theme"
+                data-theme=theme.name()
+                aria-pressed=move || bool_attr(chosen.get() == theme)
+                on:click=move |_| {
+                    chosen.set(theme);
+                    theme.choose();
+                }
+            >
+                {theme.label()}
+            </button>
+        }
+    };
+    view! {
+        <div class="settings__form-row settings__form-row--inline"><div class="settings__choice">
+            <span id="pref-theme-label">"Farby"</span>
+            <div class="ws-modes" role="group" aria-labelledby="pref-theme-label">
+                {Theme::ALL.map(choice).collect_view()}
+            </div>
+        </div></div>
     }
 }

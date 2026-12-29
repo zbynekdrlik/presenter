@@ -252,7 +252,7 @@ test("operator assigns a marker from the slide card and sees the badge in live m
   await page.locator('[data-role="library-more"]').click();
   await page
     .locator('[data-role="library-row"]', { hasText: LIBRARY_NAME })
-    .locator("button.operator__list-button")
+    .locator('[data-role="library-row-open"]')
     .click();
   await page
     .locator('[data-role="presentation-item"]', { hasText: "Fulltext Cases" })

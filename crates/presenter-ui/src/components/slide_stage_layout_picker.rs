@@ -141,9 +141,10 @@ pub fn SlideStageLayoutControl(
         };
         view! {
             <select
-                class="operator__slide-stage-layout-select"
+                class="slide-layout"
                 data-role="slide-stage-layout-select"
-                title="Rozloženie pódia pre túto snímku (prepne sa pri zobrazení)"
+                aria-label="Rozloženie pódia pre tento slajd"
+                title="Rozloženie pódia pre tento slajd (prepne sa, keď sa slajd zobrazí)"
                 on:change=on_change
             >
                 {options}
@@ -154,9 +155,9 @@ pub fn SlideStageLayoutControl(
         view! {
             <Show when=move || current_code.get().is_some()>
                 <span
-                    class="operator__slide-stage-layout-badge"
+                    class="slide-layout"
                     data-role="slide-stage-layout-badge"
-                    title="Zobrazenie tejto snímky prepne rozloženie pódia"
+                    title="Zobrazenie tohto slajdu prepne rozloženie pódia"
                 >
                     {move || {
                         current_code

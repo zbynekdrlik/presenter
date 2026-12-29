@@ -75,8 +75,8 @@ async function open(page: Page) {
   await page.goto(`${baseURL}/ui/operator`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached" });
   await expect(page.locator("body")).toHaveAttribute("data-shell", "desktop");
-  await expect(page.locator(`${LIBRARY_LIST} .operator__list-row`)).toHaveCount(libraryRows);
-  await expect(page.locator(`${PLAYLIST_LIST} .operator__list-row`)).toHaveCount(playlistRows);
+  await expect(page.locator(`${LIBRARY_LIST} li`)).toHaveCount(libraryRows);
+  await expect(page.locator(`${PLAYLIST_LIST} li`)).toHaveCount(playlistRows);
 }
 
 /** The list's height and how many of its rows are WHOLLY visible in it. */
@@ -85,7 +85,7 @@ async function section(page: Page, selector: string): Promise<{ height: number; 
     const list = document.querySelector(selector);
     if (!list) return { height: -1, rows: -1 };
     const box = list.getBoundingClientRect();
-    const rows = Array.from(list.querySelectorAll(".operator__list-row")).filter((row) => {
+    const rows = Array.from(list.querySelectorAll("li")).filter((row) => {
       const r = row.getBoundingClientRect();
       return r.height > 0 && r.top >= box.top - 1 && r.bottom <= box.bottom + 1;
     }).length;
@@ -165,8 +165,8 @@ test("each section resizes on its own and keeps its size after a reload", async 
   await drag(page, "library-resizer", -500);
   const smallest = await section(page, LIBRARY_LIST);
   expect(smallest.rows, "one library row left").toBe(1);
-  expect(Math.abs(smallest.height - 30), "one row high").toBeLessThanOrEqual(1);
-  await expect(page.locator('[data-view-panel="worship"] .operator__group--libraries h2')).toBeVisible();
+  expect(Math.abs(smallest.height - 34), "one row high").toBeLessThanOrEqual(1);
+  await expect(page.locator('[data-role="catalog-top"] h2').first()).toBeVisible();
 
   expect(errors).toEqual([]);
 });

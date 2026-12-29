@@ -4,6 +4,7 @@ use crate::components::presentation_list_drag::drag_song;
 use crate::state::app_context::AppContext;
 use crate::state::operator::OperatorState;
 use crate::state::{song_load, view_nav};
+use crate::utils::dom_attr::bool_attr;
 use leptos::prelude::*;
 use presenter_api::library::libraries::{Search, SearchAsk};
 use presenter_core::{SearchResult, SearchResultKind};
@@ -114,82 +115,80 @@ pub fn SearchResults() -> impl IntoView {
         }
     };
 
-    // The anchor is an in-flow row right under the header, so the panel follows
-    // the header wherever it is (the new-version banner pushes it down).
+    // Right under the bar, wherever that is (a new version pushes it down).
     view! {
-        <div class="operator__search-anchor">
-        <div
-            data-role="global-search-results"
-            data-visible=move || {
-                let open = op.search_open.get();
-                let has_query = !op.search_query.get().is_empty();
-                let shown_here = !ctx.phone_shell.get() || ctx.view.get() != "bible";
-                if open && has_query && shown_here { "true" } else { "false" }
-            }
-            class="operator__search-results"
-        >
-            {move || {
-                    // Render library/song search results
+        <div class="found-anchor">
+            <div
+                class="found"
+                data-role="global-search-results"
+                data-visible=move || {
+                    let asked = op.search_open.get() && !op.search_query.with(String::is_empty);
+                    let has_field = !ctx.phone_shell.get() || ctx.view.with(|view| view == "worship");
+                    bool_attr(asked && has_field)
+                }
+            >
+                {move || {
                     let results = ctx.search_results.get();
-                    if results.is_empty() && ctx.search_loading.get() {
-                        return view! { <div class="operator__search-loading">"Hľadám\u{2026}"</div> }.into_any();
-                    }
                     if results.is_empty() {
-                        return view! { <div class="operator__search-empty">"Nič sa nenašlo"</div> }.into_any();
+                        let words = if ctx.search_loading.get() { "Hľadám\u{2026}" } else { "Nič sa nenašlo" };
+                        return view! { <p class="found-none">{words}</p> }.into_any();
                     }
-
-                    let (libraries, presentations): (Vec<_>, Vec<_>) = results
+                    let (libraries, songs): (Vec<_>, Vec<_>) = results
                         .into_iter()
                         .partition(|found| matches!(found.kind, SearchResultKind::Library));
-
-                    let render_result = |result: SearchResult| {
-                        let kind = format!("{:?}", result.kind).to_lowercase();
-                        let song = result.presentation_id;
-                        let title = result.presentation_name.clone();
-                        let library = result.library_name.clone();
-                        let snippet = result.snippet.clone();
-
-                        view! {
-                            <div
-                                data-role="search-result-item"
-                                data-kind=kind
-                                data-presentation-id=song.map(|id| id.to_string()).unwrap_or_default()
-                                class="operator__search-result"
-                                draggable=song.is_some().to_string()
-                                on:click=move |_| pick(&result)
-                                on:dragstart=move |ev: web_sys::DragEvent| {
-                                    if let Some(song) = song {
-                                        drag_song(&ev, song, "copy");
-                                        op.dragging_from_search.set(true);
-                                    }
-                                }
-                                on:dragend=move |_| op.dragging_from_search.set(false)
-                            >
-                                <span class="operator__search-result-title">{title}</span>
-                                <span class="operator__search-result-meta">{library}</span>
-                                <span class="operator__search-result-snippet">{snippet}</span>
-                            </div>
-                        }
+                    let group = |kind: &'static str, title: &'static str, found: Vec<SearchResult>| {
+                        (!found.is_empty()).then(|| view! {
+                            <section data-kind=kind>
+                                <h3>{title}</h3>
+                                {found.into_iter().map(|found| result(op, found, pick)).collect_view()}
+                            </section>
+                        })
                     };
-
                     view! {
-                        <>
-                            {(!libraries.is_empty()).then(|| view! {
-                                <section class="operator__search-group" data-kind="library">
-                                    <h3>"Knižnice"</h3>
-                                    {libraries.into_iter().map(render_result).collect_view()}
-                                </section>
-                            })}
-                            {(!presentations.is_empty()).then(|| view! {
-                                <section class="operator__search-group" data-kind="presentation">
-                                    <h3>"Piesne"</h3>
-                                    {presentations.into_iter().map(render_result).collect_view()}
-                                </section>
-                            })}
-                        </>
-                    }.into_any()
-            }}
+                        {group("library", "Knižnice", libraries)}
+                        {group("presentation", "Piesne", songs)}
+                    }
+                    .into_any()
+                }}
+            </div>
         </div>
+    }
+}
+
+/// One thing that was found. A song can also be dragged into a playlist.
+fn result(
+    op: OperatorState,
+    found: SearchResult,
+    pick: impl Fn(&SearchResult) + 'static,
+) -> impl IntoView {
+    let song = found.presentation_id;
+    let (title, library) = match song {
+        Some(_) => (
+            found.presentation_name.clone(),
+            Some(found.library_name.clone()),
+        ),
+        None => (Some(found.library_name.clone()), None),
+    };
+    let line = found.snippet.clone();
+    view! {
+        <div
+            class="found-row"
+            data-role="search-result-item"
+            data-kind=format!("{:?}", found.kind).to_lowercase()
+            data-presentation-id=song.map(|id| id.to_string()).unwrap_or_default()
+            draggable=song.is_some().to_string()
+            on:click=move |_| pick(&found)
+            on:dragstart=move |ev: web_sys::DragEvent| {
+                if let Some(song) = song {
+                    drag_song(&ev, song, "copy");
+                    op.dragging_from_search.set(true);
+                }
+            }
+            on:dragend=move |_| op.dragging_from_search.set(false)
+        >
+            <b data-role="search-result-title">{title}</b>
+            <i data-role="search-result-library">{library}</i>
+            <span data-role="search-result-line">{line}</span>
         </div>
     }
 }

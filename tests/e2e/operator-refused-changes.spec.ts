@@ -59,7 +59,7 @@ async function openOperator(page: Page) {
 const library = (page: Page, id: string) =>
   page.locator(`[data-role="library-item"][data-library-id="${id}"]`);
 const toast = (page: Page) => page.locator('[data-role="toast"]');
-const cards = (page: Page) => page.locator(".operator__slides [data-slide-id]");
+const cards = (page: Page) => page.locator('[data-role="slides"] [data-slide-id]');
 
 async function openSong(page: Page, libraryId: string, song: Song) {
   await library(page, libraryId).click();

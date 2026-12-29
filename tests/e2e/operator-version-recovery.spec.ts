@@ -87,7 +87,7 @@ test("shows a one-click reload banner when the server version changes under an o
     // #640: the banner must PUSH the header down, never overlap it — it
     // used to sit `position: fixed` above everything with no offset applied
     // for the sticky header's own height.
-    const header = page.locator(".operator__header");
+    const header = page.locator('[data-role="bar"]');
     const bannerBox = await banner.boundingBox();
     const headerBox = await header.boundingBox();
     expect(bannerBox).not.toBeNull();
@@ -235,7 +235,7 @@ test("WS reconnect after a server restart refreshes libraries without a page rel
     await page.locator('[data-role="library-more"]').click();
     await expect(
       page.locator(
-        `[data-role="library-row"][data-library-id="${library.id}"] .operator__list-label`,
+        `[data-role="library-row"][data-library-id="${library.id}"] [data-role="library-row-open"] > span`,
       ),
     ).toHaveText(renamedTo, { timeout: 15_000 });
   } finally {

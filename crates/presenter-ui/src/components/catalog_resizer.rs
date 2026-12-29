@@ -110,7 +110,7 @@ fn SectionResizer(role: &'static str, target: ResizeTarget) -> impl IntoView {
 
     view! {
         <div
-            class="operator__catalog-resizer"
+            class="lists-resizer"
             data-role=role
             aria-hidden="true"
             on:pointerdown=on_pointerdown

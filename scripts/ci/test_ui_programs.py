@@ -90,6 +90,11 @@ class StylesTests(unittest.TestCase):
         # In another program it is a `data-role`.
         self.assertEqual(problems("listen", b"guest-line sermon-bar", ["base", "guest"], sheets), [])
 
+    def test_a_part_of_wstack_asks_for_no_sheet_of_ours(self):
+        sheets = {"base": Sheet("html {}"), "songs": Sheet(".song-title {} .ws-button.song-key {}")}
+        self.assertEqual(problems("settings", b"\0ws-button\0", ["base"], sheets), [])
+        self.assertEqual(len(problems("operator", b"\0song-key\0", ["base"], sheets)), 1)
+
     def test_a_rule_for_bare_elements_belongs_in_base(self):
         css = "@media (pointer: coarse){ input, select { font-size: 16px } .stage__line input {} } @keyframes a{from{} to{}}"
         self.assertEqual(Sheet(css).bare, ["input", "select"])

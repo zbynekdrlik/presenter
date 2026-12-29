@@ -1,15 +1,11 @@
 /**
- * Stage preview placement E2E (#875 H2, mockup v3).
- *
- * On a desktop the stage preview is the LAST block of the left column: on
- * Piesne the live mirror under the library / playlist / song lists, on Biblia
- * the verse on the wall under the Bible tabs (the Biblia column is the Piesne
- * mockup-v3 frame since #875: 361 px at x = 0, the preview 360 × 202.5). It is the column's full width at
- * 16:9 and ends at the column's bottom edge; the lists end above it. Ableton +
- * Follow (top-left), the broom (top-right) and the stage counter
- * (bottom-right) lie on the picture and take clicks. Every other section
- * keeps the counter and the broom in the header row. Exactly one copy is
- * mounted at any time.
+ * What is on now, on a computer (#875, #1142): the LAST block of the left
+ * column. On Piesne the live mirror under the lists, on Biblia the verse on the
+ * wall under the tabs. It is as wide as the column and ends at its bottom edge;
+ * the lists end above it. The count of displays lies on the picture; Ableton,
+ * Sledovať and Zmazať stand under it (beside it in a low window). Every other
+ * section keeps the count and Zmazať in the bar. Exactly one copy is mounted at
+ * any time.
  *
  * Also asserts zero browser console errors/warnings per
  * ci/browser-console-zero-errors.md.
@@ -19,6 +15,7 @@ import { test, expect, type Page } from "@playwright/test";
 import {
   attachConsoleErrorCollector,
   openView,
+  selectPassage,
   useTestServer,
 } from "./support";
 
@@ -84,11 +81,10 @@ function expectInside(inner: Box, outer: Box, what: string) {
   expect(inner.bottom, what).toBeLessThanOrEqual(outer.bottom + 1);
 }
 
-/** Full width of the column, 16:9, flush with its bottom edge. */
+/** Full width of the column, flush with its bottom edge. */
 function expectPinned(column: Box, preview: Box, where: string) {
   expect(Math.abs(preview.width - column.width), `${where}: width`).toBeLessThanOrEqual(2);
   expect(Math.abs(preview.left - column.left), `${where}: left`).toBeLessThanOrEqual(2);
-  expect(Math.abs(preview.height - (preview.width * 9) / 16), `${where}: 16:9`).toBeLessThanOrEqual(2);
   expect(Math.abs(preview.bottom - column.bottom), `${where}: bottom`).toBeLessThanOrEqual(2);
 }
 
@@ -112,7 +108,7 @@ for (const viewport of VIEWPORTS) {
     const column = page.locator('[data-view-panel="worship"] [data-role="catalog"]');
     await expect(column.locator('[data-role="stage-status"]')).toBeVisible();
     await expect(column.locator('[data-role="stage-preview-frame"]')).toBeVisible();
-    await expect(page.locator('.operator__header [data-role="stage-status"]')).toHaveCount(0);
+    await expect(page.locator('[data-role="bar"] [data-role="stage-status"]')).toHaveCount(0);
 
     const roles = ["catalog-top", "catalog-bottom", "stage-preview-frame", "ableset-enable", "ableset-follow", "clear-slide", "stage-monitor"];
     const b = await boxes(page, "worship", roles);
@@ -122,23 +118,23 @@ for (const viewport of VIEWPORTS) {
     expect(b.parts["catalog-top"]!.bottom, "library + playlist lists").toBeLessThanOrEqual(preview.top + 1);
     expect(b.parts["catalog-bottom"]!.bottom, "song list").toBeLessThanOrEqual(preview.top + 1);
     expect(b.parts["catalog-bottom"]!.height, "song list keeps rows").toBeGreaterThanOrEqual(100);
-    // The mirror fills the block; the controls lie on it, each in its corner.
+    // The whole mirror is seen, as wide as the wall is to its height; only the
+    // count of displays lies on it, the keys stand free of it.
     const frame = b.parts["stage-preview-frame"]!;
-    expect(Math.abs(frame.width - preview.width)).toBeLessThanOrEqual(2);
-    expect(Math.abs(frame.height - preview.height)).toBeLessThanOrEqual(2);
-    for (const role of ["ableset-enable", "ableset-follow", "clear-slide", "stage-monitor"]) {
+    expect(Math.abs(frame.height - (frame.width * 9) / 16), "mirror 16:9").toBeLessThanOrEqual(1);
+    for (const role of ["stage-preview-frame", "ableset-enable", "ableset-follow", "clear-slide"]) {
       expectInside(b.parts[role]!, preview, role);
     }
-    const midX = preview.left + preview.width / 2;
-    const midY = preview.top + preview.height / 2;
-    for (const role of ["ableset-enable", "ableset-follow"]) {
-      expect(b.parts[role]!.right, `${role} left half`).toBeLessThanOrEqual(midX);
-      expect(b.parts[role]!.bottom, `${role} top half`).toBeLessThanOrEqual(midY);
+    expectInside(b.parts["stage-monitor"]!, frame, "count on the mirror");
+    for (const role of ["ableset-enable", "ableset-follow", "clear-slide"]) {
+      const key = b.parts[role]!;
+      const free = key.top >= frame.bottom || key.left >= frame.right;
+      expect(free, `${role} beside or under the mirror`).toBe(true);
     }
-    expect(b.parts["clear-slide"]!.left, "broom right half").toBeGreaterThanOrEqual(midX);
-    expect(b.parts["clear-slide"]!.bottom, "broom top half").toBeLessThanOrEqual(midY);
-    expect(b.parts["stage-monitor"]!.left, "counter right half").toBeGreaterThanOrEqual(midX);
-    expect(b.parts["stage-monitor"]!.top, "counter bottom half").toBeGreaterThanOrEqual(midY);
+    // The whole display is in the picture, not a corner of it.
+    const mirror = (await page.locator('[data-role="stage-mirror"]').boundingBox())!;
+    expect(Math.abs(mirror.width - frame.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(mirror.height - frame.height)).toBeLessThanOrEqual(1);
 
     expect(await hitTargets(page, ["ableset-enable", "ableset-follow", "clear-slide", "stage-monitor"])).toEqual({
       "ableset-enable": true,
@@ -169,11 +165,10 @@ for (const viewport of VIEWPORTS) {
     const preview = b.preview!;
     expectPinned(b.column!, preview, size);
     // The Piesne frame (#875 mockup v3): a 360 px column + its 1 px line at
-    // x = 0, no card; the verse on the wall 360 × 202.5 like the mirror.
+    // x = 0, no card.
     expect(Math.abs(b.column!.left), "column at x = 0").toBeLessThanOrEqual(0.5);
     expect(Math.abs(b.column!.width - 361), "column width").toBeLessThanOrEqual(0.5);
     expect(Math.abs(preview.width - 360), "preview width").toBeLessThanOrEqual(0.5);
-    expect(Math.abs(preview.height - 202.5), "preview height").toBeLessThanOrEqual(0.5);
     const frame = await column.evaluate((el) => {
       const cs = getComputedStyle(el);
       return {
@@ -205,6 +200,30 @@ for (const viewport of VIEWPORTS) {
   });
 }
 
+test("Biblia: in a low window what is on the wall leaves the key Zobraziť whole", async ({ page }) => {
+  const errors: string[] = [];
+  attachConsoleErrorCollector(page, errors);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await open(page, "/ui/operator/bible");
+  await selectPassage(page, "jn 3:16");
+  for (const viewport of [
+    { width: 1024, height: 768 },
+    { width: 1280, height: 720 },
+    { width: 1366, height: 650 },
+  ]) {
+    await page.setViewportSize(viewport);
+    const key = (await page.locator('[data-role="console-show"]').boundingBox())!;
+    const now = (await page.locator('[data-role="stage-status"]').boundingBox())!;
+    const size = `${viewport.width}×${viewport.height}`;
+    expect(key.y + key.height, size).toBeLessThanOrEqual(now.y);
+    expect(await hitTargets(page, ["console-show", "clear-slide"]), size).toEqual({
+      "console-show": true,
+      "clear-slide": true,
+    });
+  }
+  expect(errors).toEqual([]);
+});
+
 test("other sections keep the counter and the broom in the header; one copy across view switches", async ({
   page,
 }) => {
@@ -219,12 +238,12 @@ test("other sections keep the counter and the broom in the header; one copy acro
     await openView(page, view);
     await expect(page.locator("body")).toHaveAttribute("data-view", view);
     await expect(copies).toHaveCount(1);
-    await expect(page.locator('.operator__header [data-role="stage-status"]')).toHaveCount(1);
+    await expect(page.locator('[data-role="bar"] [data-role="stage-status"]')).toHaveCount(1);
     await expect(mirror).toHaveCount(0);
     await expect(page.locator('[data-role="clear-slide"]')).toBeVisible();
     await expect(page.locator('[data-role="stage-monitor"]')).toBeVisible();
-    const header = (await page.locator(".operator__header").boundingBox())!;
-    expect(header.height, view).toBeLessThanOrEqual(44);
+    const header = (await page.locator('[data-role="bar"]').boundingBox())!;
+    expect(header.height, view).toBeLessThanOrEqual(56);
     expect(await hitTargets(page, ["clear-slide", "stage-monitor"]), view).toEqual({
       "clear-slide": true,
       "stage-monitor": true,

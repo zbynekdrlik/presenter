@@ -148,15 +148,15 @@ test("Save button is absent from slide controls (regression #313)", async ({
 
   // The Save button used to live in operator__slide-controls. After #313 it must be gone.
   await expect(
-    slideCard.locator('.operator__slide-controls button[data-action="save"]'),
+    slideCard.locator('button[data-action="save"]'),
   ).toHaveCount(0);
 
   // Duplicate and Delete must remain.
   await expect(
-    slideCard.locator('.operator__slide-controls button[data-action="duplicate"]'),
+    slideCard.locator('button[data-action="duplicate"]'),
   ).toBeVisible();
   await expect(
-    slideCard.locator('.operator__slide-controls button[data-action="delete"]'),
+    slideCard.locator('button[data-action="delete"]'),
   ).toBeVisible();
 
   expect(consoleMessages).toEqual([]);

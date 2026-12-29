@@ -119,7 +119,7 @@ fn AddEmptySlideButton() -> impl IntoView {
                 if phone.get() {
                     "operator__slides-add operator__list-action"
                 } else {
-                    "operator__slides-add operator__worktop-add"
+                    "ws-button"
                 }
             }
             data-role="add-empty-slide"

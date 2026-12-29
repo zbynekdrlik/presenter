@@ -8,7 +8,7 @@
 }
 .console-suggested__count {
   font-size: 12px;
-  color: #94a3b8;
+  color: var(--muted);
 }
 .console-suggested__switch {
   margin-left: auto;
@@ -18,11 +18,11 @@
   margin: 0;
   font-size: 12px;
   line-height: 1.4;
-  color: #94a3b8;
+  color: var(--muted);
 }
 .console-suggested[data-tips="off"] {
   padding: 8px 10px;
-  border: 1px dashed #334155;
+  border: 1px dashed var(--line);
   border-radius: 10px;
 }
 .console-suggestion__top {
@@ -38,12 +38,12 @@
   font-weight: 500;
   padding: 1px 7px;
   border-radius: 6px;
-  border: 1px solid #334155;
-  color: #cbd5e1;
+  border: 1px solid var(--line);
+  color: var(--soft);
 }
 .console-suggestion__source[data-source="guest"] {
-  color: #fde68a;
-  border-color: #a16207;
+  color: var(--warn);
+  border-color: var(--warn);
 }
 .console-suggestion__source[data-source="interpreter"] {
   color: #a5f3fc;
@@ -55,7 +55,7 @@
 }
 .console-suggestion__when {
   font-size: 12px;
-  color: #94a3b8;
+  color: var(--muted);
 }
 /* The first lines of the passage, so the operator can check it (#1043). */
 .console-suggestion__text {
@@ -76,10 +76,10 @@
 .console-suggested__older > summary {
   cursor: pointer;
   font-size: 12px;
-  color: #94a3b8;
+  color: var(--muted);
   text-align: center;
   padding: 4px;
-  border: 1px dashed #334155;
+  border: 1px dashed var(--line);
   border-radius: 8px;
 }
 .console-suggested__older[open] > .console-row {

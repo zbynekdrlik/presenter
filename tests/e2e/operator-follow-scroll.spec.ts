@@ -100,7 +100,7 @@ test("follow mode scrolls active slide into view", async ({ page }) => {
 
   // Verify the active slide card is visible and has is-active class
   const activeCard = page.locator(
-    `.operator__slides [data-slide-id="${lastSlideId}"]`,
+    `[data-role="slides"] [data-slide-id="${lastSlideId}"]`,
   );
   await expect(activeCard).toBeVisible({ timeout: 5000 });
   await expect(activeCard).toHaveClass(/is-active/);

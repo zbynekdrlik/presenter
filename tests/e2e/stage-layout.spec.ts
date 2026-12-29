@@ -562,7 +562,7 @@ test("operator UI does not flag 28-char diacritic line as overflow", async ({
   // The modal lists all libraries. Find our test library by data-library-id and click it.
   await page
     .locator(
-      `[data-role="library-modal-list"] [data-library-id="${testLibraryId}"] .operator__list-button`,
+      `[data-role="library-modal-list"] [data-library-id="${testLibraryId}"] [data-role="library-row-open"]`,
     )
     .click();
 
@@ -586,7 +586,7 @@ test("operator UI does not flag 28-char diacritic line as overflow", async ({
   await expect(slideCard).toBeVisible();
 
   const overflowCount = await slideCard
-    .locator(".operator__slide-overflow")
+    .locator(".slide-too-long")
     .count();
   expect(
     overflowCount,

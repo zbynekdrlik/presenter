@@ -67,14 +67,10 @@ test("no resolume host configured — the chip area renders absent, console clea
   await expect(page.locator('[data-role="resolume-status-chips"]')).toBeAttached();
   await expect(page.locator('[data-role="resolume-status-chip"]')).toHaveCount(0);
 
-  // #875 H1: the chips are the list of the header's Pripojenia menu — never
-  // next to the Stage Output select in `operator__header-right`.
+  // #875 H1: the chips are the list of the header's Pripojenia menu.
   await expect(
     headerMenu(page, "connections").panel.locator('[data-role="resolume-status-chips"]'),
   ).toHaveCount(1);
-  await expect(
-    page.locator('.operator__header-right [data-role="resolume-status-chips"]'),
-  ).toHaveCount(0);
 
   expect(consoleMessages).toEqual([]);
 });
@@ -118,7 +114,7 @@ test("an enabled host tracks the mock's connection state: green while up, yellow
   // The visible chip text is the HOST'S NAME — with several walls
   // configured, a bare "Connected" never says WHICH Resolume it is.
   // Connection state lives in the dot color + tooltip.
-  await expect(chip.locator(".operator__resolume-chip-label")).toHaveText(label);
+  await expect(chip).toHaveText(label);
   await expect(chip).toHaveAttribute("title", /Pripojené/);
   const menu = headerMenu(page, "connections");
   await expect(menu.toggle).toHaveAttribute("data-state", "ok", { timeout: 30_000 });
@@ -129,14 +125,13 @@ test("an enabled host tracks the mock's connection state: green while up, yellow
   // and its tooltip must name a concrete cause.
   mockResolume.setOnline(false);
   await expect(chip).toHaveAttribute("data-state", "yellow", { timeout: 30_000 });
-  await expect(chip.locator(".operator__resolume-chip-label")).toHaveText(label);
+  await expect(chip).toHaveText(label);
   await expect(chip).toHaveAttribute("title", /Nedostupné/);
-  // #875 H1: the closed Pripojenia button turns orange and names the host.
+  // #875 H1: the dot of the closed Pripojenia button turns orange, its text names the host.
   await expect(menu.panel).toBeHidden();
   await expect(menu.toggle).toHaveAttribute("data-state", "down");
   await expect(menu.toggle).toContainText(`Odpojené: ${label}`);
-  const color = await menu.toggle.evaluate((el) => getComputedStyle(el).borderTopColor);
-  expect(color).toBe("rgb(245, 158, 11)");
+  await expect(menu.toggle.locator(".status-dot")).toHaveCSS("background-color", "rgb(221, 176, 73)");
 
   // Recovery: back online, the chip must return to green on its own.
   mockResolume.setOnline(true);

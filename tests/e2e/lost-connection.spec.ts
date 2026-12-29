@@ -154,11 +154,11 @@ const PLACES: Place[] = [
     surface: "operator",
     prepare: async (page) => {
       await page.locator('[data-role="library-more"]').click();
-      await page.locator('[data-role="library-row"]', { hasText: LIBRARY }).locator(".operator__list-button").click();
+      await page.locator('[data-role="library-row"]', { hasText: LIBRARY }).locator('[data-role="library-row-open"]').click();
       await page.locator('[data-role="presentation-item"]', { hasText: "Skúšobná pieseň" }).click();
-      await expect(page.locator('.operator__slide-card.is-active', { hasText: LYRICS[0] })).toBeVisible();
+      await expect(page.locator('[data-slide-id].is-active', { hasText: LYRICS[0] })).toBeVisible();
     },
-    shows: [['.operator__slide-card.is-active', /Dvojka/]],
+    shows: [['[data-slide-id].is-active', /Dvojka/]],
   },
   {
     name: "the tablet",

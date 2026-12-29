@@ -52,7 +52,7 @@ async function openFromTheLibrary(page: Page, song: Song): Promise<void> {
   const entry = page.locator(`[data-role="presentation-item"][data-presentation-id="${song.id}"]`);
   if ((await entry.count()) === 0) {
     await page.locator('[data-role="library-more"]').click();
-    await page.locator(`[data-role="library-row"][data-library-id="${library}"] .operator__list-button`).click();
+    await page.locator(`[data-role="library-row"][data-library-id="${library}"] [data-role="library-row-open"]`).click();
   }
   await entry.click();
   await expect(field(page, song)).toBeVisible();

@@ -56,7 +56,7 @@ test("a slide that could not be shown is said", async ({ page }) => {
   await page.locator('[data-role="library-item"]').first().click();
   await page.locator('[data-role="presentation-item"]').first().click();
   await refuse(page, "**/stage/state");
-  await page.locator(".operator__slides [data-slide-id]").first().click();
+  await page.locator('[data-role="slides"] [data-slide-id]').first().click();
   await expectRefusalSaid(page);
 });
 

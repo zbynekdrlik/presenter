@@ -247,9 +247,8 @@ Related JSON-shape gotcha: `SlideText` serializes as an object — assert
 
 ## Operator header design rule (#573, user directive 2026-07-24)
 
-Connection/status indicators (Resolume chips etc.) live in the TOP brand/surface-nav row
-(`SurfaceNav`, next to the Stage/Camera/Tablet/Timer links), never next to the
-Stage Output controls in `operator__header-right`.
+Connection/status indicators (Resolume chips etc.) live with the navigation (the menu Pripojenia; on
+a phone the sheet "Viac"), never next to the stage's layout and text on the right of the bar.
 
 ## `(pointer: coarse)` CSS/JS scoping needs `hasTouch: true` in Playwright to test (#569)
 
@@ -490,15 +489,8 @@ hydration sets don't fire it). Distinguish **explicitly-cleared** (store `""` se
 deliberately-emptied field. Keep the server-pref write too: it still seeds a brand-new browser and
 drives non-live composition paths (companion / prepared).
 
-## Header preview is split by view: stage iframe = worship-only, verse preview = bible (#700, reverts part of #460)
+## The mirror of the stage is on Piesne only (#700)
 
-`components/stage_preview.rs` renders BOTH header previews now. The live `/stage?preview=1` mirror
-iframe (`data-role="stage-preview-frame"`) is wrapped in `<Show when=is_worship>` — **worship-only**,
-and UNMOUNTED (not `display:none`) off-worship because it is an expensive live stage WS client that
-can carry NDI video. The Bible tab instead shows the text verse preview (`data-role="bible-preview"`,
-reading `OnNow::passage`, told by the page's line), toggled by
-`style=display:none` (cheap text). #460 had made the iframe render on EVERY view and deleted the
-verse preview; the pre-#460 verse-preview markup + `operator__bible-preview*` CSS were recovered from
-`git show c2e76c44^`. Consequence for tests: `operator-view-isolation.spec.ts` and the
-`wasm-bible.spec.ts` header-preview test asserted the #460 "iframe in every view" contract and had to
-be flipped (iframe present on worship / ABSENT on bible+timers+ai+settings; verse preview on bible).
+`components/stage_now.rs`: the live `/stage?preview=1` iframe (`SongNow`) is mounted only on Piesne of a
+computer and UNMOUNTED elsewhere, not hidden: it is a whole live client that can carry NDI video.
+Biblia shows the text of the verse (`VerseNow`, from `OnNow::passage`). `operator-view-isolation.spec.ts`.

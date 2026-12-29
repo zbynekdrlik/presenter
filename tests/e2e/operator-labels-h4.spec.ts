@@ -180,6 +180,8 @@ function unsharedButtons(page: Page, root: string, allowed: string[]) {
       [...document.querySelectorAll<HTMLElement>(`${rootSelector} button`)]
         .filter((el) => el.getClientRects().length > 0)
         .filter((el) => !["ui-button", "ui-toggle", ...allowedClasses].some((c) => el.classList.contains(c)))
+        // One of a few choices, the shared part of wstack-look.
+        .filter((el) => !el.parentElement?.classList.contains("ws-modes"))
         .map((el) => `button.${el.className} "${el.innerText.trim().slice(0, 30)}"`),
     { rootSelector: root, allowedClasses: allowed },
   );

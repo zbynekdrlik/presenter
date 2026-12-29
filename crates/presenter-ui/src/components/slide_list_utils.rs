@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use presenter_core::{resolve_sequence, Presentation, SlideId};
 
 /// Format text with `<br>` for line breaks and highlight lines exceeding limit.
@@ -6,7 +8,7 @@ pub(super) fn format_multiline(text: &str, limit: u32) -> String {
         .map(|line| {
             let escaped = html_escape(line);
             if limit > 0 && line.chars().count() as u32 > limit {
-                format!("<span class=\"operator__slide-overflow\">{escaped}</span>")
+                format!("<span class=\"slide-too-long\">{escaped}</span>")
             } else {
                 escaped
             }
@@ -23,23 +25,16 @@ fn html_escape(s: &str) -> String {
 }
 
 pub(super) fn field_has_warning(text: &str, limit: u32) -> bool {
-    limit > 0 && text.lines().any(|line| line.chars().count() as u32 > limit)
+    limit > 0 && longest_line(text) > limit as usize
 }
 
-/// Whether ANY lyrics field on a slide exceeds the per-line character limit.
-///
-/// #515: the stage field is intentionally NOT a parameter here — it is
-/// free-form speaker/reading text and must never contribute to this
-/// warning, unlike the lyrics `main`/`translation` fields.
-pub(super) fn slide_has_any_warning(main: &str, translation: &str, limit: u32) -> bool {
-    field_has_warning(main, limit) || field_has_warning(translation, limit)
+/// How many characters the longest line of `text` has.
+pub(super) fn longest_line(text: &str) -> usize {
+    let lines = text.lines().map(|line| line.chars().count());
+    lines.max().unwrap_or(0)
 }
 
-/// The group-cascade-derived pieces of a single slide's rendering that must
-/// recompute live after ANY slide's group is saved (#556 F2) — not just once
-/// per full slide-list render, since the Group save path deliberately uses
-/// `update_untracked` (see `SlideSaves::write`) to
-/// avoid a full, unkeyed list rebuild on every save.
+/// The part of the song a slide belongs to, its own or the one before it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct GroupDisplay {
     /// The effective group badge text for the header pill; `None` suppresses
@@ -55,41 +50,25 @@ pub(super) struct GroupDisplay {
     pub edit_placeholder: String,
 }
 
-/// Resolve `slide_id`'s badge/placeholder by re-running the group cascade
-/// over the FULL, current `pres.slides` — a fresh, cheap O(n) computation
-/// rather than depending on a stale snapshot captured at a full-list render.
-pub(super) fn resolve_group_display(pres: &Presentation, slide: SlideId) -> GroupDisplay {
-    let resolved = resolve_sequence(&pres.slides);
-    let mut prev_effective: Option<String> = None;
-    for (raw, resolved_slide) in pres.slides.iter().zip(resolved.iter()) {
-        let effective_group_name = resolved_slide
+/// The part of every slide of the song.
+pub(super) fn song_groups(song: &Presentation) -> HashMap<SlideId, GroupDisplay> {
+    let mut before: Option<String> = None;
+    let mut groups = HashMap::new();
+    for (raw, resolved) in song.slides.iter().zip(resolve_sequence(&song.slides)) {
+        let has_own = raw.content.group.is_some();
+        let effective = resolved
             .effective_group
-            .as_ref()
-            .map(|g| g.name().to_string());
-        let is_new = effective_group_name != prev_effective;
-        if raw.id == slide {
-            let explicit_group_name = raw.content.group.as_ref().map(|g| g.name().to_string());
-            let main_is_empty = resolved_slide.main.value().is_empty();
-            let badge_text = if main_is_empty && explicit_group_name.is_none() {
-                None
-            } else {
-                effective_group_name.clone()
-            };
-            let badge_inherited = effective_group_name.is_some() && !is_new;
-            let edit_placeholder = if explicit_group_name.is_none() {
-                effective_group_name.unwrap_or_default()
-            } else {
-                String::new()
-            };
-            return GroupDisplay {
-                badge_text,
-                badge_inherited,
-                edit_placeholder,
-            };
-        }
-        prev_effective = effective_group_name;
+            .map(|group| group.name().to_string());
+        let is_blank = resolved.main.value().is_empty() && !has_own;
+        let group = GroupDisplay {
+            badge_text: effective.clone().filter(|_| !is_blank),
+            badge_inherited: effective.is_some() && effective == before,
+            edit_placeholder: effective.clone().filter(|_| !has_own).unwrap_or_default(),
+        };
+        groups.insert(raw.id, group);
+        before = effective;
     }
-    GroupDisplay::default()
+    groups
 }
 
 #[cfg(test)]
@@ -121,7 +100,7 @@ mod group_display_tests {
     #[test]
     fn first_slide_with_explicit_group_is_not_inherited() {
         let pres = presentation(vec![slide("A", Some("Verse 1"))]);
-        let display = resolve_group_display(&pres, pres.slides[0].id);
+        let display = song_groups(&pres)[&pres.slides[0].id].clone();
         assert_eq!(display.badge_text, Some("Verse 1".to_string()));
         assert!(!display.badge_inherited);
         assert_eq!(display.edit_placeholder, "");
@@ -131,7 +110,7 @@ mod group_display_tests {
     fn following_slide_without_its_own_group_inherits_and_is_marked_inherited() {
         let pres = presentation(vec![slide("A", Some("Verse 1")), slide("B", None)]);
         let second_id = pres.slides[1].id;
-        let display = resolve_group_display(&pres, second_id);
+        let display = song_groups(&pres)[&second_id].clone();
         assert_eq!(display.badge_text, Some("Verse 1".to_string()));
         assert!(display.badge_inherited);
         assert_eq!(
@@ -148,7 +127,7 @@ mod group_display_tests {
             slide("C", Some("Chorus")),
         ]);
         let third_id = pres.slides[2].id;
-        let display = resolve_group_display(&pres, third_id);
+        let display = song_groups(&pres)[&third_id].clone();
         assert_eq!(display.badge_text, Some("Chorus".to_string()));
         assert!(!display.badge_inherited);
     }
@@ -159,15 +138,8 @@ mod group_display_tests {
         // even though it would otherwise inherit the previous group.
         let pres = presentation(vec![slide("A", Some("Verse 1")), slide("", None)]);
         let blank_id = pres.slides[1].id;
-        let display = resolve_group_display(&pres, blank_id);
+        let display = song_groups(&pres)[&blank_id].clone();
         assert_eq!(display.badge_text, None);
-    }
-
-    #[test]
-    fn unknown_slide_id_returns_default() {
-        let pres = presentation(vec![slide("A", Some("Verse 1"))]);
-        let display = resolve_group_display(&pres, SlideId::new());
-        assert_eq!(display, GroupDisplay::default());
     }
 
     #[test]
@@ -182,7 +154,7 @@ mod group_display_tests {
         pres.slides[0].content.group = Some(SlideGroup::new("Verse 1".to_string()));
 
         let second_id = pres.slides[1].id;
-        let display = resolve_group_display(&pres, second_id);
+        let display = song_groups(&pres)[&second_id].clone();
         assert_eq!(display.badge_text, Some("Verse 1".to_string()));
         assert!(display.badge_inherited);
     }
@@ -264,7 +236,7 @@ mod tests {
         let line = "Nad všetkých vyvyšený bude P";
         let html = format_multiline(line, 32);
         assert!(
-            !html.contains("operator__slide-overflow"),
+            !html.contains("slide-too-long"),
             "28-char diacritic line should not be wrapped, got: {html}"
         );
     }
@@ -274,35 +246,15 @@ mod tests {
         let line = "abcdefghijklmnopqrstuvwxyz0123456";
         let html = format_multiline(line, 32);
         assert!(
-            html.contains("operator__slide-overflow"),
+            html.contains("slide-too-long"),
             "33-char ASCII line should be wrapped, got: {html}"
         );
     }
 
     #[test]
-    fn slide_has_any_warning_considers_lyrics_fields() {
-        let ok = "short";
-        let long = "abcdefghijklmnopqrstuvwxyz0123456";
-        assert!(!slide_has_any_warning(ok, ok, 32));
-        assert!(slide_has_any_warning(long, ok, 32));
-        assert!(slide_has_any_warning(ok, long, 32));
-    }
-
-    #[test]
-    fn slide_has_any_warning_ignores_stage_field_length_entirely() {
-        // #515: a long stage field must NOT be passed to (or trip)
-        // slide_has_any_warning — it is free-form speaker text, exempt from
-        // the lyrics per-line character limit.
-        let ok = "short";
-        let over_limit_stage = "abcdefghijklmnopqrstuvwxyz0123456";
-        assert!(
-            field_has_warning(over_limit_stage, 32),
-            "sanity: this text IS over the limit"
-        );
-        assert!(
-            !slide_has_any_warning(ok, ok, 32),
-            "a slide with only ok main/translation must not warn regardless of any stage text"
-        );
+    fn the_longest_line_is_counted_in_characters() {
+        assert_eq!(longest_line(""), 0);
+        assert_eq!(longest_line("Dvíham hlas,\nžltý kôň"), 12);
     }
 
     #[test]
@@ -362,29 +314,6 @@ mod tests {
     fn reorder_preserves_length() {
         let result = reorder_slide_ids(ids(&["a", "b", "c", "d", "e"]), "a", "e").unwrap();
         assert_eq!(result.len(), 5);
-    }
-}
-
-/// Tags whose clicks/pointerdowns must NOT trigger/focus the slide card —
-/// the card's own interactive controls (#515: one predicate shared by the
-/// click AND pointerdown guards so a new control can't be wired into only
-/// one of them).
-pub fn is_interactive_tag(tag: &str) -> bool {
-    matches!(tag, "button" | "textarea" | "input" | "select" | "option")
-}
-
-#[cfg(test)]
-mod interactive_tag_tests {
-    use super::is_interactive_tag;
-
-    #[test]
-    fn interactive_tags_are_skipped_and_plain_tags_are_not() {
-        for tag in ["button", "textarea", "input", "select", "option"] {
-            assert!(is_interactive_tag(tag), "{tag} must be interactive");
-        }
-        for tag in ["div", "span", "article", "header"] {
-            assert!(!is_interactive_tag(tag), "{tag} must not be interactive");
-        }
     }
 }
 

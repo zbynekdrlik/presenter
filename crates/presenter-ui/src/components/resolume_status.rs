@@ -149,14 +149,9 @@ pub fn ResolumeStatusChips(
     StoredValue::new_local(interval);
 
     view! {
-        <div class="operator__resolume-chips" data-role="resolume-status-chips">
+        <div data-role="resolume-status-chips">
             <For
                 each=move || hosts.get()
-                // Keyed on host identity, NOT on the live state — the dot,
-                // label and tooltip below read `hosts` through a `Memo` by
-                // id, so they update on every poll without destroying and
-                // rebuilding the chip (see the presenter-ui skill's
-                // "Per-row live state in a <For>" gotcha).
                 key=|h: &WallStatus| h.host_id
                 children=move |host: WallStatus| {
                     let host_id = host.host_id;
@@ -169,27 +164,18 @@ pub fn ResolumeStatusChips(
                             .map(|h| chip_dot_state(h.state, h.failing_for_secs))
                             .unwrap_or("yellow")
                     };
-                    let dot_class = move || {
-                        format!("operator__resolume-dot operator__resolume-dot--{}", dot_state())
-                    };
-                    // The visible text is the HOST'S NAME (its configured
-                    // label) — with several walls configured, "Connected"
-                    // alone never says WHICH Resolume the chip is. State
-                    // lives in the dot color + tooltip. Read through the
-                    // `status` Memo (not a one-shot capture) so a rename
-                    // refreshes on the next poll like the dot does.
                     let label = move || status.get().map(|h| h.label).unwrap_or_default();
                     let tooltip = move || status.get().map(|h| chip_tooltip(&h)).unwrap_or_default();
                     view! {
                         <span
-                            class="operator__resolume-chip"
+                            class="status"
                             data-role="resolume-status-chip"
                             data-host-label=label
                             data-state=dot_state
                             title=tooltip
                         >
-                            <span class=dot_class aria-hidden="true"></span>
-                            <span class="operator__resolume-chip-label">{label}</span>
+                            <span class="status-dot" data-state=dot_state aria-hidden="true"></span>
+                            <span>{label}</span>
                         </span>
                     }
                 }

@@ -1,0 +1,1386 @@
+/* Piesne: the lists, what is on the displays now, and the open song with its
+   map and its slides (`docs/mockups/look-songs-v1.html`). The slides are black
+   as on the wall; red only ever means "it is on the wall". */
+
+.songs {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  grid-template-columns: 304px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  font: 400 14px/1.4 var(--ui);
+}
+
+/* ── The lists ── */
+
+.lists {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bar);
+}
+
+.lists-top {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 156px;
+  padding: 6px 10px 0;
+}
+
+.lists-songs {
+  flex: 1 1 180px;
+  display: flex;
+  flex-direction: column;
+  min-height: 156px;
+  padding: 0 10px 10px;
+}
+
+.list-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 34px;
+  margin-top: 4px;
+  padding: 0 2px 0 10px;
+}
+
+.list-head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font: 600 12.5px/1.4 var(--ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list-head h2 span {
+  margin-left: 3px;
+  color: var(--soft);
+  font-weight: 500;
+}
+
+.list-head .ws-button.ws-icon {
+  width: 30px;
+  height: 30px;
+  color: var(--muted);
+}
+
+.list-head .ws-button .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.list {
+  flex: 0 1 auto;
+  min-height: 34px;
+  margin: 0;
+  padding: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Where there is little room the libraries give theirs first. */
+.lists-top .list[data-role="library-list"] {
+  flex-shrink: 1000;
+  max-height: var(--catalog-libraries-max);
+}
+
+.lists-top .list[data-role="playlist-list"] {
+  max-height: var(--catalog-playlists-max);
+}
+
+.lists-songs .list {
+  flex: 1 1 0;
+}
+
+.list .ws-row {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* A row with a button for changing it. The button comes with the mouse, in the
+   place of the count; a finger has no hover, so there it always stands. */
+.list-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.list-row > .ws-row {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.list-row > .ws-button.ws-icon {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  color: var(--muted);
+}
+
+@media (hover: hover) {
+  .list-row > .ws-button.ws-icon {
+    position: absolute;
+    top: 2px;
+    right: 3px;
+    opacity: 0;
+  }
+  .list-row:hover > .ws-button.ws-icon,
+  .list-row > .ws-button.ws-icon:focus-visible {
+    opacity: 1;
+  }
+  .list-row:hover > .ws-row > i {
+    visibility: hidden;
+  }
+}
+
+.list .ws-row > .ws-button.ws-icon,
+.list-break > .ws-button.ws-icon {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin: 0 -4px 0 6px;
+  color: var(--muted);
+}
+
+.list .ws-row > .ws-button .icon,
+.list-break > .ws-button .icon {
+  width: 15px;
+  height: 15px;
+}
+
+/* A long library's name does not push the song's name away. */
+.list .ws-row > i[data-role="presentation-library"] {
+  flex: 0 1 auto;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.list-break {
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 6px 10px 0;
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 12.5px;
+}
+
+.list-break > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list-none {
+  padding: 8px 10px;
+  color: var(--muted);
+}
+
+/* Where a song is dropped before the first and after the last one. */
+.list-spacer {
+  height: 8px;
+}
+
+.list [data-drop-position="before"] {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.list [data-drop-position="after"] {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.list-row.is-over > .ws-row,
+.list-none.is-over {
+  background: var(--chosen);
+  color: var(--text);
+}
+
+/* Between two lists: dragging it gives one of them more room. */
+.lists-resizer {
+  position: relative;
+  flex: none;
+  height: 10px;
+  margin: 0 10px;
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.lists-top > .lists-resizer {
+  margin: 0;
+}
+
+.lists-resizer::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  width: 36px;
+  height: 3px;
+  margin-left: -18px;
+  border-radius: 2px;
+  background: var(--line);
+  transition: background 0.15s;
+}
+
+/* ── What is on the displays now ── */
+
+.now {
+  flex: none;
+  padding: 12px;
+  background: var(--panel);
+  font: 400 14px/1.4 var(--ui);
+}
+
+.tally {
+  display: flex;
+  align-items: center;
+  height: 22px;
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 12.5px;
+}
+
+.tally::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.tally[data-live="true"] {
+  color: var(--text);
+}
+
+.tally[data-live="true"]::before {
+  background: var(--live);
+}
+
+.tally span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tally time {
+  margin-left: 8px;
+  color: var(--soft);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* As wide as the column and 16:9; Safari 12 knows no `aspect-ratio`. */
+.now-screen {
+  --mirror: 0.145834;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 157.5px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--wall);
+  color: var(--wall-text);
+  text-align: center;
+}
+
+.now-screen iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1920px;
+  height: 1080px;
+  border: 0;
+  transform: scale(var(--mirror));
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+.now-screen .displays {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  background: var(--wall-veil);
+  color: var(--wall-text);
+}
+
+.now-screen .displays[data-alert="true"] {
+  background: var(--warn);
+  color: var(--on-warn);
+}
+
+.now-screen p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  margin: 0;
+  padding: 0 16px;
+  overflow: hidden;
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 1.32;
+  text-wrap: balance;
+}
+
+.now-screen small {
+  flex: none;
+  padding: 4px 16px 0;
+  color: var(--wall-quiet);
+  font-size: 12.5px;
+}
+
+.now-keys {
+  display: flex;
+  margin-top: 10px;
+}
+
+.now-keys .key-clear {
+  margin-left: auto;
+  color: var(--text);
+}
+
+.ableton {
+  display: flex;
+}
+
+.ableton > .ws-button + .ws-button {
+  margin-left: 6px;
+}
+
+/* ── The open song ── */
+
+.song {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.song-head {
+  flex: none;
+  padding: 18px 24px 10px;
+}
+
+.song-head[hidden] {
+  display: none;
+}
+
+.song-title {
+  display: flex;
+  align-items: center;
+}
+
+.song-title h1 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font: 650 25px/1.2 var(--ui);
+  letter-spacing: -0.018em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: grab;
+}
+
+/* How many slides are in a row. */
+.step {
+  flex: none;
+  display: flex;
+  align-items: center;
+  margin: 0 10px;
+  color: var(--muted);
+}
+
+.step .ws-button.ws-icon {
+  width: 32px;
+  height: 32px;
+}
+
+.step .ws-button .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.step output {
+  min-width: 22px;
+  color: var(--text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.song-none {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 24px 0;
+  color: var(--muted);
+}
+
+/* The map: a piece for each slide, the parts as wide as they are long. */
+.map {
+  display: flex;
+  margin-top: 14px;
+}
+
+.map-part,
+.slide {
+  --tone: var(--muted);
+  --deep: var(--panel);
+}
+
+/* First room for a name, then for its slides. */
+.map-part {
+  flex: var(--slides) 1 52px;
+  min-width: 0;
+}
+
+.map-part + .map-part {
+  margin-left: 14px;
+}
+
+.map-part > div {
+  display: flex;
+}
+
+.map-part button {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 18px;
+  margin: 0;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+}
+
+.map-part button + button {
+  margin-left: 3px;
+}
+
+.map-part button::before {
+  content: "";
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--tone);
+  opacity: 0.42;
+  transition:
+    opacity 0.15s,
+    background 0.15s;
+}
+
+.map-part button.is-live::before {
+  background: var(--live);
+  opacity: 1;
+}
+
+.map-part small {
+  display: block;
+  min-height: 17px;
+  margin-top: 1px;
+  overflow: hidden;
+  color: var(--muted);
+  font: 500 12px/1.4 var(--ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-part.is-live small {
+  color: var(--text);
+}
+
+/* ── Slides picked for copying ── */
+
+.picked {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 0 24px 6px;
+  padding: 6px 6px 6px 14px;
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.picked-count {
+  margin-right: auto;
+  padding-right: 14px;
+  font-weight: 600;
+}
+
+.picked .ws-button {
+  margin: 2px 0 2px 6px;
+}
+
+.picked kbd {
+  color: var(--muted);
+  font: 500 12px/1 var(--ui);
+}
+
+.picked-block {
+  cursor: grab;
+}
+
+/* ── The slides ── */
+
+.slides {
+  --in-row: var(--operator-slide-columns-choice, 3);
+  flex: 1 1 0;
+  display: grid;
+  grid-template-columns: repeat(var(--in-row), minmax(0, 1fr));
+  grid-auto-rows: max-content;
+  gap: 18px 16px;
+  align-content: start;
+  min-height: 0;
+  padding: 8px 24px 32px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  -webkit-overflow-scrolling: touch;
+}
+
+.slides-in-one-column {
+  --in-row: 1;
+  gap: 6px;
+}
+
+.slides-gap {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.slide {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--wall);
+  text-align: center;
+  cursor: pointer;
+  transition:
+    box-shadow 0.16s var(--ease),
+    transform 0.1s;
+}
+
+.slide::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--wall-edge);
+  pointer-events: none;
+}
+
+.slide-face {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 84px;
+  aspect-ratio: 16 / 8.1;
+  padding: 10px 14px;
+}
+
+.slide-face p {
+  margin: 0;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+
+.slide-face > * + *,
+.slide-face > p + p {
+  margin-top: 7px;
+}
+
+/* One in a row would be higher than the list, and never seen whole (#271). */
+[data-slide-columns-single="true"] .slide-face,
+.slides-in-one-column .slide-face {
+  min-height: 110px;
+  aspect-ratio: auto;
+}
+
+.slide-main {
+  color: var(--wall-rest);
+  font-weight: 650;
+  font-size: 18px;
+  font-size: clamp(14px, calc(4.1vw / var(--in-row)), 24px);
+  line-height: 1.24;
+  letter-spacing: -0.006em;
+  transition: color 0.16s;
+}
+
+.slide-translation,
+.slide-stage {
+  color: var(--wall-quiet);
+  font-size: 14px;
+  font-size: clamp(12px, calc(2.7vw / var(--in-row)), 16px);
+  line-height: 1.3;
+}
+
+/* For the displays on the stage only: another tone, so it is no translation. */
+.slide-stage {
+  color: var(--wall-stage);
+}
+
+/* A line with more characters than the wall takes in one. */
+.slide-too-long {
+  text-decoration: underline;
+  text-decoration-color: var(--warn);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+.slide-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 12px;
+  background: var(--deep);
+  color: var(--tone);
+  font-weight: 600;
+  font-size: 12.5px;
+  text-align: left;
+}
+
+.slide-foot > * + * {
+  margin-left: 9px;
+}
+
+.slide-number {
+  flex: none;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+
+.slide-part {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+span.slide-layout {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--soft);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slide-foot .slide-long {
+  flex: none;
+  display: none;
+  align-items: center;
+  margin-left: auto;
+  padding-left: 6px;
+  color: var(--warn);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.slide-long[data-visible="true"] {
+  display: flex;
+}
+
+.slide-long .icon {
+  width: 13px;
+  height: 13px;
+  margin-right: 5px;
+}
+
+.slide-live {
+  flex: none;
+  display: none;
+  margin-left: auto;
+  padding-left: 6px;
+}
+
+.slide.is-focused {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.slide.is-loading {
+  opacity: 0.75;
+}
+
+/* It is on the wall. */
+.slide.is-active {
+  box-shadow:
+    0 0 0 2px var(--bg),
+    0 0 0 5px var(--live);
+}
+
+.slide.is-active .slide-main {
+  color: var(--wall-text);
+}
+
+.slide.is-active .slide-translation {
+  color: var(--wall-rest);
+}
+
+.slide.is-active .slide-foot {
+  background: var(--live);
+  color: var(--on-live);
+}
+
+.slide.is-active span.slide-layout {
+  color: inherit;
+}
+
+.slide.is-active .slide-live {
+  display: block;
+}
+
+/* Sung already: only while it is written the length still matters. */
+.slide.is-active:not(.is-edited) .slide-long {
+  display: none;
+}
+
+.slide.is-active .slide-long {
+  color: inherit;
+}
+
+.slide.is-active.is-edited .slide-long[data-visible="true"] + .slide-live {
+  margin-left: 9px;
+}
+
+/* ── In Úprava the texts are fields on the slide ── */
+
+.slide.is-edited {
+  background: var(--field);
+  cursor: default;
+}
+
+.is-edited .slide-face {
+  padding: 4px 8px 10px;
+}
+
+.is-edited .slide-face > * + * {
+  margin-top: 2px;
+}
+
+.is-edited textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 7px;
+  outline: 0;
+  background: none;
+  font-family: var(--ui);
+  text-align: center;
+  resize: none;
+  field-sizing: content;
+}
+
+.is-edited .slide-main,
+.slide.is-edited.is-active .slide-main {
+  color: var(--wall-text);
+}
+
+.is-edited .slide-translation,
+.is-edited .slide-stage,
+.slide.is-edited.is-active .slide-translation {
+  color: var(--on-field);
+}
+
+.is-edited textarea::placeholder {
+  color: var(--wall-text);
+  font-weight: 400;
+  opacity: 0.42;
+}
+
+.is-edited textarea:focus {
+  background: var(--shade);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.is-edited textarea[data-warning="true"] {
+  box-shadow: inset 3px 0 0 var(--warn);
+}
+
+/* A narrow card has them in more rows: each can be pressed. */
+.slide-tools {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 4px 0 10px;
+  color: var(--on-field);
+  container-type: inline-size;
+}
+
+.slide-tools-end {
+  flex: none;
+  display: flex;
+  margin-left: auto;
+}
+
+.slide-pick {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  border: 1.5px solid currentColor;
+  border-radius: 5px;
+  background: none;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.slide-pick:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.slide-pick:checked::after {
+  content: "";
+  width: 35%;
+  height: 65%;
+  margin-top: -15%;
+  border: solid var(--on-accent);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.slide-handle {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 30px;
+  margin: 0 2px 0 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: inherit;
+  cursor: grab;
+}
+
+.slide-handle .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.slide-tools .ws-button.ws-icon {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  margin: 0;
+  color: inherit;
+}
+
+.slide-tools .ws-button .icon {
+  width: 16px;
+  height: 16px;
+}
+
+select.slide-layout {
+  flex: 1 1 40px;
+  min-width: 0;
+  height: 28px;
+  margin: 0 4px 0 0;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: inherit;
+  font: 500 12.5px/1.4 var(--ui);
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+select.slide-layout option {
+  background: var(--panel);
+  color: var(--text);
+}
+
+.slide-saved {
+  flex: none;
+  margin-right: 4px;
+  font-weight: 500;
+  font-size: 12px;
+}
+
+.slide-saved[data-status="failed"] {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--live);
+  color: var(--on-live);
+}
+
+@container (max-width: 125px) {
+  .slide-handle {
+    width: 25px;
+    margin: 0 0 0 4px;
+  }
+  .slide-tools .ws-button.ws-icon {
+    width: 25px;
+  }
+  select.slide-layout,
+  .slide-saved {
+    order: 1;
+  }
+  select.slide-layout {
+    flex-basis: 100%;
+    margin: 0;
+  }
+}
+
+.is-edited .slide-foot {
+  background: var(--deep);
+}
+
+.is-edited input.slide-part {
+  flex: 1 1 0;
+  height: 22px;
+  margin-right: 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  outline: 0;
+  background: var(--wall-edge);
+  color: inherit;
+  font: 600 12.5px/1.4 var(--ui);
+}
+
+.is-edited input.slide-part::placeholder {
+  color: inherit;
+  font-weight: 500;
+  opacity: 0.6;
+}
+
+.is-edited input.slide-part:focus {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+/* Picked for copying or moving; cut ones go when they are pasted. */
+.slide.is-picked {
+  box-shadow:
+    0 0 0 2px var(--bg),
+    0 0 0 5px var(--accent);
+}
+
+.slide.is-cut {
+  opacity: 0.45;
+}
+
+@media (hover: hover) {
+  .lists-resizer:hover::after {
+    background: var(--muted);
+  }
+  .map-part button:hover::before {
+    opacity: 0.9;
+  }
+  .slide:hover .slide-main {
+    color: var(--wall-text);
+  }
+  .slides-gap:hover {
+    border-color: var(--accent);
+    background: var(--chosen);
+    color: var(--link);
+  }
+  .slide-tools .ws-button.ws-icon:hover,
+  .slide-handle:hover,
+  select.slide-layout:hover {
+    background: var(--shade);
+    color: var(--wall-text);
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .slide:not(.is-edited):active {
+    transform: scale(0.99);
+  }
+}
+
+/* A finger sends on the click: a double tap does not zoom, a slow press does
+   not pick a text and then send nothing (#850). */
+@media (pointer: coarse) {
+  .slide {
+    touch-action: manipulation;
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .slide input,
+  .slide textarea {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+}
+
+/* ── A tablet or a small notebook ── */
+
+@media (max-width: 1180px) {
+  .songs {
+    grid-template-columns: 264px minmax(0, 1fr);
+  }
+  .now-screen {
+    --mirror: 0.125;
+    height: 135px;
+  }
+  .now-keys .ws-button {
+    padding: 0 9px;
+  }
+  .song-head {
+    padding: 14px 16px 8px;
+  }
+  .picked {
+    margin: 0 16px 6px;
+  }
+  .slides {
+    gap: 14px 12px;
+    padding: 8px 16px 24px;
+  }
+}
+
+/* A low window: the keys stand beside the picture and leave the lists room. */
+@media (max-height: 740px) {
+  body:not([data-shell="phone"]) .now {
+    display: grid;
+    grid-template-columns: 192px minmax(0, 1fr);
+    grid-gap: 4px 8px;
+    padding: 6px 12px 12px;
+  }
+  body:not([data-shell="phone"]) .now > .tally {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  body:not([data-shell="phone"]) .now > .now-screen {
+    --mirror: 0.1;
+    height: 108px;
+  }
+  body:not([data-shell="phone"]) .now > .now-keys,
+  body:not([data-shell="phone"]) .now .ableton {
+    flex-direction: column;
+    margin: 0;
+  }
+  body:not([data-shell="phone"]) .now .ws-button {
+    height: 32px;
+    margin: 0;
+    padding: 0 4px;
+  }
+  body:not([data-shell="phone"]) .now .ableton > .ws-button + .ws-button {
+    margin: 6px 0 0;
+  }
+  body:not([data-shell="phone"]) .now .key-clear {
+    margin-top: auto;
+  }
+  body:not([data-shell="phone"]) .now-screen p {
+    -webkit-line-clamp: 4;
+    padding: 0 8px;
+    font-size: 12.5px;
+  }
+  body:not([data-shell="phone"]) .now-screen small {
+    align-self: flex-start;
+    padding: 4px 8px 0;
+  }
+}
+
+@media (max-height: 740px) and (max-width: 1180px) {
+  body:not([data-shell="phone"]) .now {
+    grid-template-columns: 160px minmax(0, 1fr);
+  }
+  body:not([data-shell="phone"]) .now > .now-screen {
+    --mirror: 0.0833334;
+  }
+}
+
+/* ── A phone: the lists, or the song over them ── */
+
+[data-shell="phone"] .songs {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+[data-shell="phone"] .lists {
+  display: block;
+  padding: 0 6px 20px;
+  overflow-y: auto;
+  background: var(--bg);
+  -webkit-overflow-scrolling: touch;
+}
+
+[data-shell="phone"] .lists-top,
+[data-shell="phone"] .lists-songs {
+  display: block;
+  min-height: 0;
+  padding: 0;
+}
+
+[data-shell="phone"] .lists .list {
+  max-height: none;
+  overflow: visible;
+}
+
+[data-shell="phone"] .list-head {
+  height: 44px;
+  padding: 0 0 0 12px;
+}
+
+[data-shell="phone"] .list-head h2 {
+  font-size: 13.5px;
+}
+
+[data-shell="phone"] .list .ws-button.ws-icon,
+[data-shell="phone"] .list-head .ws-button.ws-icon {
+  width: 44px;
+  height: 44px;
+}
+
+[data-shell="phone"] .list-break {
+  min-height: 44px;
+  padding: 8px 12px 0;
+  font-size: 13.5px;
+}
+
+[data-shell="phone"]:not([data-song="open"]) .song,
+[data-shell="phone"][data-song="open"] .lists {
+  display: none;
+}
+
+/* Its name is in the bar. */
+/* The keys go under the map of a long song where both have no room. */
+[data-shell="phone"] .song-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 4px 14px 6px;
+}
+
+[data-shell="phone"] .song-head[hidden],
+[data-shell="phone"] .song-title h1,
+[data-shell="phone"] .song-title[data-edit="false"] {
+  display: none;
+}
+
+[data-shell="phone"] .song-title {
+  order: 1;
+  margin-left: auto;
+  padding-left: 12px;
+}
+
+[data-shell="phone"] .song .step {
+  display: none;
+}
+
+[data-shell="phone"] .map {
+  flex: 1;
+  margin: 0;
+}
+
+[data-shell="phone"] .map-part {
+  flex-basis: 0;
+}
+
+[data-shell="phone"] .map-part + .map-part {
+  margin-left: 8px;
+}
+
+[data-shell="phone"] .map-part button {
+  height: 26px;
+  padding: 10px 0;
+}
+
+[data-shell="phone"] .map-part button + button {
+  margin-left: 2px;
+}
+
+[data-shell="phone"] .map-part small {
+  display: none;
+}
+
+[data-shell="phone"] .picked {
+  margin: 0 14px 6px;
+}
+
+[data-shell="phone"] .picked kbd,
+[data-shell="phone"] .picked-block {
+  display: none;
+}
+
+[data-shell="phone"] .slides {
+  --in-row: 1;
+  gap: 10px;
+  padding: 4px 14px 20px;
+}
+
+[data-shell="phone"] .slide:not(.is-edited) {
+  flex-direction: row-reverse;
+}
+
+[data-shell="phone"] .slide-face {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 92px;
+  aspect-ratio: auto;
+  padding: 12px;
+}
+
+[data-shell="phone"] .slide-face > * + * {
+  margin-top: 4px;
+}
+
+[data-shell="phone"] .slide-main {
+  font-size: 18px;
+}
+
+[data-shell="phone"] .slide-translation,
+[data-shell="phone"] .slide-stage {
+  font-size: 14px;
+}
+
+/* The number and the part stand beside the text. */
+[data-shell="phone"] .slide:not(.is-edited) .slide-foot {
+  flex-direction: column;
+  justify-content: center;
+  width: 66px;
+  height: auto;
+  padding: 6px 4px;
+  font-size: 12px;
+  line-height: 1.2;
+  text-align: center;
+}
+
+[data-shell="phone"] .slide:not(.is-edited) .slide-foot > * {
+  max-width: 100%;
+  margin: 2px 0 0;
+  padding: 0;
+}
+
+[data-shell="phone"] .slide:not(.is-edited) .slide-number {
+  font-weight: 600;
+  font-size: 17px;
+  opacity: 1;
+}
+
+[data-shell="phone"] .slide.is-active:not(.is-edited) .slide-part,
+[data-shell="phone"] .slide.is-active:not(.is-edited) span.slide-layout {
+  display: none;
+}
+
+/* iOS makes the page bigger for a field with smaller letters. */
+[data-shell="phone"] .is-edited .slide-face {
+  flex: 1 0 auto;
+  min-height: 0;
+  padding: 0 8px 10px;
+}
+
+[data-shell="phone"] .is-edited .slide-translation,
+[data-shell="phone"] .is-edited .slide-stage {
+  font-size: 16px;
+}
+
+[data-shell="phone"] .slide-tools {
+  min-height: 46px;
+  padding: 0 2px 0 8px;
+}
+
+[data-shell="phone"] .slide-pick {
+  width: 22px;
+  height: 22px;
+}
+
+[data-shell="phone"] .slide-handle,
+[data-shell="phone"] .slide-tools .ws-button.ws-icon {
+  width: 44px;
+  height: 44px;
+}
+
+[data-shell="phone"] select.slide-layout {
+  height: 44px;
+  font-size: 16px;
+}
+
+[data-shell="phone"] .is-edited .slide-foot {
+  height: 48px;
+}
+
+[data-shell="phone"] .is-edited input.slide-part {
+  height: 38px;
+  font-size: 16px;
+}
+
+/* On its side there is room for both. */
+@media (orientation: landscape) and (min-width: 560px) {
+  [data-shell="phone"] .songs {
+    grid-template-columns: 260px minmax(0, 1fr);
+  }
+  [data-shell="phone"][data-song] .song {
+    display: flex;
+  }
+  [data-shell="phone"][data-song] .lists {
+    display: block;
+  }
+  [data-shell="phone"] .slides:not(.slides-in-one-column) {
+    --in-row: var(--operator-slide-columns-choice, 2);
+  }
+  [data-shell="phone"] .song .step {
+    display: flex;
+    margin: 0;
+  }
+  [data-shell="phone"] .step .ws-button.ws-icon {
+    width: 44px;
+    height: 44px;
+  }
+  [data-shell="phone"] .song-title[data-edit="false"] {
+    display: flex;
+  }
+  [data-shell="phone"] .song-title[data-edit="false"] > .ws-button {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slide,
+  .slide-main,
+  .map-part button::before {
+    transition: none;
+  }
+}
