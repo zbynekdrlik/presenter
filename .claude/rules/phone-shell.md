@@ -52,7 +52,7 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
   computer nothing does, but `go_to` closes the dialog and the question there too, or they stay over the wrong
   section. Known: Forward to a song does nothing on a phone on its side.
 - **16 px fields** come from `@media (pointer: coarse) { input, select, textarea { font-size:
-  max(16px, 1em) !important } }` in `operator_frame.css` — every surface, every new field.
+  max(16px, 1em) !important } }` in `base.css` — every surface, every new field.
   `!important` because the fields' own class rules are more specific.
 - **No sideways scroll.** The 2026-10-15 offenders were the absolutely positioned brand-nav and
   the unwrapped timers row. A new flex row gets `flex-wrap`, a long token `overflow-wrap:

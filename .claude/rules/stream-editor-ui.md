@@ -33,13 +33,17 @@ that OBS shows (`/stream/{slug}`) is `components/stream/` (`stream-graphics.md`)
 
 - **Two sources.** `def` (the configuration) is read anew when its `config_revision` grew; `active`
   (what is on) comes with the live line and with the answer of our own command. A def that is older than
-  the one here, or of an output left meanwhile, is dropped (`def_sync.rs`).
+  the one here (`def_sync.rs`) or of an output left meanwhile (`mod.rs`) is dropped.
 - **One draft** for the chosen element (`ctx.draft`): the form, the frames on the picture and the picture
   itself show that one. The picture gets it by `postMessage` (`components/stream/draft_preview.rs`), also
   after the frame has loaded anew. While the picture shows what is on the stream it gets none.
+- **Two people may edit one element, and a save sends all its values.** With each new def every value that
+  nobody changed here takes the stored one (`def_sync::follow`); only what was changed here stays in the draft.
 - **Everything that would lose the draft goes through `without_draft`** (`selection_intent.rs`), before it
   asks the server for anything. What chooses something when its answer comes takes a ticket first
-  (`bump_selection`) and chooses only while no newer choice was made.
+  (`bump_selection`) and chooses only while no newer choice was made and no question or dialog is open
+  (`may_open`). An answer closes a dialog only when it is still open for the same thing (`OutputForm::answered`).
+- The form is one for one element (`<For>` keyed by its id): what is typed or said in a field is about that one.
 - `close_scene` and `enter_output` ask nothing: only for a caller that has asked, or when the thing is gone.
 - **A stored save changes `def` at once**, or the values would still count as unsaved until the next def.
 - An `Effect` runs later than the event: a finger that goes on moving would move the element before. So
@@ -55,6 +59,8 @@ that OBS shows (`/stream/{slug}`) is `components/stream/` (`stream-graphics.md`)
   `state/page_history.rs`, the one owner of Back.
 - **A picture with a new address is a new `<iframe>`** (`<For>` keyed by the address): a frame whose `src`
   changes adds a step to the tab's history, and Back has to be pressed twice.
+- A plate that is on the stream and in no list (it was deleted) has a row of its own with „Naživo“
+  (`LooseNameplate`, also at the operator's): whatever is on can be taken off.
 - The stored keys `stream-editor-output` and `stream-editor-tab` are plain values without `presenter:`.
 
 ## Live checks at SNV and PP
