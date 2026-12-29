@@ -55,7 +55,7 @@ repo's scripts refuse to compile locally unless `PRESENTER_ALLOW_LOCAL_CARGO=1` 
   verified at SNV goes to PP with a GitHub Release, outside PP's events. A release is done when it runs at both.
 - `deploy-watch.yml` compares SNV (and PRBA when it is on) with `main` every 15 minutes and redeploys or reports.
 - Proof of a deploy: `/healthz` returns the new `version` and `channel` (`dev` or `release`), the page shows the
-  same version (operator: menu Pripojenia, on a phone "Viac"; other pages: the footer), and the changed feature
+  same version (operator: menu Pripojenia, on a phone "Viac"; tablet: "Viac"; other pages: at the top or the bottom), and the changed feature
   works in a browser on that instance.
 - NDI latency is tested only on demand (`ndi-latency.yml`), because load on dev2 breaks its timing. Run it
   after a change to the NDI or WebRTC pipeline.

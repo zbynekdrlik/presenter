@@ -285,7 +285,7 @@ fn load_status(status: StatusState, url: String, polls: u32) {
         let playlist = match result {
             Ok(playlist) => playlist,
             Err(err) => {
-                leptos::logging::log!("stream editor: playback status failed: {err}");
+                leptos::logging::log!("stream editor: playback status failed: {err:?}");
                 return;
             }
         };

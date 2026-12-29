@@ -93,7 +93,7 @@ fn keep_choice(bs: BibleState, is_loaded: RwSignal<bool>) {
         };
         leptos::task::spawn_local(async move {
             if let Err(e) = call(SavePreferences, (), draft).await {
-                web_sys::console::warn_1(&format!("auto-save preferences failed: {e}").into());
+                web_sys::console::warn_1(&format!("auto-save preferences failed: {e:?}").into());
             }
         });
     });

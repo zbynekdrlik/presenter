@@ -126,7 +126,9 @@ test("tablet shows Bible presentations, renders slides, and triggers passages", 
     state: "visible",
     timeout: 20_000,
   });
+  await page.locator('[data-role="info-button"]').click();
   await assertVersionLabel(page, baseURL);
+  await page.keyboard.press("Escape");
 
   // --- Verify presentation appears in sidebar ---
   const presentationButton = page.locator(
@@ -134,9 +136,9 @@ test("tablet shows Bible presentations, renders slides, and triggers passages", 
   );
   await presentationButton.waitFor({ state: "visible", timeout: 10_000 });
   await expect(
-    presentationButton.locator(".tablet-button__label"),
+    presentationButton.locator('[data-role="presentation-name"]'),
   ).toContainText(presentationName);
-  await expect(presentationButton.locator(".tablet-button__meta")).toHaveText(
+  await expect(presentationButton.locator('[data-role="presentation-count"]')).toHaveText(
     String(slideCount),
   );
 
@@ -173,7 +175,7 @@ test("tablet shows Bible presentations, renders slides, and triggers passages", 
   await expect(toast).toHaveAttribute("data-visible", "true", {
     timeout: 10_000,
   });
-  await expect(toast).toContainText("Slide triggered");
+  await expect(toast).toContainText("Na stene");
 
   // Verify Bible active endpoint has the triggered passage
   await expect(async () => {
@@ -310,7 +312,7 @@ test("tablet handles slides without Bible metadata gracefully", async ({
   await expect(toast).toHaveAttribute("data-visible", "true", {
     timeout: 10_000,
   });
-  await expect(toast).toContainText("Slide triggered");
+  await expect(toast).toContainText("Na stene");
 
   // Verify the slide output was sent via the trigger-slide endpoint
   await expect(async () => {
@@ -329,7 +331,7 @@ test("tablet handles slides without Bible metadata gracefully", async ({
   await expect(toast).toHaveAttribute("data-visible", "true", {
     timeout: 10_000,
   });
-  await expect(toast).toContainText("Slide triggered");
+  await expect(toast).toContainText("Na stene");
 
   // Verify second slide output includes secondary text
   await expect(async () => {
@@ -363,7 +365,8 @@ test("tablet text scale slider updates CSS and persists", async ({
     timeout: 30_000,
   });
 
-  // Get initial scale value
+  // The size of the letters is under Viac.
+  await page.locator('[data-role="info-button"]').click();
   const scaleSlider = page.locator('[data-role="scale-slider"]');
   await scaleSlider.waitFor({ state: "visible", timeout: 10_000 });
   const initialValue = await scaleSlider.inputValue();
@@ -383,7 +386,7 @@ test("tablet text scale slider updates CSS and persists", async ({
   }).toPass({ timeout: 5_000, intervals: [200] });
 
   // Verify display shows 150%
-  await expect(page.locator('[data-role="scale-value"]')).toHaveText("150%");
+  await expect(page.locator('[data-role="scale-value"]')).toHaveText("150 %");
 
   // Reload page and verify scale persists
   await page.reload();
@@ -398,7 +401,7 @@ test("tablet text scale slider updates CSS and persists", async ({
     expect(scale).toBe("1.5");
   }).toPass({ timeout: 10_000, intervals: [300] });
 
-  await expect(page.locator('[data-role="scale-value"]')).toHaveText("150%");
+  await expect(page.locator('[data-role="scale-value"]')).toHaveText("150 %");
 });
 
 test("tablet sidebar collapse and expand", async ({ page, request }) => {
@@ -435,8 +438,8 @@ test("tablet sidebar collapse and expand", async ({ page, request }) => {
   });
 
   // Sidebar should be open initially
-  const sidebar = page.locator(".tablet-sidebar");
-  await expect(sidebar).not.toHaveClass(/is-collapsed/);
+  const sidebar = page.locator('[data-role="presentations"]');
+  await expect(sidebar).toBeVisible();
 
   // Click a presentation — sidebar should collapse
   const presentationButton = page.locator(
@@ -445,7 +448,7 @@ test("tablet sidebar collapse and expand", async ({ page, request }) => {
   await presentationButton.waitFor({ state: "visible", timeout: 10_000 });
   await presentationButton.click();
 
-  await expect(sidebar).toHaveClass(/is-collapsed/, { timeout: 5_000 });
+  await expect(sidebar).toBeHidden();
 
   // Toggle button should be visible when sidebar is collapsed
   const toggleButton = page.locator('[data-role="sidebar-toggle"]');
@@ -453,12 +456,13 @@ test("tablet sidebar collapse and expand", async ({ page, request }) => {
 
   // Click toggle to re-open sidebar
   await toggleButton.click();
-  await expect(sidebar).not.toHaveClass(/is-collapsed/, { timeout: 5_000 });
+  await expect(sidebar).toBeVisible();
+  await expect(toggleButton).toHaveAttribute("aria-expanded", "true");
 
   // Close button should work
   const closeButton = page.locator('[data-role="sidebar-close"]');
   await closeButton.click();
-  await expect(sidebar).toHaveClass(/is-collapsed/, { timeout: 5_000 });
+  await expect(sidebar).toBeHidden();
 });
 
 test("tablet switches between multiple presentations", async ({

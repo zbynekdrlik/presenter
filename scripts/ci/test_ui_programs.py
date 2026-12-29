@@ -109,6 +109,18 @@ class StylesTests(unittest.TestCase):
         self.assertIn("--gap", found[0])
         self.assertIn("turn", found[1])
 
+    def test_a_sheet_that_only_lends_its_variables_is_not_for_nothing(self):
+        sheets = {
+            "base": Sheet(":root{--ink:#fff}"),
+            "theme": Sheet("[data-theme]{--ink:#eee;--ground:#000} .tap-shield{top:0}"),
+            "tablet": Sheet(".tablet__row{color:var(--ground)}"),
+            "display": Sheet(".stage__line{color:var(--ink)}"),
+        }
+        self.assertEqual(problems("tablet", b"tablet__row", ["base", "theme", "tablet"], sheets), [])
+        # `--ink` is in base too: for that alone nobody needs the theme.
+        found = problems("display", b"stage__line", ["base", "theme", "display"], sheets)
+        self.assertEqual(found, ["display: theme.css is listed, but the program sets none of its classes"])
+
     def test_the_end_of_a_class_is_no_variable(self):
         self.assertEqual(Sheet(".study__row--ok::before{} .study__row--ok:hover{}").defines, set())
         self.assertEqual(Sheet(".study__row{--ok:#0f0;--gap : 1px}").defines, {"--ok", "--gap"})

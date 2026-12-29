@@ -52,6 +52,9 @@ pub enum TapAction {
     Show {
         presentation_id: BiblePresentationId,
         slide_id: BibleSlideId,
+        /// It takes the verse away (#1150). Known from the card that was tapped:
+        /// the slides are read again after each cut of the line.
+        is_empty: bool,
     },
     Clear,
 }
@@ -122,7 +125,11 @@ pub struct Attempt {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TapFailure {
     NoAnswer,
-    OtherDevice,
+    /// Somebody else changed the wall. `is_told`: the live line said so before
+    /// this answer did, so the page knows what is on it.
+    OtherDevice {
+        is_told: bool,
+    },
     Rejected(String),
 }
 
@@ -232,6 +239,12 @@ pub struct WallTaps {
     /// one by another device.
     changed_at: u64,
     other_changed_at: u64,
+    /// The newest change that the wall itself was heard of with, not only in the
+    /// answer to a tap: what is on it is known up to here.
+    told_at: u64,
+    /// The line said what is on the wall after the last tap began. When that
+    /// changed comes in a message of its own, right after it.
+    is_shown: bool,
     last_seq: u64,
     pending: Option<Pending>,
     failed_seq: Option<u64>,
@@ -246,6 +259,8 @@ impl WallTaps {
             clock: ServerClock::default(),
             changed_at: 0,
             other_changed_at: 0,
+            told_at: 0,
+            is_shown: false,
             last_seq: 0,
             pending: None,
             failed_seq: None,
@@ -258,6 +273,7 @@ impl WallTaps {
     pub fn begin(&mut self, action: TapAction, now: PageTime) -> u64 {
         self.end_pending(TapOutcome::Replaced, now);
         self.failed_seq = None;
+        self.is_shown = false;
         self.last_seq += 1;
         if self.sent.len() == REMEMBERED_TAPS {
             self.sent.pop_front();
@@ -352,9 +368,7 @@ impl WallTaps {
     /// page becomes visible again.
     pub fn check(&mut self, now: PageTime) -> Step {
         match &self.pending {
-            Some(tap) if tap.lost_with_server => {
-                self.fail(TapOutcome::Refused, TapFailure::OtherDevice, now)
-            }
+            Some(tap) if tap.lost_with_server => self.lost_to_another(now),
             Some(tap) if tap.age(now) >= TAP_LIFETIME => {
                 self.fail(TapOutcome::Failed, TapFailure::NoAnswer, now)
             }
@@ -393,6 +407,7 @@ impl WallTaps {
         if heard == Heard::Old {
             return WallNews::Old;
         }
+        self.told_at = self.told_at.max(wall.changed_at);
         if wall.changed_at <= self.changed_at {
             return if heard == Heard::New {
                 WallNews::OtherDevice
@@ -464,6 +479,7 @@ impl WallTaps {
             }
             self.changed_at = 0;
             self.other_changed_at = 0;
+            self.told_at = 0;
         }
         if heard != Heard::Old {
             if let Some(pending) = self.pending.as_mut() {
@@ -504,7 +520,7 @@ impl WallTaps {
             || pending.lost_with_server
             || answer.refusal == Some(TapRefusal::Superseded)
         {
-            return self.fail(TapOutcome::Refused, TapFailure::OtherDevice, now);
+            return self.lost_to_another(now);
         }
         if pending.age(now) >= TAP_LIFETIME {
             return self.fail(TapOutcome::Failed, TapFailure::NoAnswer, now);
@@ -524,7 +540,22 @@ impl WallTaps {
         if proven_newer {
             return self.lost(number, now);
         }
-        self.fail(TapOutcome::Refused, TapFailure::OtherDevice, now)
+        self.lost_to_another(now)
+    }
+
+    /// The line said what is on the wall, a verse or none.
+    pub fn shown(&mut self) {
+        self.is_shown = true;
+    }
+
+    /// Somebody else changed the wall after the tap.
+    fn lost_to_another(&mut self, now: PageTime) -> Step {
+        let is_told = self.is_shown || self.told_at >= self.other_changed_at;
+        self.fail(
+            TapOutcome::Refused,
+            TapFailure::OtherDevice { is_told },
+            now,
+        )
     }
 
     /// Attempt `number` ended without an answer that counts.

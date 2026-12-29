@@ -21,8 +21,8 @@ pub async fn tablet_manifest() -> impl IntoResponse {
         // force-rotate CSS + screen.orientation.lock gesture were removed too
         // (see tablet.css / the deleted tablet_orientation.rs).
         "orientation": "any",
-        "background_color": "#0f172a",
-        "theme_color": "#0f172a",
+        "background_color": "#08101f",
+        "theme_color": "#0e1726",
         "icons": [
             { "src": "/ui/tablet/icon-192.png", "sizes": "192x192", "type": "image/png" },
             { "src": "/ui/tablet/icon-512.png", "sizes": "512x512", "type": "image/png" }

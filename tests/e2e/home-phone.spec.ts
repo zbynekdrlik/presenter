@@ -7,6 +7,7 @@
 import { test, expect } from "@playwright/test";
 import {
   assertNoHorizontalOverflow,
+  assertVersionLabel,
   attachConsoleErrorCollector,
   PHONE_390,
   useTestServer,
@@ -49,7 +50,7 @@ test("the home page is a phone page: big links, most used first, the AI tab one 
     "/ui/tablet",
   ]);
   await expect(page.locator('a[href="/ui/operator"]')).toContainText("Operátor");
-  await expect(page.locator('a[href="/ui/study"]')).toContainText("Štúdium");
+  await expect(page.locator('a[href="/ui/study"]')).toContainText("Študovanie Biblie");
   await expect(page.locator("html")).toHaveAttribute("lang", "sk");
 
   // One tap opens the operator straight on its AI tab.
@@ -57,6 +58,33 @@ test("the home page is a phone page: big links, most used first, the AI tab one 
   await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached", timeout: 30_000 });
   await expect(page.locator("body")).toHaveAttribute("data-view", "ai");
   await expect(page.locator('[data-role="ai-input"]')).toBeVisible();
+
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test("the home page wears the colours that this browser chose", async ({ browser }) => {
+  const context = await browser.newContext({ ...PHONE_390, baseURL: app.baseURL });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  attachConsoleErrorCollector(page, errors);
+  const ground = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+
+  await page.goto("/");
+  await assertVersionLabel(page, app.baseURL);
+  const home = { blue: await ground(), turquoise: "" };
+  await page.goto("/ui/settings");
+  await page.locator('[data-role="pref-theme"][data-theme="turquoise"]').click();
+  await expect(page.locator("html")).toHaveAttribute("data-ws-theme", "turquoise");
+  await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("data-ws-theme", "turquoise");
+  home.turquoise = await ground();
+  expect(home.turquoise).not.toBe(home.blue);
+
+  // The tones are those of the other pages, not a copy that went its own way.
+  await page.goto("/ui/tablet");
+  await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached", timeout: 30_000 });
+  expect(await ground()).toBe(home.turquoise);
 
   expect(errors).toEqual([]);
   await context.close();

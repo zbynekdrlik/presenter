@@ -3,7 +3,8 @@
 //! the document, so a new control is covered with no code of its own, and sent
 //! in batches to `POST /ui/usage`; what gets a place on a screen, and whether a
 //! control stays, is decided from use (`.claude/rules/ui-usage.md`). The control
-//! is the nearest `[data-role]`. ONE gesture counts once, in the kind that
+//! is the button or link that was pressed, else the nearest `[data-role]`
+//! (`role_of`). ONE gesture counts once, in the kind that
 //! names it (`counted`): a button or link by its click, a choice (select,
 //! checkbox, slider, date) by its change, a text field by its typing — once per
 //! run, never its keys or its words — and a form by its submit. Only the role,
@@ -171,10 +172,7 @@ fn used_control(kind: Use, ev: &web_sys::Event, page: PageName) -> Option<Contro
             return None;
         }
     }
-    let role = target
-        .closest("[data-role]")
-        .ok()??
-        .get_attribute("data-role")?;
+    let role = role_of(&target)?;
     let document = target.owner_document()?;
     let shell = document.body()?.get_attribute("data-shell");
     (role.len() <= MAX_NAME).then_some(Control {
@@ -183,6 +181,16 @@ fn used_control(kind: Use, ev: &web_sys::Event, page: PageName) -> Option<Contro
         role,
         kind,
     })
+}
+
+/// The control's own role, whatever part of it was pressed: the words in a button
+/// have a role of their own for the tests. Outside a control, the nearest role.
+fn role_of(target: &web_sys::Element) -> Option<String> {
+    let nearest = |selector| target.closest(selector).ok().flatten();
+    let control = nearest("button, a[href], summary, [role=button], [role=tab]");
+    control
+        .and_then(|control| control.get_attribute("data-role"))
+        .or_else(|| nearest("[data-role]")?.get_attribute("data-role"))
 }
 
 /// A text field's length in characters, never its text.

@@ -33,8 +33,8 @@ test.describe("Tablet PWA Configuration", () => {
     expect(manifest.short_name).toBe("Bible");
     expect(manifest.start_url).toBe("/ui/tablet");
     expect(manifest.display).toBe("standalone");
-    expect(manifest.background_color).toBe("#0f172a");
-    expect(manifest.theme_color).toBe("#0f172a");
+    expect(manifest.background_color).toBe("#08101f");
+    expect(manifest.theme_color).toBe("#0e1726");
 
     // Verify Android PWA installability fields
     expect(manifest.id).toBe("/ui/tablet");
@@ -169,7 +169,7 @@ test.describe("Tablet PWA Configuration", () => {
     await expect(mobileWebAppCapable).toHaveAttribute("content", "yes");
 
     const themeColor = page.locator('meta[name="theme-color"]');
-    await expect(themeColor).toHaveAttribute("content", "#0f172a");
+    await expect(themeColor).toHaveAttribute("content", "#0e1726");
 
     // Verify viewport includes PWA-specific settings
     const viewport = page.locator('meta[name="viewport"]');
@@ -208,7 +208,7 @@ test.describe("Tablet PWA Configuration", () => {
 
     if (presentationCount === 0) {
       // No Bible presentations in test DB - verify CSS properties directly
-      const slidesContainer = page.locator(".tablet-slides");
+      const slidesContainer = page.locator('[data-role="slides"]');
       const display = await slidesContainer.evaluate((el) => {
         return window.getComputedStyle(el).display;
       });
@@ -241,46 +241,39 @@ test.describe("Tablet PWA Configuration", () => {
         return gaps;
       });
 
-      // All gaps should be at least 20px (we use 1.5rem = 24px)
+      // 14 px and the clear edges of both, so 20 px between what is seen.
       for (const gap of gaps) {
-        expect(gap).toBeGreaterThanOrEqual(20);
+        expect(gap).toBeGreaterThanOrEqual(14);
       }
     }
   });
 
-  test("header stays visible when scrolling (sticky)", async ({
-    page,
-    request,
-  }) => {
-    // Wait for server readiness
-    await expect(async () => {
-      const response = await request.get(
-        new URL("/healthz", app.baseURL).toString(),
-        { timeout: 120_000 },
-      );
-      expect(response.ok()).toBeTruthy();
-    }).toPass({ timeout: 180_000 });
+  test("the bar stays over the verses while they are scrolled", async ({ page, request }) => {
+    const created = await request.post(new URL("/bible/presentations", app.baseURL).toString(), {
+      data: { name: `Dlhá ${Date.now()}` },
+    });
+    const { id } = (await created.json()) as { id: string };
+    const slides = Array.from({ length: 30 }, (_, n) => ({
+      bibleMain: `Verš ${n + 1}`,
+      bibleTranslation: "",
+      bibleMainReference: `Skúška 1:${n + 1}`,
+    }));
+    const added = await request.post(
+      new URL(`/bible/presentations/${id}/append`, app.baseURL).toString(),
+      { data: { slides } },
+    );
+    expect(added.ok()).toBeTruthy();
 
     await page.goto(new URL("/ui/tablet", app.baseURL).toString());
-    await page.waitForSelector('body[data-wasm-ready="true"]', {
-      timeout: 30_000,
-    });
-
-    // Verify header has sticky positioning (can test without presentations)
-    const header = page.locator(".tablet-main__header");
-    await expect(header).toBeVisible({ timeout: 10_000 });
-
-    const position = await header.evaluate((el) => {
-      const style = window.getComputedStyle(el);
-      return style.position;
-    });
-    expect(position).toBe("sticky");
-
-    // Verify header has z-index for proper stacking
-    const zIndex = await header.evaluate((el) => {
-      const style = window.getComputedStyle(el);
-      return style.zIndex;
-    });
-    expect(parseInt(zIndex)).toBeGreaterThanOrEqual(10);
+    await page.locator(`[data-role="presentation-button"][data-presentation-id="${id}"]`).click();
+    const last = page.locator('[data-role="tablet-slide"]').last();
+    await expect(last).toContainText("Verš 30");
+    await expect(last).not.toBeInViewport();
+    const bar = page.locator('[data-role="timer-bar"]');
+    const place = await bar.boundingBox();
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport();
+    expect(await bar.boundingBox()).toEqual(place);
+    await expect(page.locator('[data-role="clear-bible"]')).toBeInViewport();
   });
 });

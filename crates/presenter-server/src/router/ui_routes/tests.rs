@@ -18,7 +18,7 @@ async fn home_route_returns_menu() {
     assert!(body.contains(r#"<html lang="sk""#));
     for label in [
         "Operátor",
-        "Štúdium",
+        "Študovanie Biblie",
         "AI asistent",
         "Tablet",
         "Stream výstup (OBS)",
