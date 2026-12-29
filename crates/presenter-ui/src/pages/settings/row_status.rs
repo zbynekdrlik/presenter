@@ -10,6 +10,7 @@ use presenter_api::devices::displays::{
 use presenter_api::devices::walls::{ResolumeConnectionSnapshot, ResolumeConnectionState};
 
 use super::format_timestamp;
+use presenter_core::words::counted;
 
 /// The state of a wall's badge. A row whose status has not arrived yet connects
 /// when it is switched on — never a blank badge.
@@ -41,23 +42,14 @@ pub(super) fn resolume_warning(status: Option<&ResolumeConnectionSnapshot>) -> O
         return Some(HostWarning::Error(format!("⚠ {err}")));
     }
     let failures = status.consecutive_failures;
-    let noun = failures_noun(failures);
+    let failures = counted(failures as usize, "zlyhanie", "zlyhania", "zlyhaní");
     let since = status
         .error_since
         .map(|s| format!(" od {}", format_timestamp(s)))
         .unwrap_or_default();
     Some(HostWarning::Retrying(format!(
-        "⚠ Skúšam znova… ({failures} {noun}{since})"
+        "⚠ Skúšam znova… ({failures}{since})"
     )))
-}
-
-/// Slovak plural of "zlyhanie": 1 zlyhanie, 2–4 zlyhania, 0 / 5+ zlyhaní.
-fn failures_noun(count: u32) -> &'static str {
-    match count {
-        1 => "zlyhanie",
-        2..=4 => "zlyhania",
-        _ => "zlyhaní",
-    }
 }
 
 /// The Slovak badge text of a state's token (#875 H4). The token itself stays

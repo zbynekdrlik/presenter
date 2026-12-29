@@ -49,14 +49,6 @@ pub struct OperatorState {
     pub skip_click_trigger: RwSignal<Option<(SlideId, f64)>>,
     /// Whether a drag originated from search results
     pub dragging_from_search: RwSignal<bool>,
-    /// Whether countdown input is focused
-    pub countdown_input_active: RwSignal<bool>,
-    /// Whether countdown input has unsaved changes
-    pub countdown_input_dirty: RwSignal<bool>,
-    /// Whether preach limit input is focused
-    pub preach_limit_input_active: RwSignal<bool>,
-    /// Whether preach limit input has unsaved changes
-    pub preach_limit_input_dirty: RwSignal<bool>,
     /// Slide ID currently being triggered (for is-loading class)
     pub triggering_slide_id: RwSignal<Option<SlideId>>,
     /// What became of the texts just written on the slides (#313).
@@ -188,10 +180,6 @@ impl OperatorState {
             dragging_slide_id: RwSignal::new(None),
             skip_click_trigger: RwSignal::new(None),
             dragging_from_search: RwSignal::new(false),
-            countdown_input_active: RwSignal::new(false),
-            countdown_input_dirty: RwSignal::new(false),
-            preach_limit_input_active: RwSignal::new(false),
-            preach_limit_input_dirty: RwSignal::new(false),
             triggering_slide_id: RwSignal::new(None),
             save_status: RwSignal::new(HashMap::new()),
             slide_edit_seq: RwSignal::new(0),

@@ -142,19 +142,19 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
             <section class="songs verses" data-view-panel="bible">
                 <BiblePage />
             </section>
-            <section class="operator__panel operator__panel--timers" data-view-panel="timers">
+            <section class="scrolls" data-view-panel="timers">
                 <TimerPanel />
             </section>
-            <section class="operator__panel operator__panel--ai" data-view-panel="ai">
+            <section data-view-panel="ai">
                 <Show when=move || ai_opened.get()>
                     <AiPage />
                 </Show>
             </section>
             // #871: the `stream` plates in Stream Deck grid order.
-            <section class="operator__panel operator__panel--menovky" data-view-panel="menovky">
+            <section class="scrolls plates-page" data-view-panel="menovky">
                 <OperatorNameplates />
             </section>
-            <section class="operator__panel operator__panel--settings" data-view-panel="settings">
+            <section data-view-panel="settings">
                 <Show when=move || settings_opened.get()>
                     <SettingsPage embedded=true />
                 </Show>

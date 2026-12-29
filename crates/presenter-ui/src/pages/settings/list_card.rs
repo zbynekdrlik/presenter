@@ -282,7 +282,7 @@ impl<T: CardItem> ListCard<T> {
         view! {
             <>
                 <div class="settings__list-toolbar">
-                    <button type="button" class="ui-button ui-button--primary"
+                    <button type="button" class="ws-button"
                         node_ref=add_ref data-role=format!("{role}-add")
                         data-lock=move || add_lock.get().map(TriggerLock::data_lock)
                         title=move || add_lock.get().and_then(|lock| lock.title(&spec))
@@ -382,7 +382,7 @@ impl<T: CardItem> ListCard<T> {
         view! {
             <div class="settings__list-summary">
                 <div class="settings__list-primary">
-                    <div class="settings__list-title">
+                    <div>
                         <span class="settings__host-label">{label}</span>
                     </div>
                     <p class="settings__list-line">
@@ -400,13 +400,13 @@ impl<T: CardItem> ListCard<T> {
                 </div>
                 <div class="settings__list-actions">
                     {parts.actions}
-                    <button type="button" class="ui-button"
+                    <button type="button" class="ws-button ws-quiet"
                         node_ref=edit_ref data-role=format!("{role}-edit") data-id=id_edit.to_string()
                         data-lock=move || lock.get().map(TriggerLock::data_lock)
                         title=move || lock.get().and_then(|lock| lock.title(&spec))
                         prop:disabled=move || lock.get().is_some()
                         on:click=move |_| self.open_edit(&id_edit)>{text.edit_text}</button>
-                    <button type="button" class="ui-button ui-button--danger"
+                    <button type="button" class="ws-button ws-quiet settings__delete"
                         data-role=format!("{role}-delete") data-id=id_delete.to_string()
                         on:click=move |_| self.delete(id_delete.clone())>{text.delete_text}</button>
                 </div>

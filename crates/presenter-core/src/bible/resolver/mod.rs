@@ -15,9 +15,7 @@ mod types;
 mod versification;
 
 pub use fold::{fold_book_text, FoldedBook};
-pub use hint::{
-    chapters_hint, counted, segment_label, verses_hint, MISSING_BOOK_HINT, NO_BOOK_HINT,
-};
+pub use hint::{chapters_hint, segment_label, verses_hint, MISSING_BOOK_HINT, NO_BOOK_HINT};
 pub use types::{
     BookCandidate, BookRef, MatchKind, ParsedQuery, Passage, RawSpec, Resolution, Segment, Tier,
 };

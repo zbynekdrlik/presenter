@@ -1,367 +1,383 @@
-/* Settings LIST rows — Resolume connections, Android displays, video sources,
-   trash — their status badges and the inline add/edit editor (#819). Split
-   out of settings.css; listed right after it (programs.json). */
+/* The rows of the settings: the walls, the displays, the microphones, the sources
+   of the picture, the trash; their states and the form that opens in a row
+   (#819). Listed right after settings.css (programs.json). */
 
-/* "+ Add …" sits right above its list; the new-item editor opens at the top
-   of the list, directly under it (#819). */
 .settings__list-toolbar {
   display: flex;
-  justify-content: flex-start;
 }
 
-.settings__list {
-  list-style: none;
+/* One surface, a line between two rows. */
+.settings__list,
+.settings__source-list {
+  margin-bottom: 0;
   padding: 0;
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.settings__list-item {
-  padding: 12px 16px;
-  border: 1px solid rgba(148, 163, 184, 0.25);
   border-radius: 12px;
-  background: var(--line);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
-}
-
-/* A disabled item: a darker, dashed card. Not `opacity` — 0.75 faded the
-   secondary text, the warning and the status badges below 4.5:1 (#819); a darker
-   background only raises the contrast of the row's light text. */
-.settings__list-item[data-enabled="false"] {
-  background: var(--hi);
-  border-style: dashed;
-  box-shadow: none;
-}
-
-/* The row being edited (or the new item): the inline editor replaces the
-   summary in place, a solid highlighted card even for a disabled item. */
-.settings__list-item[data-editing="true"] {
   background: var(--panel);
-  border-color: var(--accent);
-  border-style: solid;
+  list-style: none;
 }
 
-/* The editor inside a list row needs no second frame of its own. */
+.settings__list-item,
+.settings__source-item,
+.settings__row {
+  padding: 12px 12px 12px 20px;
+}
+
+.settings__list-item + .settings__list-item,
+.settings__source-item + .settings__source-item,
+.settings__row + .settings__row {
+  border-top: 1px solid var(--line);
+}
+
+/* What is switched off is quieter; its state says so in words too. Never by
+   `opacity`: that took the small text under 4.5:1 (#819). */
+.settings__list-item[data-enabled="false"] .settings__host-label,
+.settings__list-item[data-enabled="false"] .settings__host-addr {
+  color: var(--muted);
+}
+
+/* The form in place of the row. */
+.settings__list-item[data-editing="true"] {
+  padding: 18px 20px;
+  border-radius: 12px;
+  background: var(--hi);
+}
+
 .settings__form--inline-editor {
   padding: 0;
-  border: none;
-  background: transparent;
+  background: none;
+  scroll-margin: 16px 0;
+}
+
+.settings__form--inline-editor .ws-field {
+  background: var(--bg);
+}
+
+.settings__form--inline-editor .ws-button:not(.go) {
+  background: none;
 }
 
 .settings__editor-title {
   margin: 0;
-  font-size: 0.9rem;
-  font-weight: 600;
-  color: #c7d2fe;
+  color: var(--text);
+  font: 600 14.5px/20px var(--ui);
 }
 
 .settings__list-summary {
   display: flex;
-  justify-content: space-between;
   align-items: flex-start;
-  gap: 16px;
+  justify-content: space-between;
 }
 
 .settings__list-primary {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  flex: 1 1 0;
   min-width: 0;
-}
-
-.settings__list-title {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+  padding: 3px 0;
 }
 
 .settings__host-label {
-  font-size: 1rem;
-  font-weight: 600;
-}
-
-.settings__status {
-  font-size: 0.78rem;
-  font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 999px;
-  white-space: nowrap;
-}
-
-.settings__status--enabled,
-.settings__status--connected,
-.settings__status--running,
-.settings__status--tracking,
-.settings__status--listening {
-  background: #dcfcef;
-  color: #047857;
-}
-
-.settings__status--connecting,
-.settings__status--launching {
-  background: #bfdbfe;
-  color: #1d4ed8;
-}
-
-.settings__status--disabled {
-  background: #fee2e2;
-  color: #b91c1c;
-}
-
-.settings__status--error {
-  background: #fee2e2;
-  color: #b91c1c;
-}
-
-/* #546 — video-source liveness. Green = video is flowing; amber = on the network but
-   sending nothing; red = the mapped name is not out there at all (the PP outage), or
-   this server could not start it. */
-.settings__status--live {
-  background: #dcfcef;
-  color: #047857;
-}
-
-.settings__status--not-broadcasting {
-  background: #fef3c7;
-  color: #b45309;
-}
-
-.settings__status--failed,
-.settings__status--not-found,
-.settings__status--unreachable {
-  background: #fee2e2;
-  color: #b91c1c;
-}
-
-.settings__status--ready,
-.settings__status--parked,
-.settings__status--unknown,
-.settings__status--checking {
-  background: var(--text);
-  color: #475569;
-}
-
-/* The one-line instruction under a broken row: what the operator should actually go
-   and DO about it. */
-.settings__source-hint {
-  margin-top: 4px;
-  font-size: 0.8rem;
-  line-height: 1.35;
-  color: #b45309;
-  max-width: 46ch;
-}
-
-/* The header badge before the first status poll answers — neutral, never the red "off". */
-.settings__badge--checking {
-  background: var(--text);
-  color: #475569;
-}
-
-/* The pipeline's own error text, when it has one — the most specific "why" available. */
-.settings__source-detail {
-  margin-top: 2px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.72rem;
-  line-height: 1.3;
-  color: var(--muted);
-  max-width: 46ch;
+  font: 600 14.5px/22px var(--ui);
   overflow-wrap: anywhere;
 }
 
-/* What is actually on the NDI network right now, listed next to what is mapped. */
-.settings__discovered {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-top: 10px;
-  font-size: 0.8rem;
-  color: var(--muted);
-}
-
-.settings__discovered-title {
-  font-weight: 600;
-}
-
-/* #789: each discovered name is a one-click "add this source" chip. */
-.settings__discovered-name {
-  padding: 2px 12px;
-  border: none;
-  border-radius: 999px;
-  background: var(--text);
-  color: var(--line);
-  font-size: inherit;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  cursor: pointer;
-}
-
-.settings__discovered-name:hover:not(:disabled) {
-  background: var(--soft);
-}
-
-.settings__discovered-name:disabled {
-  cursor: default;
-  opacity: 0.55;
-}
-
-/* #789: an NDI name shown as its two parts — the source (bold) over the sending PC. */
-.settings__ndi-parts {
-  display: flex;
-  flex-direction: column;
-}
-
-.settings__discovered-name .settings__ndi-parts {
-  flex-direction: row;
-  align-items: baseline;
-  gap: 6px;
-}
-
-/* The row's light-grey PC colour is too faint on the chip's grey background. */
-.settings__discovered-name .settings__source-ndi {
-  color: #475569;
-}
-
-.settings__form-hint {
-  margin: 0 0 8px;
-  font-size: 0.8rem;
-  color: var(--muted);
-}
-
-.settings__discovered-empty {
-  font-style: italic;
-}
-
-/* host:port, the status badge and the latency — one line (#819). */
+/* The address, how it is, how fast it answers: one line (#819). */
 .settings__list-line {
-  margin: 0;
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-  font-size: 0.9rem;
-  color: var(--text);
-}
-
-/* `host` + `:port` glued together as one address. */
-.settings__host-addr {
-  font-family: "JetBrains Mono", "Fira Mono", monospace;
-  overflow-wrap: anywhere;
-}
-
-/* Secondary row text — the aside on the address line (latency, launch package)
-   and the meta lines under it. #cbd5e1 at 0.8rem is 7.0:1 on the row background
-   #334155 (8.6:1 on a disabled row); the former #94a3b8 (0.75rem on the muted
-   line) was 4.0:1, under the 4.5:1 minimum (#819). Smaller than the address line,
-   never fainter than this. */
-.settings__list-aside {
-  color: var(--soft);
-  font-size: 0.8rem;
-  overflow-wrap: anywhere;
-}
-
-/* `overflow-wrap: anywhere` so a long unbroken token in a meta line (the
-   Android warning names `PRESENTER_ANDROID_STAGE_URL`, 27 chars) breaks instead
-   of setting the row's min-content width: it made the standalone page 328 px wide
-   on a 320 px phone (#819). */
-.settings__list-meta {
+  align-items: baseline;
   margin: 0;
-  font-size: 0.8rem;
-  overflow-wrap: anywhere;
-}
-
-/* Updated / Created, the Android attempts: bookkeeping, quieter than the
-   address line but readable. */
-.settings__list-meta--muted {
   color: var(--soft);
 }
 
-.settings__list-meta--warning {
-  color: var(--red);
-  font-weight: 600;
+.settings__list-line > * {
+  margin-right: 14px;
+}
+
+.settings__host-addr {
+  font: 400 13px/20px var(--mono);
+  overflow-wrap: anywhere;
+}
+
+/* The smaller text of a row, never under 4.5:1 on it (#819). A long word breaks:
+   the name of a variable made a 320 px phone scroll sideways. */
+.settings__list-aside,
+.settings__list-meta {
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 0;
+  overflow-wrap: anywhere;
+}
+
+.settings__list-primary .settings__list-meta {
+  margin: 0;
+}
+
+.settings__list-meta:not(.settings__list-meta--muted) {
+  color: var(--soft);
+}
+
+.settings__list-meta.settings__list-meta--warning {
+  color: var(--warn);
+  font-weight: 500;
+}
+
+.settings__list-meta--warning:empty {
+  display: none;
 }
 
 .settings__list-actions {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 6px;
-  align-items: flex-start;
+  margin-left: 16px;
+}
+
+/* Taking away, at the end of a row's keys. */
+.settings-layout .ws-button.settings__delete {
+  color: var(--red);
 }
 
 .settings__list-empty {
-  padding: 16px;
-  border: 1px dashed rgba(148, 163, 184, 0.35);
-  border-radius: 12px;
-  text-align: center;
-  color: var(--muted);
-  background: var(--bg);
-  font-weight: 500;
-}
-
-/* Trash rows (Zmazané piesne / knižnice) and the plain status panels. */
-.settings__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.05);
-}
-
-.settings__row-title {
-  margin-right: 8px;
-  font-weight: 600;
-}
-
-.settings__row-sub {
-  font-size: 0.8rem;
+  padding: 16px 20px;
   color: var(--muted);
 }
 
 .settings__empty {
-  margin: 0;
-  font-size: 0.9rem;
   color: var(--muted);
 }
 
-/* The Ableton / OSC status facts (moved here from operator.css in #875 H4;
-   sentence case, no uppercase). */
+.settings__list > .settings__empty {
+  margin: 0;
+  padding: 16px 20px;
+}
+
+/* ── A state: a dot and a word ── */
+
+.settings__status {
+  color: var(--soft);
+  font: 500 13px/20px var(--ui);
+}
+
+.settings__status::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin: 0 7px 1px 0;
+  border-radius: 50%;
+  background: var(--faint);
+}
+
+.settings__status--enabled::before,
+.settings__status--connected::before,
+.settings__status--running::before,
+.settings__status--tracking::before,
+.settings__status--listening::before,
+.settings__status--live::before {
+  background: var(--ok);
+}
+
+.settings__status--connecting::before,
+.settings__status--launching::before {
+  background: var(--accent);
+}
+
+/* It sends nothing, it is not there, it could not be started (#546): said in
+   the colour of a warning, red is what is on the wall. */
+.settings__status--not-broadcasting::before,
+.settings__status--error::before,
+.settings__status--failed::before,
+.settings__status--not-found::before,
+.settings__status--unreachable::before {
+  background: var(--warn);
+}
+
+.settings__status--not-broadcasting,
+.settings__status--error,
+.settings__status--failed,
+.settings__status--not-found,
+.settings__status--unreachable {
+  color: var(--warn);
+}
+
+/* ── The sources of the picture ── */
+
+/* On a phone the state and the keys go under the name (#819). */
+.settings__source-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.settings__source-info {
+  flex: 1 1 200px;
+  min-width: 0;
+  padding: 3px 16px 3px 0;
+  overflow-wrap: anywhere;
+}
+
+.settings__source-item > .settings__status {
+  margin-right: 12px;
+}
+
+.settings__source-item > .ws-button {
+  margin-left: 4px;
+}
+
+.settings__ndi-parts {
+  display: block;
+}
+
+.settings__source-label {
+  margin-right: 8px;
+  font-weight: 600;
+}
+
+.settings__source-ndi {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* What to do about it, and what the server says itself. */
+.settings__source-hint {
+  max-width: 60ch;
+  color: var(--soft);
+  font-size: 13px;
+}
+
+.settings__source-detail {
+  max-width: 60ch;
+  color: var(--muted);
+  font: 400 12px/18px var(--mono);
+}
+
+/* What sends in the network now; a tap adds it (#789). */
+.settings__discovered {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  color: var(--muted);
+}
+
+.settings__discovered-title {
+  width: 100%;
+  margin-bottom: 8px;
+  color: var(--soft);
+  font-weight: 500;
+  font-size: 13px;
+}
+
+.settings__discovered-name {
+  height: 32px;
+  margin: 0 6px 6px 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--hi);
+  color: var(--text);
+  font: 500 13px/20px var(--ui);
+  cursor: pointer;
+}
+
+.settings__discovered-name:hover:not(:disabled) {
+  background: var(--line);
+}
+
+.settings__discovered-name:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.settings__discovered-name:disabled {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--muted);
+  cursor: default;
+}
+
+.settings__discovered-name .settings__source-label {
+  margin-right: 6px;
+  font-weight: 500;
+}
+
+/* ── The trash ── */
+
+.settings__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.settings__row > div {
+  min-width: 0;
+}
+
+.settings__row > .ws-button {
+  flex: none;
+  margin-left: 16px;
+}
+
+.settings__row-title {
+  margin-right: 10px;
+  font-weight: 600;
+}
+
+.settings__row-sub {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* ── What AbleSet and the notes from Ableton say ── */
+
+.settings__status-panel {
+  padding: 14px 20px;
+  border-radius: 12px;
+  background: var(--panel);
+}
+
 .settings__status-list {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 0.8rem 1.2rem;
-  margin: 0 0 0.75rem 0;
-  padding: 0;
+  grid-gap: 8px 20px;
+  margin: 10px 0 0;
 }
 
 .settings__status-list dt {
-  font-size: 0.8rem;
-  color: var(--soft);
-  margin: 0 0 0.2rem 0;
+  color: var(--muted);
+  font-size: 13px;
 }
 
 .settings__status-list dd {
   margin: 0;
-  font-size: 0.95rem;
   font-weight: 500;
+  overflow-wrap: anywhere;
 }
 
-.settings__status-panel {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
+.settings__status-panel .settings__list-meta {
+  margin-top: 8px;
 }
 
-@media (max-width: 840px) {
-  .settings__list-summary {
-    flex-direction: column;
+@media (max-width: 760px) {
+  .settings__list-item,
+  .settings__source-item,
+  .settings__row {
+    padding: 12px 8px 12px 16px;
   }
-
+  .settings__list-summary {
+    display: block;
+  }
   .settings__list-actions {
-    align-self: flex-end;
+    justify-content: flex-start;
+    margin: 4px 0 0 -14px;
+  }
+  .settings__list-item[data-editing="true"] {
+    padding: 16px;
+  }
+  .settings__source-item > .settings__status {
+    margin-right: auto;
+  }
+  .settings__status-panel {
+    padding: 14px 16px;
   }
 }

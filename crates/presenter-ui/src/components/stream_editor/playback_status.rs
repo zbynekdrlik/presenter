@@ -5,6 +5,8 @@
 use chrono::{DateTime, Utc};
 use presenter_core::{parse_drive_folder_url, DriveLinkError, PlaybackPlaylist};
 
+use presenter_core::words::counted;
+
 /// Why a non-empty pasted link cannot be used, in plain Slovak; `None` for an
 /// empty field (nothing to complain about yet) or a usable folder link.
 pub fn link_problem(url: &str) -> Option<&'static str> {
@@ -34,18 +36,9 @@ pub struct StatusLine {
 pub fn counts_text(photos: usize, videos: usize) -> String {
     format!(
         "{} / {}",
-        plural(photos, "fotka", "fotky", "fotiek"),
-        plural(videos, "video", "videá", "videí")
+        counted(photos, "fotka", "fotky", "fotiek"),
+        counted(videos, "video", "videá", "videí")
     )
-}
-
-fn plural(n: usize, one: &str, few: &str, many: &str) -> String {
-    let word = match n {
-        1 => one,
-        2..=4 => few,
-        _ => many,
-    };
-    format!("{n} {word}")
 }
 
 /// The status line for a valid link. `playlist` is `None` while the first

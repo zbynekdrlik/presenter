@@ -87,6 +87,7 @@ pub fn CompanionCard() -> impl IntoView {
                         <span>"Port"</span>
                         <input
                             type="number"
+                            class="ws-field"
                             min="1"
                             max="65535"
                             data-role="feature-companion-port"
@@ -105,7 +106,7 @@ pub fn CompanionCard() -> impl IntoView {
                     </label>
                     <button
                         type="submit"
-                        class="ui-button ui-button--primary"
+                        class="ws-button go"
                         data-role="feature-submit"
                         prop:disabled=move || busy.get()
                     >"Uložiť"</button>

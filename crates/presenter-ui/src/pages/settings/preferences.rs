@@ -43,6 +43,7 @@ pub fn PreferencesCard() -> impl IntoView {
                         <span>"Najviac znakov v riadku"</span>
                         <input
                             type="number"
+                            class="ws-field"
                             min="10"
                             max="120"
                             step="1"

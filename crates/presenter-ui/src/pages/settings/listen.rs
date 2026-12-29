@@ -15,7 +15,7 @@ use super::list_sync::ResponseOrder;
 use super::listen_mics::Mics;
 use super::listen_transcription::Transcription;
 use super::video_sources::is_stale;
-use super::ToastHandle;
+use super::{count_badge, ToastHandle};
 use crate::api::call::call;
 
 /// The health poll: fast enough to watch a level move; a quiet GET (#850 O1).
@@ -203,7 +203,7 @@ pub fn ListenCard(toast: ToastHandle) -> impl IntoView {
     let switching = RwSignal::new(false);
     let switch_ref = NodeRef::<leptos::html::Input>::new();
     let on_switch = recorder_switch(toast, switching, switch_ref, refresh);
-    let mics = move || status.with(|s| s.as_ref().map(|s| s.mics.len().to_string()));
+    let mics = Signal::derive(move || status.with(|s| Some(s.as_ref()?.mics.len())));
 
     view! {
         <section class="settings__card" data-role="listen-card" node_ref=section>
@@ -212,12 +212,7 @@ pub fn ListenCard(toast: ToastHandle) -> impl IntoView {
                     <h2>"Počúvanie"</h2>
                     <p>"Mikrofóny, ktoré Presenter počúva pre prepis, preklad hosťom a nahrávky: štyri pevné kanály Dante „mic 1“ až „mic 4“. Čo do nich ide, sa zapája v Dante."</p>
                 </div>
-                <div class="settings__badge-group">
-                    <span class="settings__badge" data-role="listen-count">
-                        {move || mics().unwrap_or_else(|| "—".to_string())}
-                    </span>
-                    <span class="settings__badge-label">"mikrofóny"</span>
-                </div>
+                {count_badge("listen-count", mics, ("mikrofón", "mikrofóny", "mikrofónov"))}
             </header>
             <Mics status=status />
             <div class="settings__form-row settings__form-row--inline">

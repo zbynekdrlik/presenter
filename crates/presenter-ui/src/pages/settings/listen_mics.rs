@@ -148,7 +148,7 @@ fn mic_row(mic: Mic, status: RwSignal<Option<ListenStatus>>) -> impl IntoView {
         <li class="settings__list-item" data-role="listen-mic" data-id=id.clone()>
             <div class="settings__list-summary">
                 <div class="settings__list-primary">
-                    <div class="settings__list-title">
+                    <div>
                         <span class="settings__host-label">{mic.name}</span>
                     </div>
                     <p class="settings__list-line">

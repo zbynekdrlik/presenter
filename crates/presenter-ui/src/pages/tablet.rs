@@ -3,9 +3,7 @@ use presenter_api::bible::console::BibleSlide;
 use presenter_api::bible::prepared::{ListAsk, ListPrepared, ReadPrepared};
 use presenter_api::bible::sermons::ReadTodaysSermons;
 use presenter_api::pages::{NetworkMode, ReadNetwork};
-use presenter_core::{
-    BibleBroadcast, BiblePresentationId, BibleSlideId, LiveEvent, TimerState, TimersOverview,
-};
+use presenter_core::{BibleBroadcast, BiblePresentationId, BibleSlideId, LiveEvent, TimerState};
 use wasm_bindgen::JsCast;
 
 use crate::api::call::{call, call_within};
@@ -15,6 +13,7 @@ use crate::live;
 use crate::state::sermon_list::sermon_badge;
 use crate::state::tablet::TabletContext;
 use crate::state::wall_tap::TapAction;
+use crate::utils::sermon_clock::{length, LimitZone};
 
 mod sermon_select;
 mod slide_list;
@@ -181,39 +180,6 @@ fn current_hhmm() -> String {
     format!("{:02}:{:02}", d.get_hours(), d.get_minutes())
 }
 
-fn format_mmss(seconds: i64) -> String {
-    let abs = seconds.unsigned_abs();
-    let h = abs / 3600;
-    let m = (abs % 3600) / 60;
-    let s = abs % 60;
-    if h > 0 {
-        format!("{h}:{m:02}:{s:02}")
-    } else {
-        format!("{m}:{s:02}")
-    }
-}
-
-fn compute_zone(overview: &TimersOverview) -> &'static str {
-    let preach = &overview.preach_timer;
-    if preach.state != TimerState::Running {
-        return "neutral";
-    }
-    let Some(limit) = preach.limit_seconds else {
-        return "neutral";
-    };
-    if limit == 0 {
-        return "red";
-    }
-    let ratio = preach.seconds_elapsed.max(0) as f64 / limit as f64;
-    if ratio >= 1.0 {
-        "red"
-    } else if ratio >= 0.9 {
-        "orange"
-    } else {
-        "green"
-    }
-}
-
 #[component]
 fn TabletTimerBar() -> impl IntoView {
     let ctx = use_ctx!(TabletContext);
@@ -229,7 +195,7 @@ fn TabletTimerBar() -> impl IntoView {
         let timers = ctx.timers.get();
         match timers {
             Some(ref t) if t.preach_timer.state != TimerState::Idle => {
-                format_mmss(t.preach_timer.seconds_elapsed)
+                length(t.preach_timer.seconds_elapsed)
             }
             _ => "\u{2014}".to_string(), // em-dash
         }
@@ -248,7 +214,12 @@ fn TabletTimerBar() -> impl IntoView {
         }
     };
 
-    let zone = move || ctx.timers.get().as_ref().map_or("neutral", compute_zone);
+    let zone = move || {
+        let timers = ctx.timers.get();
+        timers
+            .map_or(LimitZone::None, |t| LimitZone::of(&t.preach_timer))
+            .word()
+    };
 
     let (network_mode, set_network_mode) = leptos::prelude::signal(None::<NetworkMode>);
     leptos::task::spawn_local(async move {

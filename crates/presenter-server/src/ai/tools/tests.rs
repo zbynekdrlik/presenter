@@ -1,6 +1,7 @@
 //! Integration-style tests for the AI tool dispatch (`execute_tool`).
 
-use super::execute_tool;
+use super::{execute_tool, named, validation_error_response};
+use crate::ai::bible_validator::{ValidationError, ValidationRule};
 use crate::state::AppState;
 use presenter_core::{BiblePresentationId, PresentationId};
 use serde_json::{json, Value};
@@ -463,7 +464,7 @@ async fn get_style_guide_returns_expected_sections() {
     assert!(result.contains("Žalm 52:1-11"));
 
     // Preview should be short
-    assert_eq!(preview, "Style guide loaded");
+    assert_eq!(preview, "Načítané");
 }
 
 #[tokio::test]
@@ -754,7 +755,7 @@ async fn a_range_whose_end_comes_first_is_its_first_verse() {
         let found: Vec<Value> = serde_json::from_str(&body).unwrap();
         assert_eq!(found.len(), 1, "{tool}: {body}");
         assert!(body.contains("Slová"), "{tool}: {body}");
-        assert!(preview.contains("20:2-2"), "{tool}: {preview}");
+        assert!(preview.starts_with("Genezis 20:2 ("), "{tool}: {preview}");
     }
 }
 
@@ -985,4 +986,66 @@ async fn update_bible_presentation_of_an_unknown_id_creates_nothing() {
         .await
         .unwrap()
         .is_empty());
+}
+
+#[test]
+fn what_was_done_is_said_in_slovak() {
+    assert_eq!(named("Vianoce", 3), "„Vianoce“, 3 slajdy");
+    let refused = |got: String| {
+        let rule = ValidationRule::MissingVerseNumberPrefix;
+        validation_error_response(ValidationError::new(rule, got)).1
+    };
+    assert_eq!(refused("Vierou".to_string()), "Chýba číslo verša: „Vierou“");
+    let long = refused("a".repeat(81));
+    assert_eq!(long, format!("Chýba číslo verša: „{}…“", "a".repeat(80)));
+}
+
+#[tokio::test]
+async fn what_is_left_after_a_slide_is_deleted_is_said_in_slovak() {
+    let state = AppState::in_memory().await.unwrap();
+    let (library, _) = execute_tool("create_library", r#"{"name":"Worship"}"#, &state, 320)
+        .await
+        .unwrap();
+    let library: Value = serde_json::from_str(&library).unwrap();
+    let slides = ["a", "b", "c", "d", "e", "f"].map(|text| json!({"main": text}));
+    let args = json!({"library_id": library["id"], "name": "Six", "slides": slides});
+    let (made, _) = execute_tool("create_presentation", &args.to_string(), &state, 320)
+        .await
+        .unwrap();
+    let id = serde_json::from_str::<Value>(&made).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let mut said = Vec::new();
+    for _ in 0..5 {
+        let read = json!({"presentation_id": id}).to_string();
+        let (slides, _) = execute_tool("get_presentation", &read, &state, 320)
+            .await
+            .unwrap();
+        let slides: Value = serde_json::from_str(&slides).unwrap();
+        let args = json!({"presentation_id": id, "slide_id": slides["slides"][0]["id"]});
+        let (_, preview) = execute_tool("delete_slide", &args.to_string(), &state, 320)
+            .await
+            .unwrap();
+        said.push(preview);
+    }
+    assert_eq!(
+        said,
+        [
+            "Zostáva 5 slajdov",
+            "Zostávajú 4 slajdy",
+            "Zostávajú 3 slajdy",
+            "Zostávajú 2 slajdy",
+            "Zostáva 1 slajd",
+        ]
+    );
+}
+
+#[test]
+fn a_tool_that_did_nothing_says_error() {
+    use super::has_failed;
+    assert!(has_failed(r#"{"error":"not_found"}"#));
+    assert!(!has_failed(r#"{"ok":true,"remaining":3}"#));
+    assert!(!has_failed(r#"[{"id":"1"}]"#));
 }

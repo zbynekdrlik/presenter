@@ -8,13 +8,14 @@
  * 390 px phone (touch) and on a desktop (mouse). Nothing here reaches a wall
  * (T11).
  */
-import { test, expect, type BrowserContextOptions, type Locator, type Page } from "@playwright/test";
+import { test, expect, type Browser, type BrowserContextOptions, type Locator, type Page } from "@playwright/test";
 import {
   assertMinTapTarget,
   assertNoHorizontalOverflow,
   PHONE_390,
   useTestServer,
 } from "./support";
+import { holdWrites } from "./held-writes";
 import {
   chapter as chapterView,
   expectChapter,
@@ -130,8 +131,8 @@ async function verseTexts(page: Page): Promise<(at: number) => string> {
   return (at) => (chapter.verses.find((item: { verse: number }) => item.verse === at).text as string).trim();
 }
 
-async function open(browser: import("@playwright/test").Browser, profile: BrowserContextOptions): Promise<OpenedStudy> {
-  const opened = await openStudy(browser, app.baseURL, profile);
+async function open(browser: Browser, profile: BrowserContextOptions, baseURL = app.baseURL): Promise<OpenedStudy> {
+  const opened = await openStudy(browser, baseURL, profile);
   await emptyList(opened.page);
   return opened;
 }
@@ -464,19 +465,15 @@ test("a text the server did not take stays on screen and is stored on the next t
 });
 
 test("texts typed just before the page goes are stored, also while the write of another place hangs", async ({ browser }) => {
-  const opened = await open(browser, PHONE_390);
+  // The first text hangs on its way; no other place waits for it.
+  const line = await holdWrites(app.baseURL, (_, body) => body.text === "Prvý.");
+  const opened = await open(browser, PHONE_390, line.baseURL);
   const { page } = opened;
   const [one, two, three] = await seed(page, [1, 2, 3]);
-  // The first text hangs on its way; no other place waits for it.
-  let hung = 0;
-  await page.route("**/bible/study/bookmarks/text", (route) => {
-    if (route.request().postDataJSON().id !== one) return route.continue();
-    hung += 1;
-  });
   await openList(page, true);
   await control(page, "bookmarks-edit").tap();
   await field(page, one).fill("Prvý.");
-  await expect.poll(() => hung).toBe(1);
+  await expect.poll(() => line.held).toBe(1);
   await field(page, two).fill("Druhý.");
   await field(page, three).fill("Tretí.");
   await expect.poll(() => edited(page, two)).toBe("Druhý.");
@@ -490,6 +487,7 @@ test("texts typed just before the page goes are stored, also while the write of 
   expect(asked).toBe(1);
   await expect.poll(async () => [await edited(page, two), await edited(page, three)]).toEqual(["Druhý.", "Tretí."]);
   await finish(opened);
+  await line.close();
 });
 
 test("the old rename and order routes are gone; an empty delete is refused in Slovak", async ({ browser }) => {

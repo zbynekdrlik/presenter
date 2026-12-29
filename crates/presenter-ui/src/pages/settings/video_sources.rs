@@ -342,24 +342,18 @@ pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
                         let detail = move || status.get().and_then(|st| st.detail);
                         let unreachable_at =
                             move || status.get().and_then(|st| st.unreachable_address);
-                        // The DOT and the BUTTON come from the POLLED status, not from the
+                        // The BUTTON comes from the POLLED status, not from the
                         // `sources` list — that list is only refetched by this tab's own
                         // actions, so activating from a second tab (or Companion) used to leave
-                        // this row's badge saying "Live" next to a grey dot and an "Activate"
+                        // this row's badge saying "Live" next to an "Activate"
                         // button, forever, until a manual reload. Fall back to the listed value
                         // only until the first poll lands.
                         let is_active = move || {
                             status.get().map(|st| st.is_active).unwrap_or(listed_active)
                         };
-                        let dot_class = move || if is_active() {
-                            "settings__source-dot settings__source-dot--active"
-                        } else {
-                            "settings__source-dot"
-                        };
                         view! {
                             <div class="settings__source-item" data-role="video-source-row"
                                 data-source-id=id.to_string()>
-                                <div class=dot_class></div>
                                 <div class="settings__source-info">
                                     <NdiNameParts ndi_name=source.ndi_name.clone() chip=false />
                                     {move || status_hint(state(), unreachable_at().as_deref()).map(|text| view! {
@@ -380,11 +374,10 @@ pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
                                     data-state=move || state().map(VideoSourceState::as_str).unwrap_or_default()>
                                     {move || status_label(state())}
                                 </span>
-                                // #875 H4: ONE label, the state is the look (the shared
-                                // `ui-toggle`, H3's Ableton pattern): on = this source is
+                                // #875 H4: ONE label, the state is the look: on = this source is
                                 // the one on the stage displays, a click switches it off;
                                 // off = a click makes it the active one.
-                                <button type="button" class="ui-toggle"
+                                <button type="button" class="ws-button ws-quiet"
                                     data-role="video-source-active"
                                     data-state=move || if is_active() { "on" } else { "off" }
                                     aria-pressed=move || is_active().to_string()
@@ -404,7 +397,7 @@ pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
                                             activate(id);
                                         }
                                     }>"Aktívny"</button>
-                                <button class="ui-button ui-button--danger" data-role="video-source-delete"
+                                <button type="button" class="ws-button ws-quiet settings__delete" data-role="video-source-delete"
                                     on:click=move |_| delete_source(id)>"Odstrániť"</button>
                             </div>
                         }
@@ -421,7 +414,7 @@ pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
                     <Show
                         when=move || !discovered.get().is_empty()
                         fallback=|| view! {
-                            <span class="settings__discovered-empty">
+                            <span>
                                 "nič — žiadny zdroj NDI nevysiela."
                             </span>
                         }
@@ -465,9 +458,9 @@ pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
                     "Klikni na zdroj v riadku „Teraz v sieti“ alebo napíš jeho názov NDI."
                 </p>
                 <div class="settings__ndi-field">
-                    <label>"Zdroj NDI"</label>
+                    <label for="ndi-name">"Zdroj NDI"</label>
                     <div class="settings__ndi-select">
-                        <input type="text" placeholder="CAM1 (usb)" class="settings__input"
+                        <input type="text" id="ndi-name" placeholder="CAM1 (usb)" class="ws-field"
                             data-role="video-source-ndi-name" list="ndi-sources"
                             aria-required="true"
                             prop:value=move || new_ndi_name.get()
@@ -479,10 +472,10 @@ pub fn VideoSourcesCard(toast: ToastHandle) -> impl IntoView {
                                 children=|name: String| view! { <option value=name.clone()></option> }
                             />
                         </datalist>
-                        <button class="ui-button" data-role="video-source-scan" on:click=scan>"Hľadať"</button>
+                        <button type="button" class="ws-button" data-role="video-source-scan" on:click=scan>"Hľadať"</button>
                     </div>
                 </div>
-                <button class="ui-button ui-button--primary settings__add-source" data-role="video-source-add"
+                <button type="button" class="ws-button go" data-role="video-source-add"
                     on:click=add_typed_source>"+ Pridať zdroj"</button>
             </div>
         </section>

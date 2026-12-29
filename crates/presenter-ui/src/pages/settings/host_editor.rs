@@ -502,6 +502,20 @@ pub(super) struct EditorSpec {
     pub(super) saving_title: &'static str,
 }
 
+/// The caret into the first field, and the page only as far as the whole editor needs
+/// to be seen: a browser alone puts the field in the middle, which moved a row at the
+/// lower edge half a screen away from the click.
+fn start_writing(field: &web_sys::HtmlInputElement) {
+    let quietly = web_sys::FocusOptions::new();
+    quietly.set_prevent_scroll(true);
+    let _ = field.focus_with_options(&quietly);
+    if let Some(form) = field.closest("form").ok().flatten() {
+        let near = web_sys::ScrollIntoViewOptions::new();
+        near.set_block(web_sys::ScrollLogicalPosition::Nearest);
+        form.scroll_into_view_with_scroll_into_view_options(&near);
+    }
+}
+
 /// The inline editor. `creating` = the "+ Add …" item (Save creates); otherwise an
 /// existing row (Save updates). `on_save` validates and saves; Cancel and Escape
 /// close the editor without saving. Only one editor exists in a card at a time, so
@@ -537,7 +551,7 @@ where
     Effect::new(move || {
         if let Some(el) = first.get() {
             if editor.take_first_focus() {
-                let _ = el.focus();
+                start_writing(&el);
             }
         }
     });
@@ -568,11 +582,11 @@ where
             <div class="settings__form-row settings__form-row--inline">
                 {lead}
                 <div class="settings__form-actions">
-                    <button type="submit" class="ui-button ui-button--primary"
+                    <button type="submit" class="ws-button go"
                         data-role=role("submit") prop:disabled=move || status.busy.get()>
                         {submit_text}
                     </button>
-                    <button type="button" class="ui-button ui-button--quiet"
+                    <button type="button" class="ws-button"
                         data-role=role("cancel") prop:disabled=move || status.busy.get()
                         on:click=move |_| editor.cancel()>{spec.cancel_text}</button>
                 </div>
