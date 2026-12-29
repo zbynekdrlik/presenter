@@ -137,6 +137,45 @@ test("opening a sermon on a phone lays it over the lists, and back returns to th
   expect((await fetch(`${app.baseURL}/bible/sermons/${id}`, { method: "DELETE" })).status).toBe(204);
 });
 
+test("a double tap on a presentation opens it and sends none of its slides; turned upright, Back returns to the lists", async ({
+  browser,
+}) => {
+  const id = await snvLikeData();
+  const { context, page, errors } = await openSermon(browser, id);
+  const lists = page.locator('[data-view-panel="bible"] [data-role="catalog"]');
+  await role(page, "song-close").tap();
+  await expect(lists).toBeVisible();
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/trigger")) sent.push(request.url());
+  });
+  // Its slides are here already, so the first tap puts them under the finger.
+  const card = page.locator(`[data-role="presentation-card"][data-presentation-id="${id}"]`);
+  await card.tap({ trial: true });
+  const box = (await card.boundingBox())!;
+  const [x, y] = [box.x + box.width / 3, box.y + box.height / 2];
+  await page.touchscreen.tap(x, y);
+  await page.touchscreen.tap(x, y);
+  await expect(page.locator("body")).toHaveAttribute("data-prepared", "open");
+  await page.waitForTimeout(600);
+  expect(sent).toEqual([]);
+
+  // On its side both have room; turned back, it covers the lists again.
+  await role(page, "song-close").tap();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await card.tap();
+  await expect(role(page, "slide-card").first()).toBeInViewport();
+  await expect(lists).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(lists).toBeHidden();
+  await page.goBack();
+  await expect(lists).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute("data-view", "bible");
+  expect(errors).toEqual([]);
+  await context.close();
+  expect((await fetch(`${app.baseURL}/bible/sermons/${id}`, { method: "DELETE" })).status).toBe(204);
+});
+
 test("a finger on a sermon's slides scrolls the page both ways and the page still answers", async ({
   browser,
 }) => {

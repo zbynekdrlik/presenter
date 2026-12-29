@@ -1,7 +1,7 @@
 /**
  * #832 — Operator: per-browser "slides per row" (1–8), remembered in
- * localStorage, default 3. The control beside a song's name and in the Bible's
- * toolbar drives the grids of both; an explicit choice beats the default 2 of
+ * localStorage, default 3. The control beside the name of a song and of a passage
+ * drives the grids of both; an explicit choice beats the default 2 of
  * a phone on its side; cards stay readable at 8 with no horizontal overflow.
  */
 
@@ -108,6 +108,7 @@ test("slides per row: set 5, it survives a reload, a fresh browser keeps the def
 
   // The Bible page's grids follow the same per-browser choice.
   await openOperator(page, "/ui/operator/bible");
+  await selectPassage(page, "John 3:16");
   await expect(control(page).locator('[data-role="slide-columns-value"]')).toHaveText("5");
   await expectColumns(page, 5);
 
@@ -198,14 +199,6 @@ test("8 per row: Bible cards stay readable with no horizontal overflow", async (
   const consoleMessages = collectConsoleMessages(page);
   await openOperator(page, "/ui/operator/bible");
 
-  const decrease = control(page).locator('[data-role="slide-columns-decrease"]');
-  const increase = control(page).locator('[data-role="slide-columns-increase"]');
-  await decrease.click(); // never below 1: the stepper is bounded
-  for (let i = 0; i < 10; i += 1) {
-    await increase.click();
-  }
-  await expect(control(page).locator('[data-role="slide-columns-value"]')).toHaveText("8");
-
   await page
     .locator('[data-role="console-translation"][data-kind="main"][data-translation="slk-seb"]')
     .click();
@@ -214,6 +207,14 @@ test("8 per row: Bible cards stay readable with no horizontal overflow", async (
     "slk-seb",
   );
   await selectPassage(page, "1jn 1");
+
+  const decrease = control(page).locator('[data-role="slide-columns-decrease"]');
+  const increase = control(page).locator('[data-role="slide-columns-increase"]');
+  await decrease.click(); // never below 1: the stepper is bounded
+  for (let i = 0; i < 10; i += 1) {
+    await increase.click();
+  }
+  await expect(control(page).locator('[data-role="slide-columns-value"]')).toHaveText("8");
   const cards = page.locator('[data-role="slide-card"]');
   await expectColumns(page, 8);
 

@@ -251,7 +251,7 @@ for (const viewport of VIEWPORTS) {
     await expect(page.locator('[data-view-panel="bible"]')).toBeVisible();
 
     const tab = (id: string) => page.locator(`[data-role="bible-tab"][data-tab="${id}"]`);
-    await expect(tab("live")).toHaveText("Naživo");
+    await expect(tab("live")).toHaveText("Verše");
     await expect(tab("prepared")).toHaveText("Pripravené");
     await expect(tab("settings")).toHaveText("Nastavenie");
     await expect(page.locator('[data-role="console-translations"] [data-row] > b')).toHaveText([

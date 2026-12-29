@@ -146,6 +146,13 @@ test("a verse the preacher adds or cuts reaches an open console, a sermon of ano
   await cutFirstWord(id);
   const stored = await sermonOf(id);
   await expect(readyText(page)).toHaveText(stored.slides[0].mainText);
+  // A computer has the slides of the whole sermon beside it.
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const cards = role(page, "slide-card").locator(".slide-main");
+  await expect(cards).toHaveText(stored.slides.map((slide) => slide.mainText));
+  await sermons.addVerses(id, 1);
+  await cutFirstWord(id);
+  await expect(cards).toHaveText((await sermonOf(id)).slides.map((slide) => slide.mainText));
   expect(errors).toEqual([]);
   await context.close();
 });
