@@ -2,6 +2,7 @@ import { test, expect, type Browser, type BrowserContextOptions, type Page } fro
 import path from "node:path";
 import {
   REPO_ROOT,
+  PHONE_390,
   TABLET_1180,
   assertMinTapTarget,
   assertNoHorizontalOverflow,
@@ -129,7 +130,7 @@ test("the interpreter sees the guest's places at once and reads them on his own"
     await assertNoHorizontalOverflow(tablet);
 
     // mockup v1 screen 1: in the transcript the words that named each place
-    // are underlined (teal), the rest of the sentence stays plain
+    // are underlined, the rest of the sentence stays plain
     const underlined = tablet.locator('[data-role="transcript"] [data-role="transcript-place"]');
     await expect
       .poll(async () => underlined.allTextContents(), { timeout: 20_000 })
@@ -141,7 +142,7 @@ test("the interpreter sees the guest's places at once and reads them on his own"
       const style = getComputedStyle(el);
       return { shadow: style.boxShadow, background: style.backgroundColor };
     });
-    expect(look.shadow).toContain("rgb(45, 212, 191)");
+    expect(look.shadow, "in the colour of the theme").toContain("rgb(100, 166, 254)");
     expect(look.background).toBe("rgba(0, 0, 0, 0)");
     // a sentence naming no place has no mark (wait until it is there)
     const peace = tablet.locator('[data-role="transcript-sentence"]', { hasText: "peace be with you" }).first();
@@ -220,6 +221,20 @@ test("the interpreter sees the guest's places at once and reads them on his own"
     await reading.locator('[data-role="interpreter-place-read"]').tap();
     await expect(tablet.locator('[data-role="interpreter-reader-text"]')).toHaveAttribute("data-state", "ready");
     await tablet.locator('[data-role="interpreter-reader-back"]').tap();
+
+    // a phone: his reader fills the column under the transcript, the list is there again after
+    const phone = await openPage(browser, PHONE_390, "/ui/interpreter", errors);
+    await phone.locator('[data-role="interpreter-place-read"]').first().tap();
+    const small = phone.locator('[data-role="interpreter-reader-text"]');
+    await expect(small).toHaveAttribute("data-state", "ready");
+    await expect(small).toBeInViewport({ ratio: 1 });
+    expect((await small.boundingBox())?.height ?? 0, "room to read on a phone").toBeGreaterThan(60);
+    await assertNoHorizontalOverflow(phone);
+    await phone.locator('[data-role="interpreter-reader-back"]').tap();
+    await expect(phone.locator('[data-role="interpreter-place-read"]').first()).toBeInViewport();
+    await phone.locator('[data-role="interpreter-numbers"]').scrollIntoViewIfNeeded();
+    await expect(phone.locator('[data-role="interpreter-numbers"]')).toBeInViewport({ ratio: 1 });
+    await phone.context().close();
 
     // the TV reads the same places, no control at all
     const tv = await openPage(browser, { viewport: { width: 1920, height: 1080 } }, "/ui/interpreter?layout=tv", errors);

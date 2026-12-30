@@ -1,30 +1,25 @@
-/* #852 interpreter display (/ui/interpreter), tablet layout (spec §8.2).
-   A grid with the EN transcript column (C3-9; C5a adds the SK rows) and a
-   side column (the guest's Bible places, tips, numbers — or his own reader,
-   #1042); while no transcript shows
-   (data-transcript="absent") the side
-   column is the whole page. --interpreter-scale is the A−/A+ hook (C5a).
-   Bundled globally by trunk: every rule is scoped to body.interpreter or an
-   .interpreter* class. */
+/* The interpreter's page (/ui/interpreter, #852): the guest's words at the left,
+   what helps him at the right, both in tones of the theme and without frames.
+   While nobody is transcribed (`data-transcript="absent"`) the right column is
+   the whole page. Every size of a text is multiplied by `--interpreter-scale`
+   (A− / A+); the keys keep theirs. Red never stands here: it means the wall,
+   which the interpreter does not see (#1042). */
+
 body.interpreter {
-  margin: 0;
   height: 100dvh;
   overflow: hidden;
-  background: #0b1220;
-  color: #f8fafc;
-  font-family: "Inter", "Segoe UI", system-ui, sans-serif;
 }
 
-body.interpreter *,
-body.interpreter *::before,
-body.interpreter *::after {
-  box-sizing: border-box;
-}
-
+/* `--place-scale`: a row of the list of places. `--around-scale`: what stands
+   around his chapter. Both are the scale of the text; where the screen is small
+   they stop growing sooner, because three places have to be seen whole and the
+   letters he took larger are those of the chapter. */
 .interpreter__root {
-  height: 100%;
+  --place-scale: var(--interpreter-scale, 1);
+  --around-scale: var(--interpreter-scale, 1);
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
+  height: 100%;
 }
 
 .interpreter__grid {
@@ -39,300 +34,657 @@ body.interpreter *::after {
   grid-template-areas: "side";
 }
 
-/* A phone: the transcript above the tips instead of beside them. */
-@media (max-width: 700px) {
-  .interpreter__grid[data-transcript="present"] {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
-    grid-template-areas: "transcript" "side";
-  }
+.interpreter__side {
+  grid-area: side;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-height: 0;
+  padding: 10px 14px 14px;
+  background: var(--section);
+  overflow-y: auto;
 }
 
-/* #852 C3-9: the guest's English transcript (spec §8.2, Decision 15). */
+/* The name of an area, with its keys at the right. */
+.interpreter-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.interpreter-head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--muted);
+  font-size: calc(15px * var(--interpreter-scale, 1));
+  font-weight: 500;
+}
+
+/* He taps while he listens and speaks: every key is as big as a finger. */
+.ws-button.interpreter-key {
+  height: 44px;
+  min-width: 44px;
+  font-size: 15px;
+}
+
+.ws-button.ws-icon.interpreter-key {
+  width: 44px;
+}
+
+body.interpreter .ws-dialog .ws-button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+/* ── What the guest says ── */
+
 .interpreter-transcript {
   grid-area: transcript;
   position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 12px;
-  gap: 8px;
-  border-right: 1px solid #1e293b;
+  padding: 10px 6px 0 20px;
+  background: var(--page);
 }
 
-.interpreter-transcript__banner {
-  margin: 0;
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: #7f1d1d;
-  color: #fee2e2;
-  font-size: calc(18px * var(--interpreter-scale, 1));
+.interpreter-transcript .interpreter-head {
+  padding-right: 8px;
+}
+
+.ws-button.interpreter-pause[aria-pressed="true"] {
+  background: var(--warn);
+  color: var(--on-warn);
+}
+
+.interpreter-banner {
+  margin: 4px 8px 8px 0;
+  padding: 10px 14px;
+  border-radius: 9px;
+  background: var(--hi);
+  color: var(--warn);
+  font-size: calc(17px * var(--interpreter-scale, 1));
 }
 
 .interpreter-transcript__list {
   flex: 1;
   min-height: 0;
+  padding: 4px 14px 20px 0;
   overflow-y: auto;
   overflow-wrap: anywhere;
 }
 
-/* Older sentences dimmed (#94a3b8 on #0b1220 ≈ 7:1); the newest ones (the
-   last three children: with an open sentence, the newest two + it) white. */
+/* The newest three are read, the older ones looked up. */
 .interpreter-transcript__sentence,
 .interpreter-transcript__tail {
-  margin: 0 0 10px;
+  margin: 0 0 12px;
+  color: var(--muted);
   font-size: calc(24px * var(--interpreter-scale, 1));
-  line-height: 1.35;
-  color: #94a3b8;
+  line-height: 1.38;
 }
 
 .interpreter-transcript__sentence:nth-last-child(-n + 3),
 .interpreter-transcript__tail {
-  color: #f8fafc;
+  color: var(--text);
 }
 
-/* #1042 (mockup v1 screen 1): the words that named a guest's place, underlined
-   in his reading teal, so he sees where the place on the list came from. */
+/* The words that named a place of the list at the right (#1042). */
 .interpreter-transcript__place {
-  background: transparent;
-  color: inherit;
-  box-shadow: inset 0 -3px 0 #2dd4bf;
   padding: 0 1px;
+  background: transparent;
+  box-shadow: inset 0 -3px 0 var(--accent);
+  color: inherit;
 }
 
-/* #852 tap-a-word: every word is a tap target; the press shows where it landed. */
+/* A tap on a word shows its sentence in Slovak. */
 .interpreter-transcript__word {
+  border-radius: 5px;
   cursor: pointer;
-  border-radius: 4px;
-  -webkit-tap-highlight-color: rgba(129, 140, 248, 0.35);
+  -webkit-tap-highlight-color: transparent;
 }
 
 .interpreter-transcript__word:active {
-  background: rgba(129, 140, 248, 0.35);
+  background: var(--chosen);
 }
 
-/* The live (not yet final) words: lighter, never as strong as the final ones. */
+/* Words that may still change. */
 .interpreter-transcript__partial {
-  color: #cbd5e1;
+  color: var(--soft);
   font-style: italic;
 }
 
-.interpreter-transcript__live {
+.ws-button.interpreter-to-live {
   position: absolute;
-  right: 16px;
-  bottom: 16px;
-  min-height: 44px;
-  min-width: 44px;
-  padding: 0 16px;
-  border: none;
-  border-radius: 22px;
-  background: #2563eb;
-  color: #fff;
-  font-size: 18px;
-  font-weight: 700;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  right: 20px;
+  bottom: 18px;
+  height: 48px;
+  padding: 0 18px;
+  border-radius: 24px;
+  box-shadow: var(--lifted);
+  font-size: 16px;
 }
 
-.interpreter__side {
-  grid-area: side;
+/* ── The sentence of the tapped word ── */
+
+.interpreter-words {
+  flex: none;
+  max-height: 45%;
+  padding: 4px 6px 14px 16px;
+  border-radius: 12px;
+  background: var(--panel);
+  overflow-y: auto;
+}
+
+.interpreter-words__list {
+  margin: 0;
+  padding: 0 10px 0 0;
+  list-style: none;
+}
+
+.interpreter-word p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.interpreter-word__en {
+  color: var(--link);
+  font-size: calc(17px * var(--interpreter-scale, 1));
+  font-weight: 600;
+}
+
+.interpreter-word__sk {
+  font-size: calc(26px * var(--interpreter-scale, 1));
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.interpreter-word[data-state="none"] .interpreter-word__sk,
+.interpreter-word[data-state="pending"] .interpreter-word__sk {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.interpreter-word .interpreter-word__sentence {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: calc(15px * var(--interpreter-scale, 1));
+  line-height: 1.4;
+}
+
+.interpreter-word__mark {
+  background: transparent;
+  color: var(--link);
+  font-weight: 600;
+}
+
+/* The taps before the newest. */
+.interpreter-word + .interpreter-word {
+  margin-top: 14px;
+}
+
+.interpreter-word + .interpreter-word .interpreter-word__en {
+  font-size: calc(15px * var(--interpreter-scale, 1));
+}
+
+.interpreter-word + .interpreter-word .interpreter-word__sk {
+  color: var(--soft);
+  font-size: calc(18px * var(--interpreter-scale, 1));
+  font-weight: 400;
+}
+
+.interpreter-word + .interpreter-word .interpreter-word__sentence {
+  display: none;
+}
+
+/* ── The places the guest named ── */
+
+.interpreter-places {
   display: flex;
+  flex: none;
   flex-direction: column;
+  max-height: 60%;
   min-height: 0;
-  padding: 12px;
-  gap: 12px;
 }
 
-.interpreter-tips {
+.interpreter-head small {
+  color: var(--faint);
+  font-size: 13px;
+}
+
+.interpreter-places__list,
+.interpreter-tips__list {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.interpreter-place {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0 8px;
+  align-items: center;
+  padding: 9px 10px 9px 16px;
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+/* The newest one for a minute, and the one he read last. */
+.interpreter-place[data-state="new"] {
+  box-shadow: inset 4px 0 0 var(--warn);
+}
+
+.interpreter-place[data-state="reading"] {
+  background: var(--chosen);
+}
+
+.interpreter-place__ref {
+  grid-column: 1 / span 2;
+  margin: 0;
+  font-size: calc(21px * var(--place-scale));
+  font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.interpreter-place__verses {
+  white-space: nowrap;
+}
+
+.interpreter-place[data-state="dim"] .interpreter-place__ref {
+  color: var(--soft);
+  font-size: calc(18px * var(--place-scale));
+  font-weight: 500;
+}
+
+/* Before the translation, which may go to a line of its own. */
+.interpreter-place__ref > :first-child {
+  margin-right: 10px;
+}
+
+.interpreter-place__tr,
+.interpreter-place__tr-none {
+  display: inline-block;
+  color: var(--link);
+  font-size: calc(14px * var(--place-scale));
+  font-weight: 600;
+}
+
+.interpreter-place__tr-none {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.interpreter-place__when,
+.interpreter-place__heard,
+.interpreter-place__note {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: calc(13.5px * var(--place-scale));
+  white-space: nowrap;
+}
+
+.interpreter-place__heard {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.interpreter-place__note {
+  grid-column: 1 / span 2;
+  color: var(--soft);
+  white-space: normal;
+}
+
+.ws-button.interpreter-place__read {
+  grid-row: 1 / span 3;
+  grid-column: 3;
+  min-width: 76px;
+}
+
+/* In large letters the name has the whole width and the key stands under it. */
+[data-large-letters="true"] .interpreter-place__ref {
+  grid-column: 1 / -1;
+}
+
+[data-large-letters="true"] .ws-button.interpreter-place__read {
+  grid-row: 2 / span 2;
+}
+
+/* `--muted` is too weak on the ground of the chosen row. */
+.interpreter-place[data-state="reading"] p,
+.interpreter-place[data-state="reading"] .interpreter-place__when,
+.interpreter-place[data-state="reading"] .interpreter-place__tr-none {
+  color: var(--soft);
+}
+
+.interpreter-place[data-state="reading"] .interpreter-place__ref {
+  color: var(--text);
+}
+
+.interpreter-place[data-state="reading"] .ws-button.interpreter-place__read {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* ── His own reader ── */
+
+/* The list, the tips and the numbers stay mounted under it. */
+.interpreter__side[data-reading="true"] > .interpreter-places,
+.interpreter__side[data-reading="true"] > .interpreter-tips,
+.interpreter__side[data-reading="true"] > .interpreter-numbers {
+  display: none;
+}
+
+.interpreter-reader {
   display: flex;
-  flex-direction: column;
   flex: 1;
+  flex-direction: column;
   min-height: 0;
+  border-radius: 12px;
+  background: var(--panel);
+  overflow: hidden;
 }
 
-.interpreter-tips__header {
+.interpreter-reader__own,
+.interpreter-reader__new {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-}
-
-.interpreter-tips__title {
+  gap: 2px 10px;
   margin: 0;
-  font-size: calc(16px * var(--interpreter-scale, 1));
-  letter-spacing: 0.08em;
-  color: #94a3b8;
+  padding: 8px 16px;
+  background: var(--chosen);
+  color: var(--link);
+  font-size: 14px;
+  font-weight: 600;
 }
 
-.interpreter-tips__clear {
-  min-height: 44px;
-  min-width: 44px;
-  padding: 0 16px;
-  font-size: 16px;
+.interpreter-reader__own {
+  flex-wrap: wrap;
+}
+
+.interpreter-reader__own small {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.interpreter-reader__new {
+  padding: 4px 8px 4px 16px;
+  background: var(--warn);
+  color: var(--on-warn);
+  font-size: calc(15px * var(--around-scale));
+}
+
+.interpreter-reader__new > span {
+  min-width: 0;
+}
+
+.ws-button.interpreter-reader__new-open {
+  flex: none;
+  background: var(--on-warn);
+  color: var(--warn);
+}
+
+.interpreter-reader__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px 4px;
+}
+
+.interpreter-reader__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: calc(21px * var(--around-scale));
+  font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.interpreter-reader__title small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.interpreter-reader__translations {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  padding: 6px 12px;
+  overflow-x: auto;
+}
+
+.interpreter-reader__translations .ws-button {
+  flex: none;
+}
+
+.interpreter-reader__text {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  padding: 6px 18px 14px;
+  color: var(--soft);
+  font-size: calc(19px * var(--interpreter-scale, 1));
+  line-height: 1.55;
+  overflow-y: auto;
+  touch-action: pan-y pinch-zoom;
+}
+
+.interpreter-reader__verse {
+  margin: 0 0 6px;
+}
+
+.interpreter-reader__verse[data-cited="true"] {
+  margin-right: -10px;
+  margin-left: -10px;
+  padding: 4px 10px;
   border-radius: 8px;
-  border: 1px solid #475569;
-  background: #1e293b;
-  color: #f8fafc;
+  background: var(--chosen);
+  color: var(--text);
 }
 
-.interpreter-tips__clear:disabled {
-  opacity: 0.4;
+.interpreter-reader__num {
+  color: var(--link);
+  font-size: 0.7em;
+  vertical-align: 0.3em;
+}
+
+.interpreter-reader__note {
+  margin: 12px 0;
+  color: var(--muted);
+}
+
+.interpreter-reader__bar {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px 12px;
+}
+
+/* A long name of a book is cut, and never runs into its neighbour. */
+.interpreter-reader__bar .ws-button {
+  flex: 0 1 auto;
+  min-width: 44px;
+}
+
+.interpreter-reader__book {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ── Tips of the prompter ── */
+
+/* At least one tip is seen; the column scrolls when that is too much for it. */
+.interpreter-tips {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: calc(44px + 90px * var(--interpreter-scale, 1));
 }
 
 .interpreter-tips__list {
-  list-style: none;
-  margin: 8px 0 0;
-  padding: 0;
-  display: grid;
-  gap: 10px;
-  align-content: start;
   flex: 1;
-  min-height: 0;
-  overflow-y: auto;
 }
 
 .interpreter-tip {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 4px 12px;
-  padding: 12px 14px;
+  gap: 2px 10px;
+  padding: 10px 8px 10px 16px;
   border-radius: 10px;
-  background: #1e293b;
+  background: var(--panel);
+  overflow-wrap: anywhere;
   touch-action: pan-y;
   transition: transform 120ms ease-out;
-  overflow-wrap: anywhere;
   /* A mouse swipe must not select the card's text. */
   user-select: none;
   -webkit-user-select: none;
 }
 
-/* The card follows the finger / mouse without lag; the snap back animates. */
+/* The card follows the finger without a lag; the way back is animated. */
 .interpreter-tip[data-dragging="true"] {
   transition: none;
 }
 
 .interpreter-tip[data-new="true"] {
-  animation: interpreter-tip-new 2s ease-out;
+  animation: interpreter-tip-new 3s ease-out;
 }
 
 @keyframes interpreter-tip-new {
   from {
-    background: #1d4ed8;
+    background: var(--chosen);
   }
   to {
-    background: #1e293b;
+    background: var(--panel);
   }
+}
+
+.interpreter-tip__pair,
+.interpreter-tip__note,
+.interpreter-tip__meta {
+  grid-column: 1;
 }
 
 .interpreter-tip__pair {
-  grid-column: 1;
   font-size: calc(22px * var(--interpreter-scale, 1));
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .interpreter-tip__note {
-  grid-column: 1;
-  font-size: calc(20px * var(--interpreter-scale, 1));
-  color: #e2e8f0;
+  color: var(--soft);
+  font-size: calc(19px * var(--interpreter-scale, 1));
 }
 
 .interpreter-tip__meta {
-  grid-column: 1;
+  color: var(--muted);
   font-size: calc(14px * var(--interpreter-scale, 1));
-  color: #94a3b8;
 }
 
-.interpreter-tip__dismiss {
-  grid-column: 2;
+.interpreter-tip[data-new="true"] .interpreter-tip__meta {
+  color: var(--soft);
+}
+
+.interpreter-tip .interpreter-key {
   grid-row: 1 / span 3;
-  align-self: start;
-  min-width: 44px;
-  min-height: 44px;
-  border: none;
-  border-radius: 8px;
-  background: #334155;
-  color: #f8fafc;
-  font-size: 20px;
+  grid-column: 2;
 }
 
-.interpreter-tips__empty {
-  margin: 16px 0 0;
-  font-size: calc(18px * var(--interpreter-scale, 1));
-  color: #94a3b8;
+.interpreter-tips__empty,
+.interpreter-tips__error {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: calc(17px * var(--interpreter-scale, 1));
 }
 
 .interpreter-tips__error {
-  margin: 8px 0 0;
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: #7f1d1d;
-  color: #fee2e2;
+  margin-bottom: 8px;
+  padding: 10px 14px;
+  border-radius: 9px;
+  background: var(--said-bad);
+  color: var(--text);
 }
 
 .interpreter-undo {
   position: fixed;
+  bottom: 72px;
   left: 50%;
-  bottom: 64px;
-  transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
   max-width: calc(100vw - 32px);
-  padding: 8px 8px 8px 16px;
-  border-radius: 10px;
-  background: #f8fafc;
-  color: #0f172a;
-  font-size: 18px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+  padding: 8px 8px 8px 20px;
+  border-radius: 12px;
+  background: var(--line);
+  box-shadow: var(--lifted);
+  font-size: 17px;
+  transform: translateX(-50%);
 }
 
-.interpreter-undo__button {
-  min-height: 44px;
-  min-width: 44px;
-  padding: 0 16px;
-  border: none;
-  border-radius: 8px;
-  background: #2563eb;
-  color: #fff;
-  font-size: 18px;
-  font-weight: 700;
+/* Folds the tips; only an upright tablet has it (below). */
+.ws-button.interpreter-fold {
+  display: none;
 }
 
-/* #852 C5a: the column header with ⏸ Pauza (spec §8.2). */
-.interpreter-transcript__header {
+.interpreter-fold svg {
+  transition: transform 0.15s;
+}
+
+.interpreter-tips[data-collapsed="true"] .interpreter-fold svg {
+  transform: rotate(-90deg);
+}
+
+/* ── Numbers and names ── */
+
+.interpreter-numbers {
+  flex: none;
+}
+
+.interpreter-numbers__items {
+  margin: 0;
+  font-size: calc(23px * var(--interpreter-scale, 1));
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* ── The line at the bottom ── */
+
+.interpreter__status {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
+  min-height: 56px;
+  padding: 6px 14px;
+  background: var(--bar);
+  color: var(--muted);
+  font-size: 14px;
 }
 
-.interpreter-transcript__title,
-.interpreter-numbers__title {
-  margin: 0;
-  font-size: calc(16px * var(--interpreter-scale, 1));
-  letter-spacing: 0.08em;
-  color: #94a3b8;
+.interpreter__dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--faint);
 }
 
-.interpreter-transcript__pause,
-.interpreter__scale-button {
-  min-height: 44px;
-  min-width: 44px;
-  padding: 0 16px;
-  border-radius: 8px;
-  border: 1px solid #475569;
-  background: #1e293b;
-  color: #f8fafc;
-  font-size: 18px;
-  font-weight: 700;
+.interpreter__dot[data-ws="connected"] {
+  background: var(--ok);
 }
 
-.interpreter-transcript__pause[aria-pressed="true"] {
-  background: #92400e;
-  border-color: #f59e0b;
-}
-
-.interpreter__scale-button:disabled {
-  opacity: 0.4;
+.interpreter__dot[data-ws="reconnecting"],
+.interpreter__dot[data-ws="disconnected"] {
+  background: var(--warn);
 }
 
 .interpreter__scale {
@@ -341,37 +693,137 @@ body.interpreter *::after {
   margin-left: auto;
 }
 
+.interpreter__version {
+  margin-left: auto;
+}
+
 .interpreter__scale + .interpreter__version {
   margin-left: 12px;
 }
 
-/* #852 C5a: "Čísla a mená". */
-.interpreter-numbers {
-  flex: none;
-  padding-top: 8px;
-  border-top: 1px solid #1e293b;
+@media (max-width: 1200px), (max-height: 500px) {
+  .interpreter__root {
+    --place-scale: min(var(--interpreter-scale, 1), 1.5);
+    --around-scale: min(var(--interpreter-scale, 1), 1.5);
+  }
 }
 
-.interpreter-numbers__items {
-  margin: 4px 0 0;
-  font-size: calc(24px * var(--interpreter-scale, 1));
-  font-weight: 700;
-  overflow-wrap: anywhere;
+@media (max-width: 1000px), (max-height: 500px) {
+  .interpreter__root {
+    --around-scale: min(var(--interpreter-scale, 1), 1.25);
+  }
 }
 
-/* Tablet portrait (820×1180, spec §8.2): tips on top, the transcript in the
-   middle, the guest's places (or his reader) and the numbers at the bottom. */
+@media (max-height: 500px), (max-width: 700px) and (max-height: 700px) {
+  .interpreter__root {
+    --around-scale: min(var(--interpreter-scale, 1), 1);
+  }
+}
+
+/* A screen that lies on its side: the numbers and names stay at the bottom of
+   the column when its parts need more room than it has. In large letters they
+   would cover the tips. */
+@media (orientation: landscape) and (min-width: 701px) and (min-height: 501px) {
+  [data-large-letters="false"] .interpreter-numbers {
+    position: sticky;
+    /* The edge of the column, not of its padding. */
+    bottom: -14px;
+    max-height: 30%;
+    margin-bottom: -14px;
+    padding-bottom: 14px;
+    background: var(--section);
+    box-shadow: 0 -8px 10px 0 var(--section);
+    overflow-y: auto;
+  }
+}
+
+/* ── Little height: the parts keep theirs and the column scrolls, and what he
+   opened fills it (`components/interpreter/mod.rs::show`) ── */
+
+@media (max-width: 700px), (max-height: 500px) {
+  .interpreter__grid[data-transcript="present"] .interpreter__side > section {
+    flex: none;
+    max-height: none;
+  }
+
+  .interpreter__grid[data-transcript="present"] .interpreter__side > .interpreter-reader {
+    flex: 0 0 100%;
+  }
+}
+
+/* What stands around his chapter gives the lines to it. */
+@media (max-height: 500px), (max-width: 700px) and (max-height: 700px) {
+  .interpreter-reader__own small {
+    display: none;
+  }
+
+  .interpreter-reader__own {
+    padding: 3px 16px;
+  }
+
+  .interpreter-reader__new {
+    padding: 2px 8px 2px 16px;
+    font-size: 14px;
+    line-height: 1.25;
+  }
+
+  .interpreter-reader__head {
+    padding: 4px 12px 0;
+  }
+
+  .interpreter-reader__translations {
+    padding: 4px 12px;
+  }
+
+  .interpreter-reader__text {
+    padding-top: 2px;
+    line-height: 1.4;
+  }
+
+  .interpreter-reader__bar {
+    padding: 4px 12px 6px;
+  }
+}
+
+/* The way back keeps its arrow; its word is for a screen reader only. */
+@media (max-height: 500px), (max-width: 360px) {
+  .interpreter-reader__head .ws-button span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* ── A phone: the words above, the rest under them ── */
+
+@media (max-width: 700px) {
+  .interpreter__grid[data-transcript="present"] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
+    grid-template-areas: "transcript" "side";
+  }
+
+  .interpreter__grid[data-transcript="present"]:has(> [data-reading="true"]) {
+    grid-template-rows: minmax(0, 2fr) minmax(0, 3fr);
+  }
+}
+
+@media (max-width: 700px) and (max-height: 700px) {
+  .interpreter__grid[data-transcript="present"]:has(> [data-reading="true"]) {
+    grid-template-rows: minmax(0, 1fr) minmax(0, 3fr);
+  }
+}
+
+/* ── A tablet held upright: tips, the words, the sentence, places, numbers ── */
+
 @media (orientation: portrait) and (min-width: 701px) {
   .interpreter__grid[data-transcript="present"] {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto auto auto;
     grid-template-areas: "tips" "transcript" "words" "places" "numbers";
-  }
-
-  .interpreter__grid[data-transcript="present"] .interpreter-words {
-    grid-area: words;
-    max-height: 26vh;
-    margin: 0 12px 8px;
+    background: var(--section);
   }
 
   .interpreter__grid[data-transcript="present"] .interpreter__side {
@@ -380,60 +832,79 @@ body.interpreter *::after {
 
   .interpreter__grid[data-transcript="present"] .interpreter-tips {
     grid-area: tips;
+    min-height: 0;
     max-height: 26vh;
-    padding: 12px 12px 0;
+    padding: 6px 14px 10px;
+  }
+
+  .interpreter__grid[data-transcript="present"] .interpreter-words {
+    grid-area: words;
+    max-height: 26vh;
+    margin: 12px 14px 0;
   }
 
   .interpreter__grid[data-transcript="present"] .interpreter-places,
   .interpreter__grid[data-transcript="present"] .interpreter-reader {
     grid-area: places;
-    max-height: 34vh;
-    margin: 0 12px 8px;
+    max-height: 37vh;
+    margin: 6px 14px 10px;
   }
 
+  /* The tips are away while he reads. */
+  .interpreter__grid[data-transcript="present"] .interpreter-reader {
+    max-height: 46vh;
+  }
+
+  /* One line across the page. */
   .interpreter__grid[data-transcript="present"] .interpreter-numbers {
     grid-area: numbers;
-    margin: 0 12px 8px;
+    gap: 16px;
+    max-height: 8vh;
+    margin: 0 14px 10px;
+    overflow-y: auto;
   }
 
-  .interpreter__grid[data-transcript="present"] .interpreter-transcript {
-    border-right: none;
+  .interpreter__grid[data-transcript="present"] [data-reading="false"] > .interpreter-numbers {
+    display: flex;
   }
 
-  /* the tips fold into a strip (▸ + their count) */
-  .interpreter__grid[data-transcript="present"] .interpreter-tips__collapse {
+  .interpreter__grid[data-transcript="present"] .interpreter-numbers > .interpreter-head {
+    flex: none;
+    align-self: flex-start;
+  }
+
+  /* With the sentence of a word there are five parts: the words stay seen. */
+  .interpreter__grid[data-transcript="present"]:has(.interpreter-words) .interpreter-tips {
+    max-height: 18vh;
+  }
+
+  .interpreter__grid[data-transcript="present"]:has(.interpreter-words) .interpreter-words {
+    max-height: 20vh;
+  }
+
+  .interpreter__grid[data-transcript="present"]:has(.interpreter-words) .interpreter-places {
+    max-height: 26vh;
+  }
+
+  .interpreter__grid[data-transcript="present"]:has(.interpreter-words) .interpreter-reader {
+    max-height: 40vh;
+  }
+
+  .interpreter__grid[data-transcript="present"] .ws-button.interpreter-fold {
     display: inline-flex;
+  }
+
+  .interpreter__grid[data-transcript="present"] .interpreter-tips[data-collapsed="true"] {
+    padding-bottom: 6px;
   }
 
   .interpreter__grid[data-transcript="present"] .interpreter-tips[data-collapsed="true"] > :not(header) {
     display: none;
   }
-
-  .interpreter__grid[data-transcript="present"] .interpreter-tips[data-collapsed="true"] {
-    padding-bottom: 8px;
-    border-bottom: 1px solid #1e293b;
-  }
 }
 
-/* Shown only on the portrait tablet (above). */
-.interpreter-tips__collapse {
-  display: none;
-  align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  min-width: 44px;
-  border-radius: 8px;
-  border: 1px solid #475569;
-  background: #1e293b;
-  color: #f8fafc;
-  font-size: 20px;
-}
+/* ── `?layout=tv`: read from two or three metres, without a key ── */
 
-.interpreter-tips__title {
-  flex: 1;
-}
-
-/* #852 C5b: ?layout=tv (spec §8.3) — read from 2–3 m, no controls. */
 .interpreter-tv {
   display: grid;
   grid-template-columns: minmax(0, 62fr) minmax(0, 38fr);
@@ -445,34 +916,36 @@ body.interpreter *::after {
 
 .interpreter-tv__tips {
   grid-area: tips;
-  list-style: none;
   margin: 0;
   padding: 0;
+  list-style: none;
 }
 
 .interpreter-tv__tip {
   display: flex;
   align-items: baseline;
   gap: 24px;
+  margin: 16px 16px 0;
   padding: 12px 24px;
-  border-bottom: 1px solid #1e293b;
+  border-radius: 14px;
+  background: var(--panel);
   font-size: calc(40px * var(--interpreter-scale, 1));
 }
 
 .interpreter-tv__tip-label {
-  color: #fde68a;
-  font-weight: 800;
+  color: var(--warn);
+  font-weight: 600;
 }
 
 .interpreter-tv__tip-text {
   flex: 1;
-  font-weight: 700;
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 
 .interpreter-tv__tip-meta {
+  color: var(--muted);
   font-size: 0.6em;
-  color: #94a3b8;
 }
 
 .interpreter-tv__transcript {
@@ -481,25 +954,25 @@ body.interpreter *::after {
   flex-direction: column;
   justify-content: flex-end;
   min-height: 0;
+  padding: 16px 40px 24px;
   overflow: hidden;
-  padding: 16px 24px;
 }
 
 .interpreter-tv__sentence {
-  margin: 0 0 16px;
+  margin: 0 0 18px;
+  color: var(--muted);
   font-size: calc(52px * var(--interpreter-scale, 1));
   line-height: 1.25;
-  color: #94a3b8;
   overflow-wrap: anywhere;
 }
 
 .interpreter-tv__sentence:nth-last-child(-n + 2),
 .interpreter-tv__tail {
-  color: #f8fafc;
+  color: var(--text);
 }
 
 .interpreter-tv__partial {
-  color: #cbd5e1;
+  color: var(--soft);
   font-style: italic;
 }
 
@@ -508,448 +981,26 @@ body.interpreter *::after {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 16px;
-  border-left: 1px solid #1e293b;
+  padding: 16px 24px;
+  background: var(--section);
 }
 
-.interpreter__status {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 6px 12px;
-  font-size: 14px;
-  color: #94a3b8;
-  border-top: 1px solid #1e293b;
-}
-
-.interpreter__dot {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: #64748b;
-  flex: none;
-}
-
-.interpreter__dot[data-ws="connected"] {
-  background: #22c55e;
-}
-
-.interpreter__dot[data-ws="reconnecting"],
-.interpreter__dot[data-ws="disconnected"] {
-  background: #ef4444;
-}
-
-.interpreter__version {
-  margin-left: auto;
-}
-
-/* #1042: the Bible places the GUEST named (mockup v1 @47aeea92), newest on
-   top; the newest has a yellow edge for a minute, the one he read last is
-   teal (his reading, never the wall's red), the 4th and older are dimmed. */
-.interpreter-places {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  flex: none;
-  max-height: 55%;
-  min-height: 0;
-}
-
-.interpreter-places__head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-}
-
-.interpreter-places__title {
-  margin: 0;
-  font-size: calc(17px * var(--interpreter-scale, 1));
-  font-weight: 600;
-}
-
-.interpreter-places__hint {
-  color: #94a3b8;
-  font-size: 13px;
-}
-
-.interpreter-places__list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  overflow-y: auto;
-  min-height: 0;
-}
-
-.interpreter-place {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 2px 10px;
-  align-items: center;
-  padding: 10px 12px;
-  border-radius: 12px;
-  border-left: 4px solid transparent;
-  background: #1e293b;
-}
-
-.interpreter-place[data-state="new"] {
-  border-left-color: #fbbf24;
-  background: #2a2614;
-}
-
-.interpreter-place[data-state="reading"] {
-  border-left-color: #2dd4bf;
-  background: #0f2f2c;
-}
-
-.interpreter-place[data-state="dim"] .interpreter-place__ref {
-  font-size: calc(18px * var(--interpreter-scale, 1));
-  color: #cbd5e1;
-}
-
-.interpreter-place__ref {
-  margin: 0;
-  font-family: "Literata", Georgia, serif;
-  font-size: calc(22px * var(--interpreter-scale, 1));
-  font-weight: 700;
-  line-height: 1.15;
-  overflow-wrap: anywhere;
-}
-
-.interpreter-place__tr {
-  display: inline-block;
-  margin-left: 8px;
-  padding: 1px 8px;
-  border-radius: 6px;
-  vertical-align: 4px;
-  font-family: "Inter", "Segoe UI", system-ui, sans-serif;
-  font-size: calc(12px * var(--interpreter-scale, 1));
-  font-weight: 600;
-  background: #1e3a5f;
-  color: #cfe2ff;
-  border: 1px solid #3b82f6;
-}
-
-.interpreter-place__tr-none {
-  margin-left: 8px;
-  vertical-align: 4px;
-  font-family: "Inter", "Segoe UI", system-ui, sans-serif;
-  font-size: calc(12px * var(--interpreter-scale, 1));
-  font-weight: 400;
-  color: #94a3b8;
-}
-
-.interpreter-place__when {
-  grid-column: 2;
-  grid-row: 1;
-  justify-self: end;
-  font-size: 13px;
-  color: #94a3b8;
-  white-space: nowrap;
-}
-
-.interpreter-place__read {
-  grid-column: 2;
-  grid-row: 2;
-  min-height: 44px;
-  min-width: 72px;
-  padding: 0 14px;
-  border-radius: 10px;
-  border: 1px solid #334155;
-  background: #0f172a;
-  color: #f8fafc;
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.interpreter-place[data-state="reading"] .interpreter-place__read {
-  border-color: #2dd4bf;
-  color: #ccfbf1;
-}
-
-.interpreter-place__heard {
-  grid-column: 1;
-  grid-row: 2;
-  margin: 0;
-  font-size: calc(13px * var(--interpreter-scale, 1));
-  color: #94a3b8;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* #852 "PREKLAD VETY": the Slovak translation of the sentence whose word he
-   tapped, at the top of the side column (also while he reads). Indigo frame:
-   neither the places' teal / yellow nor the wall's red. */
-.interpreter-words {
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  max-height: 45%;
-  overflow-y: auto;
-  padding: 8px 12px 12px;
-  border: 2px solid #818cf8;
-  border-radius: 10px;
-  background: #111a33;
-}
-
-.interpreter-words__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.interpreter-words__title {
-  margin: 0;
-  font-size: calc(16px * var(--interpreter-scale, 1));
-  letter-spacing: 0.08em;
-  color: #c7d2fe;
-}
-
-.interpreter-words__clear {
-  min-height: 44px;
-  min-width: 44px;
-  border-radius: 8px;
-  border: 1px solid #475569;
-  background: #1e293b;
-  color: #f8fafc;
-  font-size: 20px;
-}
-
-.interpreter-words__list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.interpreter-word p {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.interpreter-word__en {
-  font-size: calc(18px * var(--interpreter-scale, 1));
-  font-weight: 700;
-  color: #c7d2fe;
-}
-
-.interpreter-word__sk {
-  font-size: calc(26px * var(--interpreter-scale, 1));
-  font-weight: 700;
-  line-height: 1.3;
-  color: #f8fafc;
-}
-
-.interpreter-word[data-state="none"] .interpreter-word__sk,
-.interpreter-word[data-state="pending"] .interpreter-word__sk {
-  color: #94a3b8;
-  font-weight: 400;
-}
-
-.interpreter-word__sentence {
-  font-size: calc(15px * var(--interpreter-scale, 1));
-  line-height: 1.35;
-  color: #94a3b8;
-}
-
-.interpreter-word__mark {
-  background: transparent;
-  color: #e0e7ff;
-  font-weight: 700;
-  box-shadow: inset 0 -2px 0 #818cf8;
-}
-
-/* Older taps: smaller and dimmed text (≥ 4.5:1 on #111a33), never opacity. */
-.interpreter-word + .interpreter-word {
-  padding-top: 8px;
-  border-top: 1px solid #1e293b;
-}
-
-.interpreter-word + .interpreter-word .interpreter-word__sk {
-  font-size: calc(18px * var(--interpreter-scale, 1));
-  color: #cbd5e1;
-}
-
-.interpreter-word + .interpreter-word .interpreter-word__en {
-  font-size: calc(15px * var(--interpreter-scale, 1));
-  color: #a5b4fc;
-}
-
-.interpreter-word + .interpreter-word .interpreter-word__sentence {
-  display: none;
-}
-
-/* While he reads, the side column is his reader; the list and the tips stay
-   mounted underneath. */
-.interpreter__side[data-reading="true"] > .interpreter-places,
-.interpreter__side[data-reading="true"] > .interpreter-tips,
-.interpreter__side[data-reading="true"] > .interpreter-numbers {
-  display: none;
-}
-
-/* #1042: HIS reader — a teal frame, never the wall's red. */
-.interpreter-reader {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  border: 3px solid #2dd4bf;
-  background: #08201e;
-}
-
-.interpreter-reader__own {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  padding: 7px 12px;
-  background: #2dd4bf;
-  color: #042f2a;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.interpreter-reader__own small {
-  font-weight: 500;
-  font-size: 12px;
-}
-
-.interpreter-reader__new {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  padding: 6px 12px;
-  background: #2a2614;
-  border-bottom: 2px solid #fbbf24;
-  color: #fde68a;
-  font-size: calc(15px * var(--interpreter-scale, 1));
-}
-
-.interpreter-reader__head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
-  border-bottom: 1px solid #134e4a;
-}
-
-.interpreter-reader__back,
-.interpreter-reader__new-open,
-.interpreter-reader__step,
-.interpreter-reader__translation {
-  min-height: 44px;
-  min-width: 44px;
-  padding: 0 12px;
-  border-radius: 10px;
-  border: 1px solid #134e4a;
-  background: #042f2a;
-  color: #ccfbf1;
-  font-size: 15px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.interpreter-reader__new-open {
-  border-color: #fbbf24;
-  background: #422006;
-  color: #fde68a;
-}
-
-.interpreter-reader__title {
-  flex: 1;
-  margin: 0;
-  min-width: 0;
-  font-family: "Literata", Georgia, serif;
-  font-size: calc(22px * var(--interpreter-scale, 1));
-  font-weight: 700;
-  line-height: 1.15;
-}
-
-.interpreter-reader__title small {
-  display: block;
-  margin-top: 2px;
-  font-family: "Inter", "Segoe UI", system-ui, sans-serif;
-  font-size: 12px;
-  font-weight: 500;
-  color: #5eead4;
-}
-
-.interpreter-reader__translations {
-  display: flex;
-  gap: 6px;
-  padding: 6px 12px;
-  overflow-x: auto;
-  flex: none;
-}
-
-.interpreter-reader__translation[aria-pressed="true"] {
-  background: #2dd4bf;
-  border-color: #2dd4bf;
-  color: #042f2a;
-}
-
-.interpreter-reader__text {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 6px 16px 12px;
-  font-family: "Literata", Georgia, serif;
-  font-size: calc(19px * var(--interpreter-scale, 1));
-  line-height: 1.55;
-  color: #cbd5e1;
-  touch-action: pan-y pinch-zoom;
-}
-
-.interpreter-reader__verse {
-  margin: 0 0 6px;
-}
-
-.interpreter-reader__verse[data-cited="true"] {
-  color: #f8fafc;
-  background: rgba(45, 212, 191, 0.14);
-  box-shadow: inset 3px 0 0 #2dd4bf;
-  padding-left: 6px;
-}
-
-.interpreter-reader__num {
-  font-family: "Inter", "Segoe UI", system-ui, sans-serif;
-  font-size: 0.7em;
-  color: #5eead4;
-  vertical-align: 0.3em;
-}
-
-.interpreter-reader__note {
-  margin: 12px 0;
-  color: #94a3b8;
-}
-
-.interpreter-reader__bar {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 12px;
-  border-top: 1px solid #134e4a;
-}
-
-.interpreter-reader__step:disabled {
-  opacity: 0.4;
-}
-
-/* The TV: the newest places, big, no controls. */
 .interpreter-places--tv {
   max-height: 100%;
 }
 
+.interpreter-places--tv .interpreter-head h2 {
+  font-size: calc(24px * var(--interpreter-scale, 1));
+}
+
+.interpreter-places--tv .interpreter-place {
+  padding: 16px 24px;
+}
+
 .interpreter-places--tv .interpreter-place__ref {
   font-size: calc(40px * var(--interpreter-scale, 1));
+}
+
+.interpreter-places--tv .interpreter-place__tr {
+  font-size: 0.55em;
 }

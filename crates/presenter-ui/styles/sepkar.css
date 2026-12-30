@@ -1,40 +1,23 @@
-/* #852 šepkár page (/ui/sepkar): phone first, form + list side by side from
-   900 px. Bundled globally by trunk: every rule is scoped to body.sepkar /
-   .sepkar__*. The body carries the class `sepkar` (like `interpreter`), so the
-   page's root element is `.sepkar__root` — a bare `.sepkar` rule would hit the
-   body too. base.css makes <html> overflow:hidden, so the BODY scrolls. */
+/* The prompter's page (/ui/sepkar, #852): a phone in the hand first, the form and
+   the list beside each other from 900 px. The body carries the class `sepkar`,
+   so the page's own element is `.sepkar__root`. `base.css` lets <html> not
+   scroll: the BODY does. */
+
 body.sepkar {
-  margin: 0;
-  height: 100vh; /* older phones (no dvh) */
+  height: 100vh; /* phones that do not know dvh */
   height: 100dvh;
   overflow-x: hidden;
   overflow-y: auto;
-  background: #0f172a;
-  color: #f8fafc;
-  font-family: "Inter", "Segoe UI", system-ui, sans-serif;
-}
-
-body.sepkar *,
-body.sepkar *::before,
-body.sepkar *::after {
-  box-sizing: border-box;
 }
 
 .sepkar__root {
-  max-width: 1100px;
-  margin: 0 auto;
-  padding: 16px;
   display: grid;
   /* minmax(0, …): a long unspaced word may never widen the column. */
   grid-template-columns: minmax(0, 1fr);
-  gap: 20px;
-}
-
-@media (min-width: 900px) {
-  .sepkar__root {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: start;
-  }
+  gap: 16px;
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 12px 16px 24px;
 }
 
 .sepkar__header,
@@ -47,146 +30,116 @@ body.sepkar *::after {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  min-height: 44px;
 }
 
 .sepkar__title {
   margin: 0;
-  font-size: 1.25rem;
+  font-size: 20px;
+  font-weight: 600;
 }
 
 .sepkar__dot {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: #64748b;
   flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--faint);
 }
 
 .sepkar__dot[data-ws="connected"] {
-  background: #22c55e;
+  background: var(--ok);
 }
 
 .sepkar__dot[data-ws="reconnecting"],
 .sepkar__dot[data-ws="disconnected"] {
-  background: #ef4444;
+  background: var(--warn);
 }
 
-.sepkar__form {
-  display: grid;
-  gap: 12px;
+.sepkar__form,
+.sepkar__today {
   min-width: 0;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--section);
 }
 
-.sepkar__field {
-  display: grid;
-  gap: 4px;
+.sepkar__form > .ws-named {
+  margin-bottom: 14px;
 }
 
-.sepkar__label {
-  font-size: 15px;
-  color: #cbd5e1;
-}
-
-/* 16 px: iOS Safari zooms the page into any smaller input on focus. */
-.sepkar__input {
-  width: 100%;
-  min-height: 48px;
-  padding: 10px 12px;
+/* 16 px: iOS Safari zooms the page into any smaller field on focus. */
+.ws-named > .ws-field.sepkar__input {
+  height: 48px;
   font-size: 16px;
-  border-radius: 8px;
-  border: 1px solid #475569;
-  background: #1e293b;
-  color: #f8fafc;
-}
-
-.sepkar__input:focus {
-  outline: 2px solid #38bdf8;
-  outline-offset: 1px;
 }
 
 .sepkar__counter {
-  justify-self: end;
-  font-size: 14px;
-  color: #94a3b8;
+  display: block;
+  margin: -8px 2px 12px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: right;
 }
 
 .sepkar__counter[data-over="true"] {
-  color: #f87171;
+  color: var(--red);
   font-weight: 600;
 }
 
-.sepkar__send {
-  min-height: 48px;
-  font-size: 18px;
-  font-weight: 700;
-  border: none;
-  border-radius: 10px;
-  background: #2563eb;
-  color: #fff;
-}
-
-.sepkar__send:disabled {
-  opacity: 0.6;
+.ws-button.sepkar__send {
+  width: 100%;
+  height: 52px;
+  font-size: 17px;
 }
 
 .sepkar__error,
 .sepkar__notice,
 .sepkar__list-error {
-  margin: 0;
-  padding: 10px 12px;
-  border-radius: 8px;
+  margin: 12px 0 0;
+  padding: 11px 14px;
+  border-radius: 9px;
+  background: var(--said-bad);
+  color: var(--text);
   overflow-wrap: anywhere;
 }
 
-.sepkar__error,
-.sepkar__list-error {
-  background: #7f1d1d;
-  color: #fee2e2;
-}
-
-.sepkar__list-error {
-  margin-bottom: 10px;
-}
-
 .sepkar__notice {
-  background: #14532d;
-  color: #dcfce7;
+  background: var(--said-ok);
 }
 
-.sepkar__today {
-  min-width: 0;
+.sepkar__list-error {
+  margin: 0 0 10px;
 }
 
 .sepkar__today-title {
   margin: 0 0 8px;
-  padding-bottom: 6px;
-  font-size: 16px;
-  color: #cbd5e1;
-  border-bottom: 1px solid #334155;
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 500;
 }
 
 .sepkar__list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .sepkar__row {
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: #1e293b;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--panel);
   overflow-wrap: anywhere;
 }
 
-/* A tip that is not on the screen any more reads dimmer, but still ≥ 4.5:1 on
-   the row (an opacity on the whole row would sink the "skryté" label below it). */
+/* Not on the interpreter's screen any more: dimmer, still ≥ 4.5:1. */
 .sepkar__row[data-state="dismissed"] .sepkar__row-text,
 .sepkar__row[data-state="expired"] .sepkar__row-text,
 .sepkar__row[data-state="over-limit"] .sepkar__row-text {
-  color: #94a3b8;
+  color: var(--muted);
 }
 
 .sepkar__row-text {
@@ -194,17 +147,24 @@ body.sepkar *::after {
 }
 
 .sepkar__row-meta {
-  margin-top: 4px;
-  font-size: 14px;
-  color: #94a3b8;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 13.5px;
 }
 
 .sepkar__empty {
   margin: 0;
-  color: #94a3b8;
+  color: var(--muted);
 }
 
 .sepkar__version {
+  color: var(--muted);
   font-size: 13px;
-  color: #94a3b8;
+}
+
+@media (min-width: 900px) {
+  .sepkar__root {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
 }

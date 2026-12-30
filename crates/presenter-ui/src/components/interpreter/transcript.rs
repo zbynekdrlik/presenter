@@ -37,14 +37,17 @@
 //! Slovak translation (`components/interpreter/words.rs`). The column itself
 //! stays English only.
 
+use crate::components::icon::{icon, DOWN, PAUSE, PLAY};
 use crate::live::line::LineState;
 use crate::state::interpreter_places::{mark_runs, PlaceWords};
 use crate::state::interpreter_words::{resolve, word_at, word_runs, TapView, TappedWord};
+use crate::utils::resized::on_resize;
 use leptos::prelude::*;
 use presenter_core::listen::transcription::{MicTranscription, OffReason, TranscriptionState};
 use presenter_core::listen::ws::{
     ListenWsMessage, TranscriptSentence, TranscriptSnapshot, TranscriptTail,
 };
+use presenter_core::words::counted;
 use wasm_bindgen::JsCast;
 
 /// Sentences kept (and in the DOM).
@@ -227,18 +230,19 @@ fn shown_banner(session: Option<&MicTranscription>, ws: LineState) -> Option<&'s
 /// The "▼ Naživo" button's text.
 fn live_button_text(unseen: usize) -> String {
     if unseen == 0 {
-        "▼ Naživo".to_string()
+        "Naživo".to_string()
     } else {
-        format!("▼ Naživo · {unseen} nové")
+        let new = counted(unseen, "nová veta", "nové vety", "nových viet");
+        format!("Naživo · {new}")
     }
 }
 
-/// The pause button's text: ⏸ to freeze, ▶ to go back to the live end.
-fn pause_button_text(paused: bool) -> &'static str {
+/// The pause key freezes the column, and pressed goes back to its live end.
+fn pause_key(paused: bool) -> (&'static str, &'static str) {
     if paused {
-        "▶ Naživo"
+        (PLAY, "Naživo")
     } else {
-        "⏸ Pauza"
+        (PAUSE, "Pauza")
     }
 }
 
@@ -432,6 +436,11 @@ fn at_bottom(el: &web_sys::Element) -> bool {
     el.scroll_height() - el.scroll_top() - el.client_height() <= BOTTOM_SLACK_PX
 }
 
+/// The height of the text and the height of the list.
+fn sizes(el: &web_sys::Element) -> (i32, i32) {
+    (el.scroll_height(), el.client_height())
+}
+
 fn scroll_to_bottom(el: &web_sys::Element) {
     el.set_scroll_top(el.scroll_height());
 }
@@ -467,24 +476,27 @@ pub fn TranscriptColumn(
         Some(frozen) => frozen.sentences,
         None => model.shown_sentences(),
     });
-    // New text while following: scroll it into view once it is rendered —
-    // unless the reader scrolled up between the change and the frame. The
-    // column can be gone by then (#1031: it unmounts when the only mic with
-    // text turns out to be Slovak), so the frame reads through `try_`.
-    Effect::new(move |_| {
-        shown.track();
-        tail.track();
-        if model.following.get_untracked() {
-            request_animation_frame(move || {
-                if model.following.try_get_untracked() != Some(true) {
-                    return;
-                }
-                if let Some(el) = list.try_get_untracked().flatten() {
-                    scroll_to_bottom(&el);
-                }
-            });
+    // While he follows, the newest words stay in sight: after new text, when his
+    // reader opens on a phone, when he turns the screen or takes larger letters.
+    // The column can be gone by then (#1031: it unmounts when the only mic with
+    // text turns out to be Slovak), so the list is read through `try_`.
+    let content = NodeRef::<leptos::html::Div>::new();
+    let followed = StoredValue::new((0, 0));
+    let follow = move || {
+        if model.following.try_get_untracked() == Some(true) {
+            if let Some(el) = list.try_get_untracked().flatten() {
+                scroll_to_bottom(&el);
+                followed.set_value(sizes(&el));
+            }
         }
-    });
+    };
+    for part in [list, content] {
+        Effect::new(move |_| {
+            if let Some(el) = part.get() {
+                on_resize(&el, follow);
+            }
+        });
+    }
     let settling = StoredValue::new(false);
     let on_scroll = move |_| {
         if model.frozen.with_untracked(Option::is_some) || settling.get_value() {
@@ -492,6 +504,11 @@ pub fn TranscriptColumn(
         }
         if let Some(el) = list.get_untracked() {
             let bottom = at_bottom(&el);
+            // The browser moved the list, not he: a size changed and `follow`
+            // has yet to run.
+            if !bottom && model.following.get_untracked() && followed.get_value() != sizes(&el) {
+                return;
+            }
             if bottom != model.following.get_untracked() {
                 model.following.set(bottom);
             }
@@ -531,20 +548,26 @@ pub fn TranscriptColumn(
         <section class="interpreter-transcript" data-role="transcript"
             data-ws=move || ws.get().as_str()
             data-state=move || session.with(|s| s.as_ref().and_then(|s| state_token(s.state)))>
-            <header class="interpreter-transcript__header">
-                <h2 class="interpreter-transcript__title">"PREPIS"</h2>
-                <button type="button" class="interpreter-transcript__pause" data-role="transcript-pause"
+            <header class="interpreter-head">
+                <h2>"Prepis"</h2>
+                <button type="button" class="ws-button interpreter-key interpreter-pause" data-role="transcript-pause"
                     aria-pressed=move || if model.paused() { "true" } else { "false" }
-                    on:click=toggle_pause>{move || pause_button_text(model.paused())}</button>
+                    on:click=toggle_pause>
+                    {move || {
+                        let (line, words) = pause_key(model.paused());
+                        view! { {icon(line)} <span>{words}</span> }
+                    }}
+                </button>
             </header>
             <Show when=move || banner.with(Option::is_some)>
-                <p class="interpreter-transcript__banner" data-role="transcript-banner" role="status">
+                <p class="interpreter-banner" data-role="transcript-banner" role="status">
                     {move || banner.get().unwrap_or_default()}
                 </p>
             </Show>
             <div class="interpreter-transcript__list" data-role="transcript-list" node_ref=list on:scroll=on_scroll
                 on:click=on_tap
                 data-paused=move || if model.paused() { "true" } else { "false" }>
+              <div node_ref=content>
                 <For each=move || shown.get() key=|sentence| sentence.id
                     children=move |sentence: TranscriptSentence| {
                         let id = sentence.id.to_string();
@@ -567,10 +590,11 @@ pub fn TranscriptColumn(
                         </span>
                     </p>
                 </Show>
+              </div>
             </div>
             <Show when=move || !model.following.get()>
-                <button type="button" class="interpreter-transcript__live" data-role="transcript-live"
-                    on:click=move |_| jump()>{move || live_button_text(model.unseen.get())}</button>
+                <button type="button" class="ws-button ws-main interpreter-to-live" data-role="transcript-live"
+                    on:click=move |_| jump()>{icon(DOWN)} <span>{move || live_button_text(model.unseen.get())}</span></button>
             </Show>
         </section>
     }
@@ -730,14 +754,15 @@ mod tests {
             "following: nothing to count"
         );
         assert_eq!(unseen_after(2, false, &guest, &sentence(1)), 3);
-        assert_eq!(live_button_text(0), "▼ Naživo");
-        assert_eq!(live_button_text(3), "▼ Naživo · 3 nové");
+        assert_eq!(live_button_text(0), "Naživo");
+        assert_eq!(live_button_text(3), "Naživo · 3 nové vety");
+        assert_eq!(live_button_text(5), "Naživo · 5 nových viet");
     }
 
     #[test]
     fn the_pause_button_names_what_a_tap_does_and_the_strip_reads_the_newest() {
-        assert_eq!(pause_button_text(false), "⏸ Pauza");
-        assert_eq!(pause_button_text(true), "▶ Naživo");
+        assert_eq!(pause_key(false).1, "Pauza");
+        assert_eq!(pause_key(true).1, "Naživo");
         let held: Vec<TranscriptSentence> = (1..=5).map(sentence).collect();
         let guest = [speaking("guest", Some(SpokenLanguage::Foreign))];
         assert_eq!(

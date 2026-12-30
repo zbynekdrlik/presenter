@@ -4,7 +4,7 @@
  * card says what is on the wall also while something fails.
  */
 import { test, expect, type Browser, type Locator, type Page } from "@playwright/test";
-import { attachConsoleErrorCollector, PHONE_390, useTestServer } from "./support";
+import { attachConsoleErrorCollector, PHONE_390, useTestServer, slowDoubleTap } from "./support";
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -89,19 +89,6 @@ async function openSermon(page: Page, id: string): Promise<Locator> {
 async function centre(of: Locator): Promise<{ x: number; y: number }> {
   const box = (await of.boundingBox())!;
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-}
-
-/** Two taps by a finger that is slow: the second one is still down when the
- *  moment without taps is over. */
-async function slowDoubleTap(page: Page, at: { x: number; y: number }): Promise<void> {
-  const touch = await page.context().newCDPSession(page);
-  for (const held of [60, 300]) {
-    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at.x, y: at.y }] });
-    await page.waitForTimeout(held);
-    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await page.waitForTimeout(150);
-  }
-  await touch.detach();
 }
 
 /** A place where a verse lies and the open menu does not, and which verse it is. */

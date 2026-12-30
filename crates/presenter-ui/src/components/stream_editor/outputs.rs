@@ -423,8 +423,10 @@ impl StreamEditorCtx {
         if let Some(reason) = stays {
             return self.talk.bad(reason);
         }
-        // #787: nothing of it is written in while it is being deleted.
-        self.close_scene();
+        // #787: nothing of it is written in while it is being deleted. Its scene
+        // stays open until it is gone: without one the large picture would open
+        // the output itself, and that page would ask for what is gone.
+        self.let_go_of_element();
         leptos::task::spawn_local(async move {
             match call(DeleteOutput, slug.clone(), ()).await {
                 Ok(()) => {

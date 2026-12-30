@@ -99,6 +99,8 @@ class StylesTests(unittest.TestCase):
         css = "@media (pointer: coarse){ input, select { font-size: 16px } .stage__line input {} } @keyframes a{from{} to{}}"
         self.assertEqual(Sheet(css).bare, ["input", "select"])
         self.assertEqual(Sheet("body.stage .stage__line{} :where(.stage__line) :is(input, select){}").bare, [])
+        # A list of screens is no selector.
+        self.assertEqual(Sheet(".a{}\n@media (max-height: 1px), (width: 1px) and (height: 1px) { .b {} }").bare, [])
         sheets = {"base": Sheet(css), "stage": Sheet(css)}
         found = problems("display", b"stage__line", ["base", "stage"], sheets)
         self.assertEqual(found, ["display: stage.css styles bare input, select, which belongs in base.css"])

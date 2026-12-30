@@ -27,12 +27,15 @@ use crate::components::interpreter::{
     NumbersStrip, PlaceReader, PlacesList, PlacesModel, TipsArea, TipsModel, TranscriptColumn,
     TranscriptModel, TvLayout, WordCard, WordsModel,
 };
+use crate::components::talk::{Talk, TalkParts};
 use crate::components::version_label::VersionLabel;
 use crate::live;
 use crate::live::line::LineState;
 use crate::state::interpreter::InterpreterLayout;
 use crate::state::interpreter_places::place_words;
-use crate::state::interpreter_view::{can_step, parse_text_scale, step_text_scale, TEXT_SCALE_KEY};
+use crate::state::interpreter_view::{
+    can_step, parse_text_scale, step_text_scale, LARGE_LETTERS, TEXT_SCALE_KEY,
+};
 use crate::state::session;
 use leptos::prelude::*;
 use presenter_core::LiveEvent;
@@ -44,8 +47,10 @@ pub fn InterpreterPage() -> impl IntoView {
     }
     let layout =
         InterpreterLayout::from_param(crate::utils::window::url_param("layout").as_deref());
-    let model = TipsModel::new();
-    let places = PlacesModel::new();
+    let talk = Talk::default();
+    provide_context(talk);
+    let model = TipsModel::new(talk.shield);
+    let places = PlacesModel::new(talk.shield);
     let line = live::events("interpreter", move |event| match event {
         LiveEvent::InterpreterTips { tips, .. } => model.take(tips),
         LiveEvent::InterpreterPlaces { items } => places.take(items),
@@ -57,6 +62,7 @@ pub fn InterpreterPage() -> impl IntoView {
     view! {
         <div class="interpreter__root" data-role="interpreter" data-layout=layout.as_str()
             data-scale=move || scale.get().to_string()
+            data-large-letters=move || (scale.get() >= LARGE_LETTERS).to_string()
             style=move || format!("--interpreter-scale: {}", scale.get())>
             {match layout {
                 InterpreterLayout::Tablet => view! { <TabletLayout model=model places=places /> }.into_any(),
@@ -64,6 +70,7 @@ pub fn InterpreterPage() -> impl IntoView {
             }}
             <StatusBar line=line.state() scale=scale controls=layout == InterpreterLayout::Tablet />
         </div>
+        {(layout == InterpreterLayout::Tablet).then(|| view! { <TalkParts /> })}
     }
 }
 
@@ -130,10 +137,10 @@ fn StatusBar(line: ReadSignal<LineState>, scale: RwSignal<f64>, controls: bool) 
             <span>{label}</span>
             <Show when=move || controls>
                 <span class="interpreter__scale">
-                    <button type="button" class="interpreter__scale-button" data-role="interpreter-text-smaller"
+                    <button type="button" class="ws-button interpreter-key" data-role="interpreter-text-smaller"
                         aria-label="Menšie písmo" prop:disabled=move || !can_step(scale.get(), false)
                         on:click=move |_| change_scale(scale, false)>"A−"</button>
-                    <button type="button" class="interpreter__scale-button" data-role="interpreter-text-larger"
+                    <button type="button" class="ws-button interpreter-key" data-role="interpreter-text-larger"
                         aria-label="Väčšie písmo" prop:disabled=move || !can_step(scale.get(), true)
                         on:click=move |_| change_scale(scale, true)>"A+"</button>
                 </span>

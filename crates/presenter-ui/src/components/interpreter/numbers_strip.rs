@@ -1,4 +1,4 @@
-//! "ČÍSLA A MENÁ" (#852 spec §8.2, the bottom of the right column): the
+//! "Čísla a mená" (#852 spec §8.2, the bottom of the right column): the
 //! numbers and names of the last few closed sentences
 //! (`state::interpreter_strip::numbers_and_names`), shown only when there are
 //! some.
@@ -14,7 +14,7 @@ pub fn NumbersStrip(transcript: TranscriptModel) -> impl IntoView {
     view! {
         <Show when=move || items.with(|i| !i.is_empty())>
             <section class="interpreter-numbers" data-role="interpreter-numbers">
-                <h2 class="interpreter-numbers__title">"ČÍSLA A MENÁ"</h2>
+                <header class="interpreter-head"><h2>"Čísla a mená"</h2></header>
                 <p class="interpreter-numbers__items" data-role="interpreter-numbers-items">
                     {move || items.get().join(" · ")}
                 </p>

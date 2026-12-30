@@ -55,7 +55,7 @@ translation. Main 08.12: no LLM for it — Soniox's own one-way translation in t
   WHOLE sentence (a place `<mark>` or the final / live boundary may cut a word into two spans);
   ONE click listener on the list (`tapped_word`) reads `data-at`, takes the whole word there
   (`word_at`) and the holder's `data-id` or `data-mic` + `data-start`. Never a DOM word INDEX:
-  the spans and `word_runs` over the whole text count differently where a word is cut. The card (`components/interpreter/words.rs`, `PREKLAD VETY`, top of the side column,
+  the spans and `word_runs` over the whole text count differently where a word is cut. The card (`components/interpreter/words.rs`, "Preklad vety", top of the side column,
   visible also while he reads, portrait grid area `words`) keeps ≤ 3 taps (`remember`), the newest
   large; `resolve` follows a tail tap to its closed sentence by mic + start (not found yet = the
   sentence is held for its translation → `open`, "Prekladá sa…"). The tapped word is marked only
