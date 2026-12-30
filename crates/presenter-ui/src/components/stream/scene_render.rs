@@ -145,7 +145,7 @@ fn render_element(id: i64, z: i32, props: StreamElementProps) -> AnyView {
         }
         .into_any(),
         StreamElementProps::Playback {
-            source_url,
+            files,
             fit,
             frame,
             opacity,
@@ -157,7 +157,7 @@ fn render_element(id: i64, z: i32, props: StreamElementProps) -> AnyView {
         } => view! {
             <ElementPlayback
                 id=id
-                source_url=source_url
+                files=files
                 fit=fit
                 frame=frame
                 opacity=opacity

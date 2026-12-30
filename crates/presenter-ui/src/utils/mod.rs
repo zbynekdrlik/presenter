@@ -4,6 +4,7 @@ pub mod clipboard;
 pub mod clock;
 pub mod color;
 pub mod dom_attr;
+pub mod file_drop;
 pub mod keyboard;
 pub mod moment;
 pub mod resized;

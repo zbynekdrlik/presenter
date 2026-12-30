@@ -13,7 +13,7 @@ use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::ReadableStreamDefaultReader;
 
-use super::limited::send_limited;
+use super::limited::{send_form, send_limited};
 use super::{error_message_of, js_error, start_keepalive, status_with_refusal, ApiError};
 
 /// A [`send`] that never answers turns into a failure instead of holding the
@@ -101,13 +101,31 @@ pub async fn upload<E: Endpoint<Ask = OneFile>>(
     at: E::At,
     file: &web_sys::File,
 ) -> Result<E::Answer, ApiError> {
-    let form = web_sys::FormData::new().map_err(js_error)?;
-    form.append_with_blob_and_filename(OneFile::FIELD, file, &file.name())
-        .map_err(js_error)?;
+    let form = form_of(file, &file.name())?;
     let address = address::<E>(&at, &OneFile).map_err(unsendable)?;
     let request = RequestBuilder::new(&address).method(HttpMethod::POST);
     let request = request.body(form).map_err(ApiError::Serialize)?;
     parsed::<E>(&answer(request.send().await.map_err(ApiError::Network)?).await?)
+}
+
+fn form_of(file: &web_sys::Blob, name: &str) -> Result<web_sys::FormData, ApiError> {
+    let form = web_sys::FormData::new().map_err(js_error)?;
+    form.append_with_blob_and_filename(OneFile::FIELD, file, name)
+        .map_err(js_error)?;
+    Ok(form)
+}
+
+/// [`upload`] of one piece of a file. Ends within `limit_ms`, or with `abort`.
+pub async fn upload_piece<E: Endpoint<Ask = OneFile>>(
+    _: E,
+    at: E::At,
+    piece: &web_sys::Blob,
+    limit_ms: u32,
+    abort: &web_sys::AbortController,
+) -> Result<E::Answer, ApiError> {
+    let form = form_of(piece, "piece")?;
+    let address = address::<E>(&at, &OneFile).map_err(unsendable)?;
+    parsed::<E>(&heard(send_form(&address, &form, limit_ms, abort).await)?)
 }
 
 /// [`call`] that ends within `limit_ms` (#1009).
@@ -123,7 +141,11 @@ pub async fn call_within<E: Endpoint>(
 
 async fn exchange_within(sent: Outgoing, limit_ms: u32) -> Result<String, ApiError> {
     let abort = web_sys::AbortController::new().map_err(js_error)?;
-    let answer = send_limited(&sent, limit_ms, &abort).await;
+    heard(send_limited(&sent, limit_ms, &abort).await)
+}
+
+/// The body of a success, or the refusal; without an answer nobody was there.
+fn heard(answer: Option<(u16, String)>) -> Result<String, ApiError> {
     let (status, body) = answer.ok_or_else(|| js_error(JsValue::from_str("no answer")))?;
     if (200..300).contains(&status) {
         return Ok(body);

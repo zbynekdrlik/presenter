@@ -34,12 +34,15 @@ impl StreamEditorCtx {
     /// `then` at once, or after the question when it would lose values that
     /// nobody saved. Every way that drops the draft goes through here.
     pub(super) fn without_draft(self, then: impl Fn() + Send + Sync + 'static) {
-        if untrack(|| self.draft_is_dirty()) {
-            self.talk
-                .ask("Zahodiť neuložené zmeny prvku?", "Zahodiť", then);
-        } else {
-            then();
+        if !untrack(|| self.draft_has_work()) {
+            return then();
         }
+        let more = match self.sending.get_untracked() {
+            0 => "",
+            _ => "Nahrávanie súborov sa zastaví.",
+        };
+        let words = "Zahodiť neuložené zmeny prvku?";
+        self.talk.ask_with(words, more, "Zahodiť", then);
     }
 
     /// Whether an answer that comes now may open something by itself: a question
@@ -88,7 +91,7 @@ impl StreamEditorCtx {
         if self.selected_element.get_untracked() == Some(element_id) {
             return true;
         }
-        if untrack(|| self.draft_is_dirty()) {
+        if untrack(|| self.draft_has_work()) {
             self.without_draft(move || self.take_element(element_id));
             return false;
         }

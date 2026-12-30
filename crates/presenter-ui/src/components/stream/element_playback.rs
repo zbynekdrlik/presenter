@@ -1,19 +1,20 @@
-//! Playback element for the stream output page (#843): a Google Drive folder's
-//! photos and videos played in a loop inside the element's `Frame`.
+//! Playback element for the stream output page (#843): photos and videos, of a
+//! Google Drive folder or uploaded (#1202), played in a loop inside the element's
+//! `Frame`.
 //!
-//! The server mirrors the folder (`GET /stream/api/playback?url=<link>` lists
-//! the cached items in Drive's order); this component plays that list and
-//! refetches it every 60 s (every 5 s while it is empty), so a folder change
-//! reaches the output without a reload. A photo stays `image_seconds`; a video
+//! The server has the files and lists them ([`Playlist`]); this component plays
+//! that list and refetches it every 60 s (every 5 s while it is empty), so a
+//! folder change, or a film that is only now ready to be played, reaches the
+//! output without a reload. A photo stays `image_seconds`; a video
 //! plays to its `ended` (muted unless the operator turned sound on — a browser
 //! that refuses autoplay with sound gets it muted, OBS plays it with sound).
 //! A video that errors or will not start is skipped after a second; one that
 //! stalls (no `ended`, no `error`) is skipped by a watchdog of its duration
-//! plus a margin. A folder with ONE video loops it natively (`loop`), so it
+//! plus a margin. A list of ONE video loops it natively (`loop`), so it
 //! never remounts. Items change with the element's content transition (cut /
 //! crossfade over an opaque base / fade through empty, the fade clamped to
 //! half a photo) using the same `@starting-style` + `--leaving` layers as the
-//! text crossfade (#716/#834). An empty playlist (no link yet, nothing synced,
+//! text crossfade (#716/#834). An empty playlist (no files yet, nothing synced,
 //! an empty folder) renders an empty, transparent frame. A browser without the
 //! licensed codecs plays the server's copy of a film (#1188, [`codecs`]).
 //!
@@ -35,8 +36,9 @@ use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsValue;
 use leptos::web_sys::{HtmlMediaElement, HtmlVideoElement, VisibilityState};
-use presenter_api::stream::files::{Folder, ReadPlayback};
-use presenter_core::{ContentTransition, Frame, ImageFit, PlaybackItem, PlaybackItemKind};
+use presenter_core::{
+    ContentTransition, Frame, ImageFit, PlaybackFiles, PlaybackItem, PlaybackItemKind,
+};
 use wasm_bindgen_futures::JsFuture;
 
 use super::codecs;
@@ -44,7 +46,7 @@ use super::playback_model::{
     clear, hold_ms, refetch_delay_ms, replay_of, settle, show, video_watchdog_ms, Change, Cursor,
     MediaLayer, Replay, FADE_REMOVE_BUFFER_MS,
 };
-use crate::api::call::call;
+use super::playlist::Playlist;
 
 /// A video that errors (or will not start) is skipped after this long — a
 /// pause instead of a tight loop when every item of a folder is broken.
@@ -106,8 +108,7 @@ fn object_fit(fit: ImageFit) -> &'static str {
 pub fn ElementPlayback(
     /// `stream_elements.id` — for E2E targeting + a stable DOM identity.
     id: i64,
-    /// The pasted Drive folder link (empty = nothing to play yet).
-    source_url: String,
+    files: PlaybackFiles,
     fit: ImageFit,
     frame: Frame,
     opacity: f32,
@@ -127,10 +128,8 @@ pub fn ElementPlayback(
         image_seconds,
     };
     watch_visibility(player);
-    // Only a link that names a Drive folder is fetched (the server would 422
-    // anything else, and that would log a failed request on the broadcast page).
-    if presenter_core::parse_drive_folder_url(&source_url).is_ok() {
-        fetch_playlist(player, source_url);
+    if let Some(list) = Playlist::of(&files) {
+        fetch_playlist(player, list);
     }
 
     let container_style = format!(
@@ -332,12 +331,9 @@ fn PlaybackVideo(
 
 /// Fetch the playlist, apply it, and schedule the next fetch (which stops
 /// once the element is gone).
-fn fetch_playlist(player: Player, source_url: String) {
+fn fetch_playlist(player: Player, list: Playlist) {
     leptos::task::spawn_local(async move {
-        let folder = Folder {
-            url: source_url.clone(),
-        };
-        match call(ReadPlayback, (), folder).await {
+        match list.read().await {
             Ok(playlist) => apply_playlist(player, codecs::films(playlist.items)),
             Err(err) => leptos::logging::log!("stream playback: playlist fetch failed: {err:?}"),
         }
@@ -347,7 +343,7 @@ fn fetch_playlist(player: Player, source_url: String) {
             .unwrap_or(true);
         Timeout::new(refetch_delay_ms(empty), move || {
             if player.alive() {
-                fetch_playlist(player, source_url);
+                fetch_playlist(player, list);
             }
         })
         .forget();
