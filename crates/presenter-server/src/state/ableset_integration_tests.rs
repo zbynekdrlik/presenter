@@ -167,3 +167,26 @@ async fn notes_during_changes_of_the_names_end_with_the_last_name() {
     let resolved = state.resolve_ableset_presentation("001").await;
     assert_eq!(resolved.unwrap(), None);
 }
+
+/// #1142: another program had the port when the server started. The key was lit
+/// and the songs changed, but no slide came, and only the settings said why.
+#[tokio::test]
+async fn the_state_says_that_the_notes_cannot_be_heard() {
+    let state = AppState::in_memory().await.unwrap();
+    let unheard = async || {
+        let status = state.ableset_status_snapshot().await;
+        serde_json::to_value(status).unwrap()["notesUnheard"].clone()
+    };
+    let theirs = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+    let port = theirs.local_addr().unwrap().port();
+
+    state.osc_bridge.start(true, port, state.clone()).await;
+    assert_eq!(
+        unheard().await,
+        format!("Port {port} sa nedá použiť, zadaj iný")
+    );
+
+    drop(theirs);
+    state.osc_bridge.start(true, port, state.clone()).await;
+    assert!(unheard().await.is_null());
+}

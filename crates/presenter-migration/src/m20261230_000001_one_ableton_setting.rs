@@ -130,6 +130,20 @@ mod tests {
         assert_eq!(wrote, r#"{"oscPort":39051}{"oscPort":40100}"#);
     }
 
+    /// The server only ever read the row `osc`.
+    #[tokio::test]
+    async fn a_row_nobody_read_gives_no_port() {
+        let db = before_it().await;
+        rows(&db, 39_051, 39_051).await;
+        let stray = "INSERT INTO osc_settings (id, listen_port) VALUES ('other', 9000)";
+        db.execute_unprepared(stray).await.expect(stray);
+
+        Migrator::up(&db, None).await.expect("now");
+
+        let port: i32 = one(&db, "SELECT osc_port FROM ableset_settings").await;
+        assert_eq!(port, 39_051);
+    }
+
     #[tokio::test]
     async fn the_same_port_and_a_new_database_are_left_alone() {
         let same = before_it().await;

@@ -192,9 +192,34 @@ async fn take(port: u16) -> io::Result<(u16, UdpSocket)> {
 mod tests {
     use super::handler::{slide_of, store_partial_event};
     use super::parser::{extract_note_velocity, Extracted};
+    use super::OscBridge;
+    use crate::state::AppState;
     use rosc::{OscMessage, OscType};
     use std::{collections::HashMap, sync::Arc};
     use tokio::sync::Mutex;
+
+    /// The same port again leaves the listener alone: a song that is just starting
+    /// would lose its first note. What was wrong before the save is over: "uložené"
+    /// stood beside an old failure.
+    #[tokio::test]
+    async fn a_setting_saved_again_keeps_the_listener_and_ends_an_old_error() {
+        let state = AppState::in_memory().await.unwrap();
+        let bridge = OscBridge::default();
+        let port = crate::ports::free();
+        let listener = async || {
+            let listener = bridge.inner.listener.lock().await;
+            listener.as_ref().map(|listener| listener.handle.id())
+        };
+        bridge.start(true, port, state.clone()).await;
+        let before = listener().await;
+        bridge.inner.status.write().await.last_error = Some("Stará chyba".to_string());
+
+        bridge.start(true, port, state).await;
+
+        assert!(before.is_some());
+        assert_eq!(listener().await, before);
+        assert_eq!(bridge.status().await.last_error, None);
+    }
 
     #[test]
     fn extract_two_arguments_returns_note_and_velocity() {

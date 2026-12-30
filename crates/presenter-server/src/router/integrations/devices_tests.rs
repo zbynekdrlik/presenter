@@ -157,8 +157,6 @@ async fn a_port_that_another_program_has_is_refused_and_nothing_changes() {
     assert_eq!(answer, refusal(port));
 }
 
-/// The same port again leaves the listener alone: a song that is just starting
-/// would lose its first note.
 #[tokio::test]
 async fn a_setting_beside_the_port_does_not_stop_the_notes() {
     let state = AppState::in_memory().await.unwrap();
