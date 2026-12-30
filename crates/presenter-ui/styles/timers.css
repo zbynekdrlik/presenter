@@ -22,14 +22,14 @@
   flex: 1;
   margin: 0;
   color: var(--text);
-  font: 600 17px/24px var(--ui);
+  font: 600 var(--text-head)/24px var(--ui);
 }
 
 .timer-runs {
   display: flex;
   align-items: center;
   color: var(--muted);
-  font: 500 14px/24px var(--ui);
+  font: 500 var(--text-base)/24px var(--ui);
 }
 
 .timer-runs[data-running="true"] {
@@ -45,13 +45,15 @@
   background: var(--ok);
 }
 
+/* The clock is read from the other end of the room. */
 .timer-face {
+  --clock: 104px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   height: 260px;
-  border-radius: 14px;
+  border-radius: var(--round-panel);
   background: var(--wall);
   color: var(--wall-text);
 }
@@ -59,7 +61,7 @@
 .timer-face p {
   min-height: 1.15em;
   margin: 0;
-  font: 600 104px/1.15 var(--ui);
+  font: 600 var(--clock)/1.15 var(--ui);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.03em;
 }
@@ -68,7 +70,7 @@
   min-height: 24px;
   margin-top: 4px;
   color: var(--wall-quiet);
-  font: 500 15px/24px var(--ui);
+  font: 500 var(--text-read)/24px var(--ui);
   font-variant-numeric: tabular-nums;
 }
 
@@ -86,7 +88,6 @@
 .timer-keys .ws-button {
   flex: 1;
   height: 48px;
-  font-size: 15px;
 }
 
 .timer-keys .ws-button + .ws-button {
@@ -109,7 +110,7 @@
   display: block;
   margin-bottom: 6px;
   color: var(--soft);
-  font: 500 14px/20px var(--ui);
+  font: 500 var(--text-base)/20px var(--ui);
 }
 
 .timer-field .ws-field {
@@ -130,7 +131,7 @@
   width: 100%;
   margin: 8px 0 0;
   color: var(--muted);
-  font: 400 13px/20px var(--ui);
+  font: 400 var(--text-note)/20px var(--ui);
 }
 
 .timer-hint code {
@@ -155,19 +156,15 @@
     grid-gap: 24px;
   }
   .timer-face {
+    --clock: 80px;
     height: 210px;
-  }
-  .timer-face p {
-    font-size: 80px;
   }
 }
 
 @media (min-width: 1700px) {
   .timer-face {
+    --clock: 132px;
     height: 330px;
-  }
-  .timer-face p {
-    font-size: 132px;
   }
 }
 
@@ -179,10 +176,8 @@
     padding: 16px 16px 32px;
   }
   .timer-face {
+    --clock: 72px;
     height: 176px;
-  }
-  .timer-face p {
-    font-size: 72px;
   }
   .timer-set {
     margin-top: 20px;

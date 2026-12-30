@@ -152,7 +152,8 @@ test("#831 VEĽKÉ PÍSMENÁ on the nameplate name line renders capitals on the 
   expect(await name.evaluate((n) => getComputedStyle(n).textTransform)).toBe("uppercase");
   expect(await role.evaluate((n) => getComputedStyle(n).textTransform)).toBe("none");
   await expect(name).toHaveText("Ján Novák");
-  expect(await name.evaluate((n) => (n as HTMLElement).innerText)).toBe("JÁN NOVÁK");
+  // The words are there before they are seen: the plate is measured first.
+  await expect.poll(() => name.evaluate((n) => (n as HTMLElement).innerText)).toBe("JÁN NOVÁK");
 
   const hide = await page.request.put(`${app.baseURL}/stream/api/outputs/${SLUG}/nameplates/active`, {
     data: { source: null },

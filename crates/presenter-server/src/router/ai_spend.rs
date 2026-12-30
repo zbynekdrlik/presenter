@@ -74,7 +74,7 @@ async fn own_spend(state: &AppState, config: &SpendConfig) -> anyhow::Result<Sit
         .checked_sub_months(Months::new(MONTHS - 1))
         .unwrap_or(today);
     let since = format!("{:04}-{:02}", oldest.year(), oldest.month());
-    let rows = state.repository().ai_spend(&since).await?;
+    let rows = state.ai_service().spent_since(&since).await?;
     Ok(SiteSpend {
         site,
         rows: rows.into_iter().map(purpose).collect(),

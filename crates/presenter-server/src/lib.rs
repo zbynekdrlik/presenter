@@ -95,6 +95,7 @@ pub mod panic_policy;
 mod ports;
 #[cfg(test)]
 mod recordings;
+mod records;
 mod resolume;
 pub mod router;
 mod stage_connections;

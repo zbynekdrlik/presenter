@@ -68,10 +68,10 @@
   margin: 0 0 8px;
   padding: 12px 14px;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--round-key);
   background: var(--hi);
   color: var(--text);
-  font: 400 14px/1.4 var(--ui);
+  font: 400 var(--text-base)/1.4 var(--ui);
   text-align: left;
   cursor: pointer;
   touch-action: manipulation;
@@ -96,7 +96,7 @@
 
 .ask-ways span {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-note);
 }
 
 /* The keys under it are seen on a phone on its side too. */
@@ -108,5 +108,5 @@ textarea.ws-field.ask-text {
 .ask-file {
   width: 100%;
   color: var(--soft);
-  font: 400 14px/1.4 var(--ui);
+  font: 400 var(--text-base)/1.4 var(--ui);
 }

@@ -6,6 +6,7 @@ use serde::Deserialize;
 use tracing::instrument;
 
 use super::super::AppError;
+use crate::records::ChangesAsked;
 use crate::state::AppState;
 use presenter_persistence::SettingsAuditEntry;
 
@@ -23,12 +24,13 @@ pub(crate) async fn list_settings_audit(
     State(state): State<AppState>,
     Query(q): Query<AuditQuery>,
 ) -> Result<Json<Vec<SettingsAuditEntry>>, AppError> {
-    let limit = q.limit.unwrap_or(100).min(1000);
-    let rows = state
-        .repository()
-        .list_settings_audit(q.table.as_deref(), q.setting_id.as_deref(), q.since, limit)
-        .await?;
-    Ok(Json(rows))
+    let asked = ChangesAsked {
+        table: q.table,
+        setting: q.setting_id,
+        since: q.since,
+        limit: q.limit,
+    };
+    Ok(Json(state.records().changes(asked).await?))
 }
 
 #[cfg(test)]

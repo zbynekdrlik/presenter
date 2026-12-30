@@ -8,6 +8,7 @@
    It has to work on Safari 12: no `gap` in a flex row, nothing that hangs on `:has()`. */
 .study {
   --study-text: 19px;
+  --tappable: rgba(148, 163, 184, 0.65);
   --study-gutter: 44px;
   /* The letters of the Bible, the same wherever a verse is read. */
   --study-serif: Georgia, "Noto Serif", "Droid Serif", "Times New Roman", serif;
@@ -24,7 +25,7 @@
     env(safe-area-inset-left);
   background: var(--bar);
   color: var(--text);
-  font: 400 16px/1.4 var(--ui);
+  font: 400 var(--text-read)/1.4 var(--ui);
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -52,10 +53,6 @@
   min-height: 44px;
   line-height: 1.25;
   white-space: normal;
-}
-
-.study .ws-button.ws-quiet {
-  font-size: 15px;
 }
 
 .study .ws-button.ws-icon {
@@ -108,7 +105,7 @@
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  font: 600 18px/1.4 var(--ui);
+  font: 600 var(--text-head)/1.4 var(--ui);
   white-space: nowrap;
 }
 
@@ -229,8 +226,8 @@
   display: block;
   height: 46px;
   padding: 0 90px 0 14px;
-  border-radius: 11px;
-  font-size: 17px;
+  border-radius: var(--round-key);
+  font-size: var(--text-read);
   text-overflow: ellipsis;
 }
 
@@ -269,7 +266,7 @@
   margin: 16px 10px 6px;
   color: var(--muted);
   font-weight: 500;
-  font-size: 13.5px;
+  font-size: var(--text-note);
 }
 
 .study-suggest__label:first-child {
@@ -281,9 +278,9 @@
   height: auto;
   min-height: 48px;
   padding: 10px;
-  border-radius: 10px;
+  border-radius: var(--round-key);
   color: var(--text);
-  font-size: 16px;
+  font-size: var(--text-read);
   white-space: normal;
 }
 
@@ -298,7 +295,7 @@
 .study .study-row > small {
   flex: 0 1 auto;
   min-width: 0;
-  font-size: 14px;
+  font-size: var(--text-base);
   text-align: right;
   overflow-wrap: anywhere;
 }
@@ -312,10 +309,10 @@
 .study-hint {
   margin: 8px 0;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: var(--round-key);
   background: var(--hi);
   color: var(--warn);
-  font-size: 15px;
+  font-size: var(--text-read);
 }
 
 /* Margins, not `gap`: the last ones reach out of the row. */
@@ -336,7 +333,7 @@
   min-width: 44px;
   padding: 0 14px;
   font-weight: 500;
-  font-size: 15px;
+  font-size: var(--text-base);
 }
 
 /* 36 books would push the verses off a phone: one row, sideways. */
@@ -362,7 +359,7 @@ body[data-shell="phone"] .study-scopes > .ws-button {
   min-height: 48px;
   padding: 0;
   color: var(--text);
-  font-size: 16px;
+  font-size: var(--text-read);
 }
 
 /* ── The translations beside the field ── */
@@ -377,7 +374,6 @@ body[data-shell="phone"] .study-scopes > .ws-button {
   min-height: 46px;
   margin-left: 5px;
   padding: 0 3px;
-  font-size: 14px;
   -webkit-touch-callout: none;
   user-select: none;
   -webkit-user-select: none;
@@ -446,7 +442,7 @@ body[data-shell="phone"] .study-scopes > .ws-button {
   border: 0;
   background: none;
   color: var(--link);
-  font: 600 13px/18px var(--ui);
+  font: 600 var(--text-note)/18px var(--ui);
   text-align: right;
   cursor: pointer;
   user-select: none;
@@ -525,7 +521,7 @@ body[data-shell="phone"] .study-verse__number {
 .study-version {
   margin: 28px 0 0 var(--study-gutter);
   color: var(--faint);
-  font-size: 12.5px;
+  font-size: var(--text-note);
 }
 
 /* ── The words of a verse (spec §5.2, §6.3), the same in the reader and beside each other ── */
@@ -560,13 +556,13 @@ body[data-shell="phone"] .study-verse__number {
   display: block;
   margin: 4px 0;
   padding: 8px 12px;
-  border-radius: 10px;
+  border-radius: var(--round-key);
   background: var(--hi);
-  font: 400 15px/1.45 var(--ui);
+  font: 400 var(--text-read)/1.45 var(--ui);
 }
 
 .study-word {
-  border-radius: 3px;
+  border-radius: var(--round-mark);
 }
 
 .study-word[role="button"] {
@@ -587,9 +583,9 @@ body[data-shell="phone"] .study-verse__number {
 .study-bperson,
 .study-bthing,
 .study-bmeasure {
-  border-radius: 4px;
+  border-radius: var(--round-mark);
   text-decoration-line: underline;
-  text-decoration-color: rgba(148, 163, 184, 0.65);
+  text-decoration-color: var(--tappable);
   text-decoration-thickness: 1.5px;
   text-underline-offset: 4px;
   cursor: pointer;
@@ -614,7 +610,7 @@ body[data-shell="phone"] .study-verse__number {
 .study-empty {
   margin: 32px 16px 32px var(--study-gutter);
   color: var(--muted);
-  font-size: 17px;
+  font-size: var(--text-read);
 }
 
 /* It does not take the place of the text: a line over it. */
@@ -628,7 +624,7 @@ body[data-shell="phone"] .study-verse__number {
   justify-content: space-between;
   margin: 0 12px 8px;
   padding: 8px 12px;
-  font-size: 15px;
+  font-size: var(--text-read);
 }
 
 .study-strip .unread p {
@@ -700,13 +696,13 @@ body[data-shell="phone"] .study-verse__number {
 
 .study-results__title {
   margin: 4px 10px 12px;
-  font: 600 19px/1.35 var(--ui);
+  font: 600 var(--text-head)/1.35 var(--ui);
 }
 
 .study-results__count {
   margin: 10px 10px 4px;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 .study-hit {
@@ -716,7 +712,7 @@ body[data-shell="phone"] .study-verse__number {
   margin: 0;
   padding: 9px 10px;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--round-key);
   background: none;
   color: inherit;
   text-align: left;
@@ -727,12 +723,12 @@ body[data-shell="phone"] .study-verse__number {
   display: block;
   margin-bottom: 2px;
   color: var(--link);
-  font: 600 14.5px/1.4 var(--ui);
+  font: 600 var(--text-base)/1.4 var(--ui);
 }
 
 .study-hit__text {
   display: block;
-  font: 400 17px/1.55 var(--study-serif);
+  font: 400 var(--text-read)/1.55 var(--study-serif);
   overflow-wrap: anywhere;
 }
 
@@ -763,7 +759,7 @@ body[data-shell="phone"] .study-verse__number {
 .study-hit-translations > .study-hit-translation {
   margin: 0 5px 5px 0;
   padding: 0 9px;
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 .study-hit-tools > .ws-button {
@@ -808,7 +804,7 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
   max-height: 70%;
   max-height: min(70%, 560px);
   padding: 6px 0 calc(12px + env(safe-area-inset-bottom));
-  border-radius: 18px 18px 0 0;
+  border-radius: var(--round-sheet) var(--round-sheet) 0 0;
   background: var(--panel);
   box-shadow: 0 0 0 1px var(--line), var(--lifted);
 }
@@ -824,7 +820,7 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
 .study-sheet__title {
   min-width: 0;
   margin: 0 8px 0 0;
-  font: 600 18px/1.3 var(--ui);
+  font: 600 var(--text-head)/1.3 var(--ui);
   overflow-wrap: anywhere;
 }
 
@@ -852,13 +848,12 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
 
 .study-sheet__foot .ws-button {
   width: 100%;
-  font-size: 15px;
 }
 
 .study-sheet__hint {
   margin: 0 10px 12px;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 .study-list {
@@ -876,7 +871,7 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
 .study-range__count {
   flex: 1 1 auto;
   font-weight: 600;
-  font-size: 16px;
+  font-size: var(--text-read);
 }
 
 .study-range > .ws-button {
@@ -888,7 +883,7 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
   height: auto;
   min-height: 50px;
   color: var(--text);
-  font-size: 16px;
+  font-size: var(--text-read);
   white-space: normal;
 }
 
@@ -910,7 +905,7 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
 .study-menu__heading {
   margin: 6px 10px 2px;
   color: var(--muted);
-  font: 500 13.5px/1.4 var(--ui);
+  font: 500 var(--text-note)/1.4 var(--ui);
 }
 
 .study .study-menu__row {
@@ -920,14 +915,14 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
   min-height: 50px;
   padding: 0 10px;
   color: var(--text);
-  font-size: 16px;
+  font-size: var(--text-read);
 }
 
 .study .study-menu__row > i {
   overflow: hidden;
   color: var(--muted);
   font-style: normal;
-  font-size: 14px;
+  font-size: var(--text-base);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -952,14 +947,14 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
   display: flex;
   align-items: center;
   flex: none;
-  border-radius: 10px;
+  border-radius: var(--round-key);
   background: var(--hi);
 }
 
 .study-steps__value {
   min-width: 72px;
   color: var(--soft);
-  font-size: 14px;
+  font-size: var(--text-base);
   text-align: center;
 }
 
@@ -967,11 +962,11 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
   min-width: 48px;
   background: none;
   color: var(--text);
-  font: 400 14px/1 var(--study-serif);
+  font: 400 var(--text-base)/1 var(--study-serif);
 }
 
 .study-steps > .study-steps__larger {
-  font-size: 20px;
+  font-size: var(--text-head);
 }
 
 .study-menu__moves {
@@ -981,7 +976,6 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
 
 .study-menu__moves > .ws-button {
   flex: 1;
-  font-size: 15px;
 }
 
 .study-menu__moves > .ws-button + .ws-button {
@@ -1014,7 +1008,7 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
 
 .study-compare__title {
   margin: 0 0 12px 10px;
-  font: 600 19px/1.35 var(--ui);
+  font: 600 var(--text-head)/1.35 var(--ui);
 }
 
 .study-compare__grid {
@@ -1043,7 +1037,7 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
 
 .study-compare__top > .ws-field {
   height: 44px;
-  font-size: 16px;
+  font-size: var(--text-read);
 }
 
 .study-compare__row {
@@ -1051,7 +1045,7 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
   align-items: flex-start;
   min-width: 0;
   padding: 4px 8px 4px 4px;
-  border-radius: 10px;
+  border-radius: var(--round-key);
 }
 
 .study-compare__row[data-current="true"] {
@@ -1074,7 +1068,7 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
   border: 0;
   background: none;
   color: var(--link);
-  font: 600 14.5px/1.4 var(--ui);
+  font: 600 var(--text-base)/1.4 var(--ui);
   text-align: left;
   cursor: pointer;
 }
@@ -1099,7 +1093,7 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
 .study-compare__text[data-kind="missing"],
 .study-compare__text[data-kind="loading"] {
   color: var(--muted);
-  font: 400 16px/1.5 var(--ui);
+  font: 400 var(--text-read)/1.5 var(--ui);
 }
 
 /* ── Other places that say it (spec §6.7) ── */
@@ -1116,20 +1110,20 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
   border: 0;
   background: none;
   color: var(--link);
-  font: 600 15.5px/1.4 var(--ui);
+  font: 600 var(--text-read)/1.4 var(--ui);
   text-align: left;
   cursor: pointer;
 }
 
 .study-crossref__text {
   margin: 0;
-  font: 400 17px/1.55 var(--study-serif);
+  font: 400 var(--text-read)/1.55 var(--study-serif);
   overflow-wrap: anywhere;
 }
 
 .study-crossref__code {
   color: var(--muted);
-  font: 400 13.5px/1.4 var(--ui);
+  font: 400 var(--text-note)/1.4 var(--ui);
 }
 
 .study-crossref > .ws-button {
@@ -1151,7 +1145,7 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
 }
 
 .study-word-entry__greek {
-  font: 400 23px/1.4 var(--study-serif);
+  font: 400 var(--text-big)/1.4 var(--study-serif);
 }
 
 .study-word-entry__sound,
@@ -1214,7 +1208,6 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
 @media (min-width: 560px) {
   .study-favs > .study-fav {
     min-width: 58px;
-    font-size: 15px;
   }
 }
 

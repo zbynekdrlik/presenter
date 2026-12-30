@@ -46,10 +46,10 @@
 .unread {
   margin: 16px;
   padding: 14px;
-  border-radius: 12px;
+  border-radius: var(--round-panel);
   background: var(--live-soft);
   color: var(--text);
-  font-size: 15px;
+  font-size: var(--text-read);
   line-height: 1.4;
 }
 

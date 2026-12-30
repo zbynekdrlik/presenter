@@ -101,7 +101,7 @@ EnvironmentFile=-/etc/presenter/turn.env
 EnvironmentFile=-/etc/presenter/ai.env
 # #852 C3-8: the listening transcription key (PRESENTER_LISTEN_SONIOX_API_KEY
 # + _MODEL). Kept OUT of this committed unit (the key is a secret) — the deploy
-# writes a 0600 root-only EnvironmentFile from the LISTEN_SONIOX_API_KEY secret
+# writes a 0600 root-only EnvironmentFile from the LISTEN_SONIOX_API_KEY_<site> secret
 # + LISTEN_SONIOX_MODEL variable. Leading `-` makes it optional: absent → no
 # key, the guest transcription stays off (status "Chýba kľúč"), service still
 # starts.

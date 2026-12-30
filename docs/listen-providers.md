@@ -12,7 +12,7 @@ still unverified. Spec: `docs/design/2026-10-14-sermon-listening-interpreter-ass
 | Provider | Soniox, real-time WebSocket API |
 | Model | `stt-rt-v6` (`PRESENTER_LISTEN_SONIOX_MODEL`; `stt-rt-v5` is removed 2026-12-15) |
 | Endpoint | `wss://stt-rt.soniox.com/transcribe-websocket` (`PRESENTER_LISTEN_SONIOX_URL`) |
-| Credential | GitHub secret `LISTEN_SONIOX_API_KEY` → deploy step "Configure listening transcription" → 0600 root-only `<etc dir>/listen.env` → `PRESENTER_LISTEN_SONIOX_API_KEY` (`docs/configuration.md`). Sent only as `Authorization: Bearer` on the upgrade request. |
+| Credential | the site's GitHub secret `LISTEN_SONIOX_API_KEY_SNV`, `_PP` or `_DEV` → deploy step "Configure listening transcription" → 0600 root-only `<etc dir>/listen.env` → `PRESENTER_LISTEN_SONIOX_API_KEY` (`docs/configuration.md`). Sent only as `Authorization: Bearer` on the upgrade request. |
 | Code | crate `presenter-listen`: `soniox/` (wire, machine, connection, session), `asr.rs` (the `StreamingAsr` trait), `transcription/` (supervisor) |
 | What is sent | every microphone somebody speaks into, 16 kHz mono `pcm_s16le`, only while the switch is on and someone needs the transcript: an interpreter screen, an operator's AI tips, or a service that is being recorded (#1163) |
 | Price | $0.12 per streamed hour; the daily cap (Settings, default 240 min) counts connected time |

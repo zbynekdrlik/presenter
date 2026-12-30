@@ -108,7 +108,7 @@ for (const viewport of VIEWPORTS) {
     await expect(name).toHaveText("Ján 3:16-18");
     await expect(codes).toHaveText("SEB + KJV");
     const title = await look(page, `${bible} [data-role="bible-worktop-title"]`);
-    expect(title.fontSize).toBe("25px");
+    expect(title.fontSize).toBe("24px");
     expect((await look(page, `${bible} [data-role="bible-worktop-codes"]`)).color).toBe(MUTED);
     const put = await look(page, `${bible} [data-role="put-verses"]`);
     near(put.right, viewport.width - 24, "Do pripravenej at the row's end");
@@ -133,7 +133,7 @@ for (const viewport of VIEWPORTS) {
     await expect(ready).toBeInViewport({ ratio: 0.9 });
     const card = await look(page, `${bible} [data-role="slide-card"][data-ready="true"]`);
     expect(card.background).toBe(BLACK);
-    expect(card.borderRadius).toBe("10px");
+    expect(card.borderRadius).toBe("9px");
     expect(card.boxShadow, "the ring of the ready slide").toContain(ACCENT);
     const spilled = await cards.evaluateAll((all) =>
       all.flatMap((el, at) => {

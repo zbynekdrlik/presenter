@@ -11,7 +11,7 @@
 .settings__source-list {
   margin-bottom: 0;
   padding: 0;
-  border-radius: 12px;
+  border-radius: var(--round-panel);
   background: var(--panel);
   list-style: none;
 }
@@ -38,7 +38,7 @@
 /* The form in place of the row. */
 .settings__list-item[data-editing="true"] {
   padding: 18px 20px;
-  border-radius: 12px;
+  border-radius: var(--round-panel);
   background: var(--hi);
 }
 
@@ -59,7 +59,7 @@
 .settings__editor-title {
   margin: 0;
   color: var(--text);
-  font: 600 14.5px/20px var(--ui);
+  font: 600 var(--text-base)/20px var(--ui);
 }
 
 .settings__list-summary {
@@ -75,7 +75,7 @@
 }
 
 .settings__host-label {
-  font: 600 14.5px/22px var(--ui);
+  font: 600 var(--text-base)/22px var(--ui);
   overflow-wrap: anywhere;
 }
 
@@ -93,7 +93,7 @@
 }
 
 .settings__host-addr {
-  font: 400 13px/20px var(--mono);
+  font: 400 var(--text-note)/20px var(--mono);
   overflow-wrap: anywhere;
 }
 
@@ -102,7 +102,7 @@
 .settings__list-aside,
 .settings__list-meta {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-note);
   font-variant-numeric: tabular-nums;
   margin-bottom: 0;
   overflow-wrap: anywhere;
@@ -156,7 +156,7 @@
 
 .settings__status {
   color: var(--soft);
-  font: 500 13px/20px var(--ui);
+  font: 500 var(--text-note)/20px var(--ui);
 }
 
 .settings__status::before {
@@ -236,20 +236,20 @@
 
 .settings__source-ndi {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-note);
 }
 
 /* What to do about it, and what the server says itself. */
 .settings__source-hint {
   max-width: 60ch;
   color: var(--soft);
-  font-size: 13px;
+  font-size: var(--text-note);
 }
 
 .settings__source-detail {
   max-width: 60ch;
   color: var(--muted);
-  font: 400 12px/18px var(--mono);
+  font: 400 var(--text-note)/18px var(--mono);
 }
 
 /* What sends in the network now; a tap adds it (#789). */
@@ -265,7 +265,7 @@
   margin-bottom: 8px;
   color: var(--soft);
   font-weight: 500;
-  font-size: 13px;
+  font-size: var(--text-note);
 }
 
 .settings__discovered-name {
@@ -273,10 +273,10 @@
   margin: 0 6px 6px 0;
   padding: 0 12px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--round-key);
   background: var(--hi);
   color: var(--text);
-  font: 500 13px/20px var(--ui);
+  font: 500 var(--text-note)/20px var(--ui);
   cursor: pointer;
 }
 
@@ -325,14 +325,14 @@
 
 .settings__row-sub {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-note);
 }
 
 /* ── What AbleSet and the notes from Ableton say ── */
 
 .settings__status-panel {
   padding: 14px 20px;
-  border-radius: 12px;
+  border-radius: var(--round-panel);
   background: var(--panel);
 }
 
@@ -345,7 +345,7 @@
 
 .settings__status-list dt {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-note);
 }
 
 .settings__status-list dd {

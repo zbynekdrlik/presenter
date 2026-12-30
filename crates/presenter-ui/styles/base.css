@@ -8,18 +8,19 @@
    part. The stream editor is the exception and says so in its sheet. The colour is
    what an iPhone shows outside the safe area. */
 html {
+  --outside: #1e293b;
   height: 100%;
   overflow: hidden;
-  background: #1e293b;
+  background: var(--outside);
 }
 
 /* iOS zooms into a field with a text under 16 px when it is tapped. `!important`
-   because the fields' own classes (0.85rem, 0.9rem …) are more specific. */
+   because the fields' own classes say more. */
 @media (pointer: coarse) {
   input,
   select,
   textarea {
-    font-size: max(16px, 1em) !important;
+    font-size: max(var(--text-read), 1em) !important;
   }
 }
 

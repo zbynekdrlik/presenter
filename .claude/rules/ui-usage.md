@@ -5,6 +5,7 @@ paths:
   - "crates/presenter-ui/styles/**"
   - "crates/presenter-ui/src/state/ui_usage.rs"
   - "crates/presenter-server/src/router/ui_usage.rs"
+  - "crates/presenter-server/src/records.rs"
   - "crates/presenter-persistence/src/repository/ui_usage.rs"
   - "crates/presenter-server/src/ui/home.rs"
   - "crates/presenter-server/src/ui/styles/home.css"

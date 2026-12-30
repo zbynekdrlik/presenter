@@ -49,7 +49,7 @@ body.framed[data-shell="phone"] {
   padding: 8px 16px;
   background: var(--warn);
   color: var(--on-warn);
-  font: 600 14px/1.4 var(--ui);
+  font: 600 var(--text-base)/1.4 var(--ui);
 }
 
 .new-version .ws-button {
@@ -69,7 +69,7 @@ body.framed[data-shell="phone"] {
   height: 56px;
   padding: 0 12px 0 20px;
   background: var(--bar);
-  font: 500 14px/1.4 var(--ui);
+  font: 500 var(--text-base)/1.4 var(--ui);
 }
 
 .bar-sections {
@@ -86,7 +86,7 @@ body.framed[data-shell="phone"] {
   border: 0;
   background: none;
   color: var(--muted);
-  font: 500 15px/1 var(--ui);
+  font: 500 var(--text-base)/1 var(--ui);
   transition: color 0.15s;
 }
 
@@ -102,7 +102,7 @@ body.framed[data-shell="phone"] {
   bottom: 0;
   left: 0;
   height: 2px;
-  border-radius: 2px 2px 0 0;
+  border-radius: var(--round-mark) var(--round-mark) 0 0;
   background: var(--accent);
 }
 
@@ -134,7 +134,7 @@ body.framed[data-shell="phone"] {
   margin: 0 -8px 0 4px;
   padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--round-key);
   background: none;
   color: var(--muted);
 }
@@ -168,7 +168,7 @@ body.framed[data-shell="phone"] {
   padding: 0;
   border: 0;
   opacity: 0;
-  font-size: 16px;
+  font-size: var(--text-read);
   cursor: pointer;
 }
 
@@ -212,12 +212,12 @@ body.framed[data-shell="phone"] {
   align-items: center;
   height: 32px;
   padding: 0 12px;
-  border-radius: 9px;
+  border-radius: var(--round-key);
   background: var(--panel);
   box-shadow: var(--lifted);
   color: var(--warn);
   font-weight: 600;
-  font-size: 13.5px;
+  font-size: var(--text-base);
   white-space: nowrap;
   transform: translateX(-50%);
   pointer-events: none;
@@ -275,7 +275,7 @@ body.framed[data-shell="phone"] {
   height: 34px;
   padding: 0 10px;
   color: var(--soft);
-  font: 500 14px/1.4 var(--ui);
+  font: 500 var(--text-base)/1.4 var(--ui);
 }
 
 /* How many displays are connected. */
@@ -286,10 +286,10 @@ body.framed[data-shell="phone"] {
   margin: 0;
   padding: 0 8px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--round-key);
   background: none;
   color: var(--soft);
-  font: 600 12.5px/1 var(--ui);
+  font: 600 var(--text-note)/1 var(--ui);
   font-variant-numeric: tabular-nums;
 }
 
@@ -328,7 +328,7 @@ body.framed[data-shell="phone"] {
   display: block;
   padding: 8px 10px 6px;
   color: var(--muted);
-  font: 400 12.5px/1.4 var(--ui);
+  font: 400 var(--text-note)/1.4 var(--ui);
 }
 
 /* ── What the search found: under the bar, over the page ── */
@@ -351,13 +351,13 @@ body.framed[data-shell="phone"] {
   max-height: calc(100vh - 92px);
   padding: 8px;
   overflow-y: auto;
-  border-radius: 14px;
+  border-radius: var(--round-panel);
   background: var(--panel);
   box-shadow:
     0 0 0 1px var(--line),
     var(--lifted);
   color: var(--text);
-  font: 400 14px/1.4 var(--ui);
+  font: 400 var(--text-base)/1.4 var(--ui);
   transform: translateX(-50%);
 }
 
@@ -370,7 +370,7 @@ body.framed[data-shell="phone"] {
   padding: 8px 12px 6px;
   color: var(--muted);
   font-weight: 600;
-  font-size: 12.5px;
+  font-size: var(--text-note);
 }
 
 .found-none {
@@ -385,7 +385,7 @@ body.framed[data-shell="phone"] {
   gap: 2px 12px;
   align-items: baseline;
   padding: 9px 12px;
-  border-radius: 9px;
+  border-radius: var(--round-key);
   cursor: pointer;
   touch-action: manipulation;
 }
@@ -400,14 +400,14 @@ body.framed[data-shell="phone"] {
 .found-row i {
   color: var(--muted);
   font-style: normal;
-  font-size: 12.5px;
+  font-size: var(--text-note);
 }
 
 .found-row span {
   grid-column: 1 / -1;
   overflow: hidden;
   color: var(--soft);
-  font-size: 13.5px;
+  font-size: var(--text-note);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -518,7 +518,7 @@ body.framed[data-shell="phone"] {
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  font: 650 20px/1.3 var(--ui);
+  font: 650 var(--text-head)/1.3 var(--ui);
   letter-spacing: -0.012em;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -567,7 +567,7 @@ body.framed[data-shell="phone"] {
   max-width: none;
   height: 44px;
   margin: 6px 6px 4px 0;
-  font-size: 16px;
+  font-size: var(--text-read);
 }
 
 [data-shell="phone"] .bar-find-clear {
@@ -597,7 +597,7 @@ body.framed[data-shell="phone"] {
   height: 56px;
   margin-right: 8px;
   padding-right: 6px;
-  border-radius: 10px;
+  border-radius: var(--round-key);
   background: var(--wall);
   color: var(--wall-text);
 }
@@ -642,12 +642,12 @@ body.framed[data-shell="phone"] {
 }
 
 .strip-song b {
-  font: 600 15px/1.35 var(--ui);
+  font: 600 var(--text-read)/1.35 var(--ui);
 }
 
 .strip-song small {
   color: var(--soft);
-  font: 400 12.5px/1.35 var(--ui);
+  font: 400 var(--text-note)/1.35 var(--ui);
 }
 
 .strip-now .displays {
@@ -693,13 +693,13 @@ body.framed[data-shell="phone"] {
   width: auto;
   max-width: none;
   max-height: calc(100vh - 230px);
-  border-radius: 0 0 14px 14px;
+  border-radius: 0 0 var(--round-panel) var(--round-panel);
   transform: none;
 }
 
 [data-shell="phone"] .found-row {
   padding: 12px;
-  font-size: 16px;
+  font-size: var(--text-read);
 }
 
 /* wstack makes its parts bigger up to 760 px and on a phone on its side; an
@@ -721,15 +721,13 @@ body.framed[data-shell="phone"] {
   height: 44px;
   border: solid transparent;
   border-width: 3px 0;
-  border-radius: 10px;
   background-clip: padding-box;
 }
 
 [data-shell="phone"] .ws-row.ws-row {
   height: 48px;
   padding: 0 12px;
-  border-radius: 10px;
-  font-size: 16px;
+  font-size: var(--text-read);
 }
 
 [data-shell="phone"] .strip .ws-button.ws-button {
@@ -759,7 +757,7 @@ body.framed[data-shell="phone"] {
   border: 0;
   background: none;
   color: var(--muted);
-  font: 500 11.5px/1.2 var(--ui);
+  font: 500 var(--text-tiny)/1.2 var(--ui);
   touch-action: manipulation;
 }
 
@@ -865,15 +863,15 @@ body.framed[data-shell="phone"] {
   height: 48px;
   margin: 0 0 6px;
   padding: 0 14px;
-  border-radius: 10px;
+  border-radius: var(--round-key);
   background: var(--hi);
-  font-size: 16px;
+  font-size: var(--text-read);
 }
 
 .ws-sheet .status {
   height: 40px;
   padding: 0 12px;
-  font-size: 15px;
+  font-size: var(--text-read);
 }
 
 .ws-sheet .menu-version {
@@ -886,9 +884,9 @@ body.framed[data-shell="phone"] {
   flex-wrap: wrap;
   margin: 0 0 6px;
   padding: 12px;
-  border-radius: 12px;
+  border-radius: var(--round-panel);
   background: var(--hi);
-  font: 500 15px/1.4 var(--ui);
+  font: 500 var(--text-read)/1.4 var(--ui);
 }
 
 .stage-confirm p {
