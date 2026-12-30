@@ -130,6 +130,12 @@ pub(super) fn next_position<T>(
     Some(next)
 }
 
+/// Whether the video at `url` goes round by itself: it is the only item. One that
+/// was replaced ends, and the other one comes.
+pub(super) fn goes_round(items: &[PlaybackItem], url: &str) -> bool {
+    matches!(items, [only] if only.url == url)
+}
+
 /// Where the loop is.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Cursor {
@@ -148,19 +154,21 @@ impl Cursor {
         self.current.is_some() && self.ticket == ticket
     }
 
-    /// Step to the next item (the first when idle) and take a new ticket.
+    /// What comes next (the first item when idle), and its place.
+    pub(super) fn next<'a>(&self, items: &'a [PlaybackItem]) -> Option<(usize, &'a PlaybackItem)> {
+        let current = self.current.as_ref().map(|(p, id)| (*p, id.as_str()));
+        let next = next_position(current, items, |item| &item.file_id)?;
+        Some((next, items.get(next)?))
+    }
+
+    /// Step to the next item and take a new ticket.
     /// `None` — and idle — when the playlist is empty.
     pub(super) fn advance(&mut self, items: &[PlaybackItem]) -> Option<(PlaybackItem, u64)> {
         self.ticket = self.ticket.wrapping_add(1);
-        let current = self.current.as_ref().map(|(p, id)| (*p, id.as_str()));
-        let item = next_position(current, items, |item| &item.file_id).and_then(|next| {
-            let item = items.get(next)?.clone();
-            Some((next, item))
-        });
-        match item {
+        match self.next(items) {
             Some((next, item)) => {
                 self.current = Some((next, item.file_id.clone()));
-                Some((item, self.ticket))
+                Some((item.clone(), self.ticket))
             }
             None => {
                 self.current = None;
@@ -264,7 +272,8 @@ pub(super) enum Replay {
     /// The same photo is visible: keep it (a crossfade onto itself would dip).
     KeepImage,
     /// The same video ended: mount it again over its last picture, which stays
-    /// until the new one has its first (#1206), so nothing shines through.
+    /// [`RESTART_MS`] (#1206), so nothing shines through until the new one has its
+    /// first.
     RestartVideo,
 }
 

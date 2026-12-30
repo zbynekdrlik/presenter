@@ -37,7 +37,7 @@
 use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsValue;
-use leptos::web_sys::{HtmlMediaElement, HtmlVideoElement, VisibilityState};
+use leptos::web_sys::{HtmlImageElement, HtmlMediaElement, HtmlVideoElement, VisibilityState};
 use presenter_core::{
     ContentTransition, Frame, ImageFit, PlaybackFiles, PlaybackItem, PlaybackItemKind,
 };
@@ -46,8 +46,8 @@ use wasm_bindgen_futures::JsFuture;
 use super::codecs;
 use super::kept_films::KeptFilms;
 use super::playback_model::{
-    clear, hold_ms, refetch_delay_ms, replay_of, settle, show, video_watchdog_ms, Change, Cursor,
-    MediaLayer, Replay, FADE_REMOVE_BUFFER_MS,
+    clear, goes_round, hold_ms, refetch_delay_ms, replay_of, settle, show, video_watchdog_ms,
+    Change, Cursor, MediaLayer, Replay, FADE_REMOVE_BUFFER_MS,
 };
 use super::playlist::Playlist;
 
@@ -64,6 +64,9 @@ struct Player {
     element: i64,
     /// `None` in the editor's preview, which may be a phone on its own data.
     kept: Option<KeptFilms>,
+    /// The photo that comes next, loaded while this item is seen: the server sends
+    /// it slowly (#1206).
+    ahead: StoredValue<Option<HtmlImageElement>, LocalStorage>,
     items: RwSignal<Vec<PlaybackItem>>,
     layers: RwSignal<Vec<MediaLayer>>,
     cursor: StoredValue<Cursor>,
@@ -129,6 +132,7 @@ pub fn ElementPlayback(
     let player = Player {
         element: id,
         kept: use_context(),
+        ahead: StoredValue::new_local(None),
         items: RwSignal::new(Vec::new()),
         layers: RwSignal::new(Vec::new()),
         cursor: StoredValue::new(Cursor::default()),
@@ -138,8 +142,10 @@ pub fn ElementPlayback(
         image_seconds,
     };
     watch_visibility(player);
-    if let Some(list) = Playlist::of(&files) {
-        fetch_playlist(player, list);
+    match (Playlist::of(&files), player.kept) {
+        (Some(list), _) => fetch_playlist(player, list),
+        (None, Some(kept)) => kept.want(id, Vec::new()),
+        (None, None) => {}
     }
 
     let container_style = format!(
@@ -333,7 +339,7 @@ fn PlaybackVideo(
     });
     let looping = move || {
         let goes_over = !is_kept && player.kept.is_some_and(|kept| kept.has(&url));
-        player.items.with(|items| items.len() == 1) && !goes_over
+        player.items.with(|items| goes_round(items, &url)) && !goes_over
     };
     view! {
         <video
@@ -384,6 +390,9 @@ fn fetch_playlist(player: Player, list: Playlist) {
 /// A fetched playlist: store it; start the loop when idle, clear when empty.
 /// A playing item is never interrupted — the next step reads the new list.
 fn apply_playlist(player: Player, items: Vec<PlaybackItem>) {
+    if !player.alive() {
+        return;
+    }
     if let Some(kept) = player.kept {
         let films = items.iter();
         let films = films.filter(|item| item.kind == PlaybackItemKind::Video);
@@ -463,6 +472,22 @@ fn show_item(player: Player, item: PlaybackItem, ticket: u64) {
         let hold = hold_ms(player.image_seconds, change, mounted_now);
         Timeout::new(hold, move || item_done(player, ticket)).forget();
     }
+    load_ahead(player);
+}
+
+fn load_ahead(player: Player) {
+    let next = |items: &Vec<PlaybackItem>| {
+        let next = |cursor: &Cursor| cursor.next(items).map(|(_, item)| item.clone());
+        player.cursor.try_with_value(next).flatten()
+    };
+    let next = player.items.try_with_untracked(next).flatten();
+    let photo = next.filter(|item| item.kind == PlaybackItemKind::Image);
+    let photo = photo.and_then(|item| {
+        let photo = HtmlImageElement::new().ok()?;
+        photo.set_src(&item.url);
+        Some(photo)
+    });
+    let _ = player.ahead.try_set_value(photo);
 }
 
 /// After the fade: drop the `leaving` layers and mount a waiting fade-through
@@ -493,8 +518,9 @@ fn item_done(player: Player, ticket: u64) {
     advance(player);
 }
 
-/// A video ended. The only one of a list does so just to begin anew from memory
-/// (#1206): at once, also on a hidden page, where nobody sees it.
+/// A video ended. When a list has one item, the film begins anew from memory or
+/// gives way to the one that replaced it (#1206): at once, also on a hidden page,
+/// where nobody sees it.
 fn film_ended(player: Player, ticket: u64) {
     if player.single_item() && player.is_current(ticket) {
         advance(player);

@@ -7,11 +7,11 @@
 //! an element is made anew with every change of its scene. Pictures and songs are small
 //! and go over the network.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use gloo_net::http::Request;
 use leptos::prelude::*;
-use leptos::web_sys::{AbortController, Blob, Url};
+use leptos::web_sys::{AbortController, Blob, RequestCache, Url};
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 
@@ -26,8 +26,21 @@ enum State {
         address: String,
         size: u64,
     },
-    /// Over the network: it is too large, or it did not play from memory.
-    Left,
+    /// Awaited again once another film leaves.
+    TooLarge,
+    /// Awaited again when a list is read.
+    Failed,
+    /// It did not play from memory.
+    Broken,
+}
+
+impl State {
+    fn address(self) -> Option<String> {
+        match self {
+            Self::Here { address, .. } => Some(address),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -67,7 +80,20 @@ impl Shelf {
             }
         }
         self.lists.insert(element, urls);
+        self.await_again(&State::Failed);
         self.sweep()
+    }
+
+    /// The output has these elements now, in all its scenes.
+    fn only(&mut self, elements: &HashSet<i64>) -> Vec<String> {
+        self.lists.retain(|element, _| elements.contains(element));
+        self.sweep()
+    }
+
+    fn await_again(&mut self, those: &State) {
+        for film in self.films.iter_mut().filter(|film| film.state == *those) {
+            film.state = State::Awaited;
+        }
     }
 
     /// Lets go of what nobody wants and nobody plays.
@@ -77,11 +103,12 @@ impl Shelf {
             .into_iter()
             .partition(|film| film.players > 0 || self.is_wanted(&film.url));
         self.films = kept;
-        let gone = gone.into_iter().filter_map(|film| match film.state {
-            State::Here { address, .. } => Some(address),
-            State::Awaited | State::Left => None,
-        });
-        gone.collect()
+        let gone = gone.into_iter().filter_map(|film| film.state.address());
+        let gone: Vec<_> = gone.collect();
+        if !gone.is_empty() {
+            self.await_again(&State::TooLarge);
+        }
+        gone
     }
 
     /// The next film to fetch, and how large it may be.
@@ -90,7 +117,7 @@ impl Shelf {
         let film = self.films.iter().find(awaited)?;
         let taken = self.films.iter().map(|film| match film.state {
             State::Here { size, .. } => size,
-            State::Awaited | State::Left => 0,
+            _ => 0,
         });
         let room = ROOM.saturating_sub(taken.sum());
         Some((film.url.clone(), room))
@@ -119,10 +146,7 @@ impl Shelf {
     /// Over the network from now on. Returns what goes out of memory.
     fn leave(&mut self, url: &str) -> Option<String> {
         let film = self.film(url)?;
-        match std::mem::replace(&mut film.state, State::Left) {
-            State::Here { address, .. } => Some(address),
-            State::Awaited | State::Left => None,
-        }
+        std::mem::replace(&mut film.state, State::Broken).address()
     }
 
     fn give_back(&mut self, url: &str) -> Vec<String> {
@@ -146,6 +170,14 @@ pub struct KeptFilms {
 }
 
 impl KeptFilms {
+    /// The output has these elements now, in all its scenes.
+    pub fn only(self, elements: &HashSet<i64>) {
+        let gone = self
+            .shelf
+            .try_update_untracked(|shelf| shelf.only(elements));
+        let_go(gone.unwrap_or_default());
+    }
+
     /// The films in the list of `element`, each time the list is read: what could not
     /// be fetched before is tried again.
     pub(super) fn want(self, element: i64, urls: Vec<String>) {
@@ -170,18 +202,15 @@ impl KeptFilms {
                         address,
                         size: film.size() as u64,
                     },
-                    Err(_) => State::Left,
+                    Err(_) => State::Broken,
                 },
-                Ok(None) => State::Left,
+                Ok(None) => State::TooLarge,
                 Err(why) => {
                     leptos::logging::log!("stream playback: a film was not kept: {why}");
-                    return;
+                    State::Failed
                 }
             };
-            let came = match &state {
-                State::Here { address, .. } => Some(address.clone()),
-                State::Awaited | State::Left => None,
-            };
+            let came = state.clone().address();
             let put = |shelf: &mut Shelf| shelf.set(&url, state);
             if !self.shelf.try_update(put).unwrap_or_default() {
                 let_go(came.into_iter().collect());
@@ -213,11 +242,14 @@ impl KeptFilms {
     }
 }
 
-/// `None` for a film larger than `room`.
+/// `None` for a film larger than `room`. The browser's cache is left out: a second
+/// copy there would only push out other files.
 async fn fetch(url: &str, room: u64) -> Result<Option<Blob>, String> {
     let said = |err: wasm_bindgen::JsValue| format!("{err:?}");
     let stop = AbortController::new().map_err(said)?;
-    let request = Request::get(url).abort_signal(Some(&stop.signal()));
+    let request = Request::get(url)
+        .cache(RequestCache::NoStore)
+        .abort_signal(Some(&stop.signal()));
     let answer = request.send().await.map_err(|err| err.to_string())?;
     if !answer.ok() {
         return Err(answer.status().to_string());
@@ -257,7 +289,7 @@ mod tests {
         assert_eq!(shelf.take("a"), None, "not there yet");
         assert!(shelf.set("a", here("blob:a", 100)));
         assert_eq!(shelf.next(), Some(("b".to_string(), ROOM - 100)));
-        assert!(shelf.set("b", State::Left));
+        assert!(shelf.set("b", State::TooLarge));
         // The list is read again, and another element has the same film.
         assert!(shelf.want(1, urls(&["a", "b", "a"])).is_empty());
         assert!(shelf.want(2, urls(&["a"])).is_empty());
@@ -281,6 +313,32 @@ mod tests {
     }
 
     #[test]
+    fn a_film_leaves_with_its_element() {
+        let mut shelf = Shelf::default();
+        shelf.want(1, urls(&["a"]));
+        shelf.want(2, urls(&["b"]));
+        shelf.set("a", here("blob:a", ROOM));
+        shelf.set("b", State::TooLarge);
+        assert!(shelf.only(&HashSet::from([1, 2])).is_empty());
+        assert_eq!(shelf.next(), None);
+        // Now there is room for the other one.
+        assert_eq!(shelf.only(&HashSet::from([2, 3])), ["blob:a"]);
+        assert_eq!(shelf.next(), Some(("b".to_string(), ROOM)));
+    }
+
+    #[test]
+    fn a_film_that_did_not_come_holds_up_no_other() {
+        let mut shelf = Shelf::default();
+        shelf.want(1, urls(&["a", "b"]));
+        shelf.set("a", State::Failed);
+        assert_eq!(shelf.next().map(|(url, _)| url).as_deref(), Some("b"));
+        shelf.set("b", here("blob:b", 1));
+        assert_eq!(shelf.next(), None, "not again at once");
+        shelf.want(1, urls(&["a", "b"]));
+        assert_eq!(shelf.next().map(|(url, _)| url).as_deref(), Some("a"));
+    }
+
+    #[test]
     fn a_film_stays_as_long_as_it_plays() {
         let mut shelf = Shelf::default();
         shelf.want(1, urls(&["a"]));
@@ -300,6 +358,7 @@ mod tests {
         shelf.set("a", here("blob:a", 1));
         shelf.take("a");
         assert_eq!(shelf.leave("a").as_deref(), Some("blob:a"));
+        shelf.want(1, urls(&["a"]));
         assert_eq!((shelf.take("a"), shelf.next()), (None, None));
         assert!(shelf.give_back("a").is_empty());
     }

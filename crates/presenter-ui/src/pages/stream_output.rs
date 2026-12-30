@@ -132,9 +132,10 @@ pub fn StreamOutputPage(slug: String) -> impl IntoView {
         None
     };
 
-    if !preview {
+    let kept = (!preview).then(KeptFilms::default);
+    if let Some(kept) = kept {
         crate::components::stage::wake_lock::start_wake_lock_guard();
-        provide_context(KeptFilms::default());
+        provide_context(kept);
     }
 
     // Live draft preview (#777): ONLY on a `?preview=1` page (the editor iframe),
@@ -247,6 +248,10 @@ pub fn StreamOutputPage(slug: String) -> impl IntoView {
             // `@starting-style`. An ACTIVATION (same revision) crossfades below.
             if last_rev.get_value() != Some(d.config_revision) {
                 last_rev.set_value(Some(d.config_revision));
+                if let Some(kept) = kept {
+                    let elements = d.scenes.iter().flat_map(|scene| &scene.elements);
+                    kept.only(&elements.map(|element| element.id).collect());
+                }
                 let mut fresh = Vec::new();
                 if let Some(bs) = base_scene.clone() {
                     let dur = d.resolve_transition_ms(&bs);

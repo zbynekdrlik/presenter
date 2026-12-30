@@ -63,7 +63,8 @@ pub(super) async fn file_response(
     insert(&mut response, header::CONTENT_LENGTH, &count.to_string());
     insert(&mut response, header::ACCEPT_RANGES, "bytes");
     // The playlist URL carries `?v=<size+date token>`, so a replaced file gets
-    // a new URL; an hour of caching saves re-reads on every loop.
+    // a new URL; an hour of caching saves re-reads of photographs on every loop
+    // (a browser keeps no film, #1206).
     insert(&mut response, header::CACHE_CONTROL, "public, max-age=3600");
     insert(&mut response, header::X_CONTENT_TYPE_OPTIONS, "nosniff");
     if status == StatusCode::PARTIAL_CONTENT {
