@@ -29,7 +29,7 @@ null
 == POST /bible/trigger
 {"book":"1 Kings","chapter":7,"translation":"eng-kjv","verseStart":99}
 < 404
-{"message":"passage not found"}
+{"message":"Taký verš v preklade nie je"}
 
 == POST /bible/trigger-slide
 {"book":"1. Kráľov","bookCode":"1KI","bookNumber":11,"chapter":7,"device":"touch","mainReference":"1. Kráľov 7:13 (SEB)","mainText":"Šalamún poslal po Chírama.","secondaryReference":"1 Kings 7:13 (KJV)","secondaryText":"Solomon fetched Hiram.","source":"console","translationCode":"slk-seb","verseEnd":13,"verseStart":13}
@@ -49,7 +49,8 @@ null
 {"mainText":"no place"}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: missing field `mainReference` at line 1 column 23"
+  "detail": "Failed to deserialize the JSON body into the target type: missing field `mainReference` at line 1 column 23",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == GET /bible/active
@@ -109,7 +110,8 @@ null
 == POST /bible/presentations/<Sermon>/slides/wrong/trigger
 < 400
 {
-  "message": "Invalid URL: Cannot parse `slide_id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+  "detail": "Invalid URL: Cannot parse `slide_id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == GET /bible/wall
@@ -142,7 +144,10 @@ null
 == POST /bible/clear
 {"tap":{"pageId":"x","seq":0}}
 < 400
-{"message":"Invalid tap"}
+{
+  "detail": "Invalid tap",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
+}
 
 == POST /bible/clear
 {"tap":{"pageId":"page-of-the-test","seq":3,"serverId":"<id 1>","tappedAfter":"<running>"}}

@@ -46,12 +46,13 @@
 
 == GET /playlists/<id 3>
 < 404
-{"message":"playlist not found"}
+{"message":"Playlist už neexistuje"}
 
 == GET /playlists/wrong
 < 400
 {
-  "message": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+  "detail": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == POST /playlists
@@ -67,7 +68,7 @@
 == POST /playlists
 {"name":" "}
 < 400
-{"message":"name cannot be empty"}
+{"message":"Zadaj názov"}
 
 == PATCH /playlists/<id 4>
 {"showInDashboard":false}
@@ -87,7 +88,7 @@
 == PATCH /playlists/<id 4>
 {"name":" "}
 < 400
-{"message":"name cannot be empty"}
+{"message":"Zadaj názov"}
 
 == PATCH /playlists/<id 4>
 {}
@@ -97,7 +98,7 @@
 == PATCH /playlists/<id 3>
 {"name":"Nobody"}
 < 404
-{"message":"playlist not found"}
+{"message":"Playlist už neexistuje"}
 
 == PUT /playlists/<id 4>/entries
 {"entries":[{"name":" Praise ","type":"separator"},{"presentationId":"<001 Amazing Grace>","type":"presentation"},{"presentationId":"<002 Silent Night>","type":"presentation"}]}
@@ -144,36 +145,38 @@
 == PUT /playlists/<id 4>/entries
 {"entries":[{"name":" ","type":"separator"}]}
 < 400
-{"message":"separator name cannot be empty"}
+{"message":"Zadaj názov"}
 
 == PUT /playlists/<id 4>/entries
 {"entries":[{"presentationId":"<id 3>","type":"presentation"}]}
 < 422
-{"message":"one or more playlist entries reference an unknown presentation"}
+{"message":"Niektorá pieseň z playlistu už neexistuje"}
 
 == PUT /playlists/<id 4>/entries
 {"entries":[{"type":"presentation"}]}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: entries[0]: missing field `presentationId` at line 1 column 36"
+  "detail": "Failed to deserialize the JSON body into the target type: entries[0]: missing field `presentationId` at line 1 column 36",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == PUT /playlists/<id 4>/entries
 {"entries":[{"type":"nothing"}]}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: entries[0].type: unknown variant `nothing`, expected `presentation` or `separator` at line 1 column 29"
+  "detail": "Failed to deserialize the JSON body into the target type: entries[0].type: unknown variant `nothing`, expected `presentation` or `separator` at line 1 column 29",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == PUT /playlists/<id 4>/entries
 {"entries":[{"entryId":"<id 5>","name":"Praise","type":"separator"},{"entryId":"<id 5>","name":"Praise","type":"separator"}]}
 < 422
-{"message":"duplicate playlist entry id"}
+{"message":"Playlist má jednu položku dvakrát"}
 
 == PUT /playlists/<id 3>/entries
 {"entries":[]}
 < 404
-{"message":"playlist not found"}
+{"message":"Playlist už neexistuje"}
 
 == GET /playlists
 < 200

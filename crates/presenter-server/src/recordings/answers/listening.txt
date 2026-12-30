@@ -12,7 +12,8 @@
 {"enabled":"wrong"}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: enabled: invalid type: string \"wrong\", expected a boolean at line 1 column 18"
+  "detail": "Failed to deserialize the JSON body into the target type: enabled: invalid type: string \"wrong\", expected a boolean at line 1 column 18",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == PUT /listen/transcription
@@ -46,7 +47,8 @@
 {"enabled":"wrong"}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: enabled: invalid type: string \"wrong\", expected a boolean at line 1 column 18"
+  "detail": "Failed to deserialize the JSON body into the target type: enabled: invalid type: string \"wrong\", expected a boolean at line 1 column 18",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == PUT /listen/session
@@ -75,7 +77,8 @@
 {"mode":"wrong"}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: mode: unknown variant `wrong`, expected one of `on`, `off`, `auto` at line 1 column 15"
+  "detail": "Failed to deserialize the JSON body into the target type: mode: unknown variant `wrong`, expected one of `on`, `off`, `auto` at line 1 column 15",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == GET /listen/status

@@ -14,19 +14,20 @@
 == POST /stream/api/outputs/stream/nameplates
 {"primaryText":" "}
 < 422
-{"message":"primary_text must be non-empty"}
+{"message":"Menovka potrebuje meno"}
 
 == POST /stream/api/outputs/stream/nameplates
 {}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: missing field `primaryText` at line 1 column 2"
+  "detail": "Failed to deserialize the JSON body into the target type: missing field `primaryText` at line 1 column 2",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == POST /stream/api/outputs/nothing/nameplates
 {"primaryText":"x"}
 < 404
-{"message":"stream output not found"}
+{"message":"Výstup už neexistuje"}
 
 == PATCH /stream/api/nameplates/2
 {"primaryText":"Anna","secondaryText":"choir"}
@@ -36,7 +37,7 @@
 == PATCH /stream/api/nameplates/99999
 {"primaryText":"x"}
 < 404
-{"message":"stream nameplate not found"}
+{"message":"Menovka už neexistuje"}
 
 == PUT /stream/api/outputs/stream/nameplates/order
 {"ids":[2,1]}
@@ -45,7 +46,7 @@
 == PUT /stream/api/outputs/stream/nameplates/order
 {"ids":[2]}
 < 422
-{"message":"nameplate order id set does not match"}
+{"message":"Zoznam sa medzitým zmenil, načítaj stránku znova"}
 
 == GET /stream/api/outputs/stream/nameplates/active
 < 200
@@ -63,12 +64,15 @@ null
 == PUT /stream/api/outputs/stream/nameplates/active
 {"source":"person"}
 < 422
-{"message":"source \"person\" requires an id"}
+{
+  "detail": "source `person` needs an id",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
+}
 
 == PUT /stream/api/outputs/stream/nameplates/active
 {"id":99999,"source":"person"}
 < 404
-{"message":"stream nameplate not found"}
+{"message":"Menovka už neexistuje"}
 
 == PUT /stream/api/outputs/stream/nameplates/active
 {"source":"song"}
@@ -79,7 +83,8 @@ null
 {"source":"wrong"}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: source: unknown variant `wrong`, expected `person` or `song` at line 1 column 17"
+  "detail": "Failed to deserialize the JSON body into the target type: source: unknown variant `wrong`, expected `person` or `song` at line 1 column 17",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == PUT /stream/api/outputs/stream/nameplates/active
@@ -101,7 +106,7 @@ null
 
 == DELETE /stream/api/nameplates/2
 < 404
-{"message":"stream nameplate not found"}
+{"message":"Menovka už neexistuje"}
 
 == GET /stream/api/outputs/stream/nameplates
 < 200

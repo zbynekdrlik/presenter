@@ -18,7 +18,8 @@
 {"model":7}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: model: invalid type: integer `7`, expected a string at line 1 column 10"
+  "detail": "Failed to deserialize the JSON body into the target type: model: invalid type: integer `7`, expected a string at line 1 column 10",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == GET /ai/settings
@@ -41,12 +42,16 @@
 == GET /ai/conversation?conversationId=x
 < 400
 {
-  "message": "Failed to deserialize query string: conversationId: conversationId is 8-64 characters of A-Z, a-z, 0-9, '-' or '_'"
+  "detail": "Failed to deserialize query string: conversationId: conversationId is 8-64 characters of A-Z, a-z, 0-9, '-' or '_'",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == GET /ai/conversation
 < 400
-{"message":"Failed to deserialize query string: missing field `conversationId`"}
+{
+  "detail": "Failed to deserialize query string: missing field `conversationId`",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
+}
 
 == POST /ai/clear
 {"conversationId":"a-conversation"}
@@ -56,19 +61,21 @@
 {}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: missing field `conversationId` at line 1 column 2"
+  "detail": "Failed to deserialize the JSON body into the target type: missing field `conversationId` at line 1 column 2",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == POST /ai/clear
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: missing field `conversationId` at line 1 column 2"
+  "detail": "Failed to deserialize the JSON body into the target type: missing field `conversationId` at line 1 column 2",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == POST /ai/chat
 {"conversationId":"a-conversation","message":" "}
 < 400
-{"message":"message cannot be empty"}
+{"message":"Napíš, čo má AI urobiť"}
 
 == POST /ai/chat
 {"conversationId":"a-conversation","message":"Hello"}
@@ -79,14 +86,16 @@
 {"message":"Hello"}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: missing field `conversationId` at line 1 column 19"
+  "detail": "Failed to deserialize the JSON body into the target type: missing field `conversationId` at line 1 column 19",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == POST /ai/chat
 {}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: missing field `message` at line 1 column 2"
+  "detail": "Failed to deserialize the JSON body into the target type: missing field `message` at line 1 column 2",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == GET /ai/spend
