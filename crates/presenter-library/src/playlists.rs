@@ -3,12 +3,15 @@
 
 use std::collections::HashSet;
 
+use presenter_core::missing;
 use presenter_core::playlist::PlaylistEntryKind;
 use presenter_core::{Playlist, PlaylistEntry, PlaylistEntryId, PlaylistId};
 use presenter_kit::Refusal;
 use presenter_persistence::Repository;
 
 use crate::changes::{Changed, Changes};
+
+const ENTRY_TWICE: &str = "Playlist má jednu položku dvakrát";
 
 #[derive(Clone)]
 pub struct Playlists {
@@ -17,7 +20,7 @@ pub struct Playlists {
 }
 
 fn no_playlist() -> Refusal {
-    Refusal::not_there("playlist not found")
+    Refusal::not_there(missing::PLAYLIST)
 }
 
 impl Playlists {
@@ -109,7 +112,7 @@ impl Playlists {
         // #652: twice the same id would end as a failure of the database.
         let mut ids = HashSet::new();
         if !entries.iter().all(|entry| ids.insert(entry.id)) {
-            return Err(Refusal::unfit("duplicate playlist entry id").into());
+            return Err(Refusal::unfit(ENTRY_TWICE).into());
         }
         let (repository, entries) = (self.repository.clone(), entries.to_vec());
         let store = async move { repository.replace_playlist_entries(id, &entries).await };
@@ -210,7 +213,7 @@ mod tests {
         let id = playlists.add("Sunday", false).await.unwrap().id;
         let twice = playlists.write(id, &[song.clone(), song]).await;
         let refusal = twice.unwrap_err().downcast::<Refusal>().unwrap();
-        assert_eq!(refusal, Refusal::unfit("duplicate playlist entry id"));
+        assert_eq!(refusal, Refusal::unfit(ENTRY_TWICE));
         let playlist = playlists.read(id).await.unwrap().unwrap();
         assert!(playlist.entries.is_empty());
     }
@@ -236,7 +239,7 @@ mod tests {
             ("Saturday", true)
         );
         let nowhere = playlists.edit(PlaylistId::new(), None, None).await;
-        assert_eq!(nowhere.unwrap_err().to_string(), "playlist not found");
+        assert_eq!(nowhere.unwrap_err().to_string(), missing::PLAYLIST);
     }
 
     #[tokio::test]

@@ -5,13 +5,13 @@ use axum::Router;
 use presenter_api::library::playlists::{
     AddPlaylist, DeletePlaylist, EditPlaylist, Entry, ListPlaylists, ReadPlaylist, WriteEntries,
 };
+use presenter_core::missing;
 use presenter_core::playlist::PlaylistEntryKind;
 use presenter_core::{Playlist, PlaylistEntry, PlaylistEntryId};
 use tracing::instrument;
 
+use super::super::app_error::{typed_name, AppError};
 use super::super::contract::{Call, Serve};
-use super::super::AppError;
-use super::name;
 use crate::state::AppState;
 
 pub(super) fn routes() -> Router<AppState> {
@@ -39,9 +39,7 @@ fn entry(sent: Entry) -> Result<PlaylistEntry, AppError> {
         Entry::Separator { entry_id, name } => {
             let name = name.trim().to_string();
             if name.is_empty() {
-                return Err(AppError::bad_request_message(
-                    "separator name cannot be empty",
-                ));
+                return Err(AppError::bad_request("Zadaj názov"));
             }
             (entry_id, PlaylistEntryKind::Separator { name })
         }
@@ -60,7 +58,7 @@ async fn list(
 
 #[instrument(skip_all)]
 async fn add(State(state): State<AppState>, call: Call<AddPlaylist>) -> Result<Playlist, AppError> {
-    let name = name(&call.ask.name)?;
+    let name = typed_name(&call.ask.name)?;
     let shown = call.ask.show_in_dashboard;
     Ok(state.songbook().playlists.add(name, shown).await?)
 }
@@ -71,7 +69,7 @@ async fn read(
     call: Call<ReadPlaylist>,
 ) -> Result<Playlist, AppError> {
     let found = state.songbook().playlists.read(call.at).await?;
-    found.ok_or_else(|| AppError::not_found("playlist not found"))
+    found.ok_or_else(|| AppError::not_found(missing::PLAYLIST))
 }
 
 #[instrument(skip_all)]
@@ -79,7 +77,7 @@ async fn edit(
     State(state): State<AppState>,
     Call { at, ask }: Call<EditPlaylist>,
 ) -> Result<Playlist, AppError> {
-    let name = ask.name.as_deref().map(name).transpose()?;
+    let name = ask.name.as_deref().map(typed_name).transpose()?;
     let playlists = &state.songbook().playlists;
     Ok(playlists.edit(at, name, ask.show_in_dashboard).await?)
 }

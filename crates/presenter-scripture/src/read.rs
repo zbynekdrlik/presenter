@@ -7,6 +7,7 @@ use presenter_core::bible::resolver::{
 };
 use presenter_core::bible::running_text::Side;
 use presenter_core::bible::{BibleBookChapterSummary, BookScope, SearchOrder};
+use presenter_core::missing;
 use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
 use presenter_persistence::{NeighbourVerse, RepositoryError};
 
@@ -44,7 +45,7 @@ impl Scripture {
     /// The same for who cannot go on without it: `NotFound` (404).
     pub async fn translation(&self, named: &str) -> anyhow::Result<BibleTranslation> {
         let found = self.find_translation(named).await?;
-        Ok(found.ok_or(RepositoryError::NotFound("bible translation not found"))?)
+        Ok(found.ok_or(RepositoryError::NotFound(missing::TRANSLATION))?)
     }
 
     /// The verses of `at`, one passage each, in order. A book code wins over

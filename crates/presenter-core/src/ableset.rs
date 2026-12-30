@@ -1,3 +1,4 @@
+use crate::words::NO_PORT;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -5,13 +6,13 @@ use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum AbleSetSettingsValidationError {
-    #[error("ableset host cannot be empty")]
+    #[error("Zadaj adresu počítača s AbleSetom")]
     EmptyHost,
-    #[error("ableset osc/http ports must be between 1 and 65535")]
+    #[error("{NO_PORT}")]
     InvalidPort,
-    #[error("library name cannot be empty")]
+    #[error("Vyber knižnicu piesní")]
     EmptyLibrary,
-    #[error("song prefix length must be greater than 0")]
+    #[error("Číslo piesne musí mať aspoň jednu číslicu")]
     InvalidPrefixLength,
 }
 

@@ -4,6 +4,7 @@
 use std::time::{Duration, Instant};
 
 use axum::extract::State;
+use axum::http::StatusCode;
 use presenter_api::bible::console::{PassageAsk, PassageSlides, ResolvePassage};
 use tracing::instrument;
 
@@ -21,7 +22,10 @@ pub(super) async fn resolve_passage(
     Call { ask, .. }: Call<ResolvePassage>,
 ) -> Result<PassageSlides, AppError> {
     if ask.main_translation.trim().is_empty() {
-        return Err(AppError::bad_request_message("mainTranslation is required"));
+        return Err(AppError::not_understood(
+            StatusCode::BAD_REQUEST,
+            "mainTranslation is required",
+        ));
     }
     let started = Instant::now();
     let found = state.preparation().passages.resolve(&ask).await?;

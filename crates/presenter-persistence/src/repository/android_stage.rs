@@ -10,6 +10,7 @@ use crate::audit::SettingsAuditSource;
 use crate::entities::android_stage_display;
 use anyhow::anyhow;
 use chrono::{DateTime, Utc};
+use presenter_core::missing;
 use presenter_core::{AndroidStageDisplay, AndroidStageDisplayDraft, AndroidStageDisplayId};
 use sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel, QueryOrder, Set, TransactionTrait};
 
@@ -86,7 +87,7 @@ impl Repository {
             .one(&txn)
             .await?
             // #586: typed refusal (#584 pattern).
-            .ok_or(RepositoryError::NotFound("android stage display not found"))?;
+            .ok_or(RepositoryError::NotFound(missing::DISPLAY))?;
         let before = android_stage_display_model_to_domain(existing.clone())?;
         let before_json = serde_json::to_value(&before)?;
 
@@ -143,7 +144,7 @@ impl Repository {
             .exec(&txn)
             .await?;
         if result.rows_affected == 0 {
-            return Err(RepositoryError::NotFound("android stage display not found").into());
+            return Err(RepositoryError::NotFound(missing::DISPLAY).into());
         }
         Self::record_settings_audit_on(
             &txn,
@@ -178,7 +179,7 @@ impl Repository {
         let existing = android_stage_display::Entity::find_by_id(id.to_string())
             .one(&txn)
             .await?
-            .ok_or(RepositoryError::NotFound("android stage display not found"))?;
+            .ok_or(RepositoryError::NotFound(missing::DISPLAY))?;
         if existing.host != update.expected_host || existing.device_id != update.expected_device_id
         {
             return Err(RepositoryError::Conflict(ANNOUNCE_STALE).into());

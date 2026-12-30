@@ -3,7 +3,6 @@
 
 use axum::Router;
 
-use super::AppError;
 use crate::state::AppState;
 
 mod libraries;
@@ -32,13 +31,4 @@ pub(super) fn routes() -> Router<AppState> {
         .merge(playlists::routes())
         .merge(slides::routes())
         .merge(songs::routes())
-}
-
-/// What was typed as a name.
-fn name(sent: &str) -> Result<&str, AppError> {
-    let name = sent.trim();
-    if name.is_empty() {
-        return Err(AppError::bad_request_message("name cannot be empty"));
-    }
-    Ok(name)
 }

@@ -2,31 +2,23 @@ use crate::entities::{
     playlist, playlist_entry, playlist_favorite, presentation as presentation_entity,
 };
 use chrono::Utc;
+use presenter_core::missing;
 use presenter_core::{playlist::PlaylistEntryKind, Playlist, PlaylistId, PresentationId};
 use sea_orm::{
-    sea_query::Expr, sea_query::OnConflict, ColumnTrait, ConnectionTrait, DbErr, EntityTrait,
-    PaginatorTrait, QueryFilter, QueryOrder, Set, SqlErr, TransactionTrait,
+    sea_query::Expr, sea_query::OnConflict, ColumnTrait, ConnectionTrait, EntityTrait,
+    PaginatorTrait, QueryFilter, QueryOrder, Set, TransactionTrait,
 };
 use std::collections::{HashMap, HashSet};
 use tracing::instrument;
 use uuid::Uuid;
 
-use super::util::{parse_uuid, to_domain_playlist, to_domain_playlist_entry, RepositoryError};
+use super::util::{
+    name_taken, parse_uuid, to_domain_playlist, to_domain_playlist_entry, RepositoryError,
+};
 use super::Repository;
 
 /// Two playlists never share a name (`idx_playlists_name_unique`): a 409.
 const PLAYLIST_NAME_TAKEN: &str = "Playlist s týmto názvom už existuje";
-
-/// The database itself refuses a taken name, so no other request can take it
-/// between a check and the write.
-fn name_taken(err: DbErr) -> anyhow::Error {
-    match err.sql_err() {
-        Some(SqlErr::UniqueConstraintViolation(_)) => {
-            RepositoryError::Conflict(PLAYLIST_NAME_TAKEN).into()
-        }
-        _ => err.into(),
-    }
-}
 
 impl Repository {
     #[instrument(skip_all)]
@@ -70,7 +62,7 @@ impl Repository {
         playlist::Entity::insert(active)
             .exec(&self.db)
             .await
-            .map_err(name_taken)?;
+            .map_err(|err| name_taken(err, PLAYLIST_NAME_TAKEN))?;
         if show_in_dashboard {
             self.set_playlist_favorite_internal(playlist_id, true)
                 .await?;
@@ -90,7 +82,7 @@ impl Repository {
             .filter(playlist::Column::Id.eq(playlist_id.to_string()))
             .exec(&self.db)
             .await
-            .map_err(name_taken)?;
+            .map_err(|err| name_taken(err, PLAYLIST_NAME_TAKEN))?;
         Ok(())
     }
 
@@ -150,7 +142,7 @@ impl Repository {
         } else {
             // #586: typed refusal (#584 pattern) — the router downcasts to
             // `RepositoryError` and maps `NotFound` to 404 instead of a bare 500.
-            Err(RepositoryError::NotFound("playlist not found").into())
+            Err(RepositoryError::NotFound(missing::PLAYLIST).into())
         }
     }
 
@@ -208,10 +200,7 @@ impl Repository {
         if existing as usize == expected {
             Ok(())
         } else {
-            Err(RepositoryError::TargetNotFound(
-                "one or more playlist entries reference an unknown presentation",
-            )
-            .into())
+            Err(RepositoryError::TargetNotFound("Niektorá pieseň z playlistu už neexistuje").into())
         }
     }
 

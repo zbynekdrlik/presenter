@@ -120,9 +120,9 @@ impl FontMeta {
 /// Why a font's metadata could not be read — mapped to `422` by the router.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum FontParseError {
-    #[error("unsupported or corrupt font file")]
+    #[error("Súbor písma sa nedá prečítať")]
     Unparseable,
-    #[error("font has no usable family name")]
+    #[error("Písmo nemá v súbore svoj názov")]
     NoFamily,
 }
 

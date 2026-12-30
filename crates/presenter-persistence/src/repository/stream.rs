@@ -18,11 +18,13 @@ use super::util::RepositoryError;
 use super::Repository;
 use crate::entities::{stream_element, stream_output, stream_preset_scene, stream_scene};
 use chrono::Utc;
+use presenter_core::missing;
 use presenter_core::stream::{
     validate_props, validate_scene_name, validate_slug, SceneKind, StreamElementDef,
     StreamElementProps, StreamOutputDef, StreamOutputSummary, StreamSceneDef, StreamShowState,
     STREAM_SCENE_NAME_MAX, STREAM_TRANSITION_MAX_MS,
 };
+use presenter_core::words::LIST_CHANGED;
 use sea_orm::{
     sea_query::Expr, ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel,
     NotSet, QueryFilter, QueryOrder, Set, TransactionTrait,
@@ -51,7 +53,7 @@ impl Repository {
             .await?
             .is_some()
         {
-            return Err(RepositoryError::Conflict("stream output slug already exists").into());
+            return Err(RepositoryError::Conflict("Výstup s touto adresou už existuje").into());
         }
         let now = Utc::now();
         let inserted = stream_output::ActiveModel {
@@ -316,7 +318,7 @@ impl Repository {
         let preset = Self::resolve_preset(&txn, preset).await?;
         let shown = Self::preset_scenes(&txn, preset.id, Some(output.id)).await?;
         let existing: HashSet<i64> = shown.iter().map(|(_, s)| s.id as i64).collect();
-        Self::validate_order_set(&existing, &ids, "scene")?;
+        Self::validate_order_set(&existing, &ids)?;
         let by_id: HashMap<i64, &(stream_preset_scene::Model, stream_scene::Model)> =
             shown.iter().map(|pair| (pair.1.id as i64, pair)).collect();
         let (mut base_pos, mut overlay_pos) = (0i32, 0i32);
@@ -390,12 +392,8 @@ impl Repository {
         let txn = self.db.begin().await?;
         let element = Self::element_by_id(&txn, element_id).await?;
         if element.kind.as_str() != props.kind_str() {
-            return Err(RepositoryError::Invalid(format!(
-                "props kind {:?} does not match element kind {:?}",
-                props.kind_str(),
-                element.kind
-            ))
-            .into());
+            let words = "Nastavenia patria inému druhu prvku";
+            return Err(RepositoryError::Invalid(words.to_string()).into());
         }
         let props_json = serde_json::to_string(&props)?;
         let (scene_id, z_order, element_id_i32) = (element.scene_id, element.z_order, element.id);
@@ -440,7 +438,7 @@ impl Repository {
             .all(&txn)
             .await?;
         let existing: HashSet<i64> = elements.iter().map(|e| e.id as i64).collect();
-        Self::validate_order_set(&existing, &ids, "element")?;
+        Self::validate_order_set(&existing, &ids)?;
         let by_id: HashMap<i64, &stream_element::Model> =
             elements.iter().map(|e| (e.id as i64, e)).collect();
         let mut z = 0i32;
@@ -468,7 +466,7 @@ impl Repository {
             let scene = Self::scene_in_output(&txn, output.id, sid).await?;
             if SceneKind::from_db(&scene.kind) != Some(SceneKind::Base) {
                 return Err(
-                    RepositoryError::Invalid("scene is not a base scene".to_string()).into(),
+                    RepositoryError::Invalid("Toto nie je základná scéna".to_string()).into(),
                 );
             }
         }
@@ -491,9 +489,7 @@ impl Repository {
         let output = Self::output_by_slug(&txn, slug).await?;
         let scene = Self::scene_in_output(&txn, output.id, scene_id).await?;
         if SceneKind::from_db(&scene.kind) != Some(SceneKind::Overlay) {
-            return Err(
-                RepositoryError::Invalid("scene is not an overlay scene".to_string()).into(),
-            );
+            return Err(RepositoryError::Invalid("Toto nie je prekryvná scéna".to_string()).into());
         }
         let mut model = scene.into_active_model();
         model.is_active = Set(i32::from(active));
@@ -663,7 +659,7 @@ impl Repository {
             .filter(stream_output::Column::Slug.eq(slug))
             .one(conn)
             .await?
-            .ok_or(RepositoryError::NotFound("stream output not found"))?;
+            .ok_or(RepositoryError::NotFound(missing::OUTPUT))?;
         Ok(model)
     }
 
@@ -674,7 +670,7 @@ impl Repository {
         let model = stream_output::Entity::find_by_id(output_id)
             .one(conn)
             .await?
-            .ok_or(RepositoryError::NotFound("stream output not found"))?;
+            .ok_or(RepositoryError::NotFound(missing::OUTPUT))?;
         Ok(model)
     }
 
@@ -684,12 +680,11 @@ impl Repository {
     ) -> anyhow::Result<stream_scene::Model> {
         // An out-of-i32-range id can never be a real row — refuse rather than
         // wrap-truncate into a wrong id (review WARNING).
-        let id = i32::try_from(scene_id)
-            .map_err(|_| RepositoryError::NotFound("stream scene not found"))?;
+        let id = i32::try_from(scene_id).map_err(|_| RepositoryError::NotFound(missing::SCENE))?;
         let model = stream_scene::Entity::find_by_id(id)
             .one(conn)
             .await?
-            .ok_or(RepositoryError::NotFound("stream scene not found"))?;
+            .ok_or(RepositoryError::NotFound(missing::SCENE))?;
         Ok(model)
     }
 
@@ -702,26 +697,24 @@ impl Repository {
         output_id: i32,
         scene_id: i64,
     ) -> anyhow::Result<stream_scene::Model> {
-        let id = i32::try_from(scene_id)
-            .map_err(|_| RepositoryError::TargetNotFound("scene not found"))?;
+        let id =
+            i32::try_from(scene_id).map_err(|_| RepositoryError::TargetNotFound(missing::SCENE))?;
         let scene = stream_scene::Entity::find_by_id(id)
             .one(conn)
             .await?
-            .ok_or(RepositoryError::TargetNotFound("scene not found"))?;
+            .ok_or(RepositoryError::TargetNotFound(missing::SCENE))?;
         if scene.output_id != output_id {
-            return Err(RepositoryError::Invalid(
-                "scene does not belong to this output".to_string(),
-            )
-            .into());
+            return Err(RepositoryError::Invalid("Scéna patrí inému výstupu".to_string()).into());
         }
         // #1022: only the active preset's scenes can go on air.
         if !Self::active_scene_ids(conn, output_id)
             .await?
             .contains(&scene.id)
         {
-            return Err(
-                RepositoryError::Invalid("scene is not in the active preset".to_string()).into(),
-            );
+            return Err(RepositoryError::Invalid(
+                "Scéna nie je v predvoľbe, ktorá je naživo".to_string(),
+            )
+            .into());
         }
         Ok(scene)
     }
@@ -730,12 +723,12 @@ impl Repository {
         conn: &C,
         element_id: i64,
     ) -> anyhow::Result<stream_element::Model> {
-        let id = i32::try_from(element_id)
-            .map_err(|_| RepositoryError::NotFound("stream element not found"))?;
+        let id =
+            i32::try_from(element_id).map_err(|_| RepositoryError::NotFound(missing::ELEMENT))?;
         let model = stream_element::Entity::find_by_id(id)
             .one(conn)
             .await?
-            .ok_or(RepositoryError::NotFound("stream element not found"))?;
+            .ok_or(RepositoryError::NotFound(missing::ELEMENT))?;
         Ok(model)
     }
 
@@ -803,19 +796,11 @@ impl Repository {
     }
 
     /// Validate a reorder id set: no duplicates, and EXACTLY the `existing` set
-    /// (none missing, none extra). Shared by scene + element reorder; `what`
-    /// names the collection in the 422 message. A partial/dup set is `Invalid`.
-    fn validate_order_set(existing: &HashSet<i64>, ids: &[i64], what: &str) -> anyhow::Result<()> {
+    /// (none missing, none extra). A partial/dup set is `Invalid`.
+    fn validate_order_set(existing: &HashSet<i64>, ids: &[i64]) -> anyhow::Result<()> {
         let requested: HashSet<i64> = ids.iter().copied().collect();
-        if requested.len() != ids.len() {
-            return Err(
-                RepositoryError::Invalid(format!("{what} order contains duplicate ids")).into(),
-            );
-        }
-        if existing != &requested {
-            return Err(
-                RepositoryError::Invalid(format!("{what} order id set does not match")).into(),
-            );
+        if requested.len() != ids.len() || existing != &requested {
+            return Err(RepositoryError::Invalid(LIST_CHANGED.to_string()).into());
         }
         Ok(())
     }
@@ -828,7 +813,7 @@ fn output_name(name: &str) -> anyhow::Result<String> {
     let trimmed = name.trim();
     if trimmed.is_empty() || trimmed.chars().count() > STREAM_SCENE_NAME_MAX {
         return Err(RepositoryError::Invalid(format!(
-            "output name must be 1..={STREAM_SCENE_NAME_MAX} characters"
+            "Názov výstupu má mať 1 až {STREAM_SCENE_NAME_MAX} znakov"
         ))
         .into());
     }
@@ -838,7 +823,7 @@ fn output_name(name: &str) -> anyhow::Result<String> {
 fn check_transition_ms(ms: u32) -> anyhow::Result<()> {
     if ms > STREAM_TRANSITION_MAX_MS {
         return Err(RepositoryError::Invalid(format!(
-            "transition {ms}ms out of range (expected <=10000)"
+            "Prechod má trvať najviac {STREAM_TRANSITION_MAX_MS} ms, je {ms}"
         ))
         .into());
     }

@@ -132,7 +132,7 @@ async fn an_id_that_is_none_is_refused_by_its_name() {
     });
     let (status, refusal) = raw(&state, Method::POST, "/stage/state", Some(slide)).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    let words = refusal["message"].as_str().unwrap();
+    let words = refusal["detail"].as_str().unwrap();
     assert!(words.contains("presentationId"), "{words}");
 }
 

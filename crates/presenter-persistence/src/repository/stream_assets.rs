@@ -9,6 +9,7 @@ use super::util::RepositoryError;
 use super::Repository;
 use crate::entities::{stream_asset, stream_element, stream_scene};
 use chrono::Utc;
+use presenter_core::missing;
 use presenter_core::stream::{StreamAsset, StreamElementProps};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, NotSet, QueryFilter, QueryOrder,
@@ -38,11 +39,7 @@ impl Repository {
         asset: NewStreamAsset,
     ) -> anyhow::Result<StreamAsset> {
         if asset.size_bytes < 0 || asset.size_bytes > i64::from(i32::MAX) {
-            return Err(RepositoryError::Invalid(format!(
-                "asset size {} out of range",
-                asset.size_bytes
-            ))
-            .into());
+            return Err(RepositoryError::Invalid("Obrázok je priveľký".to_string()).into());
         }
         if let Some(existing) = stream_asset::Entity::find()
             .filter(stream_asset::Column::Sha256.eq(asset.sha256.as_str()))
@@ -69,12 +66,11 @@ impl Repository {
     pub async fn get_stream_asset(&self, id: i64) -> anyhow::Result<StreamAsset> {
         // Refuse an out-of-i32-range id rather than wrap-truncate into a wrong
         // row (review WARNING).
-        let id =
-            i32::try_from(id).map_err(|_| RepositoryError::NotFound("stream asset not found"))?;
+        let id = i32::try_from(id).map_err(|_| RepositoryError::NotFound(missing::IMAGE))?;
         let model = stream_asset::Entity::find_by_id(id)
             .one(&self.db)
             .await?
-            .ok_or(RepositoryError::NotFound("stream asset not found"))?;
+            .ok_or(RepositoryError::NotFound(missing::IMAGE))?;
         Ok(asset_from_model(model))
     }
 
@@ -91,17 +87,16 @@ impl Repository {
     /// names) while any `image` element's props still references it.
     #[instrument(skip_all)]
     pub async fn delete_stream_asset(&self, id: i64) -> anyhow::Result<()> {
-        let id =
-            i32::try_from(id).map_err(|_| RepositoryError::NotFound("stream asset not found"))?;
+        let id = i32::try_from(id).map_err(|_| RepositoryError::NotFound(missing::IMAGE))?;
         let txn = self.db.begin().await?;
         let asset = stream_asset::Entity::find_by_id(id)
             .one(&txn)
             .await?
-            .ok_or(RepositoryError::NotFound("stream asset not found"))?;
+            .ok_or(RepositoryError::NotFound(missing::IMAGE))?;
         let referencing = Self::scenes_referencing_asset(&txn, asset.id as i64).await?;
         if !referencing.is_empty() {
             return Err(RepositoryError::ConflictDetail(format!(
-                "asset is still referenced by scene(s): {}",
+                "Obrázok používajú scény: {}",
                 referencing.join(", ")
             ))
             .into());

@@ -23,11 +23,11 @@ use crate::entities::{bible_presentation, bible_sermon, bible_slide};
 use crate::repository::util::{parse_uuid, RepositoryError};
 use crate::repository::Repository;
 use presenter_core::bible::sermon::Document;
+use presenter_core::missing;
 use presenter_core::{BiblePresentationId, BiblePresentationSlide};
 
 /// The 409 of every stale sermon write (spec §7.5).
-pub const SERMON_CONFLICT: &str = "sermon changed on another device";
-pub const SERMON_NOT_FOUND: &str = "sermon not found";
+pub const SERMON_CONFLICT: &str = "Kázeň sa medzitým zmenila na inom zariadení";
 const DATE_FORMAT: &str = "%Y-%m-%d";
 
 /// A sermon to create: the presentation's name is `title`.
@@ -149,7 +149,7 @@ impl Repository {
             .one(&self.db)
             .await?
             .map(|presentation| presentation.name)
-            .ok_or(RepositoryError::NotFound(SERMON_NOT_FOUND))?;
+            .ok_or(RepositoryError::NotFound(missing::SERMON))?;
         sermon_from_model(row, title).map(Some)
     }
 
@@ -337,7 +337,7 @@ impl Repository {
             let refusal = if exists {
                 RepositoryError::Conflict(SERMON_CONFLICT)
             } else {
-                RepositoryError::NotFound(SERMON_NOT_FOUND)
+                RepositoryError::NotFound(missing::SERMON)
             };
             return Err(refusal.into());
         }

@@ -35,9 +35,9 @@ pub struct StageDisplayLayout {
 /// Why a stage layout cannot be chosen.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum StageLayoutRefusal {
-    #[error("'{0}' is not an operator-selectable layout; it is served only at /ui/camera")]
+    #[error("Rozloženie „{0}“ sa vybrať nedá, je len na stránke pre kameramanov")]
     CameraCrew(String),
-    #[error("unknown stage layout: {0}")]
+    #[error("Rozloženie „{0}“ neexistuje")]
     UnknownCode(String),
 }
 
@@ -316,11 +316,11 @@ mod tests {
         assert_eq!(chosen("api-ambient"), Ok("api-ambient".to_string()));
         assert_eq!(
             chosen("camera-crew").unwrap_err().to_string(),
-            "'camera-crew' is not an operator-selectable layout; it is served only at /ui/camera"
+            "Rozloženie „camera-crew“ sa vybrať nedá, je len na stránke pre kameramanov"
         );
         assert_eq!(
             chosen("nope").unwrap_err().to_string(),
-            "unknown stage layout: nope"
+            "Rozloženie „nope“ neexistuje"
         );
     }
 

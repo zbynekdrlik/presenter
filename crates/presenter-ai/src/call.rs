@@ -16,10 +16,7 @@ use crate::Ai;
 pub enum AiError {
     /// The caller's own limit or the provider's. The operator never sees the
     /// provider's words for it (#665).
-    #[error(
-        "The conversation grew too large to send, even after trimming older tool results. \
-         Click \"Clear\" to reset the AI conversation, then try again."
-    )]
+    #[error("Rozhovor je už pridlhý, AI ho neprijme. Vymaž ho a začni nový.")]
     TooLong,
     /// Nothing more can be paid (#1133).
     #[error(transparent)]

@@ -3,6 +3,7 @@
 //! answer here too.
 
 use axum::extract::State;
+use axum::http::StatusCode;
 use axum::Router;
 use presenter_api::bible::console::BibleSlide;
 use presenter_api::bible::prepared::{
@@ -10,11 +11,12 @@ use presenter_api::bible::prepared::{
     ListPrepared, OrderPrepared, OrderSlides, Prepared, PreparedRow, ReadPrepared, RenamePrepared,
     RepackPrepared, Repacked, RestorePrepared,
 };
+use presenter_core::missing;
 use tracing::instrument;
 
+use super::super::app_error::{typed_name, AppError};
 use super::super::client::WhoWrites;
 use super::super::contract::{Call, Serve};
-use super::super::AppError;
 use super::sermons::sermon_error;
 use crate::state::AppState;
 
@@ -35,14 +37,6 @@ pub(crate) fn routes() -> Router<AppState> {
         .serve(DeleteSlide, delete_slide)
 }
 
-fn name(sent: &str) -> Result<&str, AppError> {
-    let name = sent.trim();
-    if name.is_empty() {
-        return Err(AppError::bad_request_message("name cannot be empty"));
-    }
-    Ok(name)
-}
-
 #[instrument(skip(state))]
 async fn list(
     State(state): State<AppState>,
@@ -59,7 +53,7 @@ async fn add(
     call: Call<AddPrepared>,
 ) -> Result<Prepared, AppError> {
     let presentations = &state.preparation().presentations;
-    let name = name(&call.ask.name)?;
+    let name = typed_name(&call.ask.name)?;
     Ok(presentations.add(name, Vec::new(), &by).await?)
 }
 
@@ -69,7 +63,7 @@ async fn read(
     call: Call<ReadPrepared>,
 ) -> Result<Prepared, AppError> {
     let found = state.preparation().presentations.find(call.at).await?;
-    found.ok_or_else(|| AppError::not_found("presentation not found"))
+    found.ok_or_else(|| AppError::not_found(missing::PRESENTATION))
 }
 
 #[instrument(skip(state, by))]
@@ -78,7 +72,7 @@ async fn rename(
     WhoWrites(by): WhoWrites,
     call: Call<RenamePrepared>,
 ) -> Result<(), AppError> {
-    let name = name(&call.ask.name)?;
+    let name = typed_name(&call.ask.name)?;
     let presentations = &state.preparation().presentations;
     Ok(presentations.rename(call.at, name, &by).await?)
 }
@@ -146,7 +140,10 @@ async fn append(
     Call { at, ask }: Call<AppendSlides>,
 ) -> Result<Prepared, AppError> {
     if ask.slides.is_empty() {
-        return Err(AppError::bad_request_message("slides cannot be empty"));
+        return Err(AppError::not_understood(
+            StatusCode::BAD_REQUEST,
+            "slides cannot be empty",
+        ));
     }
     let presentations = &state.preparation().presentations;
     let longer = presentations.add_slides(at, ask, &by).await;

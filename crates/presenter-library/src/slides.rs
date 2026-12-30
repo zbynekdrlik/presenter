@@ -3,7 +3,9 @@
 use std::collections::{HashMap, HashSet};
 
 use presenter_api::library::slides::SlideTexts;
+use presenter_core::missing;
 use presenter_core::slide::SlideValidationError;
+use presenter_core::words::LIST_CHANGED;
 use presenter_core::{
     PresentationId, Slide, SlideContent, SlideGroup, SlideId, SlideText, StageDisplayLayout, Tell,
 };
@@ -56,11 +58,11 @@ pub struct Slides {
 }
 
 fn no_song() -> Refusal {
-    Refusal::not_there("presentation not found")
+    Refusal::not_there(missing::SONG)
 }
 
 fn no_slide() -> Refusal {
-    Refusal::not_there("slide not found")
+    Refusal::not_there(missing::SLIDE)
 }
 
 fn content(texts: SlideTexts) -> Result<SlideContent, Refusal> {
@@ -126,10 +128,10 @@ fn change(slides: &mut Vec<Slide>, edit: Edit) -> Result<Vec<Copied>, Refusal> {
             let here: HashSet<SlideId> = slides.iter().map(|slide| slide.id).collect();
             let chosen: HashSet<SlideId> = chosen.into_iter().collect();
             if chosen.is_empty() || !chosen.is_subset(&here) {
-                return Err(Refusal::unfit("one or more slides no longer exist"));
+                return Err(Refusal::unfit(missing::SLIDES));
             }
             let gone = |_| {
-                let words = "the paste position no longer exists — refresh and try again";
+                let words = "Miesto, kam sa má vložiť, sa medzitým zmenilo, skús to znova";
                 Refusal::new(Why::Stale, words)
             };
             let at = match before {
@@ -149,7 +151,7 @@ fn change(slides: &mut Vec<Slide>, edit: Edit) -> Result<Vec<Copied>, Refusal> {
 /// has to read it again.
 fn ordered(slides: &[Slide], order: Vec<SlideId>) -> Result<Vec<Slide>, Refusal> {
     if order.len() != slides.len() {
-        return Err(Refusal::new(Why::Stale, "slide order length mismatch"));
+        return Err(Refusal::new(Why::Stale, LIST_CHANGED));
     }
     let mut left: HashMap<SlideId, Slide> = slides
         .iter()
@@ -157,7 +159,7 @@ fn ordered(slides: &[Slide], order: Vec<SlideId>) -> Result<Vec<Slide>, Refusal>
         .collect();
     let mut taken = |id| {
         let slide = left.remove(&id);
-        slide.ok_or_else(|| Refusal::unfit("unknown slide in reorder request"))
+        slide.ok_or_else(|| Refusal::unfit(LIST_CHANGED))
     };
     order.into_iter().map(&mut taken).collect()
 }

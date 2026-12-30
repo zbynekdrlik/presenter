@@ -1,7 +1,7 @@
 //! What a person is told when the AI gave no answer. The real cause is in the
 //! log (`presenter::ai`).
 
-use crate::AiError;
+use crate::{AiError, Refusal};
 
 /// Trying again cannot help (#1133).
 pub const OUT_OF_CREDIT: &str =
@@ -10,11 +10,23 @@ pub const OUT_OF_CREDIT: &str =
 /// The operator, when a turn of the chat fails. A conversation that is too
 /// long has its own advice in the error (#665).
 pub fn to_operator(err: &anyhow::Error) -> String {
+    if let Some(refusal) = err.downcast_ref::<Refusal>() {
+        return refused(refusal);
+    }
     match err.downcast_ref::<AiError>() {
         Some(AiError::OutOfCredit(_)) => OUT_OF_CREDIT.to_string(),
+        Some(AiError::Failed(cause)) => match cause.downcast_ref::<Refusal>() {
+            Some(refusal) => refused(refusal),
+            None => cause.to_string(),
+        },
         Some(err) => err.to_string(),
-        None => err.to_string(),
+        None => "AI sa nepodarilo spustiť".to_string(),
     }
+}
+
+/// Without the provider's own words, which are JSON.
+fn refused(refusal: &Refusal) -> String {
+    format!("AI odpovedala chybou {}", refusal.status.as_u16())
 }
 
 /// What the reader of a page that asked one question is told.
@@ -37,7 +49,6 @@ impl Words {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Refusal;
 
     fn empty_account() -> AiError {
         AiError::OutOfCredit(Refusal {
@@ -65,9 +76,17 @@ mod tests {
     #[test]
     fn the_operator_is_told_what_can_be_done() {
         let told = |err: AiError| to_operator(&anyhow::Error::from(err).context("while asking"));
-        assert!(told(AiError::TooLong).contains("Click \"Clear\""));
+        assert!(told(AiError::TooLong).contains("Vymaž ho"));
         assert_eq!(told(empty_account()), OUT_OF_CREDIT);
-        let refused = anyhow::anyhow!("connection refused");
-        assert_eq!(to_operator(&refused), "connection refused");
+        let silent = anyhow::anyhow!("connection refused").context("AI neodpovedá");
+        assert_eq!(told(AiError::Failed(silent)), "AI neodpovedá");
+        let busy = Refusal {
+            status: reqwest::StatusCode::SERVICE_UNAVAILABLE,
+            body: r#"{"error":{"message":"overloaded"}}"#.to_string(),
+        };
+        let busy = AiError::Failed(busy.into());
+        assert_eq!(told(busy), "AI odpovedala chybou 503");
+        let broken = anyhow::anyhow!("UNIQUE constraint failed");
+        assert_eq!(to_operator(&broken), "AI sa nepodarilo spustiť");
     }
 }

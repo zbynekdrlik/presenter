@@ -28,7 +28,7 @@ pub(super) fn routes() -> Router<AppState> {
 }
 
 fn parse_strongs(raw: &str) -> Result<String, AppError> {
-    normalize_strongs(raw).ok_or_else(|| AppError::bad_request_message("Neplatné Strongovo číslo"))
+    normalize_strongs(raw).ok_or_else(|| AppError::bad_request("Neplatné Strongovo číslo"))
 }
 
 #[instrument(skip(state))]

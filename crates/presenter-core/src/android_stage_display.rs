@@ -1,4 +1,5 @@
 use crate::id::AndroidStageDisplayId;
+use crate::words::NO_PORT;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -60,18 +61,18 @@ pub fn stage_app_install_action(
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum AndroidStageDisplayValidationError {
-    #[error("label cannot be empty")]
+    #[error("Zadaj názov obrazovky")]
     EmptyLabel,
-    #[error("host cannot be empty")]
+    #[error("Zadaj adresu obrazovky")]
     EmptyHost,
-    #[error("host contains invalid characters (only alphanumeric, dots, and hyphens allowed)")]
+    #[error("V adrese môžu byť len písmená, číslice, bodky a pomlčky")]
     InvalidHostCharacters,
-    #[error("port must be between 1 and 65535")]
+    #[error("{NO_PORT}")]
     InvalidPort,
-    #[error("launch component cannot be empty")]
+    #[error("Zadaj aplikáciu, ktorá sa má spustiť")]
     EmptyLaunchComponent,
     #[error(
-        "launch component must be a package name (or 'package/activity') with valid characters"
+        "Aplikácia sa zapisuje ako balík, alebo balík/aktivita, napríklad sk.priklad.obrazovka"
     )]
     InvalidLaunchComponent,
 }

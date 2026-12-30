@@ -35,10 +35,7 @@ fn into_response(reply: WhepReply) -> Result<Response, AppError> {
     }
     builder
         .body(axum::body::Body::from(reply.body.unwrap_or_default()))
-        .map_err(|err| {
-            tracing::error!(status, error = %err, "WHEP reply is not a valid HTTP response");
-            AppError::internal(format!("invalid WHEP reply: {err}"))
-        })
+        .map_err(|err| AppError::fault(&anyhow::Error::from(err).context("WHEP reply")))
 }
 
 /// Map a `whep_signaller_call` error to the right HTTP status via the TYPED
@@ -56,7 +53,7 @@ fn map_signaller_error(err: anyhow::Error) -> AppError {
     match err.downcast_ref::<NdiSessionError>() {
         Some(NdiSessionError::SourceNotActive) => AppError::not_found("NDI source not active"),
         Some(NdiSessionError::ConsumerCapReached { .. }) => {
-            AppError::service_unavailable_with_retry(format!("WHEP: {err}"), 60)
+            AppError::service_unavailable(format!("WHEP: {err}")).after(60)
         }
         _ => not_now("WHEP", &err),
     }

@@ -7,6 +7,7 @@
 use super::Repository;
 use crate::entities::talk_summary;
 use chrono::Utc;
+use presenter_core::missing;
 use presenter_core::talk_summary::{SummaryBody, SummaryStatus, TalkSummary};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, EntityTrait, NotSet, PaginatorTrait, QueryFilter, QueryOrder,
@@ -202,7 +203,7 @@ impl Repository {
             Some(id) => talk_summary::Entity::find_by_id(id).one(&self.db).await?,
             None => None,
         }
-        .ok_or(super::RepositoryError::NotFound("talk summary not found"))?;
+        .ok_or(super::RepositoryError::NotFound(missing::SUMMARY))?;
         let mut active: talk_summary::ActiveModel = model.into();
         change(&mut active);
         active.updated_at = Set(Utc::now().fixed_offset());

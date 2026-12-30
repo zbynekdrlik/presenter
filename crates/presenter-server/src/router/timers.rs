@@ -32,7 +32,7 @@ async fn command(
 ) -> Result<TimersOverview, AppError> {
     let done = state.program().command_timers(&call.ask).await;
     done.map_err(|err| match err.downcast_ref::<TimerError>() {
-        Some(refusal) => AppError::bad_request_message(refusal.to_string()),
+        Some(refusal) => AppError::bad_request(refusal.to_string()),
         None => err.into(),
     })
 }

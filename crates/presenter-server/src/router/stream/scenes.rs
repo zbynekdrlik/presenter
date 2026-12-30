@@ -2,6 +2,7 @@
 //! the output it belongs to.
 
 use axum::extract::State;
+use axum::http::StatusCode;
 use axum::Router;
 use presenter_api::stream::scenes::{
     AddElement, AddScene, DeleteElement, DeleteScene, EditElement, EditScene, OrderElements,
@@ -65,8 +66,12 @@ async fn edit(
     if let Some(ms) = ask.transition_ms {
         edited = Some(scenes.set_stream_scene_transition(id, ms).await?);
     }
-    let edited = edited
-        .ok_or_else(|| AppError::bad_request_message("patch requires name or transitionMs"))?;
+    let edited = edited.ok_or_else(|| {
+        AppError::not_understood(
+            StatusCode::BAD_REQUEST,
+            "patch requires name or transitionMs",
+        )
+    })?;
     state.stream_config_write_notify(&slug).await?;
     Ok(edited)
 }

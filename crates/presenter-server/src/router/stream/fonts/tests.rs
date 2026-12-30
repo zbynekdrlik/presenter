@@ -384,7 +384,7 @@ async fn upload_font_browsers_would_refuse_is_422_with_reason() {
             StatusCode::UNPROCESSABLE_ENTITY,
             "{label}: a font the browser sanitiser refuses must be rejected at upload"
         );
-        let message = refusal["message"].as_str().unwrap_or_default();
+        let message = refusal["detail"].as_str().unwrap_or_default();
         assert!(
             message.contains(names),
             "{label}: the 422 message names the defect ({names}): {message}"

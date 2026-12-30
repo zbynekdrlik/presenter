@@ -124,8 +124,5 @@ async fn launch_display(
     State(state): State<AppState>,
     Call { at, .. }: Call<LaunchDisplay>,
 ) -> Result<(), AppError> {
-    state
-        .launch_now_android_stage_display(at)
-        .await
-        .map_err(|err| AppError::bad_request_message(err.to_string()))
+    Ok(state.launch_now_android_stage_display(at).await?)
 }

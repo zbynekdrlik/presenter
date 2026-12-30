@@ -3,7 +3,10 @@ use chrono::Utc;
 use presenter_api::devices::displays::{
     AndroidStageDisplayState, AndroidStageDisplayStatusSnapshot,
 };
+use presenter_core::missing;
 use presenter_core::{AndroidStageDisplay, AndroidStageDisplayId, DEFAULT_LAUNCH_PACKAGE};
+use presenter_kit::{Refusal, Why};
+use presenter_persistence::RepositoryError;
 use std::{
     collections::HashMap,
     path::PathBuf,
@@ -306,9 +309,10 @@ impl AndroidStageRegistry {
         let guard = self.displays.read().await;
         let entry = guard
             .get(&id)
-            .ok_or_else(|| anyhow!("unknown android stage display {id}"))?;
+            .ok_or(RepositoryError::NotFound(missing::DISPLAY))?;
         if !entry.config.is_enabled {
-            return Err(anyhow!("android stage display {id} is disabled"));
+            let words = "Táto obrazovka je vypnutá, najprv ju zapni";
+            return Err(Refusal::new(Why::Off, words).into());
         }
         entry
             .command_tx
@@ -718,13 +722,7 @@ mod tests {
         let registry = AndroidStageRegistry::new(&AndroidStageConfig::read(&Env::of(&[])));
         let unknown = AndroidStageDisplayId::from_uuid(Uuid::new_v4());
         let err = registry.launch_now(unknown).await;
-        assert!(err.is_err(), "launch_now must error on unknown id");
-        assert!(
-            err.unwrap_err()
-                .to_string()
-                .contains("unknown android stage display"),
-            "error message should identify the unknown-id case",
-        );
+        assert_eq!(err.unwrap_err().to_string(), missing::DISPLAY);
     }
 
     #[test]

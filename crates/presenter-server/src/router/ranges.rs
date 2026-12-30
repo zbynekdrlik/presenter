@@ -1,6 +1,7 @@
 //! A file as the browser plays it: whole, or the part it asked for with
 //! `Range: bytes=…`. A film whose index is at its end does not start without that.
 
+use presenter_core::missing;
 use std::io::SeekFrom;
 use std::path::Path;
 
@@ -16,6 +17,10 @@ use super::AppError;
 /// Bytes read from disk per body chunk.
 const CHUNK_BYTES: usize = 64 * 1024;
 
+fn unreadable(err: std::io::Error) -> AppError {
+    AppError::fault(&anyhow::Error::from(err).context("a stored file"))
+}
+
 /// The response for `path`: 200 (no / ignored range), 206 (one range) or 416.
 /// Also the study read-aloud's chapter files (#1051).
 pub(super) async fn file_response(
@@ -26,19 +31,11 @@ pub(super) async fn file_response(
     let mut file = match tokio::fs::File::open(path).await {
         Ok(file) => file,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            return Err(AppError::not_found("playback file not found"));
+            return Err(AppError::not_found(missing::FILE));
         }
-        Err(err) => {
-            return Err(AppError::internal(format!(
-                "playback file unreadable: {err}"
-            )))
-        }
+        Err(err) => return Err(unreadable(err)),
     };
-    let len = file
-        .metadata()
-        .await
-        .map_err(|err| AppError::internal(format!("playback file unreadable: {err}")))?
-        .len();
+    let len = file.metadata().await.map_err(unreadable)?.len();
     let (status, start, count) = match parse_range(range, len) {
         ByteRange::Full => (StatusCode::OK, 0, len),
         ByteRange::Partial { start, end } => (StatusCode::PARTIAL_CONTENT, start, end - start + 1),
@@ -56,7 +53,7 @@ pub(super) async fn file_response(
     if start > 0 {
         file.seek(SeekFrom::Start(start))
             .await
-            .map_err(|err| AppError::internal(format!("playback file seek failed: {err}")))?;
+            .map_err(unreadable)?;
     }
     let mut response = (status, Body::from_stream(file_chunks(file, count))).into_response();
     insert(&mut response, header::CONTENT_TYPE, mime);

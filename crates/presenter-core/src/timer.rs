@@ -15,9 +15,9 @@ pub enum TimerState {
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum TimerError {
-    #[error("cannot start countdown without a future target time")]
+    #[error("Odpočet potrebuje čas, ktorý ešte len príde")]
     TargetInPast,
-    #[error("invalid timer command: {0}")]
+    #[error("{0}")]
     InvalidCommand(&'static str),
 }
 
@@ -244,14 +244,16 @@ impl TimersState {
             }
             TimerCommand::SetCountdownTargetLocal { hours, minutes } => {
                 let time = NaiveTime::from_hms_opt(*hours, *minutes, 0)
-                    .ok_or(TimerError::InvalidCommand("invalid hours/minutes"))?;
+                    .ok_or(TimerError::InvalidCommand("Taký čas na hodinách nie je"))?;
                 let local_now = Local::now();
                 let today = local_now.date_naive();
                 let candidate = today
                     .and_time(time)
                     .and_local_timezone(Local)
                     .single()
-                    .ok_or(TimerError::InvalidCommand("ambiguous local time"))?;
+                    .ok_or(TimerError::InvalidCommand(
+                        "Taký čas dnes na hodinách nie je, mení sa letný čas",
+                    ))?;
                 let target_local = if candidate <= local_now {
                     candidate + Duration::days(1)
                 } else {

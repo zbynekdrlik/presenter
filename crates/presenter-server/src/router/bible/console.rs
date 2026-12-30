@@ -41,7 +41,7 @@ pub(crate) fn study_routes() -> Router<AppState> {
 /// ask for it.
 pub(in crate::router) fn parse_scope(scope: Option<&str>) -> Result<BookScope, AppError> {
     BookScope::parse(scope.unwrap_or_default())
-        .ok_or_else(|| AppError::bad_request_message("Neznámy rozsah hľadania"))
+        .ok_or_else(|| AppError::bad_request("Neznámy rozsah hľadania"))
 }
 
 #[instrument(skip(state))]
@@ -117,9 +117,7 @@ async fn search(
 ) -> Result<Vec<BiblePassage>, AppError> {
     let query = ask.query.trim();
     if query.len() < MIN_QUERY_BYTES {
-        return Err(AppError::bad_request_message(
-            "query must be at least 2 characters",
-        ));
+        return Err(AppError::bad_request("Napíš aspoň 2 znaky"));
     }
     let order = ask.order.unwrap_or_default();
     let limit = ask.limit.unwrap_or(DEFAULT_HITS).min(order.max_limit());

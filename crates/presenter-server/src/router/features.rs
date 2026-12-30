@@ -2,6 +2,7 @@
 
 use axum::extract::State;
 use presenter_api::devices::buttons::{ReadButtons, SetButtons};
+use presenter_core::words::NO_PORT;
 use presenter_core::FeatureFlags;
 use tracing::instrument;
 
@@ -31,9 +32,7 @@ pub(super) async fn set_buttons(
 ) -> Result<FeatureFlags, AppError> {
     let port = ask.companion_port.unwrap_or_else(|| state.companion_port());
     if port == 0 {
-        return Err(AppError::unprocessable(
-            "companionPort must be between 1 and 65535",
-        ));
+        return Err(AppError::unprocessable(NO_PORT));
     }
     state
         .set_companion_settings(ask.companion_enabled, port)
