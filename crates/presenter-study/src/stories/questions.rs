@@ -26,7 +26,7 @@ const WORDS: Words = Words {
     unusable: "AI nevrátila použiteľnú odpoveď — skús znova.",
 };
 
-fn live_key(place_id: &str, question: &str) -> String {
+pub(super) fn live_key(place_id: &str, question: &str) -> String {
     format!("question:{place_id}:{question}")
 }
 
