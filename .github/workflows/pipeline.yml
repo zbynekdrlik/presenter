@@ -519,12 +519,7 @@ jobs:
           set -euo pipefail
           python3 -m unittest discover -s scripts/ci -p 'test_deploy_site_workflow.py' -v
           python3 -m unittest discover -s scripts/ci -p 'test_deploy_watch.py' -v
-          python3 -m unittest discover -s scripts/deploy -p 'test_require_site_db.py' -v
-          python3 -m unittest discover -s scripts/deploy -p 'test_ensure_service_user.py' -v
-          python3 -m unittest discover -s scripts/deploy -p 'test_ensure_cloudflared.py' -v
-          python3 -m unittest discover -s scripts/deploy -p 'test_nstack.py' -v
-          python3 -m unittest discover -s scripts/deploy -p 'test_check_listen_providers.py' -v
-          python3 -m unittest discover -s scripts/deploy -p 'test_nic_standard.py' -v
+          python3 -m unittest discover -s scripts/deploy -v
           python3 -m unittest discover -s scripts/ops -p 'test_prba_seed_clean.py' -v
 
       # Regression test for #802: the E2E harness (startTestServer,
@@ -1850,26 +1845,7 @@ jobs:
             || echo "::warning::stream demo seed failed (non-fatal) — /ui/stream demo scenes may be absent"
 
       - name: Post-deploy smoke test
-        run: |
-          ssh deploy-target << 'REMOTE_SCRIPT'
-          set -e
-          HTTP_CODE=$(curl -sf -o /dev/null -w "%{http_code}" http://localhost:8080/stage)
-          if [ "$HTTP_CODE" != "200" ]; then
-            echo "::error::Stage display returned HTTP $HTTP_CODE"
-            exit 1
-          fi
-          echo "Stage display: OK (HTTP 200)"
-
-          curl -sf http://localhost:8080/stage/snapshot > /dev/null
-          echo "Stage snapshot API: OK"
-
-          HTTP_CODE=$(curl -sf -o /dev/null -w "%{http_code}" http://localhost:8080/ui/operator)
-          if [ "$HTTP_CODE" != "200" ]; then
-            echo "::error::Operator UI returned HTTP $HTTP_CODE"
-            exit 1
-          fi
-          echo "Operator UI: OK (HTTP 200)"
-          REMOTE_SCRIPT
+        run: ssh deploy-target "bash -s -- 8080" < scripts/deploy/smoke_test.sh
 
       # #661 added this AI-path check; #675 review finding 2 fixed two bugs
       # in it — see `deploy.yml`'s identical step for the full reasoning.

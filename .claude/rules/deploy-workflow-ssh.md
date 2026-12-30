@@ -9,6 +9,7 @@ paths:
   - "scripts/ci/check_deploy_workflows.py"
   - "scripts/deploy/ensure_cloudflared.sh"
   - "scripts/deploy/nstack.sh"
+  - "scripts/deploy/smoke_test.sh"
   - ".github/workflows/deploy-watch.yml"
   - "scripts/ci/deploy_watch.py"
 ---
@@ -196,6 +197,10 @@ the PREVIOUS job's alias — SNV prod (10.77.9.205). Harmless only because auth 
   was seeded once by `scripts/ops/seed_prba_from_snv.sh`). PRBA's tunnel is `cloudflared-prba.service` (never
   `cloudflared service install` on dev1). A Cloudflare firewall rule blocks non-GET requests to
   the device / AI / sync routes on `prba.newlevel.media` — dev1 sits on the SNV LAN.
+
+**What a site must serve is checked by one script** (`scripts/deploy/smoke_test.sh`), at dev too. A check that
+runs only at SNV fails only there, with the new version already on: 1.15.0's home page got a font from
+`/ui-pkg/`, by which the old check knew the guests' page. Name a page by what it is, not by what else is in it.
 
 ## Service user per site (#929)
 
