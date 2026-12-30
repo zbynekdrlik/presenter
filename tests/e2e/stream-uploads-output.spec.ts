@@ -162,15 +162,15 @@ test("another list of songs does not begin the music anew", async ({ page }) => 
   expect(await now()).toMatchObject({ song: high, mine: true });
 
   // The list that was lost on the way is asked for again soon, not in a minute.
-  let lost = 0;
-  await page.route("**/stream/api/playback/uploaded?**", (route) => {
-    lost += 1;
-    return lost === 1
+  let asked = 0;
+  await page.route(`**/stream/api/playback/uploaded?ids=${low}`, (route) => {
+    asked += 1;
+    return asked === 1
       ? route.fulfill({ status: 200, contentType: "application/json", body: "cut o" })
       : route.continue();
   });
   await change([low]);
-  await expect.poll(() => lost).toBe(1);
+  await expect.poll(() => asked).toBeGreaterThan(0);
   await expect(player).toHaveAttribute("data-song", low, { timeout: 15_000 });
 
   await change([]);

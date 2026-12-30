@@ -17,7 +17,6 @@ use presenter_core::{
 };
 use presenter_graphics::Version;
 use tracing::instrument;
-use uuid::Uuid;
 
 use super::super::contract::{Call, Reply, Serve, Upload};
 use super::super::ranges::file_response;

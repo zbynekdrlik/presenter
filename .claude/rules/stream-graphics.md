@@ -89,16 +89,20 @@ its content; no deploy touches the folder. `fonts/` and `playback/` are inside.
   names: one that cannot be read is never written over.
 - **An id is the beginning of the sha256 of the ending and the content**, so an address never changes what it
   gives, and the same file sent twice lies here once. Named twice in an element it plays twice.
-- **In pieces of 4 MiB**, because one request through the tunnel may have 100 MB at most. A piece that comes
-  again changes nothing and the answer says which byte is next, so a page sends the same piece until it is
-  answered. An upload that nobody goes on with for an hour, or whose server was restarted, is 404: the page
-  begins it anew.
+- **In pieces of 4 MiB**, because one request through the tunnel may have 100 MB at most. The page itself
+  names the upload (a uuid), and a beginning or a piece that comes again changes nothing: the answer says
+  which byte is next, so a page sends the same until it is answered. An upload that nobody goes on with for
+  an hour, or whose server was restarted, is 404: the page begins it anew.
 - What a file is, its first bytes say, never its name.
 - **Films of an iPhone (`mov`) are taken; those in HEVC play from their copy.** Chrome plays only the sound of
   HEVC and says no error, so the server looks into the file (`kinds::is_film_for_chromium`) and names the
-  copy alone (`only_copy`). HEIC and MKV are refused with what to do instead.
+  copy alone (`only_copy`). Nothing plays without that copy: it comes first and may use the whole budget,
+  other copies only half of it. HEIC and MKV are refused with what to do instead.
 - What no element of any preset names is deleted after 30 days, and after an hour when there is no room: an
-  unsaved element or a restored database still finds its files.
+  unsaved element or a restored database still finds its files. **Nothing is deleted while one element
+  cannot be read**, or when all that may go would still not be enough.
+- An element that names a file which is not here is refused at its save (`keep_for`), but only for what it
+  names anew: a lost file must not keep the rest of the element from being saved.
 - `/small` is the picture for the editor's list, made by `ffmpeg`. Without one the list shows the name.
 
 ## Names of guests (#779)

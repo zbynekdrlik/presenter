@@ -97,6 +97,10 @@ impl Files {
         })
     }
 
+    fn chosen_at_now(self) -> Option<usize> {
+        untrack(|| self.chosen_at())
+    }
+
     fn choose_at(self, at: usize) {
         let place = self.places.with_untracked(|places| places.get(at).cloned());
         self.chosen.set(place);
@@ -109,7 +113,7 @@ impl Files {
 
     /// The chosen one goes `by` places on, if there are so many.
     fn step(self, by: isize) -> Option<usize> {
-        let from = untrack(|| self.chosen_at())?;
+        let from = self.chosen_at_now()?;
         let to = from.checked_add_signed(by)?;
         if to >= self.places.with_untracked(Vec::len) {
             return None;
@@ -119,16 +123,18 @@ impl Files {
         Some(to)
     }
 
-    fn take_away(self) {
-        let Some(at) = untrack(|| self.chosen_at()) else {
-            return;
-        };
+    /// Another one that is chosen stays chosen.
+    fn take_away(self, at: usize) {
         let Self { uploads, list, .. } = self;
+        let chosen = self.chosen_at_now().filter(|chosen| *chosen != at);
         let mut files = list.now.get_untracked();
         let id = files.remove(at);
         let name = untrack(|| self.library.name(&id));
-        self.chosen.set(None);
         list.set.run(files);
+        match chosen {
+            Some(chosen) => self.choose_at(chosen - usize::from(chosen > at)),
+            None => self.chosen.set(None),
+        }
         uploads.say_taken(format!("Odobraté zo zoznamu: {name}"), move || {
             let mut files = list.now.get_untracked();
             files.insert(at.min(files.len()), id.clone());
@@ -194,7 +200,7 @@ impl Files {
         let Some(at) = self.row_of(ev.target()) else {
             return;
         };
-        let is_chosen = untrack(|| self.chosen_at()) == Some(at);
+        let is_chosen = self.chosen_at_now() == Some(at);
         if ev.pointer_type() == "mouse" || is_chosen {
             let what = self.places.with_untracked(|places| places.get(at).cloned());
             self.press.set_value(what.map(|what| Press {
@@ -260,7 +266,7 @@ impl Files {
                 self.list.set.run(list);
             }
             self.drag.set(None);
-            self.focus_on(untrack(|| self.chosen_at()));
+            self.focus_on(self.chosen_at_now());
         }
     }
 
@@ -269,7 +275,7 @@ impl Files {
         if let Some(drag) = self.drag.get_untracked() {
             self.drag.set(None);
             self.chosen.set(Some(drag.what));
-            self.focus_on(untrack(|| self.chosen_at()));
+            self.focus_on(self.chosen_at_now());
         }
     }
 
@@ -299,12 +305,11 @@ impl Files {
             return false;
         };
         if matches!(ev.key().as_str(), "Delete" | "Backspace") {
-            self.choose_at(at);
-            self.take_away();
+            self.take_away(at);
             self.focus_on(Some(at));
             return true;
         }
-        if untrack(|| self.chosen_at()) != Some(at) {
+        if self.chosen_at_now() != Some(at) {
             return false;
         }
         let row = self.columns() as isize;
@@ -517,7 +522,11 @@ fn ChosenFile(part: PlaybackPart, files: Files) -> impl IntoView {
                 data-role=role_of(part, "take")
                 aria-label="Odobrať zo zoznamu"
                 title="Odobrať zo zoznamu"
-                on:click=move |_| files.take_away()
+                on:click=move |_| {
+                    if let Some(at) = files.chosen_at_now() {
+                        files.take_away(at);
+                    }
+                }
             >
                 {icon(BIN)}
             </button>

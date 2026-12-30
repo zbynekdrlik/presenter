@@ -3,96 +3,38 @@
  * stream editor and arranged there. Real files go through the page's own field to
  * a real server, in pieces, and the list is what the element stores.
  *
- * What the page of the stream does with them is in `stream-uploads-output.spec.ts`.
+ * What the page of the stream does with them is in `stream-uploads-output.spec.ts`,
+ * what goes wrong and who else is there in `stream-uploads-mishaps.spec.ts`.
  */
-import { readFileSync } from "fs";
-import path from "path";
 import { test, expect, type Browser, type Locator, type Page, type Route } from "@playwright/test";
 import {
   assertNoHorizontalOverflow,
   attachEditorConsoleCollector,
   PHONE_360,
   PHONE_390,
-  REPO_ROOT,
   useTestServer,
 } from "./support";
-import { answerQuestion, DISCARD, elementRow, openElement, openScene, role } from "./stream-editor-support";
+import { answerQuestion, DISCARD, elementRow, role } from "./stream-editor-support";
+import {
+  BLUE,
+  CLIP,
+  elementsOf,
+  expectNames,
+  file,
+  LARGE,
+  PIECE,
+  RED,
+  save,
+  send,
+  songs,
+  tiles,
+  type Sent,
+} from "./stream-uploads-support";
 
 test.describe.configure({ timeout: 120_000 });
 
 const app = useTestServer();
-const FIXTURES = path.join(REPO_ROOT, "tests", "e2e", "fixtures", "playback");
-const PIECE = 4 * 1024 * 1024;
-
-type Sent = { name: string; mimeType: string; buffer: Buffer };
-const file = (name: string, from: string, mimeType: string): Sent => ({
-  name,
-  mimeType,
-  buffer: readFileSync(path.join(FIXTURES, from)),
-});
-const RED = file("IMG_10.png", "red.png", "image/png");
-const BLUE = file("IMG_9.png", "blue.png", "image/png");
-const CLIP = file("Film zo zboru.mp4", "clip.mp4", "video/mp4");
-/** A picture that is sent in three pieces: a browser stops at the end of the
- *  image and does not mind what follows. */
-const LARGE: Sent = {
-  name: "Veľká.png",
-  mimeType: "image/png",
-  buffer: Buffer.concat([readFileSync(path.join(FIXTURES, "red.png")), Buffer.alloc(2 * PIECE + 1000, 7)]),
-};
-
-type Files = { source: string; source_url: string; uploaded: string[] };
-type Playback = Files & { kind: string; music: Files & { volume: number } };
-
-async function makeElement(page: Page, name: string) {
-  const make = async (address: string, data: unknown) => {
-    const made = await page.request.post(`${app.baseURL}/stream/api/${address}`, { data });
-    expect(made.ok(), `${address}: ${made.status()}`).toBeTruthy();
-    return (await made.json()).id as number;
-  };
-  const scene = await make("outputs/stream/scenes", { name, kind: "base" });
-  const element = await make(`scenes/${scene}/elements`, {
-    kind: "playback",
-    source: "uploaded",
-    source_url: "",
-    fit: "contain",
-    frame: { xPct: 10, yPct: 10, wPct: 40, hPct: 40 },
-    opacity: 1,
-    image_seconds: 1,
-    muted: true,
-    music: { source: "uploaded", source_url: "", volume: 0.1 },
-  });
-  return { scene, element };
-}
-
-async function stored(page: Page, element: number): Promise<Playback> {
-  const read = await page.request.get(`${app.baseURL}/stream/api/outputs/stream/def`);
-  const def = (await read.json()) as { scenes: { elements: { id: number; props: Playback }[] }[] };
-  const elements = def.scenes.flatMap((scene) => scene.elements);
-  return elements.find((one) => one.id === element)!.props;
-}
-
-async function open(page: Page, made: { scene: number; element: number }) {
-  await page.goto(`${app.baseURL}/ui/stream`);
-  await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached" });
-  await openScene(page, made.scene);
-  await openElement(page, made.element);
-}
-
-const tiles = (page: Page): Locator => role(page, "stream-playback-file");
-const songs = (page: Page): Locator => role(page, "stream-music-file");
-const names = (files: Locator) =>
-  files.evaluateAll((all) => all.map((one) => (one.getAttribute("aria-label") ?? "").replace(/^\d+\. /, "")));
-const expectNames = (files: Locator, wanted: string[]) =>
-  expect.poll(() => names(files), { timeout: 20_000 }).toEqual(wanted);
-
-const send = (page: Page, files: Sent[], part: "playback" | "music" = "playback") =>
-  role(page, `stream-${part}-upload`).setInputFiles(files);
-
-async function save(page: Page) {
-  await role(page, "stream-prop-save").click();
-  await expect(role(page, "stream-unsaved")).toHaveText("Uložené");
-}
+const { makeElement, stored, open } = elementsOf(app);
 
 test("photographs and a video are sent from the computer, arranged, taken away and put back", async ({ page }) => {
   const errors: string[] = [];
@@ -395,6 +337,8 @@ test("on a phone a finger sends, chooses and drags the chosen one", async ({ bro
   await expect(tiles(page).nth(0)).toHaveAttribute("aria-pressed", "true");
   await drag(tiles(page).nth(0), tiles(page).nth(2));
   await expectNames(tiles(page), [BLUE.name, RED.name, CLIP.name]);
+  // Let go: Chromium takes no tap in the very moment in which a drag ends.
+  await expect(tiles(page).nth(2)).toBeFocused();
   await role(page, "stream-playback-earlier").tap();
   await expectNames(tiles(page), [BLUE.name, CLIP.name, RED.name]);
 

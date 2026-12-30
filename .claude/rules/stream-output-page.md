@@ -45,6 +45,8 @@ Each file says at its top what it draws and why. The server's side is in `stream
 - A list of files comes from Drive or from the uploaded ones; `playlist.rs` is the one place that knows.
 - What a film or a song cannot do is written with `console.log`: the plain Chromium of the tests cannot play
   H.264, and a warning would fail every test that wants a clean console.
+- **A page that stays open keeps its old program.** After a release that changes what it draws, the browser
+  sources of OBS and streamer have to be refreshed; until then they do not know a new kind of values.
 - Only the faces of a font that the output uses are loaded (#1112): all 396 kept two cores busy for 27 s.
 
 ## Fonts in the program
