@@ -501,7 +501,18 @@ test("#855 deleting an output with an unsaved element asks one question that say
   await expect(saveProps).toHaveAttribute("data-dirty", "true");
 
   // „Zmazať": the output is deleted and the editor moves on, with no second
-  // question about the edit.
+  // question about the edit. While the server deletes it, no picture of it is
+  // opened: it would ask for what is gone.
+  const opened: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes(`/stream/${slug}`)) {
+      opened.push(request.url());
+    }
+  });
+  await page.route(`**/stream/api/outputs/${slug}`, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    await route.continue();
+  });
   await pickInMenu(page, "output", "stream-output-delete");
   await answerQuestion(page, "Neuložené zmeny otvoreného prvku sa zahodia.", true);
   await expect(outputRow(page, slug)).toHaveCount(0, {
@@ -511,6 +522,7 @@ test("#855 deleting an output with an unsaved element asks one question that say
   await expect(page.locator('[data-role="stream-element-panel"]')).toHaveCount(0);
   await expect(toast(page)).toHaveText(`Výstup ${name} bol zmazaný.`);
   expect(await defStatus(page, slug), "the output is deleted").toBe(404);
+  expect(opened, "no picture of an output that is being deleted").toEqual([]);
   await expect(role(page, "question"), "nothing more is asked").toHaveAttribute("data-open", "false");
 
   expect(errors, `editor console: ${errors.join(" | ")}`).toEqual([]);
