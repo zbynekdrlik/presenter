@@ -1,16 +1,19 @@
-//! The addresses of the films, photographs and songs of a folder of Drive. How a
-//! folder is mirrored, the crate of the graphics tests.
+//! The addresses of the films, photographs and songs that Playback plays. How a
+//! folder is mirrored and an upload kept, the crate of the graphics tests.
 
-use crate::router::asked::{asked, bytes_of, raw, request, respond, with};
+use crate::router::asked::{asked, bytes_of, raw, request, respond, sent, upload, with};
 use crate::state::AppState;
 use axum::http::{header, Method, StatusCode};
 use axum::response::Response;
-use presenter_api::stream::files::{Folder, ReadPlayback};
+use presenter_api::stream::files::{
+    BeginUpload, Folder, NewUpload, ReadPlayback, ReadUploaded, StopUpload, Uploaded, PIECE_BYTES,
+};
 use presenter_api::stream::scenes::NewScene;
 use presenter_core::stream::{ImageFit, SceneKind, StreamElementProps};
-use presenter_core::{PlainCopy, PlaybackPlaylist};
+use presenter_core::{PlainCopy, PlaybackPart, PlaybackPlaylist};
 use presenter_graphics::StandIn;
 use serde_json::json;
+use uuid::Uuid;
 
 const REFRESH: &str = "/stream/api/playback/refresh";
 const FOLDER: &str = "1SynthRootFolderZZZZZZZZZZZZZZZZ9";
@@ -139,6 +142,75 @@ async fn a_link_that_is_not_a_drive_folder_is_refused() {
     assert!(words.contains("Google Drive"), "{words}");
 }
 
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+async fn begin(state: &AppState, size: u64) -> Result<Uuid, (StatusCode, String)> {
+    let new = NewUpload {
+        name: "deti.png".to_string(),
+        size,
+        part: PlaybackPart::Pictures,
+    };
+    asked(state, BeginUpload, (), new).await
+}
+
+async fn piece(
+    state: &AppState,
+    id: Uuid,
+    from: usize,
+    bytes: &[u8],
+) -> (StatusCode, serde_json::Value) {
+    let address = format!("/stream/api/playback/uploads/{id}/{from}");
+    sent(state, upload(&address, "deti.png", bytes)).await
+}
+
+/// #1202: larger than one request may be.
+#[tokio::test]
+async fn a_photograph_is_sent_in_pieces_and_played() {
+    let (state, _dir) = server().await;
+    let largest = PIECE_BYTES as usize;
+    let mut photo = PNG.to_vec();
+    photo.resize(largest + 10, b'.');
+    let id = begin(&state, photo.len() as u64).await.unwrap();
+    let too_much = [&photo[..], &[0; 70_000]].concat();
+    let (status, _) = piece(&state, id, 0, &too_much).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+
+    let (status, arrived) = piece(&state, id, 0, &photo[..largest]).await;
+    assert_eq!(
+        (status, &arrived),
+        (StatusCode::OK, &json!({ "bytes": largest }))
+    );
+    let (_, arrived) = piece(&state, id, largest, &photo[largest..]).await;
+    let file = arrived["file_id"].as_str().unwrap().to_string();
+
+    let ids = Uploaded::of(&[file.clone(), file]);
+    let list = asked(&state, ReadUploaded, (), ids).await.unwrap();
+    let names: Vec<_> = list.items.iter().map(|item| &*item.name).collect();
+    assert_eq!(names, ["deti.png", "deti.png"]);
+    let sent = get(&state, &list.items[0].url).await;
+    assert_eq!(sent.headers()[header::CONTENT_TYPE], "image/png");
+    assert_eq!(bytes_of(sent).await, photo);
+}
+
+#[tokio::test]
+async fn an_upload_that_cannot_be_is_refused_in_words() {
+    let (state, _dir) = server().await;
+    let empty = begin(&state, 0).await.unwrap_err();
+    let unfit = StatusCode::UNPROCESSABLE_ENTITY;
+    assert_eq!(empty, (unfit, "Súbor je prázdny".to_string()));
+
+    let id = begin(&state, 9).await.unwrap();
+    let (status, refusal) = piece(&state, id, 0, b"no letter").await;
+    assert_eq!(status, unfit);
+    let words = refusal["message"].as_str().unwrap();
+    assert!(words.starts_with("Toto nie je fotka ani film"), "{words}");
+
+    let id = begin(&state, 20).await.unwrap();
+    asked(&state, StopUpload, id, ()).await.unwrap();
+    let (status, _) = piece(&state, id, 0, PNG).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
 /// Nothing plays the folder yet: the editor asks for the link it has open.
 #[tokio::test]
 async fn a_new_look_into_a_folder_is_asked_for() {
@@ -200,6 +272,22 @@ async fn an_element_is_written_as_the_pages_write_it() {
     assert_eq!(stored, (12, false, ImageFit::Contain));
 
     element["source_url"] = json!("https://example.com/photos");
+    let (status, _) = raw(&state, Method::PATCH, &address, Some(element.clone())).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // #1202: uploaded files, beside the link.
+    element["source_url"] = json!(link());
+    element["source"] = json!("uploaded");
+    element["uploaded"] = json!(["0123456789abcdef"]);
+    element["music"] = json!({ "source": "uploaded", "uploaded": [], "volume": 0.5 });
+    let (status, stored) = raw(&state, Method::PATCH, &address, Some(element.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{stored}");
+    let output = state.graphics().outputs.read("stream", None).await.unwrap();
+    let props = serde_json::to_value(&output.scenes[0].elements[0].props).unwrap();
+    for field in ["source", "source_url", "uploaded"] {
+        assert_eq!(props[field], element[field], "{field}");
+    }
+    element["uploaded"] = json!(["../../presenter.db"]);
     let (status, _) = raw(&state, Method::PATCH, &address, Some(element)).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }

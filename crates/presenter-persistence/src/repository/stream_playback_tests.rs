@@ -5,12 +5,18 @@
 use super::stream_tests::{as_repo_error, frame, repo};
 use super::RepositoryError;
 use presenter_core::stream::{
-    ContentTransition, ImageFit, PlaybackMusic, SceneKind, StreamElementProps,
+    ContentTransition, ImageFit, PlaybackFiles, PlaybackMusic, PlaybackSource, SceneKind,
+    StreamElementProps,
 };
 
 fn playback(source_url: &str) -> StreamElementProps {
-    StreamElementProps::Playback {
+    let files = PlaybackFiles {
+        source: PlaybackSource::Uploaded,
         source_url: source_url.to_string(),
+        uploaded: vec!["0123456789abcdef".to_string()],
+    };
+    StreamElementProps::Playback {
+        files: files.clone(),
         fit: ImageFit::Cover,
         frame: frame(),
         opacity: 0.8,
@@ -18,7 +24,7 @@ fn playback(source_url: &str) -> StreamElementProps {
         muted: false,
         content_transition: ContentTransition::FadeThrough { duration_ms: 500 },
         music: PlaybackMusic {
-            source_url: source_url.to_string(),
+            files,
             volume: 0.077,
         },
     }

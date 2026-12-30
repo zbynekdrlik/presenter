@@ -1,23 +1,38 @@
-//! The films and photos of a Google Drive folder the server keeps a copy of
-//! (#843): their list, a new look into the folder, and the files.
+//! What Playback plays: the films, photographs and songs of a Google Drive folder
+//! the server keeps a copy of (#843), and uploaded ones (#1202). Their lists, a new
+//! look into the folder, the upload in pieces, and the files.
 
-use axum::extract::{Path, State};
+use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{header, HeaderMap};
 use axum::response::Response;
 use axum::routing::get;
 use axum::Router;
-use presenter_api::stream::files::{ReadPlayback, RefreshPlayback};
+use presenter_api::stream::files::{
+    Arrived, BeginUpload, ReadPlayback, ReadUploaded, RefreshPlayback, SendPiece, StopUpload,
+    PIECE_BYTES,
+};
 use presenter_core::missing;
-use presenter_core::{parse_drive_folder_url, DriveFolder, PlaybackPlaylist};
+use presenter_core::{
+    parse_drive_folder_url, DriveFolder, PlaybackPlaylist, PLAYBACK_UPLOADED_MAX,
+};
 use tracing::instrument;
+use uuid::Uuid;
 
-use super::super::contract::{Call, Reply, Serve};
+use super::super::contract::{Call, Reply, Serve, Upload};
 use super::super::ranges::file_response;
 use super::super::AppError;
 use crate::state::AppState;
 
+/// The form around a piece takes some room too.
+const BODY_LIMIT: usize = PIECE_BYTES as usize + 64 * 1024;
+
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
+        .serve(SendPiece, take_piece)
+        .layer(DefaultBodyLimit::max(BODY_LIMIT))
+        .serve(BeginUpload, begin_upload)
+        .serve(StopUpload, stop_upload)
+        .serve(ReadUploaded, read_uploaded)
         .serve(ReadPlayback, read)
         .serve(RefreshPlayback, refresh)
         .route("/stream/playback/{folder_id}/{file_id}", get(serve_file))
@@ -53,6 +68,43 @@ async fn refresh(
     };
     state.graphics().playback.refresh(folder).await;
     Ok(Reply::accepted(()))
+}
+
+#[instrument(skip_all)]
+async fn read_uploaded(
+    State(state): State<AppState>,
+    Call { ask, .. }: Call<ReadUploaded>,
+) -> Result<PlaybackPlaylist, AppError> {
+    let ids = ask.ids().take(PLAYBACK_UPLOADED_MAX);
+    Ok(state.graphics().playback.uploaded(ids).await?)
+}
+
+#[instrument(skip_all)]
+async fn begin_upload(
+    State(state): State<AppState>,
+    Call { ask, .. }: Call<BeginUpload>,
+) -> Result<Reply<Uuid>, AppError> {
+    let id = state.graphics().playback.begin_upload(ask).await?;
+    Ok(Reply::created(id))
+}
+
+#[instrument(skip_all)]
+async fn take_piece(
+    State(state): State<AppState>,
+    Upload { at, bytes, .. }: Upload<SendPiece>,
+) -> Result<Arrived, AppError> {
+    let (id, from) = at;
+    let playback = &state.graphics().playback;
+    Ok(playback.piece_of_upload(id, from, bytes).await?)
+}
+
+#[instrument(skip_all)]
+async fn stop_upload(
+    State(state): State<AppState>,
+    Call { at: id, .. }: Call<StopUpload>,
+) -> Result<(), AppError> {
+    state.graphics().playback.stop_upload(id).await;
+    Ok(())
 }
 
 /// `GET /stream/playback/{folder_id}/{file_id}` — a cached file (Range aware).
