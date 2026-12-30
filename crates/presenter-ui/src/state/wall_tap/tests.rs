@@ -495,9 +495,15 @@ fn a_response_is_an_answer_a_final_error_or_worth_a_retry() {
     for body in ["", r#"{"applied":tr"#, "<html>"] {
         assert_eq!(AttemptEnd::of_response(200, body), AttemptEnd::Lost);
     }
-    for status in [400, 404, 422] {
-        let rejected = AttemptEnd::Rejected(format!("HTTP {status}"));
-        assert_eq!(AttemptEnd::of_response(status, &body), rejected);
+    let refused = r#"{"message":"Slajd už neexistuje"}"#;
+    for (status, body, words) in [
+        (404, refused, "Slajd už neexistuje"),
+        // No words of the server: another program on its address.
+        (404, "<html>", "server odpovedal chybou 404"),
+        (422, "", "server odpovedal chybou 422"),
+    ] {
+        let rejected = AttemptEnd::Rejected(words.to_string());
+        assert_eq!(AttemptEnd::of_response(status, body), rejected);
     }
     for status in [0, 302, 408, 425, 429, 500, 502, 530] {
         let end = AttemptEnd::of_response(status, &body);

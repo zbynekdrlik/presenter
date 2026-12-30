@@ -94,9 +94,67 @@ test("the Bible page stores no choice and no limit that it did not read", async 
   await expect(unread).toHaveCount(0);
   await expect(role(page, "char-limit")).toHaveValue(String(kept.characterLimit));
   await expect(role(page, "save-preferences")).toBeEnabled();
-  expect(stored.filter((path) => path !== "/bible/preferences")).toEqual([]);
+  expect(stored).toEqual([]);
   const after = await (await page.request.get(`${app.baseURL}/bible/preferences`)).json();
-  expect(after.characterLimit).toBe(kept.characterLimit);
+  expect(after).toEqual(kept);
+});
+
+test("the choice of translations is stored when somebody makes it, not when it is read", async ({ page }) => {
+  const stored: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "PUT") stored.push(request.postData() ?? "");
+  });
+  await open(page, "/ui/operator/bible");
+  const main = page.locator('[data-role="console-translation"][data-kind="main"]');
+  await expect(main.and(page.locator('[aria-pressed="true"]'))).toHaveCount(1);
+  await expect(role(page, "bible-console")).toHaveAttribute("data-books-translation", /.+/);
+  expect(stored).toEqual([]);
+  expect(await page.evaluate(() => localStorage.getItem("presenter:bibleMainTranslation"))).toBeNull();
+  const other = main.and(page.locator('[aria-pressed="false"]')).first();
+  const code = await other.getAttribute("data-translation");
+  await other.click();
+  await expect.poll(() => stored.length).toBe(1);
+  expect(JSON.parse(stored[0]).mainTranslation).toBe(code);
+});
+
+test("a library keeps its star when the stars come after its dialog", async ({ page }) => {
+  const url = (path: string) => new URL(path, app.baseURL).toString();
+  const made = await page.request.post(url("/libraries"), { data: { name: "Skúška hviezdičky" } });
+  const { id } = await made.json();
+  await page.request.post(url(`/libraries/${id}/favorite`), { data: { favorite: true } });
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route("**/libraries/favorites", async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await open(page, "/ui/operator");
+  await page.locator(`[data-role="library-edit"][data-library-id="${id}"]`).click();
+  const tick = role(page, "library-edit-favorite");
+  await expect(tick).toBeDisabled();
+  release();
+  await expect(tick).toBeEnabled();
+  await expect(tick).toBeChecked();
+  await role(page, "library-edit-save").click();
+  await expect(role(page, "toast")).toContainText("Knižnica uložená");
+  const { ids } = await (await page.request.get(url("/libraries/favorites"))).json();
+  expect(ids).toContain(id);
+});
+
+test("the prepared presentations that were read are shown, also when the archive was not", async ({ page }) => {
+  const url = (path: string) => new URL(path, app.baseURL).toString();
+  const add = (name: string) => page.request.post(url("/bible/presentations"), { data: { name } });
+  await add("Skúška prvá");
+  await page.route(
+    (asked) => asked.pathname === "/bible/presentations" && asked.searchParams.get("archived") === "true",
+    (route) => route.fulfill({ contentType: "application/json", body: "not-json" }),
+  );
+  await open(page, "/ui/operator/bible");
+  await page.locator('[data-role="bible-tab"][data-tab="prepared"]').click();
+  const cards = role(page, "presentation-card");
+  await expect(cards.filter({ hasText: "Skúška prvá" })).toHaveCount(1);
+  await role(page, "presentations-archive-toggle").click();
+  await expect(role(page, "archive-unread")).toContainText("Nepodarilo sa načítať");
 });
 
 test("a conversation that the server did not clear stays on the page", async ({ page }) => {

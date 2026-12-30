@@ -417,7 +417,7 @@ buttons
 
 == a song of the deleted library
 > POST /stage/state {"currentSlideId":"<002 Silent Night, slide 1>","presentationId":"<002 Silent Night>"}
-< 404 {"message":"presentation not found"}
+< 404 {"message":"Pieseň už neexistuje"}
 
 == the library is restored
 > POST /libraries/<library Hymns>/restore

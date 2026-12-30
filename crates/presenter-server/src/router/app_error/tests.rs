@@ -30,6 +30,16 @@ async fn what_broke_inside_is_in_the_log_and_not_on_the_page() {
     );
 }
 
+/// "Obnov stránku" helps nobody whose file is too large.
+#[test]
+fn what_is_too_large_is_said_so() {
+    let detail = "length limit exceeded";
+    let large = AppError::not_understood(StatusCode::PAYLOAD_TOO_LARGE, detail);
+    assert_eq!(large.words, "Je to priveľké, server to neprijme.");
+    let other = AppError::not_understood(StatusCode::BAD_REQUEST, detail);
+    assert_eq!(other.words, NOT_UNDERSTOOD);
+}
+
 #[test]
 fn not_found_maps_to_404_with_no_call_site_wiring() {
     let err: anyhow::Error = RepositoryError::NotFound("library").into();

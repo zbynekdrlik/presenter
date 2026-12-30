@@ -64,16 +64,11 @@ pub(crate) async fn reload_presentation_lists(bs: BibleState) {
             bs.active_presentation_id.set(None);
         }
     }
-    let read = match (active, archived) {
-        (Ok(active), Ok(archived)) => {
-            bs.presentations.set(active);
-            bs.archived_presentations.set(archived);
-            Ok(())
-        }
-        (Err(err), _) | (_, Err(err)) => Err(err),
-    };
-    // The list says it, when it has nothing else to show.
-    let _ = renew(bs.prepared_read, read);
+    let active = active.map(|active| bs.presentations.set(active));
+    let archived = archived.map(|archived| bs.archived_presentations.set(archived));
+    // Each list says it, when it has nothing else to show.
+    let _ = renew(bs.prepared_read, active);
+    let _ = renew(bs.archive_read, archived);
     bs.presentation_lists_read.update(|read| *read += 1);
 }
 
@@ -206,7 +201,10 @@ pub(crate) fn PresentationList() -> impl IntoView {
     let is_empty = Memo::new(move |_| presentations.with(Vec::is_empty));
     view! {
         <div class="list" data-role="presentations-list">
-            {move || is_empty.get().then(|| nothing_prepared(bs))}
+            {move || {
+                let words = "Zatiaľ žiadne prezentácie.";
+                is_empty.get().then(|| nothing_in(bs, bs.prepared_read, "presentations-unread", words))
+            }}
             <For
                 each=move || presentations.get()
                 key=card_key
@@ -365,18 +363,22 @@ fn PresentationCard(presentation: PreparedRow) -> impl IntoView {
     }
 }
 
-/// What stands in the list when it has no presentation.
-fn nothing_prepared(bs: BibleState) -> AnyView {
-    let words = match bs.prepared_read.get() {
-        Read::Here(()) => "Zatiaľ žiadne prezentácie.",
+/// What stands in `list` when it has no presentation.
+fn nothing_in(
+    bs: BibleState,
+    list: RwSignal<Read<()>>,
+    role: &'static str,
+    empty: &'static str,
+) -> AnyView {
+    let words = match list.get() {
+        Read::Here(()) => empty,
         Read::Underway => "Načítavam prezentácie…",
         Read::Failed(words) => {
             let again = move |()| {
-                ask_again(bs.prepared_read);
+                ask_again(list);
                 leptos::task::spawn_local(reload_presentation_lists(bs));
             };
-            let view = view! { <Unread role="presentations-unread" words=words again=again /> };
-            return view.into_any();
+            return view! { <Unread role=role words=words again=again /> }.into_any();
         }
     };
     view! { <p class="list-none">{words}</p> }.into_any()
@@ -387,7 +389,8 @@ fn nothing_prepared(bs: BibleState) -> AnyView {
 pub(crate) fn PresentationArchive() -> impl IntoView {
     let bs = use_ctx!(BibleState);
     let archived = bs.archived_presentations;
-    let is_read = Memo::new(move |_| bs.prepared_read.with(|read| read.here().is_some()));
+    let is_empty = Memo::new(move |_| archived.with(Vec::is_empty));
+    let is_read = Memo::new(move |_| bs.archive_read.with(|read| read.here().is_some()));
     view! {
         <details class="list-more" data-role="presentations-archive">
             <summary data-role="presentations-archive-toggle">
@@ -397,9 +400,10 @@ pub(crate) fn PresentationArchive() -> impl IntoView {
                 }}
             </summary>
             <div class="list" data-role="presentations-archive-list">
-                <Show when=move || is_read.get() && archived.with(Vec::is_empty)>
-                    <p class="list-none">"Archív je prázdny."</p>
-                </Show>
+                {move || {
+                    let words = "Archív je prázdny.";
+                    is_empty.get().then(|| nothing_in(bs, bs.archive_read, "archive-unread", words))
+                }}
                 {move || {
                     let rows = archived.get().into_iter();
                     rows.map(|p| view! { <ArchivedCard presentation=p /> }).collect_view()

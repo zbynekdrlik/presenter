@@ -382,7 +382,7 @@ test("what another device wrote is read after a change of the sermon that failed
   const id = await sermons.create("Zmena počas zmeny", [1]);
   let line: LiveLine | undefined;
   const opened = await openStudy(browser, app.baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null, async (page) => {
-    line = await routeLive(page);
+    line = await routeLive(page, "study");
   });
   const { page } = opened;
   await expect(role(page, "sermon-item")).toBeVisible();
@@ -461,7 +461,7 @@ test("a sermon's text goes out as soon as the server is back, with nobody touchi
   let isDown = true;
   let tries = 0;
   const opened = await openStudy(browser, app.baseURL, PHONE_390, `/ui/study?view=sermon&id=${id}`, null, async (page) => {
-    line = await routeLive(page);
+    line = await routeLive(page, "study");
     await page.route(SERMON_SAVE, (route) => {
       if (!isDown) return route.continue();
       tries += 1;

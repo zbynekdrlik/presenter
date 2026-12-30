@@ -7,7 +7,9 @@ This goes through every sentence that can become the answer to a page: the text
 given to ``AppError``, ``Refusal`` and the refusing ``RepositoryError``s, and the
 ``#[error("…")]`` of each rule whose words the routes pass on.
 
-A sentence is refused when it has an English word that no Slovak sentence has.
+A sentence is refused when it has an English word that no Slovak sentence has, or
+when it has neither a Slovak letter nor a Slovak word. One that is put together
+before the call (``let words = …``) is read there.
 What is broken inside the server goes to the log, so ``AppError::fault`` and the
 ``detail`` for programmers stay English. So does a rule that has a constant
 ``TOLD``: the page gets that sentence, and the rule's own words are for the log.
@@ -53,7 +55,7 @@ NAMED = re.compile(r"\b(?:by_rule|downcast_ref|downcast)::<(?:\w+::)*(\w+)>")
 TYPE = re.compile(r"\b(?:enum|struct) (\w+)\b[^{;]*\{")
 ERROR = re.compile(r"#\[error\(")
 TEXT = re.compile(r'"((?:[^"\\]|\\.)*)"', re.DOTALL)
-NAME = re.compile(r"\b[A-Z][A-Z_]{2,}\b")
+NAME = re.compile(r"\b(?:(\w+)::)?([A-Z][A-Z_]{2,})\b")
 CONSTANT = re.compile(r'\bconst ([A-Z_]+): &str\s*=\s*"((?:[^"\\]|\\.)*)"')
 TOLD = re.compile(r'\bimpl (\w+) \{\s*pub const TOLD: &str = "((?:[^"\\]|\\.)*)"')
 TESTS = re.compile(r"^#\[cfg\(test\)\]\nmod \w+ \{", re.MULTILINE)
@@ -65,6 +67,14 @@ ENGLISH = re.compile(
     r"|does|exist|exists|exceeds|too|value|name|request)\b",
     re.IGNORECASE,
 )
+WORD = re.compile(r"[a-z]{3,}", re.IGNORECASE)
+SLOVAK = re.compile(
+    r"[áäčďéíĺľňóôŕšťúýž]"
+    r"|\b(?:je|nie|na|sa|tu|tam|do|si|pre|alebo|neexistuje|potrebuje|odpovedala|neodpovedal|zadaj)\b",
+    re.IGNORECASE,
+)
+# The last argument, when it is a bare name.
+BARE = re.compile(r"(?:^|,)\s*([a-z]\w*),?\s*\)$")
 PAIR = {"(": ")", "{": "}"}
 
 
@@ -92,11 +102,34 @@ def code_of(path):
     return text[: tests.start()] if tests else text
 
 
+def english(sentence):
+    """What in the sentence is not Slovak; None when all of it is."""
+    said = VALUE.sub(" ", sentence)
+    word = ENGLISH.search(said)
+    if word is None and not SLOVAK.search(said):
+        word = WORD.search(said)
+    return word and word[0]
+
+
+def made_before(text, start, end):
+    """Where the sentence is put together that the call at ``start`` gets by a name."""
+    bare = BARE.search(text[start:end])
+    function = text.rfind("\nfn ", 0, start)
+    made = bare and text.rfind(f"let {bare[1]} = ", max(function, 0), start)
+    if not made or made < 0:
+        return None
+    at = made
+    while text[at] != ";":
+        at = closed(text, at + 1) if text[at] in PAIR else at + 1
+    return made, at
+
+
 def places(text, passed_on):
     """Where in the file sentences for a page stand."""
     by_a_sentence = {told[1] for told in TOLD.finditer(text)}
     for call in CALL.finditer(text):
-        yield call.end(), closed(text, call.end())
+        place = call.end(), closed(text, call.end())
+        yield made_before(text, *place) or place
     for kind in TYPE.finditer(text):
         if kind[1] not in passed_on or kind[1] in by_a_sentence:
             continue
@@ -110,7 +143,22 @@ def places(text, passed_on):
 
 
 def is_a_test(path):
-    return "tests" in path.parts or path.stem.endswith("tests") or path.stem == "fixture"
+    in_tests = "tests" in path.parts or path.is_relative_to("presenter-server/src/recordings")
+    return in_tests or path.stem.endswith("tests") or path.stem == "fixture"
+
+
+class Constants:
+    """The sentences that have a name; two files may give the same one to two of them."""
+
+    def __init__(self, files):
+        self.of = {name: {one[1]: one[2] for one in CONSTANT.finditer(text)} for name, text in files.items()}
+
+    def told(self, file, module, name):
+        def among(names):
+            return next((self.of[one][name] for one in names if name in self.of[one]), None)
+
+        in_module = [one for one in self.of if one.endswith((f"/{module}.rs", f"/{module}/mod.rs"))]
+        return among(in_module) or among([file]) or among(self.of) or ""
 
 
 def problems(crates, left_out=None):
@@ -126,25 +174,23 @@ def problems(crates, left_out=None):
     # A stored row that is broken is a fault; its refusals are found by their calls.
     passed_on.discard("RepositoryError")
 
-    constants = {
-        constant[1]: constant[2] for text in files.values() for constant in CONSTANT.finditer(text)
-    }
+    constants = Constants(files)
 
     found, needless = [], set(left_out)
     for name, text in files.items():
         for start, end in places(text, passed_on):
             said = [(one.start(), one[1]) for one in TEXT.finditer(text, start, end)]
             named = NAME.finditer(TEXT.sub(lambda one: " " * len(one[0]), text[start:end]))
-            said += [(start + one.start(), constants.get(one[0], "")) for one in named]
+            said += [(start + one.start(), constants.told(name, one[1], one[2])) for one in named]
             for at, sentence in said:
-                english = ENGLISH.search(VALUE.sub(" ", sentence))
-                if not english:
+                word = english(sentence)
+                if not word:
                     continue
                 if name in left_out:
                     needless.discard(name)
                     continue
                 line = text.count("\n", 0, at) + 1
-                found.append(f"{name}:{line}: {english[0]!r} in {sentence!r}")
+                found.append(f"{name}:{line}: {word!r} in {sentence!r}")
     found += [f"{name}: nothing to leave out here any more" for name in sorted(needless)]
     return found
 

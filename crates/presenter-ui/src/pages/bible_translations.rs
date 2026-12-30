@@ -21,26 +21,35 @@ const SECOND: &str = "bibleSecondaryTranslation";
 /// The books that came with the start of the console, and whose they are.
 type FirstBooks = StoredValue<Option<(String, Vec<Book>)>>;
 
+/// The main translation and the one under it.
+type Choice = (Option<String>, Option<String>);
+
 pub(super) fn load_translations(bs: BibleState) {
-    // Set once the first choice is there, so it is not saved as a new one.
-    let is_loaded = RwSignal::new(false);
+    // What was read or stored last. Only another choice than this one is somebody's
+    // own and is kept (#1142); None = nothing was read.
+    let known = StoredValue::new(None::<Choice>);
     let first_books = FirstBooks::new(None);
     Effect::new(move |_| {
         bs.choice_asked.track();
-        if is_loaded.get_untracked() {
+        if known.with_value(Option::is_some) {
             return;
         }
         leptos::task::spawn_local(async move {
             match read_choice(bs, first_books).await {
-                Ok(()) => is_loaded.set(true),
+                Ok(()) => known.set_value(Some(choice_of(bs))),
                 Err(err) => bs
                     .choice_read
                     .set(Read::Failed(err.told("Preklady sa nenačítali"))),
             }
         });
     });
-    keep_choice(bs, is_loaded);
+    keep_choice(bs, known);
     read_books(bs, first_books);
+}
+
+fn choice_of(bs: BibleState) -> Choice {
+    let main = bs.selected_translation.get_untracked();
+    (main, bs.secondary_translation.get_untracked())
 }
 
 /// The choice of this browser wins, so two operators each have their own, and
@@ -87,13 +96,16 @@ async fn read_choice(bs: BibleState, first_books: FirstBooks) -> Result<(), ApiE
 }
 
 /// A new choice is kept in this browser and at the server.
-fn keep_choice(bs: BibleState, is_loaded: RwSignal<bool>) {
+fn keep_choice(bs: BibleState, known: StoredValue<Option<Choice>>) {
     Effect::new(move || {
-        let main = bs.selected_translation.get();
-        let second = bs.secondary_translation.get();
-        if !is_loaded.get_untracked() {
+        bs.selected_translation.track();
+        bs.secondary_translation.track();
+        let now = choice_of(bs);
+        if known.with_value(|known| known.as_ref().is_none_or(|known| *known == now)) {
             return;
         }
+        known.set_value(Some(now.clone()));
+        let (main, second) = now;
         if let Some(main) = main.as_deref() {
             set_persistent(MAIN, main);
         }

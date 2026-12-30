@@ -206,7 +206,8 @@ impl AbleSetBridge {
             Err(err) => {
                 let mut status = self.inner.status.write().await;
                 status.tracking = false;
-                status.last_error = Some(err.to_string());
+                status.last_error =
+                    Some("AbleSet sa nedá čítať, skontroluj jeho adresu".to_string());
                 Err(err)
             }
         }

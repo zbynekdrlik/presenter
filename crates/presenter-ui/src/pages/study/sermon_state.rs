@@ -28,6 +28,7 @@ use crate::state::sermon_edit::{SaveState, SermonDraft, TextChange};
 use crate::state::study::StudyRoute;
 
 const WAIT_STEP_MS: u32 = 50;
+const UNDO_FAILED: &str = "Nepodarilo sa vrátiť späť";
 /// An answer that never comes must not hold the preacher's words back; the
 /// server itself may ask the NLT for up to 10 s.
 pub(super) const ANSWER_WITHIN_MS: u32 = 20_000;
@@ -475,24 +476,24 @@ pub(super) fn reload(e: Editor) {
 fn undo(s: Study, sermon: BiblePresentationId, change: TextChange) {
     let e = editor_for(s, sermon);
     leptos::task::spawn_local(async move {
-        let stored = match call(ReadSermon, sermon, ()).await {
+        let why = match call(ReadSermon, sermon, ()).await {
             Ok(held) => {
                 e.apply(held);
                 e.write(change.undone(&e.text.get_untracked()));
-                settle_saves(e).await
+                (!settle_saves(e).await).then(|| UNDO_FAILED.to_string())
             }
             Err(err) if err.is_not_found() => {
                 s.talk.bad("Kázeň už neexistuje");
                 return;
             }
-            Err(_) => false,
+            Err(err) => Some(err.told(UNDO_FAILED)),
         };
-        if stored {
-            s.talk.good("Vrátené späť");
-        } else {
-            let told = "Nepodarilo sa vrátiť späť — skús znova";
-            s.talk
-                .undo_failed(told, move || undo(s, sermon, change.clone()));
+        match why {
+            None => s.talk.good("Vrátené späť"),
+            Some(why) => {
+                let again = move || undo(s, sermon, change.clone());
+                s.talk.undo_failed(why, again);
+            }
         }
     });
 }

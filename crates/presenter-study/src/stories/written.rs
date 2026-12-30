@@ -24,6 +24,7 @@ use super::scene::{make_scene, SceneOf};
 use super::subject::Subject;
 use super::thing::make_thing;
 use super::{person_key, Stories, CUT_OFF, LOG_TARGET};
+use crate::jobs::Watch;
 
 /// What a story is made for.
 #[derive(Debug, Clone)]
@@ -100,11 +101,16 @@ impl Stories {
         &self,
         key: &StoryKey,
     ) -> anyhow::Result<Story<T>> {
+        let watch = self.jobs.watch();
         let row = self.repository.place_story(key).await?;
-        Ok(self.present(row))
+        Ok(self.present(row, &watch))
     }
 
-    fn present<T: DeserializeOwned>(&self, row: Option<PlaceStoryRow>) -> Story<T> {
+    fn present<T: DeserializeOwned>(
+        &self,
+        row: Option<PlaceStoryRow>,
+        watch: &Watch<'_>,
+    ) -> Story<T> {
         let Some(row) = row else {
             let may_come = self.config.enabled || self.config.peer.is_some();
             return Story::unwritten(if may_come {
@@ -113,7 +119,7 @@ impl Stories {
                 StoryState::Off
             });
         };
-        let live = self.jobs.is_live(&row.key.as_text());
+        let has_job = watch.has_job(&row.key.as_text());
         let body = read_body(&row);
         // A try that failed keeps the story it was to replace.
         let kept = if body.is_some() {
@@ -121,7 +127,7 @@ impl Stories {
         } else {
             StoryState::Failed
         };
-        let (state, updating, error) = match (row.status, live, body.is_some()) {
+        let (state, updating, error) = match (row.status, has_job, body.is_some()) {
             (StoryStatus::Running, true, true) => (StoryState::Ready, true, None),
             (StoryStatus::Running, true, false) => (StoryState::Running, false, None),
             (StoryStatus::Running, false, _) => (kept, false, Some(CUT_OFF.to_string())),
@@ -153,12 +159,13 @@ impl Stories {
         let key = request.key();
         let text = key.as_text();
         let deciding = self.jobs.decide().await;
+        let watch = self.jobs.watch();
         let stored = self.repository.place_story(&key).await?;
         if let Some(row) = &stored {
-            let running = row.status == StoryStatus::Running && self.jobs.is_live(&text);
+            let running = row.status == StoryStatus::Running && watch.has_job(&text);
             if running || (!update && row.body.is_some()) {
                 tracing::info!(target: LOG_TARGET, key = %text, running, "place story handed back");
-                return Ok(self.present(stored));
+                return Ok(self.present(stored, &watch));
             }
         }
         if !update {
@@ -173,7 +180,7 @@ impl Stories {
         tracing::info!(target: LOG_TARGET, key = %text, update, "place story started");
         let me = Arc::clone(self);
         job.run(async move { me.write(request, ai).await });
-        Ok(self.present(Some(row)))
+        Ok(self.present(Some(row), &watch))
     }
 
     /// The other hall's copy, kept with its model and date when this server can

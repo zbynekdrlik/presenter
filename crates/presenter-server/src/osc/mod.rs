@@ -3,7 +3,7 @@
 
 mod handler;
 mod parser;
-mod song_start;
+pub(crate) mod song_start;
 
 use std::io;
 use std::num::NonZeroU16;

@@ -324,7 +324,7 @@ test("Pripravené never shows the slides of another presentation, and says that 
   await expect(slides(page)).toHaveText("Načítavam…");
   isDown = true;
   release();
-  await expect(slides(page)).toContainText("Slajdy sa nenačítali");
+  await expect(slides(page)).toContainText("Nepodarilo sa načítať");
   isDown = false;
   held = Promise.resolve();
   await page

@@ -197,7 +197,7 @@ stream stream
 
 == an overlay as the scene is refused
 > PUT /stream/api/outputs/stream/active-scene {"sceneId":4}
-< 422 {"message":"scene is not a base scene"}
+< 422 {"message":"Toto nie je základná scéna"}
 
 == the verse over it
 > PUT /stream/api/outputs/stream/overlays/4 {"active":true}

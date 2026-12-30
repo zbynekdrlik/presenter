@@ -21,6 +21,7 @@ use presenter_scripture::RemoteBibleError;
 /// An old page after a new version of the server is the usual sender.
 pub(super) const NOT_UNDERSTOOD: &str =
     "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku.";
+const TOO_LARGE: &str = "Je to priveľké, server to neprijme.";
 
 #[derive(Debug)]
 pub(super) struct AppError {
@@ -45,9 +46,13 @@ impl AppError {
         Self::new(StatusCode::BAD_REQUEST, words)
     }
 
-    /// No page of ours sends such a request.
+    /// No page of ours sends such a request, only more than the server takes.
     pub(super) fn not_understood(status: StatusCode, detail: impl Into<String>) -> Self {
-        Self::new(status, NOT_UNDERSTOOD).because(detail)
+        let words = match status {
+            StatusCode::PAYLOAD_TOO_LARGE => TOO_LARGE,
+            _ => NOT_UNDERSTOOD,
+        };
+        Self::new(status, words).because(detail)
     }
 
     /// `detail` is for a programmer, or for who repairs the file that was sent.

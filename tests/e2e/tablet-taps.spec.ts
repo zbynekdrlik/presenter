@@ -439,7 +439,8 @@ test("a list that could not be read does not say that nothing is prepared", asyn
   fails = true;
   await row.tap();
   await expect(role(page, "slides")).toHaveText(words);
-  await expect(role(page, "toast")).toHaveText("Načítanie prezentácie zlyhalo: server neodpovedá");
+  // Said there only: a tap on a message over the verses would go to the wall.
+  await expect(role(page, "toast")).toHaveAttribute("data-visible", "false");
   // Another one that is only on its way did not fail.
   const other = await sermon();
   const next = page.locator(`[data-role="presentation-button"][data-presentation-id="${other.id}"]`);

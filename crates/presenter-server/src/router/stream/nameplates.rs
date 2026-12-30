@@ -126,7 +126,7 @@ async fn show(
             shown.map_err(unshowable)
         }
         (Some(NameplateSource::Person), None) => Err(AppError::not_understood(
-            StatusCode::BAD_REQUEST,
+            StatusCode::UNPROCESSABLE_ENTITY,
             "source `person` needs an id",
         )),
     }

@@ -104,7 +104,8 @@
 == GET /interpreter/tips?scope=wrong
 < 400
 {
-  "message": "Failed to deserialize query string: scope: unknown variant `wrong`, expected `active` or `today`"
+  "detail": "Failed to deserialize query string: scope: unknown variant `wrong`, expected `active` or `today`",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == POST /interpreter/tips/1/dismiss
@@ -161,7 +162,7 @@
 
 == POST /interpreter/tips/99999/dismiss
 < 404
-{"message":"Tip neexistuje."}
+{"message":"Tip už neexistuje"}
 
 == POST /interpreter/tips/dismiss-all
 < 200

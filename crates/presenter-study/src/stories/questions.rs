@@ -18,6 +18,7 @@ use presenter_persistence::PlaceQuestionRow;
 use super::article::{cited_sources, references};
 use super::links::text_links;
 use super::{Stories, CUT_OFF, LOG_TARGET};
+use crate::jobs::Watch;
 use crate::reader::numbering;
 use crate::tables;
 
@@ -26,8 +27,30 @@ const WORDS: Words = Words {
     unusable: "AI nevrátila použiteľnú odpoveď — skús znova.",
 };
 
-fn live_key(place_id: &str, question: &str) -> String {
+pub(super) fn live_key(place_id: &str, question: &str) -> String {
     format!("question:{place_id}:{question}")
+}
+
+fn shown_question(row: PlaceQuestionRow, watch: &Watch<'_>) -> PlaceQuestion {
+    let answer = row
+        .answer
+        .as_deref()
+        .and_then(|json| serde_json::from_str::<QuestionAnswer>(json).ok());
+    let has_job = watch.has_job(&live_key(&row.place_id, &row.question));
+    let (state, error) = if row.status == StoryStatus::Running && !has_job {
+        (StoryStatus::Failed, Some(CUT_OFF.to_string()))
+    } else {
+        (row.status, row.error)
+    };
+    PlaceQuestion {
+        id: row.id,
+        question: row.question,
+        state,
+        answer,
+        links: Vec::new(),
+        kept: row.kept,
+        error,
+    }
 }
 
 impl Stories {
@@ -39,11 +62,12 @@ impl Stories {
         translation: Option<&str>,
     ) -> anyhow::Result<QuestionList> {
         let place = tables::place(place)?;
+        let watch = self.jobs.watch();
         let rows = self.repository.place_questions(&place.id).await?;
         let numbering = numbering(&self.scripture, translation).await?;
         let mut questions: Vec<PlaceQuestion> = Vec::with_capacity(rows.len());
         for row in rows {
-            let mut question = self.shown_question(row);
+            let mut question = shown_question(row, &watch);
             if let Some(answer) = &question.answer {
                 question.links = text_links(&answer.text, numbering.as_deref());
             }
@@ -53,28 +77,6 @@ impl Stories {
             allowed: self.config.enabled,
             questions,
         })
-    }
-
-    fn shown_question(&self, row: PlaceQuestionRow) -> PlaceQuestion {
-        let answer = row
-            .answer
-            .as_deref()
-            .and_then(|json| serde_json::from_str::<QuestionAnswer>(json).ok());
-        let live = self.jobs.is_live(&live_key(&row.place_id, &row.question));
-        let (state, error) = if row.status == StoryStatus::Running && !live {
-            (StoryStatus::Failed, Some(CUT_OFF.to_string()))
-        } else {
-            (row.status, row.error)
-        };
-        PlaceQuestion {
-            id: row.id,
-            question: row.question,
-            state,
-            answer,
-            links: Vec::new(),
-            kept: row.kept,
-            error,
-        }
     }
 
     /// Ask a question. The same one a job answers now is not asked twice (a

@@ -11,9 +11,7 @@
 //! the Stage Output select.
 
 use leptos::prelude::*;
-use presenter_api::devices::walls::{
-    ReadWalls, ResolumeConnectionState, ResolumeErrorKind, WallStatus,
-};
+use presenter_api::devices::walls::{ReadWalls, ResolumeConnectionState, WallStatus};
 
 use crate::state::poll::Poll;
 
@@ -41,17 +39,6 @@ pub(crate) fn chip_dot_state(
     }
 }
 
-/// The cause in plain words, for the tooltip.
-pub(crate) fn error_kind_label(kind: ResolumeErrorKind) -> &'static str {
-    match kind {
-        ResolumeErrorKind::Timeout => "vypršal čas",
-        ResolumeErrorKind::ConnectRefused => "spojenie odmietnuté",
-        ResolumeErrorKind::ConnectOther => "nedá sa pripojiť",
-        ResolumeErrorKind::Reset => "spojenie prerušené",
-        ResolumeErrorKind::Other => "požiadavka zlyhala",
-    }
-}
-
 /// The drift note ("Port sa zmenil: 8090 → 8091 (zistené samo)"), only when a
 /// port-drift probe actually found the host somewhere other than its
 /// configured port. `None` while dialing the configured port as usual.
@@ -76,7 +63,7 @@ pub(crate) fn chip_tooltip(wall: &WallStatus) -> String {
         ResolumeConnectionState::Error => {
             lines.push(match wall.last_error_kind {
                 None => "Nedostupné".to_string(),
-                Some(kind) => format!("Nedostupné — {}", error_kind_label(kind)),
+                Some(kind) => format!("Nedostupné — {}", kind.words()),
             });
             if let Some(secs) = wall.next_retry_in_secs {
                 lines.push(format!("Ďalší pokus o {secs} s"));
@@ -186,6 +173,7 @@ pub fn ResolumeStatusChips(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use presenter_api::devices::walls::ResolumeErrorKind;
     use presenter_core::ResolumeHostId;
     use ResolumeConnectionState::{Connected, Connecting, Error};
 
@@ -247,19 +235,6 @@ mod tests {
             port_drift_note(8090, Some(8091)),
             Some("Port sa zmenil: 8090 \u{2192} 8091 (zistené samo)".to_string())
         );
-    }
-
-    #[test]
-    fn error_kind_labels_are_plain_language_never_raw_wire_tokens() {
-        for (kind, words) in [
-            (ResolumeErrorKind::Timeout, "vypršal čas"),
-            (ResolumeErrorKind::ConnectRefused, "spojenie odmietnuté"),
-            (ResolumeErrorKind::ConnectOther, "nedá sa pripojiť"),
-            (ResolumeErrorKind::Reset, "spojenie prerušené"),
-            (ResolumeErrorKind::Other, "požiadavka zlyhala"),
-        ] {
-            assert_eq!(error_kind_label(kind), words);
-        }
     }
 
     #[test]

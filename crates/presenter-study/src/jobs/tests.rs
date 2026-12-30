@@ -20,6 +20,19 @@ async fn a_key_is_live_until_its_job_ends() {
     assert!(!board.is_live("article:a1"));
 }
 
+#[tokio::test]
+async fn a_job_that_ends_or_begins_during_a_read_is_known_to_it() {
+    let board = JobBoard::new(2);
+    let ending = board.decide().await.hold("talk");
+    let watch = board.watch();
+    drop(ending);
+    assert!(watch.has_job("talk"));
+    assert!(!board.watch().has_job("talk"), "the next read knows better");
+    assert!(!watch.has_job("article:a1"));
+    let _begun = board.decide().await.hold("article:a1");
+    assert!(watch.has_job("article:a1"));
+}
+
 /// The row could not be written, so the work never starts.
 #[tokio::test]
 async fn a_job_that_never_ran_lets_go() {

@@ -8,7 +8,7 @@
 
 == GET /bible/sermons/<id 1>
 < 404
-{"message":"sermon not found"}
+{"message":"Kázeň už neexistuje"}
 
 == POST /bible/sermons
 {"defaultTranslation":"slk-seb","serviceDate":"2099-01-04","title":"Múdrosť"}
@@ -73,7 +73,7 @@
 == POST /bible/sermons/<id 2>/passages
 {"bookCode":"1KI","chapter":7,"expectedRevision":0,"translation":"slk-seb","verseEnd":14,"verseStart":14}
 < 409
-{"message":"sermon changed on another device"}
+{"message":"Kázeň sa medzitým zmenila na inom zariadení"}
 
 == GET /bible/sermons/<id 2>
 < 200
@@ -474,7 +474,7 @@
 == POST /bible/sermons/<id 2>/places/9
 {"change":{"bibleText":{"translation":null}},"expectedRevision":6}
 < 404
-{"message":"place not found in sermon"}
+{"message":"Toto miesto už v kázni nie je"}
 
 == PATCH /bible/sermons/<id 2>
 {"expectedRevision":6,"secondaryTranslation":"eng-kjv","title":"O múdrosti"}
@@ -846,7 +846,7 @@
 
 == DELETE /bible/presentations/<id 2>/slides/<id 5>
 < 404
-{"message":"slide not found in presentation"}
+{"message":"Slajd už neexistuje"}
 
 == GET /bible/sermons/<id 2>
 < 200
@@ -944,4 +944,4 @@
 
 == DELETE /bible/sermons/<id 1>
 < 404
-{"message":"sermon not found"}
+{"message":"Kázeň už neexistuje"}

@@ -84,7 +84,7 @@ impl Cards {
             after,
         };
         self.change(
-            "Pridanie slajdu",
+            "Slajd sa nepridal",
             Some("Pridaný prázdny slajd"),
             call(AppendSlides, id, ask),
         );
@@ -113,7 +113,7 @@ impl Cards {
             });
             Ok(rest)
         };
-        self.change("Zmazanie slajdu", Some("Slajd zmazaný"), delete);
+        self.change("Slajd sa nezmazal", Some("Slajd zmazaný"), delete);
     }
 
     /// `moved` goes where `onto` stands. The cards move at once.
@@ -134,7 +134,7 @@ impl Cards {
         let slide_ids = slides.iter().map(|slide| slide.id).collect();
         self.bs.active_presentation_slides.set(slides);
         self.change(
-            "Presunutie slajdu",
+            "Slajd sa nepresunul",
             None,
             call(OrderSlides, id, SlideOrder { slide_ids }),
         );

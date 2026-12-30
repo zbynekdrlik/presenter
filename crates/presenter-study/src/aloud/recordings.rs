@@ -109,8 +109,8 @@ fn not_configured() -> Refusal {
 }
 
 fn not_stored(err: &dyn std::fmt::Display) -> Refusal {
-    let words = format!("Nahrávku sa nepodarilo uložiť: {err}");
-    Refusal::new(Why::Store, words)
+    tracing::error!(target: LOG_TARGET, error = %err, "a recording was not stored");
+    Refusal::new(Why::Store, "Nahrávka sa neuložila")
 }
 
 impl Recordings {

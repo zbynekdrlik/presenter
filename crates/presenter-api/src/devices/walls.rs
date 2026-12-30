@@ -66,6 +66,18 @@ pub enum ResolumeErrorKind {
     Other,
 }
 
+impl ResolumeErrorKind {
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Timeout => "vypršal čas",
+            Self::ConnectRefused => "spojenie odmietnuté",
+            Self::ConnectOther => "nedá sa pripojiť",
+            Self::Reset => "spojenie prerušené",
+            Self::Other => "požiadavka zlyhala",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolumeConnectionSnapshot {

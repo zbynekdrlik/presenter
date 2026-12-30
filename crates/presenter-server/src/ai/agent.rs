@@ -781,7 +781,7 @@ pub(crate) async fn run_agent_with_guard(
             .choices
             .into_iter()
             .next()
-            .ok_or_else(|| anyhow::anyhow!("no choices in AI response"))?;
+            .ok_or_else(|| AiError::Unusable("no choices in it".to_string()))?;
 
         let finish_reason = choice.finish_reason.clone();
         let msg = choice.message;

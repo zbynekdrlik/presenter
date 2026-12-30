@@ -24,25 +24,27 @@
 == PUT /integrations/osc/settings
 {"addressPattern":"/note","enabled":false,"listenPort":0,"velocityMode":"one_based"}
 < 422
-{"message":"osc port must be between 1 and 65535"}
+{"message":"Port musí byť číslo od 1 do 65535"}
 
 == PUT /integrations/osc/settings
 {"addressPattern":" ","enabled":false,"listenPort":39052,"velocityMode":"one_based"}
 < 422
-{"message":"osc address cannot be empty"}
+{"message":"Zadaj adresu OSC"}
 
 == PUT /integrations/osc/settings
 {"addressPattern":"/note","enabled":false,"listenPort":39052,"velocityMode":"wrong"}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: velocityMode: unknown variant `wrong`, expected `zero_based` or `one_based` at line 1 column 83"
+  "detail": "Failed to deserialize the JSON body into the target type: velocityMode: unknown variant `wrong`, expected `zero_based` or `one_based` at line 1 column 83",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == PUT /integrations/osc/settings
 {}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: missing field `enabled` at line 1 column 2"
+  "detail": "Failed to deserialize the JSON body into the target type: missing field `enabled` at line 1 column 2",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == GET /integrations/osc/status
@@ -85,12 +87,12 @@
 == PUT /integrations/ableset/settings
 {"enabled":false,"host":" ","httpPort":39053,"libraryName":"Hymns","oscPort":39051,"songPrefixLength":3}
 < 422
-{"message":"ableset host cannot be empty"}
+{"message":"Zadaj adresu počítača s AbleSetom"}
 
 == PUT /integrations/ableset/settings
 {"enabled":false,"host":"127.0.0.1","httpPort":0,"libraryName":"Hymns","oscPort":39051,"songPrefixLength":3}
 < 422
-{"message":"ableset osc/http ports must be between 1 and 65535"}
+{"message":"Port musí byť číslo od 1 do 65535"}
 
 == PUT /integrations/ableset/settings
 {"enabled":false,"host":"127.0.0.1","httpPort":39053,"libraryName":"Nothing","oscPort":39051,"songPrefixLength":3}
@@ -110,7 +112,8 @@
 {}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: missing field `enabled` at line 1 column 2"
+  "detail": "Failed to deserialize the JSON body into the target type: missing field `enabled` at line 1 column 2",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == GET /integrations/ableset/status
@@ -167,7 +170,8 @@
 {"enabled":"wrong"}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: enabled: invalid type: string \"wrong\", expected a boolean at line 1 column 18"
+  "detail": "Failed to deserialize the JSON body into the target type: enabled: invalid type: string \"wrong\", expected a boolean at line 1 column 18",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == POST /settings/features
@@ -178,7 +182,7 @@
 == POST /settings/features
 {"companionEnabled":false,"companionPort":0}
 < 422
-{"message":"companionPort must be between 1 and 65535"}
+{"message":"Port musí byť číslo od 1 do 65535"}
 
 == POST /settings/features
 {"companionEnabled":false}
@@ -189,7 +193,8 @@
 {}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: missing field `companionEnabled` at line 1 column 2"
+  "detail": "Failed to deserialize the JSON body into the target type: missing field `companionEnabled` at line 1 column 2",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == GET /settings/features

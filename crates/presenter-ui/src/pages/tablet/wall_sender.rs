@@ -202,7 +202,7 @@ impl WallSender {
             TapAction::Clear => outgoing(ClearWall, &(), &ask),
         };
         let (Ok(request), Ok(abort)) = (request, AbortController::new()) else {
-            return AttemptEnd::Rejected("cannot build the request".to_string());
+            return AttemptEnd::Rejected("požiadavka sa nedá odoslať".to_string());
         };
         self.requests
             .update_value(|requests| requests.push(abort.clone()));
