@@ -63,6 +63,7 @@ pub use startup_mode::StartupMode;
 use crate::access::{AccessIdentity, ProgramKeys};
 use crate::ai::service::AiService;
 use crate::ai::soniox_spend::SonioxSpend;
+use crate::records::Records;
 use crate::{
     ableset::AbleSetBridge,
     android_stage::AndroidStageRegistry,
@@ -139,6 +140,8 @@ pub struct AppState {
     transcript_readers: Arc<ProgramKeys>,
     /// What the stream's outputs show over the picture (#1142).
     graphics: Graphics,
+    /// What the server keeps about itself.
+    records: Records,
     /// #852: šepkár tips — clock, rate limiter, last published list.
     interpreter_tips: interpreter_tips::InterpreterTipsState,
     /// #1042: the Bible places the guest named, for the interpreter.
@@ -172,6 +175,7 @@ impl AppState {
             scripture.clone(),
             ai.clone(),
         );
+        let records = Records::new(repository.clone());
         let live_hub = LiveHub::new();
         let tell = tell(&live_hub);
         let preparation = Preparation::new(repository.clone(), scripture.clone(), tell.clone());
@@ -210,6 +214,7 @@ impl AppState {
             access_identity: Arc::new(AccessIdentity::unconfigured()),
             transcript_readers: Arc::new(config.transcript_readers.clone()),
             graphics,
+            records,
             interpreter_tips: interpreter_tips::InterpreterTipsState::new(),
             interpreter_places: interpreter_places::SharedPlaces::default(),
             listen: presenter_listen::ListenService::new(&config.listen),
@@ -336,7 +341,10 @@ impl AppState {
     // AbleSet methods are in ableset.rs
     // Resolume and Android stage methods are in integrations.rs
 
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// For the tests and the trial of the AI, which prepare a database and look into
+    /// it. Whoever serves a request asks the part that owns the data (#1142): this is
+    /// not there for him, so a way past it does not compile.
+    #[cfg(any(test, feature = "ai-eval"))]
     pub fn repository(&self) -> &Repository {
         &self.repository
     }
@@ -471,6 +479,11 @@ impl AppState {
         let stand_in = Some(Arc::clone(&receiver));
         state.cameras = Cameras::on_a_test(state.repository.clone(), stand_in);
         (state, receiver)
+    }
+
+    /// What the server keeps about itself.
+    pub(crate) fn records(&self) -> &Records {
+        &self.records
     }
 
     /// The graphics over the picture of the stream.

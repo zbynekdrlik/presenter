@@ -6,6 +6,7 @@
 //! whether a control stays (`.claude/rules/ui-usage.md`).
 
 use super::AppError;
+use crate::records::KEPT_DAYS;
 use crate::state::AppState;
 use axum::{
     body::Bytes,
@@ -14,7 +15,7 @@ use axum::{
     routing::post,
     Json, Router,
 };
-use chrono::{Duration, Local, TimeZone};
+use chrono::{Local, TimeZone};
 use presenter_api::pages::{RecordUse, Used, MAX_NAME, MAX_USES};
 use presenter_api::Endpoint;
 use presenter_persistence::{UiUsageControl, UiUsageCount};
@@ -23,7 +24,6 @@ use serde_json::{json, Value};
 use tracing::{debug, instrument};
 
 const MAX_COUNT: u32 = 10_000;
-const KEPT_DAYS: i64 = 400;
 const DEFAULT_DAYS: i64 = 30;
 
 pub fn router() -> Router<AppState> {
@@ -51,17 +51,6 @@ fn accepted(row: Value) -> Option<UiUsageCount> {
     })
 }
 
-fn date_days_ago(days: i64) -> String {
-    day_before(Local::now(), days)
-}
-
-/// The local date `days` before `now`, `YYYY-MM-DD`.
-fn day_before(now: chrono::DateTime<Local>, days: i64) -> String {
-    (now.date_naive() - Duration::days(days))
-        .format("%Y-%m-%d")
-        .to_string()
-}
-
 #[instrument(skip_all)]
 async fn record_usage(State(state): State<AppState>, body: Bytes) -> Result<StatusCode, AppError> {
     let Ok(rows) = serde_json::from_slice::<Vec<Value>>(&body) else {
@@ -75,17 +64,7 @@ async fn record_usage(State(state): State<AppState>, body: Bytes) -> Result<Stat
         .collect();
     debug!(rows = rows.len(), "ui usage: batch");
     if !rows.is_empty() {
-        // One clock read: the day and the time of a use always agree.
-        let now = Local::now();
-        state
-            .repository()
-            .add_ui_usage(
-                &day_before(now, 0),
-                &day_before(now, KEPT_DAYS),
-                now.timestamp_millis(),
-                &rows,
-            )
-            .await?;
+        state.records().add_uses(&rows).await?;
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -101,10 +80,7 @@ async fn read_usage(
     Query(query): Query<UsageQuery>,
 ) -> Result<Json<Value>, AppError> {
     let days = query.days.unwrap_or(DEFAULT_DAYS).clamp(1, KEPT_DAYS);
-    let rows = state
-        .repository()
-        .ui_usage_summary(&date_days_ago(days))
-        .await?;
+    let rows = state.records().uses(days).await?;
     let rows: Vec<Value> = rows.into_iter().map(control_json).collect();
     Ok(Json(json!({"days": days, "rows": rows})))
 }
