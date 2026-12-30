@@ -72,8 +72,8 @@ its content; no deploy touches the folder. `fonts/` and `playback/` are inside.
   folders come from the elements of **all** presets. A folder that no element names is deleted after a day.
 - A file that left the folder is served for 5 more minutes: a page's list can be a minute old. A file that
   fails is left alone for a growing time; „Obnoviť" tries it at once.
-- Kept: jpeg, png, webp, gif, avif, bmp, mp4, webm, mp3, m4a, ogg, wav, flac. Not HEIC, which no browser shows, and not SVG,
-  which could run a script.
+- Kept: jpeg, png, webp, gif, avif, bmp, mp4, webm, mp3, m4a, ogg, wav, flac. Not HEIC, which no browser
+  shows, and not SVG, which could run a script.
 - **Copies for a browser without the licensed codecs (#1188).** OBS plays H.264 and AAC; a plain Chromium
   (vswitcher, streamer, Playwright) does not. Each `mp4` and `m4a` gets a `<file id>.plain.webm` made by
   `ffmpeg` (`plain.rs`), one at a time, the smallest first. The list names both and the page asks its
