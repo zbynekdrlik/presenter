@@ -199,7 +199,8 @@ body.tablet {
 }
 
 .tablet-bar:not([data-zone="neutral"]) .tablet-clear:not(.is-shown) {
-  background: var(--shade);
+  --on-the-time: rgba(0, 0, 0, 0.35);
+  background: var(--on-the-time);
   color: var(--on-live);
 }
 
