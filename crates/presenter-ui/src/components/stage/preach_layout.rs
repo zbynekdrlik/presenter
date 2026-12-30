@@ -1,81 +1,34 @@
+use leptos::html::Div;
 use leptos::prelude::*;
-use wasm_bindgen::JsCast;
-use web_sys::HtmlElement;
+use presenter_core::format_elapsed;
 
 use crate::state::stage::StageContext;
-use crate::utils::autofit::autofit_text;
+use crate::utils::autofit::autofit_effect;
+use crate::utils::sermon_clock::LimitZone;
 
-const PREACH_MAX_FONT: f64 = 300.0;
-/// Overtime threshold in seconds (default 30 min).
-const OVERTIME_THRESHOLD_SECS: i64 = 30 * 60;
+const MAX_FONT: f64 = 300.0;
 
 #[component]
 pub fn PreachLayout() -> impl IntoView {
-    let ctx = use_context::<StageContext>().expect("StageContext not provided");
-    let on_now = ctx.on_now;
-
-    let preach_ref = NodeRef::<leptos::html::Div>::new();
-
-    let preach_data = move || {
-        on_now
-            .timers_overview()
-            .map(|timers| {
-                let elapsed = timers.preach_timer.seconds_elapsed;
-                let text = format_seconds(elapsed);
-                let overtime = elapsed > OVERTIME_THRESHOLD_SECS;
-                (text, overtime)
-            })
-            .unwrap_or_else(|| ("00:00".to_string(), false))
-    };
-
-    {
-        let r = preach_ref;
-        Effect::new(move |_| {
-            let _d = preach_data();
-            if let Some(el) = r.get() {
-                let html_el: &HtmlElement = &el;
-                let el_clone = html_el.clone();
-                let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
-                    autofit_text(&el_clone, PREACH_MAX_FONT);
-                });
-                let _ = web_sys::window()
-                    .expect("window")
-                    .request_animation_frame(cb.as_ref().unchecked_ref());
-            }
-        });
-    }
-
+    let on_now = use_ctx!(StageContext).on_now;
+    let sermon = move || on_now.timers_overview().map(|timers| timers.preach_timer);
+    let time = move || format_elapsed(sermon().map_or(0, |sermon| sermon.seconds_elapsed));
+    let is_over = move || sermon().is_some_and(|sermon| LimitZone::of(&sermon) == LimitZone::Over);
+    let element = NodeRef::<Div>::new();
+    autofit_effect(element, MAX_FONT, time);
     view! {
         <div class="stage-container" data-layout="preach">
             <div class="stage-preach__display">
                 <span class="stage__debug-label">"preach-display"</span>
                 <div
-                    node_ref=preach_ref
-                    class=move || {
-                        let (_, overtime) = preach_data();
-                        if overtime {
-                            "stage-preach__text stage-preach__text--overtime"
-                        } else {
-                            "stage-preach__text stage-preach__text--normal"
-                        }
-                    }
+                    node_ref=element
+                    class="stage-preach__text"
+                    class:stage-preach__text--overtime=is_over
                 >
-                    {move || preach_data().0}
+                    {time}
                 </div>
             </div>
             <super::status_bar::StatusBar />
         </div>
-    }
-}
-
-fn format_seconds(seconds: i64) -> String {
-    let secs = seconds.max(0);
-    let h = secs / 3600;
-    let m = (secs % 3600) / 60;
-    let s = secs % 60;
-    if h > 0 {
-        format!("{h:02}:{m:02}:{s:02}")
-    } else {
-        format!("{m:02}:{s:02}")
     }
 }
