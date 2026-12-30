@@ -40,7 +40,7 @@ pub use on_air::OnAir;
 pub use outputs::Outputs;
 #[cfg(any(test, feature = "test-helpers"))]
 pub use playback::stand_in::StandIn;
-pub use playback::{Mirrored, Playback};
+pub use playback::{Mirrored, Playback, Version};
 pub use presets::Presets;
 pub use scenes::Scenes;
 

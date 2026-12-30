@@ -29,8 +29,8 @@ use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 use uuid::Uuid;
 
 use super::manifest::{
-    playable, read_stored_manifest, to_playlist, write_manifest, FileKind, ItemCopy, Manifest,
-    ManifestItem,
+    playable, read_stored_manifest, small_name, to_playlist, write_manifest, FileKind, ItemCopy,
+    Manifest, ManifestItem,
 };
 use super::sync::remove_quietly;
 use super::worker::{mirror_bytes, present_items};
@@ -363,6 +363,10 @@ impl Playback {
         whole.sync_all().await.context("an upload to the disk")?;
         let mut file_id = upload.content.hex();
         file_id.truncate(UPLOAD_ID_LEN);
+        let small = match kind.kind {
+            FileKind::Audio => None,
+            FileKind::Image | FileKind::Video => self.small_picture(&upload.half, &file_id).await,
+        };
 
         let folder = &self.uploads.folder;
         let list = self.uploads.lock_list().await;
@@ -382,6 +386,7 @@ impl Playback {
                 .and_then(|before| before.copy)
                 .filter(|copy| matches!(copy, ItemCopy::Ready { .. })),
             only_copy,
+            small,
             unused_since: None,
         };
         let path = folder.join(item.file_name());
@@ -398,6 +403,23 @@ impl Playback {
         let copies = self.clone();
         tokio::spawn(async move { copies.make_copies().await });
         Ok(())
+    }
+
+    /// Its size. Without one the editor shows only the name.
+    async fn small_picture(&self, of: &Path, file_id: &str) -> Option<u64> {
+        // As a half of an upload that nobody knows it is swept away if it is left.
+        let half = self.uploads.half_of(Uuid::new_v4());
+        let to = self.uploads.folder.join(small_name(file_id));
+        let made = self.sync.converter().make_small(of, &half).await;
+        let kept = match made {
+            Ok(size) => tokio::fs::rename(&half, to).await.map(|()| size),
+            Err(why) => Err(std::io::Error::other(why)),
+        };
+        if let Err(error) = &kept {
+            tracing::warn!(%file_id, ?error, "playback: an uploaded file has no small picture");
+            remove_quietly(&half).await;
+        }
+        kept.ok()
     }
 
     /// It will not be finished. What is stored already stays.

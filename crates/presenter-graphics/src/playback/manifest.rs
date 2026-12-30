@@ -23,6 +23,13 @@ pub(super) const MANIFEST_FILE: &str = "manifest.json";
 /// The extension of the copy that every Chromium plays (#1188,
 /// [`super::plain`]), beside the original `<file_id>.mp4`.
 pub(super) const COPY_EXT: &str = "plain.webm";
+/// The extension of the small picture for the editor's list (#1202).
+pub(super) const SMALL_EXT: &str = "small.jpg";
+pub(super) const SMALL_MIME: &str = "image/jpeg";
+
+pub(super) fn small_name(file_id: &str) -> String {
+    format!("{file_id}.{SMALL_EXT}")
+}
 
 /// What a cached file is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,6 +72,10 @@ pub(super) struct ManifestItem {
     /// HEVC, as an iPhone films). Every page plays its copy.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(super) only_copy: bool,
+    /// The size of its small picture, when it has one: only an uploaded photograph
+    /// or film (#1202).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) small: Option<u64>,
     /// Of an uploaded file: since when no element names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) unused_since: Option<DateTime<Utc>>,
@@ -112,7 +123,7 @@ impl ManifestItem {
         format!("{}.{COPY_EXT}", self.file_id)
     }
 
-    /// What the item keeps on the disk: itself and its copy.
+    /// What the item keeps on the disk: itself, its copy and its small picture.
     fn files(&self, retired_at: DateTime<Utc>) -> Vec<RetiredFile> {
         let itself = RetiredFile {
             file_id: self.file_id.clone(),
@@ -132,7 +143,15 @@ impl ManifestItem {
             }),
             _ => None,
         };
-        std::iter::once(itself).chain(copy).collect()
+        let small = self.small.map(|size| RetiredFile {
+            ext: SMALL_EXT.to_string(),
+            mime: SMALL_MIME.to_string(),
+            size: Some(size),
+            last_modified: None,
+            ..itself.clone()
+        });
+        let beside = copy.into_iter().chain(small);
+        std::iter::once(itself).chain(beside).collect()
     }
 
     pub(super) fn file_names(&self) -> Vec<String> {
@@ -140,7 +159,7 @@ impl ManifestItem {
         files.iter().map(RetiredFile::file_name).collect()
     }
 
-    /// The bytes of the item and its copy.
+    /// The bytes of all of them.
     pub(super) fn bytes(&self) -> u64 {
         let files = self.files(DateTime::UNIX_EPOCH);
         files.iter().filter_map(|file| file.size).sum()
@@ -377,6 +396,9 @@ pub(super) fn to_playlist(
                     name: item.name.clone(),
                     url: item_url(folder_id, item),
                     copy: copy_of(folder_id, item),
+                    small: item
+                        .small
+                        .map(|_| format!("/stream/playback/{folder_id}/{}/small", item.file_id)),
                 })
             })
             .collect(),

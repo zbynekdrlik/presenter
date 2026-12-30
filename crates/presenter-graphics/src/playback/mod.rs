@@ -48,7 +48,7 @@ use chrono::{DateTime, Utc};
 use presenter_core::DriveFolder;
 use presenter_persistence::Repository;
 
-use self::manifest::Manifest;
+use self::manifest::{Manifest, COPY_EXT, SMALL_EXT};
 use self::plain::Converter;
 use self::uploads::Uploads;
 use crate::drive::{DriveClient, DriveConfig};
@@ -175,6 +175,26 @@ pub struct Playback {
     root: PathBuf,
     sync: PlaybackSync,
     uploads: Uploads,
+}
+
+/// Which of the files that belong together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Version {
+    Itself,
+    /// For a browser without the licensed codecs (#1188).
+    Copy,
+    /// For a list of many (#1202).
+    Small,
+}
+
+impl Version {
+    fn of(ext: &str) -> Self {
+        match ext {
+            COPY_EXT => Self::Copy,
+            SMALL_EXT => Self::Small,
+            _ => Self::Itself,
+        }
+    }
 }
 
 /// A mirrored file, to be sent.

@@ -14,7 +14,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use super::manifest::{read_manifest, write_manifest, ItemCopy};
 use super::plain::Converter;
 use super::tests::{folder, mount_file, mount_listing, CLIP, DAY_1, DAY_2, FOLDER_ID, PHOTO};
-use super::{Playback, SyncTrigger};
+use super::{Playback, SyncTrigger, Version};
 use crate::fixture::Site;
 
 const SONG: &str = "1SynthSongDDDDDDDDDDDDDDDDDDDDDD4";
@@ -122,6 +122,7 @@ impl Mirror {
 
     /// With its type.
     async fn bytes(&self, file: &str, copy: bool) -> Option<(String, Vec<u8>)> {
+        let copy = if copy { Version::Copy } else { Version::Itself };
         let file = self.playback.file(FOLDER_ID, file, copy).await?;
         Some((file.mime, std::fs::read(file.path).unwrap()))
     }
@@ -206,7 +207,7 @@ async fn only_a_file_of_the_list_is_given_out() {
         ("short", CLIP),
         ("..", CLIP),
     ] {
-        let given = mirror.playback.file(folder, file, false).await;
+        let given = mirror.playback.file(folder, file, Version::Itself).await;
         assert!(given.is_none(), "{folder}/{file}");
     }
 }

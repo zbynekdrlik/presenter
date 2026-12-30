@@ -15,13 +15,14 @@ use presenter_kit::{ticker, worth_a_line};
 use tokio::sync::watch;
 
 use super::manifest::{
-    read_manifest, to_playlist, write_manifest, ItemCopy, Manifest, ManifestItem, COPY_EXT,
+    read_manifest, small_name, to_playlist, write_manifest, ItemCopy, Manifest, ManifestItem,
+    SMALL_MIME,
 };
 use super::sync::sync_folder;
 use super::uploads::UPLOADED;
 use super::{
-    should_prune_unreferenced, should_sync, Budget, Mirrored, Playback, SyncTrigger, SYNC_INTERVAL,
-    TRIGGER_DEBOUNCE,
+    should_prune_unreferenced, should_sync, Budget, Mirrored, Playback, SyncTrigger, Version,
+    SYNC_INTERVAL, TRIGGER_DEBOUNCE,
 };
 
 impl Playback {
@@ -211,9 +212,9 @@ impl Playback {
     }
 
     /// The cached file + its MIME type for `/stream/playback/{folder}/{file}`,
-    /// or its copy for a browser without the licensed codecs (`…/copy`, #1188).
-    /// `None` also for what is no id: no text of a client becomes a part of a path.
-    pub async fn file(&self, folder_id: &str, file_id: &str, copy: bool) -> Option<Mirrored> {
+    /// or what is beside it. `None` also for what is no id: no text of a client
+    /// becomes a part of a path.
+    pub async fn file(&self, folder_id: &str, file_id: &str, version: Version) -> Option<Mirrored> {
         let is_folder = folder_id == UPLOADED || is_valid_drive_folder_id(folder_id);
         if !is_folder || !is_valid_drive_file_id(file_id) {
             return None;
@@ -225,10 +226,15 @@ impl Playback {
             mime: mime.to_string(),
         };
         if let Some(item) = manifest.items.iter().find(|item| item.file_id == file_id) {
-            match item.copy {
-                _ if !copy => return Some(mirrored(item.file_name(), &item.mime)),
-                Some(ItemCopy::Ready { .. }) => {
+            match (version, &item.copy) {
+                (Version::Itself, _) => {
+                    return Some(mirrored(item.file_name(), &item.mime));
+                }
+                (Version::Copy, Some(ItemCopy::Ready { .. })) => {
                     return Some(mirrored(item.copy_name(), item.copy_mime()));
+                }
+                (Version::Small, _) if item.small.is_some() => {
+                    return Some(mirrored(small_name(file_id), SMALL_MIME));
                 }
                 // The copy of the version before is among the retired files.
                 _ => {}
@@ -239,7 +245,7 @@ impl Playback {
         let retired = manifest
             .retired
             .iter()
-            .find(|retired| retired.file_id == file_id && (retired.ext == COPY_EXT) == copy)?;
+            .find(|retired| retired.file_id == file_id && Version::of(&retired.ext) == version)?;
         Some(mirrored(retired.file_name(), &retired.mime))
     }
 

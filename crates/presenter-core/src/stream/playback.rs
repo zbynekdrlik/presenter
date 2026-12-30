@@ -371,6 +371,9 @@ pub struct PlaybackItem {
     pub url: String,
     #[serde(default, skip_serializing_if = "PlainCopy::is_not_needed")]
     pub copy: PlainCopy,
+    /// Where its small picture is, for a list of many: of an uploaded one (#1202).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub small: Option<String>,
 }
 
 /// One song, in the same order.
@@ -800,6 +803,7 @@ mod tests {
             name: "n".to_string(),
             url: "/u".to_string(),
             copy: PlainCopy::NotNeeded,
+            small: None,
         };
         let playlist = PlaybackPlaylist {
             folder_id: ID.to_string(),

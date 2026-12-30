@@ -15,6 +15,7 @@ use presenter_core::missing;
 use presenter_core::{
     parse_drive_folder_url, DriveFolder, PlaybackPlaylist, PLAYBACK_UPLOADED_MAX,
 };
+use presenter_graphics::Version;
 use tracing::instrument;
 use uuid::Uuid;
 
@@ -39,6 +40,10 @@ pub(super) fn routes() -> Router<AppState> {
         .route(
             "/stream/playback/{folder_id}/{file_id}/copy",
             get(serve_copy),
+        )
+        .route(
+            "/stream/playback/{folder_id}/{file_id}/small",
+            get(serve_small),
         )
 }
 
@@ -114,7 +119,7 @@ async fn serve_file(
     Path(ids): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
-    serve(&state, ids, &headers, false).await
+    serve(&state, ids, &headers, Version::Itself).await
 }
 
 /// `…/copy` — the same file for a browser without the licensed codecs (#1188).
@@ -124,16 +129,29 @@ async fn serve_copy(
     Path(ids): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
-    serve(&state, ids, &headers, true).await
+    serve(&state, ids, &headers, Version::Copy).await
+}
+
+/// `…/small` — its small picture, for the editor's list (#1202).
+#[instrument(skip_all)]
+async fn serve_small(
+    State(state): State<AppState>,
+    Path(ids): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    serve(&state, ids, &headers, Version::Small).await
 }
 
 async fn serve(
     state: &AppState,
     (folder_id, file_id): (String, String),
     headers: &HeaderMap,
-    copy: bool,
+    version: Version,
 ) -> Result<Response, AppError> {
-    let file = state.graphics().playback.file(&folder_id, &file_id, copy);
+    let file = state
+        .graphics()
+        .playback
+        .file(&folder_id, &file_id, version);
     let file = file.await;
     let file = file.ok_or_else(|| AppError::not_found(missing::FILE))?;
     let range = headers

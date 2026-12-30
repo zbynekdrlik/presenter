@@ -152,7 +152,7 @@ struct FolderSync<'a> {
 enum Fetched {
     /// The cached copy is current.
     Unchanged,
-    Downloaded(ManifestItem),
+    Downloaded(Box<ManifestItem>),
 }
 
 impl FolderSync<'_> {
@@ -193,6 +193,7 @@ impl FolderSync<'_> {
                         last_modified: retired.last_modified.clone(),
                         copy: None,
                         only_copy: false,
+                        small: None,
                         unused_since: None,
                     })
             });
@@ -231,7 +232,7 @@ impl FolderSync<'_> {
                     tracing::info!(file_id = %entry.id, name = %entry.name, failures = failure.streak, "playback: file fetch recovered");
                 }
                 match fetched {
-                    Fetched::Downloaded(item) => Some(item),
+                    Fetched::Downloaded(item) => Some(*item),
                     Fetched::Unchanged => keep(previous.as_ref(), cached, entry, &mut self.report),
                 }
             }
@@ -287,7 +288,7 @@ impl FolderSync<'_> {
             .saturating_add(size);
         self.report.downloaded += 1;
         self.report.bytes = self.report.bytes.saturating_add(size);
-        Ok(Fetched::Downloaded(ManifestItem {
+        Ok(Fetched::Downloaded(Box::new(ManifestItem {
             file_id: entry.id.clone(),
             name: entry.name.clone(),
             mime: target.mime.to_string(),
@@ -299,8 +300,9 @@ impl FolderSync<'_> {
             // The copy of the version before is no copy of this one.
             copy: None,
             only_copy: false,
+            small: None,
             unused_since: None,
-        }))
+        })))
     }
 
     /// Record a failed fetch: a longer backoff each time, a WARN only on the

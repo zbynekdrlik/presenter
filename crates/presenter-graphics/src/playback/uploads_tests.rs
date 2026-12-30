@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::manifest::{read_manifest, write_manifest, FileKind, Manifest, ManifestItem};
 use super::uploads::UPLOADED;
 use super::worker_tests::playback;
-use super::SyncTrigger;
+use super::{SyncTrigger, Version};
 use crate::fixture::Site;
 
 const GB: u64 = 1024 * 1024 * 1024;
@@ -81,7 +81,11 @@ impl Site {
     }
 
     async fn bytes(&self, id: &str) -> Option<(String, Vec<u8>)> {
-        let file = self.graphics.playback.file(UPLOADED, id, false).await?;
+        let file = self
+            .graphics
+            .playback
+            .file(UPLOADED, id, Version::Itself)
+            .await?;
         Some((file.mime, std::fs::read(file.path).unwrap()))
     }
 
@@ -348,6 +352,7 @@ async fn what_nobody_uses_makes_room_for_a_new_file() {
         last_modified: None,
         copy: None,
         only_copy: false,
+        small: None,
         unused_since: Some(Utc::now() - TimeDelta::hours(hours)),
     };
     let list = Manifest {
@@ -421,6 +426,46 @@ async fn a_film_from_an_iphone_plays_from_its_copy() {
         let plays = after.copy.address(&after.url, has_codecs).expect("a copy");
         assert!(plays.contains("/copy?v="), "{plays}");
     }
-    let copy = site.graphics.playback.file(UPLOADED, &file, true).await;
+    let copy = site
+        .graphics
+        .playback
+        .file(UPLOADED, &file, Version::Copy)
+        .await;
     assert_eq!(copy.expect("a copy").mime, "video/webm");
+}
+
+#[tokio::test]
+async fn a_list_of_many_shows_small_pictures() {
+    let site = Site::new().await;
+    let (red, clip) = (fixture("red.png"), fixture("clip.mp4"));
+    let photo = site.upload("red", &red, PlaybackPart::Pictures).await;
+    let film = site.upload("clip", &clip, PlaybackPart::Pictures).await;
+    let (photo, film) = (photo.unwrap(), film.unwrap());
+    // It has the bytes of a photograph only at its beginning.
+    let broken = site.photograph("broken").await;
+
+    let list = site.uploaded(&[&photo, &film, &broken]).await.items;
+    for (id, item) in [&photo, &film].into_iter().zip(&list) {
+        let address = format!("/stream/playback/uploaded/{id}/small");
+        assert_eq!(item.small.as_deref(), Some(&*address));
+        let small = site.graphics.playback.file(UPLOADED, id, Version::Small);
+        let small = small.await.expect("the small one");
+        assert_eq!(small.mime, "image/jpeg");
+        let bytes = std::fs::read(small.path).expect("its file");
+        assert_eq!(crate::kinds::mime_of(&bytes), Some("image/jpeg"));
+    }
+    assert_eq!(list[2].small, None);
+    let none = site
+        .graphics
+        .playback
+        .file(UPLOADED, &broken, Version::Small);
+    assert!(none.await.is_none());
+    assert_eq!(site.halves(), 0);
+
+    // They go together.
+    site.unused_for(&photo, TimeDelta::days(31)).await;
+    site.pass().await;
+    let names = std::fs::read_dir(site.uploads()).unwrap();
+    let names = names.map(|file| file.unwrap().file_name().into_string().unwrap());
+    assert!(!names.into_iter().any(|name| name.starts_with(&photo)));
 }
