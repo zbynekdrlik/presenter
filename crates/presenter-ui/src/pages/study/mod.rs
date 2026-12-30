@@ -71,7 +71,6 @@ use presenter_api::study::{bookmarks as bookmarks_api, words};
 use presenter_core::bible::is_remote;
 use std::collections::HashMap;
 
-use gloo_timers::callback::Timeout;
 use leptos::html::Main;
 use leptos::prelude::*;
 use presenter_core::bible::resolver::Versification;
@@ -79,13 +78,11 @@ use presenter_core::{BiblePassage, BiblePresentationId, BibleTranslation};
 
 use crate::api::call::call;
 use crate::api::chapter::load_chapter;
-use crate::api::ApiError;
-use crate::components::talk::{Talk, TalkParts};
+use crate::components::talk::{Talk, TalkParts, Undoable};
 use crate::components::unread::Unread;
 use crate::state::bible_console::versification;
 use crate::state::read::{Read, NOT_READ};
 use crate::state::saves::Saves;
-use crate::state::sermon_edit::TextChange;
 use crate::state::session;
 use crate::state::study::search_marker;
 use crate::state::study::{
@@ -127,11 +124,6 @@ use thing_sheet::ThingSheet;
 use verse_actions::VerseActionsSheet;
 use word_sheet::{LexiconEntries, WordSheet};
 
-/// How long "Skopírované" stays.
-const NOTICE_MS: u32 = 2_500;
-/// How long a toast with Späť stays.
-const UNDO_MS: u32 = 5_000;
-
 /// A chapter of a translation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ChapterPlace {
@@ -171,29 +163,6 @@ enum Search {
     },
 }
 
-/// What Späť on a toast takes back.
-#[derive(Clone)]
-enum Undo {
-    /// A change of a sermon's text (#1150).
-    Sermon {
-        sermon: BiblePresentationId,
-        change: Box<TextChange>,
-    },
-    /// A deleted bookmark, back at its index with its text (#951, #1110).
-    Bookmark {
-        /// The folder it came from (#952; `None` = the default one).
-        folder: Option<i64>,
-        bookmark: Box<bookmarks_api::Bookmark>,
-        index: usize,
-    },
-    /// The reader's own text of a place, before "Pôvodný" (#1110).
-    BookmarkText {
-        folder: Option<i64>,
-        id: i64,
-        text: String,
-    },
-}
-
 /// The page's state. `Copy` (signals only), passed to every component.
 #[derive(Clone, Copy)]
 struct Study {
@@ -212,12 +181,9 @@ struct Study {
     favourites: RwSignal<Vec<String>>,
     text_size: RwSignal<TextSize>,
     history: RwSignal<StudyHistory>,
-    notice: RwSignal<Option<String>>,
-    undo: RwSignal<Option<Undo>>,
-    /// What the page asks before it does something that cannot be taken back.
     talk: Talk,
-    /// A message waiting for the toast with Späť to end.
-    later: StoredValue<Option<String>>,
+    /// The last „Späť“ of "Pôvodný" and the bookmark it belongs to.
+    original_undo: StoredValue<Option<(i64, Undoable)>>,
     /// The sermon last chosen or opened (`study.activeSermon`): marked
     /// "naposledy" in the add sheet, never chosen for the preacher (#936).
     active_sermon: RwSignal<Option<BiblePresentationId>>,
@@ -337,27 +303,6 @@ impl Study {
         })
     }
 
-    /// A Späť on screen stays with its own sentence; this message follows it.
-    fn tell(self, message: String) {
-        if self.undo.with_untracked(Option::is_some) {
-            self.later.set_value(Some(message));
-        } else {
-            self.notice.set(Some(message));
-        }
-    }
-
-    /// `what` ("Kázeň sa nepodarilo zmazať") did not work out because of `err`.
-    fn failed(self, what: &str, err: &ApiError) {
-        leptos::logging::log!("{what}: {err:?}");
-        self.tell(err.told(what));
-    }
-
-    /// A toast with Späť.
-    fn tell_undo(self, message: String, undo: Undo) {
-        self.undo.set(Some(undo));
-        self.notice.set(Some(message));
-    }
-
     /// Reads again what the open view and its sheet could not read.
     fn read_again(self) {
         self.retry.update(|count| *count = count.wrapping_add(1));
@@ -367,30 +312,6 @@ impl Study {
 /// A translation a sermon can snapshot: every one but the on-demand NLT.
 fn snapshot_translation(code: &str) -> Option<&str> {
     (!is_remote(code)).then_some(code)
-}
-
-fn end_undo_toast(s: Study) {
-    s.undo.set(None);
-    s.notice
-        .set(s.later.try_update_value(Option::take).flatten());
-}
-
-fn run_undo(s: Study) {
-    let Some(undo) = s.undo.get_untracked() else {
-        return;
-    };
-    end_undo_toast(s);
-    match undo {
-        Undo::Sermon { sermon, change } => sermon_state::undo(s, sermon, *change),
-        Undo::Bookmark {
-            folder,
-            bookmark,
-            index,
-        } => bookmark_writes::undo_delete(s, folder, *bookmark, index),
-        Undo::BookmarkText { folder, id, text } => {
-            bookmark_writes::write_text(s, folder, id, Some(text));
-        }
-    }
 }
 
 fn fetch_chapter(s: Study, place: ChapterPlace) {
@@ -643,10 +564,8 @@ pub fn StudyPage() -> impl IntoView {
             session::get_persistent(KEY_TEXT_SIZE).as_deref(),
         )),
         history: RwSignal::new(StudyHistory::parse(session::get(KEY_HISTORY).as_deref())),
-        notice: RwSignal::new(None),
-        undo: RwSignal::new(None),
         talk,
-        later: StoredValue::new(None),
+        original_undo: StoredValue::new(None),
         active_sermon: RwSignal::new(
             session::get_persistent(KEY_ACTIVE_SERMON).and_then(|id| id.parse().ok()),
         ),
@@ -737,18 +656,6 @@ pub fn StudyPage() -> impl IntoView {
             }
         }
     });
-    Effect::new(move |previous: Option<Option<Timeout>>| {
-        drop(previous);
-        let stay = if s.undo.with(Option::is_some) {
-            UNDO_MS
-        } else {
-            NOTICE_MS
-        };
-        s.notice
-            .with(Option::is_some)
-            .then(|| Timeout::new(stay, move || end_undo_toast(s)))
-    });
-
     sermon_pane::follow_width(s);
     let open_sheet = Memo::new(move |_| s.route.with(|route| route.sheet));
     let view_kind = Memo::new(move |_| {
@@ -873,31 +780,6 @@ pub fn StudyPage() -> impl IntoView {
             {body}
             <SermonPane s=s />
             {sheets}
-            <div
-                class="study-notice"
-                data-role="study-notice"
-                data-visible=move || if s.notice.with(Option::is_some) { "true" } else { "false" }
-                data-undo=move || s.undo.with(Option::is_some).then_some("true")
-                role="status"
-            >
-                {move || s.notice.get().unwrap_or_default()}
-                {move || {
-                    s.undo
-                        .with(Option::is_some)
-                        .then(|| {
-                            view! {
-                                <button
-                                    type="button"
-                                    class="ws-button ws-quiet study-link"
-                                    data-role="study-notice-undo"
-                                    on:click=move |_| run_undo(s)
-                                >
-                                    "Späť"
-                                </button>
-                            }
-                        })
-                }}
-            </div>
         </div>
         <TalkParts />
     }

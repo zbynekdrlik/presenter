@@ -69,7 +69,7 @@ fn close_when_gone(s: Study, id: BiblePresentationId) {
         let mut reading = route;
         reading.pane = None;
         nav::replace(s, reading);
-        s.tell("Kázeň už neexistuje".to_string());
+        s.talk.plain("Kázeň už neexistuje");
     });
 }
 

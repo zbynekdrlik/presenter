@@ -8,7 +8,6 @@ use super::add_to_sermon;
 use super::bookmark_writes::{delete, extend, field_left, write_text};
 use super::bookmarks::ListUi;
 use super::place_text::{EditPlace, EditRoles, EditedPlace, PlaceEdit};
-use super::Undo;
 use crate::state::study_bookmarks::{label, own_text, row_tag, sermon_passage};
 
 const ROLES: EditRoles = EditRoles {
@@ -50,10 +49,10 @@ pub(super) fn EditRow(ui: ListUi, id: i64, row: Memo<Option<Bookmark>>) -> impl 
             let mine = row.with_untracked(|row| row.as_ref().and_then(|row| row.edited.clone()));
             if let Some(text) = mine {
                 write_text(s, folder, id, None);
-                s.tell_undo(
-                    "Vrátený pôvodný text".to_string(),
-                    Undo::BookmarkText { folder, id, text },
-                );
+                let undo = s.talk.undoable("Vrátený pôvodný text", move || {
+                    write_text(s, folder, id, Some(text.clone()));
+                });
+                s.original_undo.set_value(Some((id, undo)));
             }
         }
         PlaceEdit::Delete => delete(s, folder, id, place.busy),

@@ -36,7 +36,8 @@ pub(super) fn set_active(s: Study, id: Option<BiblePresentationId>) {
 /// Add `passage`: the sheet always asks which sermon (#936).
 pub(super) fn add(s: Study, passage: SermonPassage) {
     if snapshot_translation(&passage.translation).is_none() {
-        s.tell("Z prekladu NLT sa do kázne pridať nedá — prepni preklad".to_string());
+        s.talk
+            .bad("Z prekladu NLT sa do kázne pridať nedá — prepni preklad");
         return;
     }
     ask_where(s, passage);
@@ -140,10 +141,10 @@ async fn add_now(s: Study, id: BiblePresentationId, passage: SermonPassage) {
         // the sheet reads the list again (`ask_where` sets the passage).
         Err(err) if err.is_not_found() => {
             set_active(s, None);
-            s.tell("Kázeň už neexistuje — vyber inú".to_string());
+            s.talk.bad("Kázeň už neexistuje — vyber inú");
             ask_where(s, passage);
         }
-        Err(err) => s.failed("Do kázne sa to nepridalo", &err),
+        Err(err) => s.talk.failed("Do kázne sa to nepridalo", &err),
     }
 }
 
@@ -196,7 +197,7 @@ pub(super) fn AddToSermonSheet(s: Study) -> impl IntoView {
                     set_active(s, Some(sermon.id));
                     add_now(s, sermon.id, passage).await;
                 }
-                Err(err) => s.failed("Kázeň sa nepodarilo vytvoriť", &err),
+                Err(err) => s.talk.failed("Kázeň sa nepodarilo vytvoriť", &err),
             }
             s.adding.set_value(None);
         });

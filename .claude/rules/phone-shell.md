@@ -93,11 +93,12 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
   headless Chromium passes the scroll on anyway, so a spec looks for a second scroller itself
   (`bible-prepared-phone.spec.ts`), never only drags. Reproduce on SNV read-only with
   MCP Playwright (abort every non-GET) and CDP `Input.dispatchTouchEvent`.
-- **What the page says and asks is `ctx.talk`** (`components/talk.rs`, #1142): `good` / `bad` / `plain` say
-  something in wstack's one `Message`, which owns how long it is seen; `ask`, `ask_with` and `ask_name` are the
-  page's questions. Never `confirm()` or `prompt()`: they stop the whole page, also the line that brings what
-  is on the wall. (Study and the interpreter still have them until they are drawn
-  anew.) The answer is an `Arc`: a `Callback` belongs to the row that asked and is gone when the row is drawn
+- **What the page says and asks is `ctx.talk`** (`components/talk.rs`, #1142), on every page: `good` / `bad` /
+  `plain` say something in wstack's one `Message`, which owns how long it is seen; `undoable(words, undo)` has the
+  key "Späť", and what is said meanwhile waits behind it (`withdraw` takes it back when it would undo something else
+  by now); `bad_until_next` stays until it is pressed, `hush()` or the next message (a tap of the tablet that failed);
+  `ask`, `ask_with` and `ask_name` are the page's questions. Never `confirm()` or `prompt()`: they stop the whole
+  page, also the line that brings what is on the wall. The answer is an `Arc`: a `Callback` belongs to the row that asked and is gone when the row is drawn
   anew, and then the answer panics. A key of the page asks `talk.is_asking()` first. The message stands `--ws-bar` above the lower edge: a page
   whose own bar lies there says its height, so it is never over Zobraziť. A spec answers with `answer(page, yes)`.
 - **What comes or goes over the page with a press** (a dialog, a question, a name, the sheet, a song;

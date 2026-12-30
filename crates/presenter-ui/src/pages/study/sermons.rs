@@ -43,10 +43,10 @@ fn delete_sermon(s: Study, list: List, sermon: &contract::SermonRow) {
                     if s.active_sermon.get_untracked() == Some(id) {
                         set_active(s, None);
                     }
-                    s.tell("Kázeň je zmazaná".to_string());
+                    s.talk.good("Kázeň je zmazaná");
                     fetch(list);
                 }
-                Err(err) => s.failed("Kázeň sa nepodarilo zmazať", &err),
+                Err(err) => s.talk.failed("Kázeň sa nepodarilo zmazať", &err),
             }
         });
     });
@@ -130,7 +130,7 @@ fn NewSermon(s: Study, answer: Sermons) -> impl IntoView {
                 }
                 Err(err) => {
                     sending.set(false);
-                    s.failed("Kázeň sa nepodarilo vytvoriť", &err);
+                    s.talk.failed("Kázeň sa nepodarilo vytvoriť", &err);
                 }
             }
         });

@@ -113,7 +113,7 @@ test("a double tap on a bookmark's bin takes one bookmark", async ({ browser }) 
   // The row goes when the server has answered: the second tap falls on the next one.
   await page.waitForTimeout(200);
   await page.touchscreen.tap(at.x, at.y);
-  await expect(role(page, "study-notice")).toHaveAttribute("data-visible", "true");
+  await expect(role(page, "toast")).toHaveAttribute("data-visible", "true");
   await page.waitForTimeout(600);
   expect(await kept(id)).toHaveLength(3);
   await expect(bins).toHaveCount(3);
@@ -158,7 +158,7 @@ test("a sermon the server could not delete stays, and it is said", async ({ brow
   const row = page.locator('[data-role="sermon-row"]', { hasText: "Kázeň, ktorá zostane" });
   await role(row, "sermon-delete").tap();
   await role(page, "question-yes").tap();
-  await expect(role(page, "study-notice")).toContainText("Skontroluj pripojenie");
+  await expect(role(page, "toast")).toHaveText("Kázeň sa nepodarilo zmazať: server neodpovedá");
   await expect(row).toBeVisible();
   // Chrome's own line about the request that was cut here.
   expect(opened.errors.filter((text) => !/ERR_FAILED/.test(text))).toEqual([]);

@@ -30,5 +30,10 @@ paths:
   in the page: the server's own sentence alone, else what failed and why. `err.why()` is the reason alone, for a
   line that must also say what did not happen ("Verš sa nezobrazil: …"). `ApiError` has no `Display`, so nobody
   prints a number or an English text by accident; the log takes `{err:?}`.
+- **What a page reads is a `Read<T>`** (`state/read.rs`): on its way, here, or failed with the words for the page. So
+  a list never says "Žiadne…" of what it could not read. `renew` keeps the old rows when a later read fails;
+  `components/unread.rs::Unread` is the one picture of a failure, with the key "Skúsiť znova", or without it where the
+  page asks again by itself. **A form over a stored value stands in `UntilRead`**: it is closed until the value was
+  read. Swallowing that error once made the page store its built-in letter limit over the hall's (1.19.0).
 - `send` instead of `call` for a save that must outlive the page (`keepalive`): it hands the request to the
   browser before it returns.

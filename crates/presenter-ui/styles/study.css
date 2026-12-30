@@ -995,41 +995,9 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
   cursor: default;
 }
 
-/* What has just been done, with the way back from it. */
-.study-notice {
-  position: fixed;
-  z-index: 10;
-  bottom: calc(76px + env(safe-area-inset-bottom));
-  left: 50%;
-  display: flex;
-  align-items: center;
-  width: max-content;
-  max-width: calc(100% - 24px);
-  min-height: 44px;
-  padding: 4px 16px;
-  border-radius: 11px;
-  background: var(--line);
-  box-shadow: var(--lifted);
-  font-weight: 500;
-  font-size: 15px;
-  opacity: 0;
-  pointer-events: none;
-  transform: translateX(-50%);
-}
-
-/* It goes at once: its words are gone with it. */
-.study-notice[data-visible="true"] {
-  opacity: 1;
-  transition: opacity 0.15s linear;
-}
-
-.study-notice[data-visible="true"][data-undo="true"] {
-  pointer-events: auto;
-}
-
-.study-notice > .ws-button {
-  flex: none;
-  margin: 0 -10px 0 8px;
+/* A message stands above the keys of the chapter and above the player. */
+.study ~ .ws-message.ws-message {
+  bottom: calc(76px + var(--ws-below, 0px) + env(safe-area-inset-bottom));
 }
 
 /* ── Verses beside each other (spec §6.5): a grid by the verse's number keeps the columns
@@ -1473,8 +1441,7 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
 
 @media (prefers-reduced-motion: reduce) {
   .study-chapter,
-  .study-verse,
-  .study-notice {
+  .study-verse {
     transition: none;
   }
 }

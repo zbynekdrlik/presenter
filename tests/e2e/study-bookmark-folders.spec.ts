@@ -32,7 +32,7 @@ const PROFILES: [string, BrowserContextOptions, boolean][] = [
 type Folder = { id: number; name: string; count: number };
 type Stored = { id: number; verse: number };
 
-const notice = (page: Page): Locator => page.locator('[data-role="study-notice"]');
+const notice = (page: Page): Locator => page.locator('[data-role="toast"]');
 const sheet = (page: Page): Locator => page.locator('[data-role="bookmarks"]');
 const folderName = (page: Page): Locator => sheet(page).locator('[data-role="bookmarks-folder"]');
 const choices = (page: Page): Locator => sheet(page).locator('[data-role="bookmark-folder"]');
@@ -249,7 +249,7 @@ for (const [label, profile, touch] of PROFILES) {
     await expect(notice(page)).toContainText("Zmazané: Hebrejom 11:2");
     await expect.poll(() => verses(page, id)).toEqual([1]);
     expect(await verses(page, null)).toEqual([5]);
-    await press(page.locator('[data-role="study-notice-undo"]'), touch);
+    await press(page.locator('[data-role="undo"]'), touch);
     await expect(notice(page)).toContainText("Záložka je späť");
     await expect.poll(() => verses(page, id)).toEqual([2, 1]);
     expect(await verses(page, null)).toEqual([5]);

@@ -5996,8 +5996,8 @@ dependencies = [
 
 [[package]]
 name = "wstack-look"
-version = "0.21.0"
-source = "git+https://github.com/zbynekdrlik/wstack?tag=v0.21.0#b63c5436e237fa9ff1065a55237069d168f2fcb2"
+version = "0.25.0"
+source = "git+https://github.com/zbynekdrlik/wstack?tag=v0.25.0#57934a9bd33d25bc3eea8555924a9e7416a0591a"
 
 [[package]]
 name = "wyz"

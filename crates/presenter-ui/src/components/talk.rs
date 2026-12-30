@@ -13,10 +13,14 @@ use crate::api::ApiError;
 use crate::state::tap_shield::TapShield;
 use crate::utils::dom_attr::bool_attr;
 use crate::utils::keyboard::{let_go_of_the_pressed_button, press_once_with_a_held_enter};
+use crate::utils::tap::is_from_keyboard;
 
 #[derive(Clone, Copy, Default)]
 pub struct Talk {
     said: RwSignal<Option<Said>>,
+    undo: StoredValue<UndoKey>,
+    /// What was said while „Späť“ could be pressed waits until that is over.
+    later: StoredValue<Option<Said>>,
     question: RwSignal<Option<Question>>,
     name: RwSignal<Option<NameWanted>>,
     /// What is written in the field of the name.
@@ -24,6 +28,16 @@ pub struct Talk {
     /// Up for a moment whenever something comes or goes over the page.
     pub shield: TapShield,
 }
+
+#[derive(Clone, Copy, Default)]
+struct UndoKey {
+    is_seen: bool,
+    last: u32,
+}
+
+/// One message with „Späť“, for [`Talk::withdraw`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Undoable(u32);
 
 /// What is done with the answer. The row it was asked from may be drawn anew
 /// before the answer comes, and a `Callback` would be gone with the row.
@@ -72,7 +86,80 @@ impl Talk {
     }
 
     fn say(self, how: How, words: impl Into<String>) {
-        self.said.set(Some(Said::new(how, words)));
+        let said = Some(Said::new(how, words));
+        if self.undo.with_value(|undo| undo.is_seen) {
+            self.later.set_value(said);
+        } else {
+            self.said.set(said);
+        }
+    }
+
+    /// What failed, until it is pressed, [taken away](Self::hush) or something else is said.
+    pub fn bad_until_next(self, words: impl Into<String>) {
+        self.said.set(Some(Said::new(How::Bad, words).staying()));
+    }
+
+    /// Nothing is said any more.
+    pub fn hush(self) {
+        self.later.set_value(None);
+        if self.said.with_untracked(Option::is_some) {
+            self.said.set(None);
+        }
+    }
+
+    /// What was done, with the key „Späť“, which runs `undo`.
+    pub fn undoable(
+        self,
+        words: impl Into<String>,
+        undo: impl Fn() + Send + Sync + 'static,
+    ) -> Undoable {
+        self.offer(How::Good, words, undo)
+    }
+
+    /// It could not be taken back; „Späť“ tries it again.
+    pub fn undo_failed(
+        self,
+        words: impl Into<String>,
+        undo: impl Fn() + Send + Sync + 'static,
+    ) -> Undoable {
+        self.offer(How::Bad, words, undo)
+    }
+
+    fn offer(
+        self,
+        how: How,
+        words: impl Into<String>,
+        undo: impl Fn() + Send + Sync + 'static,
+    ) -> Undoable {
+        let last = self.undo.with_value(|undo| undo.last).wrapping_add(1);
+        self.undo.set_value(UndoKey {
+            is_seen: true,
+            last,
+        });
+        let said = Said::new(how, words).with_key("Späť", move || {
+            self.undo.update_value(|undo| undo.is_seen = false);
+            undo();
+        });
+        self.said.set(Some(said));
+        Undoable(last)
+    }
+
+    /// `undoable` would take back something else by now.
+    pub fn withdraw(self, undoable: Undoable) {
+        let is_seen = self
+            .undo
+            .with_value(|undo| undo.is_seen && undo.last == undoable.0);
+        if is_seen {
+            self.said.set(None);
+        }
+    }
+
+    /// The last message is over: the next one comes, if one waits.
+    fn go_on(self) {
+        self.undo.update_value(|undo| undo.is_seen = false);
+        if let Some(next) = self.later.try_update_value(Option::take).flatten() {
+            self.said.set(Some(next));
+        }
     }
 
     /// `then` runs when the key `yes` is pressed, and not at all otherwise.
@@ -173,11 +260,11 @@ impl Talk {
 pub fn TalkParts() -> impl IntoView {
     let talk = use_ctx!(Talk);
     let Talk {
-        said,
         question,
         name,
         typed,
         shield,
+        ..
     } = talk;
     press_once_with_a_held_enter();
     let asked = Memo::new(move |_| talk.asked());
@@ -187,17 +274,6 @@ pub fn TalkParts() -> impl IntoView {
             shield.raise();
         }
     });
-    let has = move |how: How| said.with(|said| said.as_ref().is_some_and(|one| one.how == how));
-    let variant = move || {
-        if has(How::Bad) {
-            "error"
-        } else if has(How::Good) {
-            "success"
-        } else {
-            "info"
-        }
-    };
-
     let answered = move |_| {
         let asked = question.get_untracked();
         question.set(None);
@@ -305,11 +381,43 @@ pub fn TalkParts() -> impl IntoView {
                 </div>
             </form>
         </Dialog>
+        <TalkMessage talk=talk />
+    }
+}
+
+/// What is said, and the shield. A page that asks nothing has only them.
+#[component]
+pub fn TalkMessage(talk: Talk) -> impl IntoView {
+    let Talk { said, shield, .. } = talk;
+    Effect::new(move |_| {
+        if said.with(Option::is_none) {
+            talk.go_on();
+        }
+    });
+    let has = move |how: How| said.with(|said| said.as_ref().is_some_and(|one| one.how == how));
+    let variant = move || {
+        if has(How::Bad) {
+            "error"
+        } else if has(How::Good) {
+            "success"
+        } else {
+            "info"
+        }
+    };
+    view! {
+        // Only one that something can be done with gets a press. The second one of a
+        // double tap would fall on what lay under it, on the tablet on a verse.
         <Message
             said=said
+            key_attrs=vec![role_of("undo")]
             attr:data-role="toast"
             attr:data-visible=move || bool_attr(said.with(Option::is_some))
             attr:data-variant=variant
+            on:click=move |ev: web_sys::MouseEvent| {
+                if !is_from_keyboard(&ev) {
+                    shield.raise();
+                }
+            }
         />
         <Shield shield=shield />
     }
@@ -317,7 +425,7 @@ pub fn TalkParts() -> impl IntoView {
 
 /// What a tap falls on while the page's [`TapShield`] is up: nothing.
 #[component]
-pub fn Shield(shield: TapShield) -> impl IntoView {
+fn Shield(shield: TapShield) -> impl IntoView {
     view! {
         // A press on it leaves the focus where a dialog has just put it. A finger
         // that comes down on it makes no click at all: one that is still down when
@@ -336,4 +444,40 @@ pub fn Shield(shield: TapShield) -> impl IntoView {
 pub fn role_of(role: &'static str) -> leptos::attr::any_attribute::AnyAttribute {
     use leptos::attr::any_attribute::IntoAnyAttribute;
     leptos::attr::custom::custom_attribute("data-role", role).into_any_attr()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(said: Option<Said>) -> String {
+        said.map_or(String::new(), |said| said.words)
+    }
+
+    #[test]
+    fn what_is_said_beside_the_key_back_waits_behind_it() {
+        let owner = Owner::new();
+        owner.set();
+        let talk = Talk::default();
+        let seen = move || words(talk.said.get_untracked());
+
+        talk.good("Záložka pridaná");
+        let deleted = talk.undoable("Zmazané", || ());
+        talk.good("Pridané do kázne");
+        assert_eq!(seen(), "Zmazané");
+        // Another key takes its place at once, and the old one is known no more.
+        let moved = talk.undoable("Posunuté", || ());
+        talk.withdraw(deleted);
+        assert_eq!(seen(), "Posunuté");
+
+        talk.withdraw(moved);
+        assert_eq!(seen(), "");
+        talk.go_on();
+        assert_eq!(seen(), "Pridané do kázne");
+        talk.go_on();
+        talk.bad("Nepodarilo sa");
+        assert_eq!(seen(), "Nepodarilo sa");
+        talk.hush();
+        assert_eq!(seen(), "");
+    }
 }

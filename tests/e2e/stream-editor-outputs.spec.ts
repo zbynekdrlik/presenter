@@ -411,7 +411,7 @@ test("#855 a delete of an output another operator already removed is an error to
 
   await pickInMenu(page, "output", "stream-output-delete");
   await answer(page, true);
-  await expect(toast(page)).toHaveText("Výstup už neexistuje.");
+  await expect(toast(page)).toHaveText("Výstup už neexistuje");
   await expect(toast(page)).toHaveAttribute("data-variant", "error");
 
   // The list re-syncs: the vanished output leaves the bar, the editor moves on.

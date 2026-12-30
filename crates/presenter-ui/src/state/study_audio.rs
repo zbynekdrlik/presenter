@@ -226,6 +226,8 @@ pub fn fade_out_window(now: f64, wall: f64) -> (f64, f64) {
 
 #[cfg(test)]
 mod tests {
+    use presenter_core::bible::NLT;
+
     use super::*;
 
     #[test]

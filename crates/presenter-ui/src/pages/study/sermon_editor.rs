@@ -92,7 +92,7 @@ fn to_list(s: Study) {
 fn finish(e: Editor) {
     leptos::task::spawn_local(async move {
         if !settle_saves(e).await {
-            e.s.tell(SAVE_FIRST.to_string());
+            e.s.talk.bad(SAVE_FIRST);
             return;
         }
         if open_editor(e.s).is_none_or(|open| open.id() != e.id()) {
@@ -100,9 +100,8 @@ fn finish(e: Editor) {
         }
         e.editing.set(false);
         to_list(e.s);
-        e.s.tell(
-            "Kázeň je uložená · u operátora v „Pripravené kazateľom“ v deň bohoslužby a na tablete"
-                .to_string(),
+        e.s.talk.good(
+            "Kázeň je uložená · u operátora v „Pripravené kazateľom“ v deň bohoslužby a na tablete",
         );
     });
 }

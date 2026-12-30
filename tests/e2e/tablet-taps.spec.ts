@@ -238,7 +238,8 @@ test("the message about a tap that failed goes away with a tap on it, and sends 
   await expect(toast).toHaveAttribute("data-variant", "error");
   const at = await centre(toast);
   expect(await under(page, at), "a verse lies under the message").toBe(true);
-  await page.touchscreen.tap(at.x, at.y);
+  // The second tap of a slow double one falls where the message was.
+  await slowDoubleTap(page, at);
   await expect(toast).toHaveAttribute("data-visible", "false");
   await page.waitForTimeout(500);
   expect(sent).toHaveLength(1);
@@ -429,15 +430,15 @@ test("a list that could not be read does not say that nothing is prepared", asyn
     await tablet.route(/\/bible\/presentations(\?|$)/, (route) => (fails ? route.abort() : route.continue()));
     await tablet.route(/\/bible\/presentations\/[0-9a-f-]+$/, (route) => (fails ? route.abort() : route.continue()));
   });
-  const list = role(page, "presentation-list");
-  await expect(list).toHaveText("Zoznam sa nepodarilo načítať, skúšam to znova.");
+  const words = "Nepodarilo sa načítať: server neodpovedáSkúša sa to znova samo.";
+  await expect(role(page, "presentation-list")).toHaveText(words);
   fails = false;
   // The page looks again every 10 s by itself.
   const row = page.locator(`[data-role="presentation-button"][data-presentation-id="${id}"]`);
   await expect(row).toBeVisible({ timeout: 15_000 });
   fails = true;
   await row.tap();
-  await expect(role(page, "slides")).toHaveText("Slajdy sa nepodarilo načítať, skúšam to znova.");
+  await expect(role(page, "slides")).toHaveText(words);
   await expect(role(page, "toast")).toHaveText("Načítanie prezentácie zlyhalo: server neodpovedá");
   // Another one that is only on its way did not fail.
   const other = await sermon();
@@ -451,7 +452,7 @@ test("a list that could not be read does not say that nothing is prepared", asyn
     await new Promise<void>((resolve) => (answer = resolve));
     await route.continue();
   });
-  await expect(role(page, "slides")).toHaveText("Slajdy sa nepodarilo načítať, skúšam to znova.");
+  await expect(role(page, "slides")).toHaveText(words);
   await next.tap();
   await expect(role(page, "slides")).toHaveText("Načítavam…");
   answer();

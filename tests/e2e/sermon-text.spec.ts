@@ -189,13 +189,13 @@ for (const [name, profile] of PROFILES) {
     await role(page, "sermon-original").click();
     await expect(role(page, "sermon-item-text")).toContainText(HEB_11_1);
     await expect(role(page, "sermon-original")).toHaveCount(0);
-    await role(page, "study-notice-undo").click();
+    await role(page, "undo").click();
     await expect(role(page, "sermon-item-text")).toContainText("Viera je istota");
     await expect.poll(async () => (await sermons.read(id)).text).toBe(grown);
 
     await role(page, "sermon-item-delete").click();
     await expect(role(page, "sermon-item")).toHaveCount(0);
-    await role(page, "study-notice-undo").click();
+    await role(page, "undo").click();
     await expect(role(page, "sermon-item")).toHaveCount(1);
     await expect.poll(async () => (await sermons.read(id)).text).toBe(grown);
     await finish(opened);
@@ -235,7 +235,7 @@ for (const [name, profile] of PROFILES) {
     await row.locator('[data-role="bookmark-to-sermon"]').click();
     await expect(role(page, "add-to-sermon-passage")).toHaveText("Hebrejom 11:1-2 (SEB)");
     await page.locator(`[data-role="add-to-sermon-row"][data-sermon-id="${id}"]`).click();
-    await expect(role(page, "study-notice")).toContainText("Pridané do kázne „Zo záložiek“");
+    await expect(role(page, "toast")).toContainText("Pridané do kázne „Zo záložiek“");
 
     expect((await sermons.read(id)).text).toBe(
       "Hebrejom 11:1-2 (SEB)\n1 Viera je istota\n\n2 #otcovia# to vedeli",
@@ -324,7 +324,7 @@ test("Späť of another translation puts the text and its translation back toget
   await openMenu(page);
   await role(page, "sermon-item-translation").selectOption("eng-kjv");
   await expect(role(page, "sermon-item")).toHaveAttribute("data-label", "Hebrews 11:4 (KJV)");
-  await role(page, "study-notice-undo").tap();
+  await role(page, "undo").tap();
   await expect(role(page, "sermon-item")).toHaveAttribute("data-label", "Hebrejom 11:4 (SEB)");
   await expect.poll(async () => (await sermons.read(id)).text).toBe(before);
   await finish(opened);

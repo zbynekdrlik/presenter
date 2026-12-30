@@ -327,7 +327,7 @@ test("a saved place's text outlives a login that ran out", async ({ browser, req
   await role(page, "bookmarks-edit").tap();
   const edited = page.locator(`[data-bookmark-id="${id}"] [data-role="bookmark-edit"]`);
   await edited.fill("Moje slová.");
-  await expect(role(page, "study-notice")).toContainText("Úprava sa zatiaľ neuložila");
+  await expect(role(page, "toast")).toContainText("Úprava sa zatiaľ neuložila");
   await expect(edited).toHaveValue("Moje slová.");
   isLoggedOut = false;
   await expect.poll(() => placeText(id), { timeout: 15_000 }).toBe("Moje slová.");
@@ -369,10 +369,10 @@ test("the page says so when a place with an unsaved text was deleted on another 
   await role(page, "bookmarks-edit").tap();
   const edited = page.locator(`[data-bookmark-id="${id}"] [data-role="bookmark-edit"]`);
   await edited.fill("Slová, ktoré už nie sú kam uložiť.");
-  await expect(role(page, "study-notice")).toContainText("Úprava sa zatiaľ neuložila");
+  await expect(role(page, "toast")).toContainText("Úprava sa zatiaľ neuložila");
   await sermons.json("/bible/study/bookmarks/delete", "POST", { ids: [id] });
   isDown = false;
-  await expect(role(page, "study-notice")).toContainText("zmazalo iné zariadenie", { timeout: 15_000 });
+  await expect(role(page, "toast")).toContainText("zmazalo iné zariadenie", { timeout: 15_000 });
   await expect(edited).toHaveCount(0);
   dropDeliberate(opened, ...CUT_OFF);
   await finish(opened);

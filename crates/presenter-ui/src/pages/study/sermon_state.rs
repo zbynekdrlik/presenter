@@ -17,7 +17,7 @@ use leptos::prelude::*;
 use presenter_api::bible::sermons::{ReadSermon, Sermon, SermonText, WriteSermon};
 use presenter_core::BiblePresentationId;
 
-use super::{end_undo_toast, Study, Undo};
+use super::Study;
 use crate::api::call::{call, call_within, send};
 use crate::api::ApiError;
 use crate::state::read::NOT_READ;
@@ -206,7 +206,7 @@ impl Kept for Texts {
             let message = error.told("Kázeň sa neuložila");
             e.problem.set(Some(message.clone()));
             if failures <= 1 {
-                e.s.tell(message);
+                e.s.talk.bad(message);
             }
         }
         e.show_state();
@@ -320,8 +320,7 @@ impl Editor {
         }
         self.show_state();
         if merged {
-            self.s
-                .tell("Pridali sa zmeny z iného zariadenia".to_string());
+            self.s.talk.plain("Pridali sa zmeny z iného zariadenia");
         }
     }
 
@@ -341,15 +340,12 @@ impl Editor {
             after: text.clone(),
         };
         self.write(text);
-        self.offer_undo(told.to_string(), change);
+        self.offer_undo(told, change);
     }
 
-    pub(super) fn offer_undo(self, told: String, change: TextChange) {
-        let undo = Undo::Sermon {
-            sermon: self.id,
-            change: Box::new(change),
-        };
-        self.s.tell_undo(told, undo);
+    pub(super) fn offer_undo(self, told: impl Into<String>, change: TextChange) {
+        let Self { s, id, .. } = self;
+        s.talk.undoable(told, move || undo(s, id, change.clone()));
     }
 }
 
@@ -404,7 +400,7 @@ where
     Fut: Future<Output = Result<Sermon, ApiError>> + 'static,
 {
     if !settle_saves(e).await {
-        e.s.tell(SAVE_FIRST.to_string());
+        e.s.talk.bad(SAVE_FIRST);
         show_held(e);
         return WriteEnd::Failed;
     }
@@ -419,7 +415,7 @@ where
         }
         Err(err) => {
             let stale = err.is_conflict() || err.is_not_found();
-            e.s.tell(if stale {
+            e.s.talk.bad(if stale {
                 CHANGED.to_string()
             } else {
                 err.told("Verše sa nepridali")
@@ -476,8 +472,7 @@ pub(super) fn reload(e: Editor) {
 
 /// Späť: the text without the change, with all that was written since. The
 /// sermon may be off screen, so it is read first; what failed is offered again.
-pub(super) fn undo(s: Study, sermon: BiblePresentationId, change: TextChange) {
-    end_undo_toast(s);
+fn undo(s: Study, sermon: BiblePresentationId, change: TextChange) {
     let e = editor_for(s, sermon);
     leptos::task::spawn_local(async move {
         let stored = match call(ReadSermon, sermon, ()).await {
@@ -487,15 +482,17 @@ pub(super) fn undo(s: Study, sermon: BiblePresentationId, change: TextChange) {
                 settle_saves(e).await
             }
             Err(err) if err.is_not_found() => {
-                s.tell("Kázeň už neexistuje".to_string());
+                s.talk.bad("Kázeň už neexistuje");
                 return;
             }
             Err(_) => false,
         };
         if stored {
-            s.tell("Vrátené späť".to_string());
+            s.talk.good("Vrátené späť");
         } else {
-            e.offer_undo("Nepodarilo sa vrátiť späť — skús znova".to_string(), change);
+            let told = "Nepodarilo sa vrátiť späť — skús znova";
+            s.talk
+                .undo_failed(told, move || undo(s, sermon, change.clone()));
         }
     });
 }

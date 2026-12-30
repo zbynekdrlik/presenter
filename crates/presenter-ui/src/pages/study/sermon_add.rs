@@ -27,7 +27,7 @@ fn add_from_field(e: Editor, text: RwSignal<String>) {
             .map(|structure| (suggest(&input, structure, &translation), structure.clone()))
     });
     let Some((suggestion, structure)) = suggestion else {
-        e.s.tell("Zoznam kníh sa ešte načítava".to_string());
+        e.s.talk.plain("Zoznam kníh sa ešte načítava");
         return;
     };
     // A word naming a book is a search here, never a whole chapter added.
@@ -84,7 +84,7 @@ fn add_from_field(e: Editor, text: RwSignal<String>) {
         );
         return;
     }
-    e.s.tell(
+    e.s.talk.plain(
         suggestion
             .view
             .hint

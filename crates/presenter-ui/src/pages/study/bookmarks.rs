@@ -156,7 +156,8 @@ fn add_here(ui: ListUi, shown: Option<(ReadingPlace, String)>, adding: RwSignal<
         return;
     }
     let Some((place, name)) = shown else {
-        s.tell(add_disabled_reason(untrack(|| reading_a_chapter(s))).to_string());
+        s.talk
+            .plain(add_disabled_reason(untrack(|| reading_a_chapter(s))));
         return;
     };
     let folder_name = ui

@@ -29,7 +29,8 @@ a sentence; give the refusal a type where it is decided.
   around a whole call: it blames the page for a fault (#615, #652).
 - **The sentence is Slovak, for who works on the page.** "… už neexistuje" is written once, in
   `presenter_core::missing`. `scripts/ci/check_refusals.py` goes through all the sentences and fails on an
-  English one; a file whose answers no page shows is in its `LEFT_OUT` with the reason.
+  English one; a file whose answers no page shows is in its `LEFT_OUT` with the reason. A rule with a
+  `const TOLD` is told by that sentence, and its own words are for the log.
 - What a programmer needs (a field the server does not know, a broken table in a font) goes into `detail`
   (`AppError::because`, `not_understood`).
 - **Ask before a statement of the database would fail.** A taken name and a parent that is gone (also one in

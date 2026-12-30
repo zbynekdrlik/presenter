@@ -327,7 +327,7 @@ impl PassagePlace {
     fn read_from(&self, translation: &str, chapter: u16, verse: u16) {
         // A tap that cannot read says why (no silent dead tap).
         if let Some(why) = translation_unavailable(self.s, translation) {
-            self.s.tell(why);
+            self.s.talk.plain(why);
             return;
         }
         let items = match self
@@ -336,7 +336,7 @@ impl PassagePlace {
         {
             Ok(items) => items,
             Err(why) => {
-                self.s.tell(why);
+                self.s.talk.plain(why);
                 return;
             }
         };

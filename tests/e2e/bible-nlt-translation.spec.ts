@@ -15,7 +15,7 @@
  *   without the English line, and a toast says "NLT nedostupné".
  * - NLT is never offered as main (#850 B2c); a browser that stored it keeps
  *   its chip, and while the API fails the console's toast carries the
- *   server's "NLT nedostupné" message (not just "Bad Gateway").
+ *   server's sentence.
  */
 
 import { test, expect, type ConsoleMessage, type Page } from "@playwright/test";
@@ -239,7 +239,7 @@ test("NLT API down: the SEB slides still load and a toast says the NLT is unavai
   const toast = page.locator('[data-role="toast"]');
   await expect(toast).toContainText("NLT nedostupné", { timeout: 15_000 });
   // The degraded-load warning, not the failed-load toast.
-  await expect(toast).toContainText("sekundárny preklad vynechaný");
+  await expect(toast).toContainText("druhý preklad chýba");
   await expect(toast).not.toContainText("Verše sa nenačítali");
   const card = page.locator('[data-role="slide-card"][data-ready="true"]');
   await expect(card.locator(".slide-main")).toContainText("4. ");
@@ -287,10 +287,9 @@ test("a stored NLT main with the API down: the preview's toast carries the serve
     "data-preview-state",
     "error",
   );
-  await expect(page.locator('[data-role="toast"]')).toContainText(
-    "Náhľad sa nenačítal: HTTP 502: NLT nedostupné",
-    { timeout: 15_000 },
-  );
+  await expect(page.locator('[data-role="toast"]')).toHaveText("NLT nedostupné, skús to o chvíľu", {
+    timeout: 15_000,
+  });
   expect(nltRequests.some((query) => query.get("ref") === "1Jn.3.1-50")).toBe(true);
   expect(failedLoads).toHaveLength(1);
 

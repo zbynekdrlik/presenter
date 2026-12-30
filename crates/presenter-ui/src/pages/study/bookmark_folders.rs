@@ -57,7 +57,7 @@ pub(super) fn load_folders(s: Study) -> u64 {
             Ok(list) => {
                 s.bookmark_folders.try_set(Some(list));
             }
-            Err(err) => s.failed("Priečinky sa nepodarilo načítať", &err),
+            Err(err) => s.talk.failed("Priečinky sa nepodarilo načítať", &err),
         }
         s.folder_reads.try_update(|reads| reads.answered = read);
     });
@@ -121,11 +121,12 @@ fn create(s: Study, now: &str, refused: &str) {
         leptos::task::spawn_local(async move {
             match call(AddFolder, (), FolderName { name: name.clone() }).await {
                 Ok(made) => {
-                    s.tell(format!("Priečinok „{}“ je vytvorený", made.name));
+                    s.talk
+                        .good(format!("Priečinok „{}“ je vytvorený", made.name));
                     show(s, Some(made.id));
                 }
                 Err(err) if can_ask_again(s) => create(s, &name, &err.told(NOT_MADE)),
-                Err(err) => s.failed(NOT_MADE, &err),
+                Err(err) => s.talk.failed(NOT_MADE, &err),
             }
         });
     };
@@ -143,11 +144,11 @@ fn rename(s: Study, folder: Folder, now: &str, refused: &str) {
         leptos::task::spawn_local(async move {
             match call(RenameFolder, folder.id, FolderName { name: name.clone() }).await {
                 Ok(renamed) => {
-                    s.tell(format!("Priečinok sa volá „{}“", renamed.name));
+                    s.talk.good(format!("Priečinok sa volá „{}“", renamed.name));
                     load_folders(s);
                 }
                 Err(err) if can_ask_again(s) => rename(s, folder, &name, &err.told(NOT_RENAMED)),
-                Err(err) => s.failed(NOT_RENAMED, &err),
+                Err(err) => s.talk.failed(NOT_RENAMED, &err),
             }
         });
     };
@@ -196,11 +197,11 @@ fn delete(s: Study, folder: Folder) {
         leptos::task::spawn_local(async move {
             match call(DeleteFolder, (), FolderId { id }).await {
                 Ok(gone) => {
-                    s.tell(format!("Priečinok „{}“ je zmazaný", gone.name));
+                    s.talk.good(format!("Priečinok „{}“ je zmazaný", gone.name));
                     show(s, None);
                 }
                 Err(err) => {
-                    s.failed("Priečinok sa nepodarilo zmazať", &err);
+                    s.talk.failed("Priečinok sa nepodarilo zmazať", &err);
                     load_folders(s);
                 }
             }

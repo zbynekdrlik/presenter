@@ -178,7 +178,7 @@ fn More(network: RwSignal<Option<NetworkMode>>) -> impl IntoView {
     let ctx = use_ctx!(TabletContext);
     // Its key covers the page while it is open (`tablet.css`), so every tap
     // beside it is one on the key and closes it.
-    let shield = ctx.shield;
+    let shield = ctx.talk.shield;
     let scale = ctx.text_scale;
     let resize = move |event: web_sys::Event| {
         if let Ok(percent) = event_target_value(&event).parse::<u32>() {
