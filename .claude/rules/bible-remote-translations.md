@@ -111,8 +111,7 @@ request timeout; the fail-fast pause makes the next ones immediate.)
 
 - `presenter-sermons`'s `Passages::second_verses` catches a
   `RemoteBibleError` from the secondary fetch, composes main-only slides and
-  returns the warning; `/bible/resolve` sends it as `warning` and the Bible page shows it as an error toast on every load
-  (`load_passage`). Any OTHER secondary error still fails the load.
+  returns the warning; `/bible/resolve` sends it as `warning` and the Bible page shows it on every load. Any OTHER secondary error still fails the load.
 - The legacy `trigger_bible_passage` logs an unreachable secondary and leaves it
   out — the main passage still goes on air.
 

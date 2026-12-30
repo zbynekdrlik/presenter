@@ -16,7 +16,6 @@ body.framed {
   overflow: hidden;
   background: var(--bg);
   color: var(--text);
-  /* The sections not yet drawn anew count on it. */
   line-height: normal;
   --operator-line-limit-ch: 32;
 }
