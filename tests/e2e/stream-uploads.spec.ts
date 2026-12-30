@@ -319,9 +319,13 @@ async function onPhone(browser: Browser, phone: typeof PHONE_390) {
     for (let step = 1; step <= 8; step += 1) {
       await touch("touchMove", { x: a.x + ((b.x - a.x) * step) / 8, y: a.y + ((b.y - a.y) * step) / 8 });
     }
+    // A finger that puts something down stands still first. One that lets go in full
+    // flight throws the page, and Chromium takes the next touch only as the end of that.
+    for (let rest = 0; rest < 6; rest += 1) {
+      await page.waitForTimeout(30);
+      await touch("touchMove", { x: b.x + (rest % 2), y: b.y });
+    }
     await touch("touchEnd");
-    // Chromium takes no tap in the millisecond in which a finger let go; no hand is so quick.
-    await page.waitForTimeout(100);
   };
   return { context, page, errors, drag };
 }
@@ -392,7 +396,18 @@ test("the line with the name never lies over the chosen file", async ({ browser 
     await expect(rows.nth(1)).toHaveAttribute("title", first!);
     await expect.poll(() => isSeen(rows.nth(1)), { message: part }).toBe(true);
   }
+
+  // The same with a mouse.
+  const desk = await context.browser()!.newPage({ viewport: { width: 1280, height: 720 } });
+  attachEditorConsoleCollector(desk, errors);
+  await open(desk, made);
+  await send(desk, [RED, BLUE]);
+  await expect(tiles(desk)).toHaveCount(2);
+  await lowest(tiles(desk).nth(0));
+  await tiles(desk).nth(0).click();
+  await expect.poll(() => isSeen(tiles(desk).nth(0)), { message: "mouse" }).toBe(true);
   expect(errors).toEqual([]);
+  await desk.close();
   await context.close();
 });
 
