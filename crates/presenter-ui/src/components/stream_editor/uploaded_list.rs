@@ -7,7 +7,7 @@
 //! the page scroll. While it is dragged the list is already in the new order; the
 //! draft gets it when it is let go.
 
-use leptos::html::Ul;
+use leptos::html::{Div, Ul};
 use leptos::prelude::*;
 use presenter_core::PlaybackPart;
 use wasm_bindgen::JsCast;
@@ -86,6 +86,8 @@ struct Files {
     press: StoredValue<Option<Press>>,
     chosen: RwSignal<Option<Place>>,
     element: NodeRef<Ul>,
+    /// The line with the name of the chosen one, which lies over the lower edge.
+    line: NodeRef<Div>,
 }
 
 impl Files {
@@ -153,10 +155,37 @@ impl Files {
         });
     }
 
+    /// The chosen one is seen wherever it goes, and the line with its name does not
+    /// lie over it. The room for that line is `scroll-margin` in the sheet; a browser
+    /// that finds the whole row in the window does not look at it by itself.
+    fn keep_in_sight(self) {
+        let at = Memo::new(move |_| self.chosen_at());
+        Effect::new(move |_| {
+            let Some(at) = at.get() else {
+                return;
+            };
+            request_animation_frame(move || {
+                let line = self.line.try_get_untracked().flatten();
+                let (Some(row), Some(line)) = (self.rows().get(at).cloned(), line) else {
+                    return;
+                };
+                let seen_to = line.get_bounding_client_rect().top();
+                let is_covered = row.get_bounding_client_rect().bottom() > seen_to;
+                let how = web_sys::ScrollIntoViewOptions::new();
+                how.set_block(if is_covered {
+                    web_sys::ScrollLogicalPosition::End
+                } else {
+                    web_sys::ScrollLogicalPosition::Nearest
+                });
+                row.scroll_into_view_with_scroll_into_view_options(&how);
+            });
+        });
+    }
+
     // ---- The pointer ------------------------------------------------------
 
     fn rows(self) -> Vec<Element> {
-        let Some(list) = self.element.get_untracked() else {
+        let Some(list) = self.element.try_get_untracked().flatten() else {
             return Vec::new();
         };
         let Ok(rows) = list.query_selector_all(":scope > li") else {
@@ -250,11 +279,6 @@ impl Files {
             let what = press.what.clone();
             self.drag.set(Some(Drag { what, to }));
             self.choose_at(to);
-            if let Some(row) = self.rows().get(to) {
-                let near = web_sys::ScrollIntoViewOptions::new();
-                near.set_block(web_sys::ScrollLogicalPosition::Nearest);
-                row.scroll_into_view_with_scroll_into_view_options(&near);
-            }
         }
     }
 
@@ -367,7 +391,9 @@ pub fn UploadedList(uploads: Uploads) -> impl IntoView {
         press: StoredValue::new(None),
         chosen: RwSignal::new(None),
         element: NodeRef::new(),
+        line: NodeRef::new(),
     };
+    files.keep_in_sight();
     let class = match part {
         PlaybackPart::Pictures => "tiles",
         PlaybackPart::Songs => "songs-to-play",
@@ -512,7 +538,7 @@ fn ChosenFile(part: PlaybackPart, files: Files) -> impl IntoView {
         }
     };
     view! {
-        <div class="chosen-file" data-role=role_of(part, "chosen")>
+        <div class="chosen-file" data-role=role_of(part, "chosen") node_ref=files.line>
             <span>{name}</span>
             {step(-1, "Hrať skôr", "earlier", earlier)}
             {step(1, "Hrať neskôr", "later", later)}
