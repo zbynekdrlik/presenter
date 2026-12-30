@@ -293,11 +293,7 @@
 
 == GET /bible/study/audio
 < 200
-{
-  "enabled": false,
-  "reason": "Čítanie nahlas nie je nastavené",
-  "voices": {}
-}
+{"enabled":false,"reason":"Čítanie nahlas nie je nastavené","voices":{}}
 
 == GET /bible/study/audio/timing/unknown
 < 404
