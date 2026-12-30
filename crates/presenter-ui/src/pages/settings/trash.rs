@@ -36,7 +36,7 @@ pub fn TrashCard() -> impl IntoView {
         leptos::task::spawn_local(async move {
             match call(RestoreSong, id, ()).await {
                 Ok(()) => talk.good("Pieseň obnovená"),
-                Err(err) => talk.bad(format!("Obnovenie zlyhalo: {err}")),
+                Err(err) => talk.failed("Obnovenie zlyhalo", &err),
             }
             read().await;
         });
@@ -45,7 +45,7 @@ pub fn TrashCard() -> impl IntoView {
         leptos::task::spawn_local(async move {
             match call(RestoreLibrary, id, ()).await {
                 Ok(()) => talk.good("Knižnica obnovená"),
-                Err(err) => talk.bad(format!("Obnovenie zlyhalo: {err}")),
+                Err(err) => talk.failed("Obnovenie zlyhalo", &err),
             }
             read().await;
         });

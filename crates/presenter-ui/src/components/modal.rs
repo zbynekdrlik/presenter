@@ -88,7 +88,7 @@ pub fn submit(
                 op.dialog.set(None);
                 ctx.talk.good(said);
             }
-            Err(err) => ctx.talk.bad(format!("{failed}: {err}")),
+            Err(err) => ctx.talk.failed(failed, &err),
         }
     });
 }

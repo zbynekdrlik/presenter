@@ -93,15 +93,14 @@ impl AppError {
     }
 
     /// #826: a failed remote Bible fetch: 503 when the API could not be reached,
-    /// 502 when it answered unusably. In the error's own words, never those of an
-    /// outer `.context(...)`.
+    /// 502 when it answered unusably.
     fn remote_bible(err: &RemoteBibleError) -> Self {
         let status = if err.is_unreachable() {
             StatusCode::SERVICE_UNAVAILABLE
         } else {
             StatusCode::BAD_GATEWAY
         };
-        Self::new(status, err.to_string())
+        Self::new(status, RemoteBibleError::TOLD).because(err.to_string())
     }
 
     /// What a part of the server does not do, in its own words (#1142).

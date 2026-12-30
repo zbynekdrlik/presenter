@@ -112,29 +112,29 @@ pub(crate) fn passages(
 #[derive(Debug, thiserror::Error)]
 pub enum RemoteBibleError {
     /// No answer within the request timeout.
-    #[error("NLT nedostupné — API/internet: {reference} neodpovedalo do {timeout:?}")]
+    #[error("NLT {reference}: no answer within {timeout:?}")]
     Timeout {
         reference: String,
         timeout: Duration,
     },
     /// The request got no HTTP answer at all (DNS, refused connection, TLS).
-    #[error("NLT nedostupné — API/internet: {reference}: {detail}")]
+    #[error("NLT {reference}: {detail}")]
     Network { reference: String, detail: String },
     /// The API answered with a non-success HTTP status.
-    #[error("NLT nedostupné — API/internet: {reference} vrátilo HTTP {status}")]
+    #[error("NLT {reference}: answered HTTP {status}")]
     Status { reference: String, status: u16 },
     /// The API answered 200, but the page held no verse at all.
-    #[error("NLT nedostupné — API/internet: {reference} nevrátilo žiadny verš")]
+    #[error("NLT {reference}: the page has no verse")]
     NoVerses { reference: String },
     /// The API was unreachable a moment ago; not asked again yet.
-    #[error(
-        "NLT nedostupné — API/internet: {reference}: posledný pokus zlyhal, \
-         ďalší o {retry_secs} s"
-    )]
+    #[error("NLT {reference}: failed a moment ago, asked again in {retry_secs} s")]
     Backoff { reference: String, retry_secs: u64 },
 }
 
 impl RemoteBibleError {
+    /// What a person is told; what exactly happened is in `Display`, for the log.
+    pub const TOLD: &str = "NLT nedostupné, skús to o chvíľu";
+
     /// `true` when the API could not be reached (→ 503); `false` when it
     /// answered with something unusable (→ 502).
     pub fn is_unreachable(&self) -> bool {

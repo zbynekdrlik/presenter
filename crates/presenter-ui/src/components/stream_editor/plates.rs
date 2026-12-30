@@ -50,15 +50,15 @@ impl StreamEditorCtx {
             preset_id: None,
         };
         let scene = call(AddScene, slug.clone(), scene).await;
-        let scene = scene.map_err(|e| format!("Vytvorenie scény zlyhalo: {e}"))?;
+        let scene = scene.map_err(|e| e.told("Vytvorenie scény zlyhalo"))?;
         let plate = default_element_props("lower_third");
         if let Err(e) = call(AddElement, scene.id, plate).await {
             // An empty scene would stand in the way of the next try.
             let _ = call(DeleteScene, scene.id, ()).await;
-            return Err(format!("Pridanie prvku zlyhalo: {e}"));
+            return Err(e.told("Pridanie prvku zlyhalo"));
         }
         let shown = call(ShowOverlay, (slug, scene.id), Overlay { active: true }).await;
-        shown.map_err(|e| format!("Scéna je vytvorená, ale nie je naživo: {e}"))?;
+        shown.map_err(|e| format!("Scéna je vytvorená, ale nie je naživo: {}", e.why()))?;
         Ok(())
     }
 

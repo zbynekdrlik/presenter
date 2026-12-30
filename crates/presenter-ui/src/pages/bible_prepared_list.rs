@@ -113,7 +113,7 @@ fn save_order(
                     break;
                 }
                 Err(e) => {
-                    ctx.talk.bad(format!("Poradie sa neuložilo: {e}"));
+                    ctx.talk.failed("Poradie sa neuložilo", &e);
                     bs.presentation_order_waiting.set(None);
                     break;
                 }
@@ -399,7 +399,7 @@ fn ArchivedCard(presentation: PreparedRow) -> impl IntoView {
             leptos::task::spawn_local(async move {
                 match call(RestorePrepared, id, ()).await {
                     Ok(()) => ctx.talk.good(format!("Obnovené: {name}")),
-                    Err(e) => ctx.talk.bad(format!("Obnovenie zlyhalo: {e}")),
+                    Err(e) => ctx.talk.failed("Obnovenie zlyhalo", &e),
                 }
                 reload_presentation_lists(bs).await;
             });
@@ -422,7 +422,7 @@ fn ArchivedCard(presentation: PreparedRow) -> impl IntoView {
                                 }
                                 ctx.talk.good(format!("Zmazané: {name}"));
                             }
-                            Err(e) => ctx.talk.bad(format!("Mazanie zlyhalo: {e}")),
+                            Err(e) => ctx.talk.failed("Mazanie zlyhalo", &e),
                         }
                         reload_presentation_lists(bs).await;
                     });

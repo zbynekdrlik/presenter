@@ -22,7 +22,7 @@ use presenter_api::study::bookmarks::{
 use wasm_bindgen::JsCast;
 
 use super::bookmarks::{BookmarkList, ListUi};
-use super::{nav, sermon_error, study_error, Study};
+use super::{nav, Study};
 use crate::api::call::call;
 use crate::components::icon::{self, icon};
 use crate::state::study::StudySheet;
@@ -56,7 +56,7 @@ pub(super) fn load_folders(s: Study) -> u64 {
             Ok(list) => {
                 s.bookmark_folders.try_set(Some(list));
             }
-            Err(err) => s.tell(study_error(&err)),
+            Err(err) => s.failed("Priečinky sa nepodarilo načítať", &err),
         }
         s.folder_reads.try_update(|reads| reads.answered = read);
     });
@@ -109,6 +109,9 @@ pub(super) fn folder_name(s: Study, folder: Option<i64>) -> String {
     }
 }
 
+const NOT_MADE: &str = "Priečinok sa nepodarilo vytvoriť";
+const NOT_RENAMED: &str = "Priečinok sa nepodarilo premenovať";
+
 /// "Nový priečinok": a name, then the new folder is shown (empty). `refused`:
 /// why the server did not take `now`, as with a name in use.
 fn create(s: Study, now: &str, refused: &str) {
@@ -120,8 +123,8 @@ fn create(s: Study, now: &str, refused: &str) {
                     s.tell(format!("Priečinok „{}“ je vytvorený", made.name));
                     show(s, Some(made.id));
                 }
-                Err(err) if can_ask_again(s) => create(s, &name, &sermon_error(&err)),
-                Err(err) => s.tell(sermon_error(&err)),
+                Err(err) if can_ask_again(s) => create(s, &name, &err.told(NOT_MADE)),
+                Err(err) => s.failed(NOT_MADE, &err),
             }
         });
     };
@@ -142,8 +145,8 @@ fn rename(s: Study, folder: Folder, now: &str, refused: &str) {
                     s.tell(format!("Priečinok sa volá „{}“", renamed.name));
                     load_folders(s);
                 }
-                Err(err) if can_ask_again(s) => rename(s, folder, &name, &sermon_error(&err)),
-                Err(err) => s.tell(sermon_error(&err)),
+                Err(err) if can_ask_again(s) => rename(s, folder, &name, &err.told(NOT_RENAMED)),
+                Err(err) => s.failed(NOT_RENAMED, &err),
             }
         });
     };
@@ -196,7 +199,7 @@ fn delete(s: Study, folder: Folder) {
                     show(s, None);
                 }
                 Err(err) => {
-                    s.tell(sermon_error(&err));
+                    s.failed("Priečinok sa nepodarilo zmazať", &err);
                     load_folders(s);
                 }
             }

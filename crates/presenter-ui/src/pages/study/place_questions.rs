@@ -15,7 +15,7 @@ use presenter_core::bible::place_story::{
 use presenter_core::bible::text_refs::TextLink;
 
 use super::place_article::{paragraphs, sources_view};
-use super::study_error;
+use super::NOT_READ;
 use crate::api::call::call;
 use crate::api::ApiError;
 use crate::state::study_place_story::{poll_delay_ms, MAX_POLLS};
@@ -159,7 +159,7 @@ impl Questions {
                 true
             }
             Err(err) => {
-                let _ = self.refusal.try_set(Some(study_error(&err)));
+                let _ = self.refusal.try_set(Some(err.told(NOT_READ)));
                 false
             }
         }

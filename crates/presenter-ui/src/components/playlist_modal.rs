@@ -109,7 +109,7 @@ pub fn PlaylistModals() -> impl IntoView {
         leptos::task::spawn_local(async move {
             match call(EditPlaylist, id, edit).await {
                 Ok(_) => catalog.read_again().await,
-                Err(err) => ctx.talk.bad(format!("Chyba: {err}")),
+                Err(err) => ctx.talk.failed("Chyba", &err),
             }
         });
     };

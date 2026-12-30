@@ -32,7 +32,7 @@ pub fn AiSettingsPanel(open: RwSignal<bool>, saved: Callback<()>) -> impl IntoVi
                     ctx.talk.good("Nastavenie AI uložené");
                     saved.run(());
                 }
-                Err(err) => ctx.talk.bad(format!("Uloženie zlyhalo: {err}")),
+                Err(err) => ctx.talk.failed("Uloženie zlyhalo", &err),
             }
         });
     };

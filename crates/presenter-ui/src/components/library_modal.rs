@@ -100,7 +100,7 @@ pub fn LibraryModals() -> impl IntoView {
         leptos::task::spawn_local(async move {
             match call(SetFavorite, id, Favorite { favorite }).await {
                 Ok(()) => catalog.read_again().await,
-                Err(err) => ctx.talk.bad(format!("Chyba: {err}")),
+                Err(err) => ctx.talk.failed("Chyba", &err),
             }
         });
     };

@@ -20,7 +20,7 @@ use presenter_core::talk_summary::{
 };
 
 use super::scroll::ScrollPlan;
-use super::{nav, study_error, Study};
+use super::{nav, Study, NOT_READ};
 use crate::api::call::call;
 use crate::api::ApiError;
 use crate::components::icon::{self, icon};
@@ -107,7 +107,7 @@ fn SummaryList(s: Study) -> impl IntoView {
     leptos::task::spawn_local(async move {
         let next = match call(ListTalks, (), ()).await {
             Ok(list) => ListLoad::Ready(list),
-            Err(err) => ListLoad::Failed(study_error(&err)),
+            Err(err) => ListLoad::Failed(err.told(NOT_READ)),
         };
         let _ = load.try_set(next);
     });
@@ -212,7 +212,7 @@ fn StartForm(s: Study, enabled: Memo<bool>) -> impl IntoView {
             {
                 Ok(summary) => open(s, Some(summary.id)),
                 Err(err) => {
-                    let _ = error.try_set(Some(study_error(&err)));
+                    let _ = error.try_set(Some(err.told(NOT_READ)));
                     let _ = busy.try_set(false);
                 }
             }
@@ -284,7 +284,7 @@ fn read(load: RwSignal<OneLoad>, id: i64, errors: u32) {
                 Some(OneLoad::Failed("Také zhrnutie tu nie je.".to_string())),
                 0,
             ),
-            Err(err) => (Some(OneLoad::Failed(study_error(&err))), 0),
+            Err(err) => (Some(OneLoad::Failed(err.told(NOT_READ))), 0),
         };
         if let Some(next) = next {
             if load.try_set(next).is_some() {
@@ -471,7 +471,7 @@ fn AgainButton(s: Study, summary: TalkSummary) -> impl IntoView {
             match call(StartTalk, (), TalkSummaryRequest { url, again: true }).await {
                 Ok(made) => open(s, Some(made.id)),
                 Err(err) => {
-                    let _ = error.try_set(Some(study_error(&err)));
+                    let _ = error.try_set(Some(err.told(NOT_READ)));
                     let _ = busy.try_set(false);
                 }
             }

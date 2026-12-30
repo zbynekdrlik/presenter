@@ -650,16 +650,6 @@ pub fn missing_text(structure: Option<&Versification>) -> &'static str {
     }
 }
 
-/// What a failed read tells the reader: the server's NLT sentence without the
-/// socket details after it (`NLT nedostupné — API/internet: Heb.11: tcp…`).
-/// Any other failure text is an English HTTP status, never shown.
-pub fn failure_text(detail: &str) -> String {
-    match detail.split(':').next().map(str::trim) {
-        Some(sentence) if sentence.starts_with("NLT ") => sentence.to_string(),
-        _ => "Nepodarilo sa načítať. Skontroluj pripojenie.".to_string(),
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Favourites + text size
 // ---------------------------------------------------------------------------
@@ -1212,20 +1202,6 @@ mod tests {
             "Táto kapitola v tomto preklade nie je"
         );
         assert_eq!(missing_text(None), "Táto kapitola v tomto preklade nie je");
-    }
-
-    #[test]
-    fn a_failure_reads_as_a_sentence_without_socket_details() {
-        assert_eq!(
-            failure_text("NLT nedostupné — API/internet: Heb.11.1-40: error sending request"),
-            "NLT nedostupné — API/internet"
-        );
-        for other in ["", "Bad Gateway"] {
-            assert_eq!(
-                failure_text(other),
-                "Nepodarilo sa načítať. Skontroluj pripojenie."
-            );
-        }
     }
 
     #[test]

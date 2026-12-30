@@ -60,8 +60,8 @@ static TEXT: CardText<ConnectionForm> = CardText {
     updated: "Pripojenie Resolume je uložené.",
     added: "Pripojenie Resolume je pridané.",
     deleted: "Pripojenie Resolume je odstránené.",
-    save_failed: "Pripojenie sa nepodarilo uložiť.",
-    delete_failed: "Pripojenie sa nepodarilo odstrániť.",
+    save_failed: "Pripojenie sa nepodarilo uložiť",
+    delete_failed: "Pripojenie sa nepodarilo odstrániť",
     removed_elsewhere: "Toto pripojenie medzitým niekto odstránil.",
 };
 
@@ -156,7 +156,7 @@ pub fn ResolumeCard() -> impl IntoView {
                         talk.bad(format!("Pripojenie zlyhalo: {err}"));
                     }
                 }
-                Err(err) => talk.bad(format!("Test zlyhal: {err}")),
+                Err(err) => talk.failed("Test zlyhal", &err),
             }
             card.fetch().await;
         });
@@ -180,7 +180,7 @@ pub fn ResolumeCard() -> impl IntoView {
                     let err = result.error.unwrap_or_else(|| "neznáma chyba".to_string());
                     talk.bad(format!("Načítanie klipov zlyhalo: {err}"));
                 }
-                Err(err) => talk.bad(format!("Načítanie klipov zlyhalo: {err}")),
+                Err(err) => talk.failed("Načítanie klipov zlyhalo", &err),
             }
             mapping_refreshing.set(false);
             card.fetch().await;

@@ -9,6 +9,7 @@ use std::sync::Arc;
 use leptos::prelude::*;
 use wstack_look::page::{Dialog, How, Message, Said};
 
+use crate::api::ApiError;
 use crate::state::tap_shield::TapShield;
 use crate::utils::dom_attr::bool_attr;
 use crate::utils::keyboard::{let_go_of_the_pressed_button, press_once_with_a_held_enter};
@@ -62,6 +63,12 @@ impl Talk {
 
     pub fn plain(self, words: impl Into<String>) {
         self.say(How::Plain, words);
+    }
+
+    /// `what` ("Zmazanie zlyhalo") did not work out because of `err`.
+    pub fn failed(self, what: &str, err: &ApiError) {
+        leptos::logging::log!("{what}: {err:?}");
+        self.bad(err.told(what));
     }
 
     fn say(self, how: How, words: impl Into<String>) {

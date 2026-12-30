@@ -10,6 +10,9 @@ use presenter_scripture::{slide_limit, RemoteBibleError, Scripture};
 use crate::compose::{compose_each_verse, compose_passage, Named, Verses};
 use crate::slide::answered;
 
+/// The internet did not give the text of the second language (the NLT).
+const SECOND_MISSING: &str = "NLT nedostupné, druhý preklad chýba";
+
 /// By the verse number.
 pub(crate) type SecondVerses = HashMap<u16, BiblePassage>;
 
@@ -105,8 +108,7 @@ impl Passages {
                     error = %remote,
                     "secondary Bible translation unavailable — loading the main text only"
                 );
-                let warning = format!("{remote} — sekundárny preklad vynechaný");
-                return Ok((HashMap::new(), Some(warning)));
+                return Ok((HashMap::new(), Some(SECOND_MISSING.to_string())));
             }
         };
         let by_number = verses

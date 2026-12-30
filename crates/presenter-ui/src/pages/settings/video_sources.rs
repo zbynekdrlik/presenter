@@ -152,7 +152,7 @@ pub fn VideoSourcesCard() -> impl IntoView {
                     let count = discovered.with_untracked(Vec::len);
                     talk.plain(format!("Nájdené zdroje NDI: {count}"));
                 }
-                Err(err) => talk.bad(format!("Hľadanie zlyhalo: {err}")),
+                Err(err) => talk.failed("Hľadanie zlyhalo", &err),
             }
         });
     };
@@ -193,7 +193,7 @@ pub fn VideoSourcesCard() -> impl IntoView {
                     poll.ask();
                     talk.good("Zdroj je pridaný");
                 }
-                Err(err) => talk.bad(format!("Zdroj sa nepodarilo pridať. {err}")),
+                Err(err) => talk.failed("Zdroj sa nepodarilo pridať", &err),
             }
             adding.set(false);
         });
@@ -215,7 +215,7 @@ pub fn VideoSourcesCard() -> impl IntoView {
             refresh();
             match switched {
                 Ok(_) => talk.good("Zdroj je aktívny"),
-                Err(err) => talk.bad(format!("Chyba: {err}")),
+                Err(err) => talk.failed("Chyba", &err),
             }
         });
     };
@@ -227,7 +227,7 @@ pub fn VideoSourcesCard() -> impl IntoView {
                     refresh();
                     talk.good("Zdroje sú vypnuté");
                 }
-                Err(err) => talk.bad(format!("Chyba: {err}")),
+                Err(err) => talk.failed("Chyba", &err),
             }
         });
     };
@@ -240,7 +240,7 @@ pub fn VideoSourcesCard() -> impl IntoView {
                         refresh();
                         talk.good("Zdroj je odstránený");
                     }
-                    Err(err) => talk.bad(format!("Chyba: {err}")),
+                    Err(err) => talk.failed("Chyba", &err),
                 }
             });
         });

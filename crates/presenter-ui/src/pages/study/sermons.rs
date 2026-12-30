@@ -11,7 +11,7 @@ use presenter_core::BiblePresentationId;
 use super::add_to_sermon::set_active;
 use super::scroll::ScrollPlan;
 use super::sermon_state::open_anew;
-use super::{nav, sermon_error, snapshot_translation, Study};
+use super::{nav, snapshot_translation, Study, NOT_READ};
 use crate::api::call::call;
 use crate::components::icon::{self, icon};
 use crate::state::sermon_list::{count_text, only_mine, split_sermons};
@@ -28,7 +28,7 @@ fn fetch(list: RwSignal<Loaded>) {
     leptos::task::spawn_local(async move {
         list.set(match call(ListSermons, (), ()).await {
             Ok(answer) => Loaded::Ready(answer),
-            Err(err) => Loaded::Failed(sermon_error(&err)),
+            Err(err) => Loaded::Failed(err.told(NOT_READ)),
         });
     });
 }
@@ -52,7 +52,7 @@ fn delete_sermon(s: Study, list: RwSignal<Loaded>, sermon: &contract::SermonRow)
                     s.tell("Kázeň je zmazaná".to_string());
                     fetch(list);
                 }
-                Err(err) => s.tell(sermon_error(&err)),
+                Err(err) => s.failed("Kázeň sa nepodarilo zmazať", &err),
             }
         });
     });
@@ -136,7 +136,7 @@ fn NewSermon(s: Study, answer: Sermons) -> impl IntoView {
                 }
                 Err(err) => {
                     sending.set(false);
-                    s.tell(sermon_error(&err));
+                    s.failed("Kázeň sa nepodarilo vytvoriť", &err);
                 }
             }
         });

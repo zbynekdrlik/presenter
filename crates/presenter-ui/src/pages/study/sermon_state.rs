@@ -17,7 +17,7 @@ use leptos::prelude::*;
 use presenter_api::bible::sermons::{ReadSermon, Sermon, SermonText, WriteSermon};
 use presenter_core::BiblePresentationId;
 
-use super::{end_undo_toast, sermon_error, Study, Undo};
+use super::{end_undo_toast, Study, Undo, NOT_READ};
 use crate::api::call::{call, call_within, send};
 use crate::api::ApiError;
 use crate::state::saves::page::look_after;
@@ -202,7 +202,7 @@ impl Kept for Texts {
         let is_refused = matches!(step.end, Some(End::Refused(_)));
         let is_news = !step.on_its_way && (failures > 0 || is_refused);
         if let Some(error) = error.filter(|_| is_news) {
-            let message = sermon_error(error);
+            let message = error.told("Kázeň sa neuložila");
             e.problem.set(Some(message.clone()));
             if failures <= 1 {
                 e.s.tell(message);
@@ -421,7 +421,7 @@ where
             e.s.tell(if stale {
                 CHANGED.to_string()
             } else {
-                sermon_error(&err)
+                err.told("Verše sa nepridali")
             });
             show_held(e);
             if stale {
@@ -461,7 +461,7 @@ pub(super) fn reload(e: Editor) {
             }
             // A sermon on screen stays: only a first load has nothing to show.
             Err(err) => {
-                let message = sermon_error(&err);
+                let message = err.told(NOT_READ);
                 if e.detail.with_untracked(Option::is_none) {
                     e.loaded.set(Loaded::Failed(message));
                 } else if !e.is_busy() && e.save.get_untracked() == SaveState::Saving {

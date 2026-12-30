@@ -97,8 +97,9 @@ pub fn AbletonCard() -> impl IntoView {
                 }
                 Err(err) => {
                     form_state.set("error".to_string());
-                    form_status.set(format!("Nastavenia Abletonu sa nepodarilo uložiť. {err}"));
-                    talk.bad("Nastavenia Abletonu sa nepodarilo uložiť.");
+                    let failed = "Nastavenia Abletonu sa nepodarilo uložiť";
+                    form_status.set(err.told(failed));
+                    talk.failed(failed, &err);
                 }
             }
             busy.set(false);

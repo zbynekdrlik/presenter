@@ -50,7 +50,7 @@ pub fn CompanionCard() -> impl IntoView {
                 }
                 Err(err) => {
                     status_state.set("error".to_string());
-                    status_msg.set(format!("Nastavenia Companionu sa nepodarilo uložiť. {err}"));
+                    status_msg.set(err.told("Nastavenia Companionu sa nepodarilo uložiť"));
                 }
             }
             busy.set(false);

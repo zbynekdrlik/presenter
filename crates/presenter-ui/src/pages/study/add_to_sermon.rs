@@ -15,7 +15,7 @@ use presenter_core::BiblePresentationId;
 
 use super::sermon_state::editor_for;
 use super::sheet::Sheet;
-use super::{nav, sermon_error, snapshot_translation, Study};
+use super::{nav, snapshot_translation, Study, NOT_READ};
 use crate::api::call::call;
 use crate::api::ApiError;
 use crate::components::icon::{self, icon};
@@ -142,7 +142,7 @@ async fn add_now(s: Study, id: BiblePresentationId, passage: SermonPassage) {
             s.tell("Kázeň už neexistuje — vyber inú".to_string());
             ask_where(s, passage);
         }
-        Err(err) => s.tell(sermon_error(&err)),
+        Err(err) => s.failed("Do kázne sa to nepridalo", &err),
     }
 }
 
@@ -168,7 +168,7 @@ pub(super) fn AddToSermonSheet(s: Study) -> impl IntoView {
         leptos::task::spawn_local(async move {
             let answer = call(ListSermons, (), ()).await;
             if ticket.try_get_value() == Some(mine) {
-                list.set(Some(answer.map_err(|err| sermon_error(&err))));
+                list.set(Some(answer.map_err(|err| err.told(NOT_READ))));
             }
         });
     });
@@ -195,7 +195,7 @@ pub(super) fn AddToSermonSheet(s: Study) -> impl IntoView {
                     set_active(s, Some(sermon.id));
                     add_now(s, sermon.id, passage).await;
                 }
-                Err(err) => s.tell(sermon_error(&err)),
+                Err(err) => s.failed("Kázeň sa nepodarilo vytvoriť", &err),
             }
             s.adding.set_value(None);
         });

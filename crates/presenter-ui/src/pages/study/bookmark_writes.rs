@@ -18,7 +18,7 @@ use presenter_api::study::bookmarks::{
 };
 
 use super::bookmarks::{keep_folder, load, scroll_to_top, update_row, BookmarkList};
-use super::{end_undo_toast, sermon_error, Study, Undo};
+use super::{end_undo_toast, Study, Undo};
 use crate::api::call::{call_within, send};
 use crate::api::ApiError;
 use crate::state::saves::page::look_after;
@@ -148,7 +148,10 @@ impl Kept for Texts {
             // Deleted on another device, or a text the server does not take:
             // the list as stored.
             Some(_) => {
-                s.tell(error.map_or_else(|| DELETED.to_string(), sermon_error));
+                s.tell(error.map_or_else(
+                    || DELETED.to_string(),
+                    |err| err.told("Záložka sa neuložila"),
+                ));
                 edited(s);
                 load(s, at.folder);
             }
@@ -330,7 +333,7 @@ async fn write_out(s: Study, write: Write) {
                 }
                 // A lost answer: the place may be stored all the same.
                 Err(err) => {
-                    s.tell(sermon_error(&err));
+                    s.failed("Záložka sa nepridala", &err);
                     load(s, folder);
                 }
             }
@@ -366,7 +369,7 @@ async fn write_out(s: Study, write: Write) {
                     }
                 }
                 Err(err) => {
-                    s.tell(sermon_error(&err));
+                    s.failed("Záložku sa nepodarilo zmazať", &err);
                     load(s, folder);
                     // Only here: on a row on its way out a write wakes readers
                     // that run after their signals are gone (a WASM panic).
@@ -381,7 +384,7 @@ async fn write_out(s: Study, write: Write) {
             match answer {
                 Ok(grown) => update_row(s, id, |row| *row = grown),
                 Err(err) => {
-                    s.tell(sermon_error(&err));
+                    s.failed("Verš sa nepridal", &err);
                     // A lost answer: the verse may be stored all the same.
                     load(s, folder);
                 }
@@ -419,11 +422,11 @@ pub(super) fn undo_delete(s: Study, folder: Option<i64>, bookmark: Bookmark, ind
             // The folder itself is gone (deleted meanwhile): another Späť would
             // fail the same way.
             Err(err @ (ApiError::Refused(404, _) | ApiError::Status(404, _))) => {
-                s.tell(sermon_error(&err));
+                s.failed("Záložku sa nepodarilo vrátiť", &err);
                 return;
             }
             Err(err) => s.tell_undo(
-                sermon_error(&err),
+                err.told("Záložku sa nepodarilo vrátiť"),
                 Undo::Bookmark {
                     folder,
                     bookmark: Box::new(bookmark),

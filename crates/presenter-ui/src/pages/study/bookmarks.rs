@@ -27,7 +27,7 @@ use super::bookmark_writes::{self as writes, with_unsent};
 use super::place_text::{shown_text, EditHint};
 use super::scroll::{self, ScrollPlan};
 use super::sheet::Sheet;
-use super::{nav, reader, study_error, Chapter, Study};
+use super::{nav, reader, Chapter, Study, NOT_READ};
 use crate::api::call::call;
 use crate::components::icon::{self, icon};
 use crate::state::session;
@@ -88,7 +88,7 @@ pub(super) fn load(s: Study, folder: Option<i64>) {
                     with_unsent(s, folder, &mut rows);
                     BookmarkList::Ready(rows)
                 }
-                Err(err) => BookmarkList::Failed(study_error(&err)),
+                Err(err) => BookmarkList::Failed(err.told(NOT_READ)),
             });
             return;
         }

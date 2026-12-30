@@ -215,7 +215,7 @@ impl StreamEditorCtx {
                 true
             }
             Err(e) => {
-                self.talk.bad(format!("Načítanie zlyhalo: {e}"));
+                self.talk.failed("Načítanie zlyhalo", &e);
                 false
             }
         }

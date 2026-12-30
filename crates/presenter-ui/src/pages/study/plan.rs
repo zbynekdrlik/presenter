@@ -18,7 +18,7 @@ use presenter_core::bible::reading_plan::{BoundPlan, PlanWeek};
 use presenter_core::words::short_date;
 
 use super::scroll::ScrollPlan;
-use super::{nav, study_error, Study};
+use super::{nav, Study, NOT_READ};
 use crate::api::call::call;
 use crate::state::reading_plan::{
     day_summary, find_day, next_listen_day, parse_plan_continue, parse_plan_read, play_items,
@@ -192,7 +192,7 @@ fn load(s: Study) {
         let answer = call(ReadPlan, PLAN_ID.to_string(), ()).await;
         s.plan.load.set(match answer {
             Ok(bound) => PlanLoad::Ready(bound),
-            Err(err) => PlanLoad::Failed(study_error(&err)),
+            Err(err) => PlanLoad::Failed(err.told(NOT_READ)),
         });
         if s.plan.open_today.get_value() {
             land_on_today(s);

@@ -18,7 +18,7 @@ use super::sheet_left::{self, open_verse};
 use super::sheet_story::{follow, stored_line, Ask, Held};
 use super::subject::Subject;
 use super::verses_by_book::{books_view, reader_translation, Opened};
-use super::{place_sheet, study_error, Study};
+use super::{place_sheet, Study, NOT_READ};
 use crate::api::call::call;
 use crate::components::icon::{self, icon};
 use crate::state::study::StudySheet;
@@ -196,7 +196,7 @@ pub(super) fn ThingSheet(s: Study, id: TableId) -> impl IntoView {
             let answer = match call(ReadThing, id.as_str().to_string(), Reader::of(&asked)).await {
                 Ok(thing) => Loaded::Ready(thing),
                 Err(err) if err.is_not_found() => Loaded::Missing,
-                Err(err) => Loaded::Failed(study_error(&err)),
+                Err(err) => Loaded::Failed(err.told(NOT_READ)),
             };
             // The sheet may be gone, or another translation read by now.
             if translation.try_get_untracked().as_deref() == Some(asked.as_str()) {

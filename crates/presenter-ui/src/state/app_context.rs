@@ -168,7 +168,7 @@ impl AppContext {
     ) {
         leptos::task::spawn_local(async move {
             if let Err(err) = self.catalog.change_entries(playlist, change).await {
-                self.talk.bad(format!("Playlist sa nezmenil: {err}"));
+                self.talk.failed("Playlist sa nezmenil", &err);
             }
         });
     }

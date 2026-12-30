@@ -8,7 +8,7 @@ use presenter_api::study::words::{self, Occurrence, OccurrencesAsk, ReadOccurren
 
 use super::scroll::{self, ScrollPlan};
 use super::word_sheet::Lexicon;
-use super::{nav, study_error, Study};
+use super::{nav, Study, NOT_READ};
 use crate::api::call::call;
 use crate::api::ApiError;
 use crate::state::study::StudyRoute;
@@ -95,7 +95,7 @@ fn fetch_first(s: Study, number: String, scope: String) {
             }
             Err(err) => Occurrences::Failed {
                 key,
-                message: study_error(&err),
+                message: err.told(NOT_READ),
             },
         });
         scroll::settle(s);
@@ -172,7 +172,7 @@ fn load_more(s: Study) {
     leptos::task::spawn_local(async move {
         let answer = read_page(&number, &scope, offset)
             .await
-            .map_err(|err| study_error(&err));
+            .map_err(|err| err.told(NOT_READ));
         land_page(s, &key, offset, answer);
     });
 }

@@ -90,7 +90,7 @@ impl Talk {
         let cleared = move || self.clears.get_untracked() != clears_before;
         leptos::task::spawn_local(async move {
             if let (Err(err), false) = (self.hear(text, cleared).await, cleared()) {
-                self.error.set(Some(format!("AI neodpovedala: {err}")));
+                self.error.set(Some(err.told("AI neodpovedala")));
             }
             self.waits.set(false);
             self.tools.set(Vec::new());

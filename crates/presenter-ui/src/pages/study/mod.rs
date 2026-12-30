@@ -77,6 +77,7 @@ use presenter_core::{BiblePassage, BiblePresentationId, BibleTranslation};
 
 use crate::api::call::call;
 use crate::api::chapter::load_chapter;
+use crate::api::ApiError;
 use crate::components::talk::{Talk, TalkParts};
 use crate::state::bible_console::versification;
 use crate::state::saves::Saves;
@@ -84,9 +85,8 @@ use crate::state::sermon_edit::TextChange;
 use crate::state::session;
 use crate::state::study::search_marker;
 use crate::state::study::{
-    chapter_key, failure_text, parse_favourites, visible_favourites, StudyRoute, StudySheet,
-    StudyView, TextSize, KEY_ACTIVE_SERMON, KEY_FAVOURITES, KEY_HISTORY, KEY_TEXT_SIZE, START_BOOK,
-    START_CHAPTER,
+    chapter_key, parse_favourites, visible_favourites, StudyRoute, StudySheet, StudyView, TextSize,
+    KEY_ACTIVE_SERMON, KEY_FAVOURITES, KEY_HISTORY, KEY_TEXT_SIZE, START_BOOK, START_CHAPTER,
 };
 use crate::state::study_chapters::ChapterCache;
 use crate::state::study_history::StudyHistory;
@@ -344,6 +344,12 @@ impl Study {
         }
     }
 
+    /// `what` ("Kázeň sa nepodarilo zmazať") did not work out because of `err`.
+    fn failed(self, what: &str, err: &ApiError) {
+        leptos::logging::log!("{what}: {err:?}");
+        self.tell(err.told(what));
+    }
+
     /// A toast with Späť.
     fn tell_undo(self, message: String, undo: Undo) {
         self.undo.set(Some(undo));
@@ -351,13 +357,8 @@ impl Study {
     }
 }
 
-/// A refused sermon request reads as the server's own Slovak sentence.
-fn sermon_error(err: &crate::api::ApiError) -> String {
-    match err {
-        crate::api::ApiError::Refused(_, message) => message.clone(),
-        _ => failure_text(""),
-    }
-}
+/// What the reader asked for did not come.
+const NOT_READ: &str = "Nepodarilo sa načítať";
 
 /// A translation a sermon can snapshot: every one but the on-demand NLT.
 fn snapshot_translation(code: &str) -> Option<&str> {
@@ -388,16 +389,6 @@ fn run_undo(s: Study) {
     }
 }
 
-fn study_error(err: &crate::api::ApiError) -> String {
-    use crate::api::ApiError;
-    match err {
-        // The server's own sentence (the daily cap, AI off); a 5xx is a fault.
-        ApiError::Refused(400..=499, reason) if !reason.trim().is_empty() => reason.clone(),
-        ApiError::Status(_, detail) | ApiError::Refused(_, detail) => failure_text(detail),
-        _ => failure_text(""),
-    }
-}
-
 fn fetch_chapter(s: Study, place: ChapterPlace) {
     let key = place.key();
     if s.pending.with_untracked(|p| p.as_deref() == Some(&key)) {
@@ -425,7 +416,7 @@ fn fetch_chapter(s: Study, place: ChapterPlace) {
             }
             // An unknown book is a place this translation lacks, not a network fault.
             Err(err) if err.is_not_found() => Chapter::Missing(place),
-            Err(err) => Chapter::Failed(place, study_error(&err)),
+            Err(err) => Chapter::Failed(place, err.told(NOT_READ)),
         };
         show_chapter(s, chapter);
     });
@@ -476,7 +467,7 @@ fn fetch_translations(s: Study) {
                 s.translations.set(list);
                 settle_translation(s);
             }
-            Err(err) => s.translations_failed.set(Some(study_error(&err))),
+            Err(err) => s.translations_failed.set(Some(err.told(NOT_READ))),
         }
     });
 }
@@ -931,6 +922,3 @@ pub fn StudyPage() -> impl IntoView {
         <TalkParts />
     }
 }
-
-#[cfg(test)]
-mod study_error_tests;

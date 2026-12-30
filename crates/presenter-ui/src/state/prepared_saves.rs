@@ -94,8 +94,7 @@ impl Kept for PreparedSaves {
         } else if matches!(step.end, Some(End::Gone)) {
             self.ctx.talk.bad(DELETED);
         } else if let Some(error) = error.filter(|_| is_refused) {
-            let text = error.user_text("Uloženie slajdu");
-            self.ctx.talk.bad(text);
+            self.ctx.talk.failed("Uloženie slajdu zlyhalo", error);
         }
         self.note(at, step.end.as_ref());
         if step.end.is_some() {
@@ -169,7 +168,7 @@ impl PreparedSaves {
                     let has_none = self.ctx.prepared_shown.try_get_untracked() == Some(None);
                     if self.is_open(id) && has_none {
                         let failed = self.bs.active_slides_failed;
-                        failed.set(Some(error.to_string()));
+                        failed.set(Some(error.told("Slajdy sa nepodarilo načítať")));
                     }
                 }
             }

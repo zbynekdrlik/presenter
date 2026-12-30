@@ -71,7 +71,7 @@ pub fn toast(step: &Step<Texts>, error: Option<&ApiError>, not_shown: bool) -> O
     };
     match (&step.end, error) {
         (Some(End::Gone), _) => return Some(format!("{not_shown}{DELETED_UNSAVED}")),
-        (Some(End::Lost), Some(error)) => return Some(format!("{LOST_UNSAVED} ({error})")),
+        (Some(End::Lost), Some(error)) => return Some(format!("{LOST_UNSAVED} ({})", error.why())),
         _ if step.is_overtaken => return Some(OVERTAKEN.to_string()),
         _ => {}
     }
@@ -88,15 +88,16 @@ pub fn toast(step: &Step<Texts>, error: Option<&ApiError>, not_shown: bool) -> O
             ""
         };
         return Some(format!(
-            "{not_shown}Uloženie zlyhalo: {error}.{login} Text ostal v poli ako neuložený; \
+            "{not_shown}Uloženie zlyhalo: {}.{login} Text ostal v poli ako neuložený; \
              uloží sa znova {soon}po obnovení siete alebo návrate na stránku, po stlačení \
-             Zobraziť alebo keď pole opustíš."
+             Zobraziť alebo keď pole opustíš.",
+            error.why()
         ));
     }
     // Another failure is no news yet: a save of the plate is on its way, and
     // its answer decides.
     let is_refused = SaveOutcome::of_error(error) == SaveOutcome::Refused;
-    is_refused.then(|| format!("Uloženie zlyhalo: {error}"))
+    is_refused.then(|| error.told("Uloženie zlyhalo"))
 }
 
 /// An expired login (Cloudflare Access answers 401 / 403).
@@ -176,7 +177,7 @@ mod tests {
         let mut step = answered(SaveOutcome::Failed);
         let timed = toast(&step, Some(&status(503)), false).unwrap();
         assert!(
-            timed.starts_with("Uloženie zlyhalo: HTTP 503: x"),
+            timed.starts_with("Uloženie zlyhalo: server odpovedal chybou 503. Text"),
             "{timed}"
         );
         assert!(timed.contains("uloží sa znova sám o chvíľu"), "{timed}");
@@ -237,6 +238,6 @@ mod tests {
             .unwrap();
         assert_eq!(toast(&step, Some(&status(503)), false), None);
         let refused = toast(&step, Some(&status(422)), false).unwrap();
-        assert_eq!(refused, "Uloženie zlyhalo: HTTP 422: x");
+        assert_eq!(refused, "Uloženie zlyhalo: server odpovedal chybou 422");
     }
 }

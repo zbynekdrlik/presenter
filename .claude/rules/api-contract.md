@@ -23,7 +23,12 @@ paths:
   addresses.
 - A type of the contract is what travels. When the state keeps the same fields, the state uses the
   contract's type; a second struct with the same fields is what this crate removed.
-- Every refusal has the body `{ "message": … }`, a sentence for the reader. On the page
-  `ApiError::Refused(status, sentence)` carries it; `Status` means that the answer had no sentence.
+- Every refusal has the body `{ "message": … }`, a Slovak sentence for the reader, and sometimes a `detail` for
+  a programmer (`repository-error-pattern.md`). On the page `ApiError::Refused(status, sentence)` carries it;
+  `Status` means that somebody on the way answered.
+- **A failed request is said by `talk.failed("Zmazanie zlyhalo", &err)`**, or `err.told(…)` where the words stand
+  in the page: the server's own sentence alone, else what failed and why. `err.why()` is the reason alone, for a
+  line that must also say what did not happen ("Verš sa nezobrazil: …"). `ApiError` has no `Display`, so nobody
+  prints a number or an English text by accident; the log takes `{err:?}`.
 - `send` instead of `call` for a save that must outlive the page (`keepalive`): it hands the request to the
   browser before it returns.

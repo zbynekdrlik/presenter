@@ -302,10 +302,7 @@ pub const SHOW_WITHIN_MS: u32 = 5_000;
 
 /// What the page says of a slide that did not get to the wall.
 pub fn not_shown(error: &ApiError) -> String {
-    if error.is_cut_off() {
-        return "Verš sa nezobrazil: server neodpovedal".to_string();
-    }
-    format!("Verš sa nezobrazil: {error}")
+    format!("Verš sa nezobrazil: {}", error.why())
 }
 
 /// What the wall is asked for one slide: exactly the text and labels its card

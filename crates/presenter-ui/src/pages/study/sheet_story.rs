@@ -7,7 +7,7 @@ use leptos::prelude::*;
 use presenter_api::study::stories::{Story, StoryState};
 use wasm_bindgen::JsValue;
 
-use super::study_error;
+use super::NOT_READ;
 use crate::api::ApiError;
 use crate::state::study_place_story::{poll_delay_ms, stored_label, MAX_POLLS};
 
@@ -71,7 +71,7 @@ where
     let mut view = match first {
         Ok(view) => view,
         Err(err) => {
-            refused(target, study_error(&err));
+            refused(target, err.told(NOT_READ));
             return;
         }
     };

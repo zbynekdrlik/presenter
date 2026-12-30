@@ -135,7 +135,7 @@ impl DropOn {
             let add = |entries: &mut Vec<Entry>| insert_before(entries, next, Entry::song(song));
             match ctx.catalog.change_entries(playlist, add).await {
                 Ok(()) => ctx.talk.good("Pieseň pridaná do playlistu"),
-                Err(err) => ctx.talk.bad(format!("Chyba: {err}")),
+                Err(err) => ctx.talk.failed("Chyba", &err),
             }
         });
     }

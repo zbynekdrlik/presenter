@@ -65,7 +65,7 @@ pub fn ImagePicker(ctx: StreamEditorCtx) -> impl IntoView {
         leptos::task::spawn_local(async move {
             match call(ListAssets, (), ()).await {
                 Ok(list) => pictures.set(list),
-                Err(e) => error.set(format!("Načítanie obrázkov zlyhalo: {e}")),
+                Err(e) => error.set(e.told("Načítanie obrázkov zlyhalo")),
             }
         });
     };
@@ -85,7 +85,7 @@ pub fn ImagePicker(ctx: StreamEditorCtx) -> impl IntoView {
                         load();
                         ctx.talk.good("Obrázok nahraný.");
                     }
-                    Err(e) => error.set(format!("Nahrávanie zlyhalo: {e}")),
+                    Err(e) => error.set(e.told("Nahrávanie zlyhalo")),
                 }
             }
         });
@@ -101,7 +101,7 @@ pub fn ImagePicker(ctx: StreamEditorCtx) -> impl IntoView {
                             error.set(String::new());
                             load();
                         }
-                        Err(e) => error.set(e.to_string()),
+                        Err(e) => error.set(e.told("Zmazanie zlyhalo")),
                     }
                 });
             },

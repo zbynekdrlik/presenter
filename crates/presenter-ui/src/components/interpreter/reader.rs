@@ -130,7 +130,7 @@ impl ReaderView {
             let chapter = match answer {
                 Ok(chapter) if chapter.verses.is_empty() => Chapter::Missing,
                 Ok(chapter) => Chapter::Ready(chapter),
-                Err(err) => Chapter::Failed(err.to_string()),
+                Err(err) => Chapter::Failed(err.told("Kapitolu sa nepodarilo načítať")),
             };
             let ready = matches!(chapter, Chapter::Ready(_));
             let _ = self.chapter.try_set(chapter);
@@ -319,7 +319,7 @@ fn ReaderText(model: PlacesModel, view_state: ReaderView) -> impl IntoView {
                 <p class="interpreter-reader__note">"Tento preklad túto kapitolu nemá."</p>
             }.into_any()),
             Chapter::Failed(message) => Some(view! {
-                <p class="interpreter-reader__note">{format!("Kapitolu sa nepodarilo načítať: {message}")}</p>
+                <p class="interpreter-reader__note">{message.clone()}</p>
             }.into_any()),
         })
     };

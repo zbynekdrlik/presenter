@@ -70,7 +70,7 @@ impl SongView {
         let Self { ctx, op, .. } = self;
         leptos::task::spawn_local(async move {
             if let Err(err) = change_slides(ctx, op, song, sent).await {
-                ctx.talk.bad(format!("Slajdy sa nezmenili: {err}"));
+                ctx.talk.failed("Slajdy sa nezmenili", &err);
             }
         });
     }

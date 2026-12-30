@@ -58,7 +58,7 @@ pub(super) fn BibleSettings() -> impl IntoView {
                         offer_repack(repack_offer, limit).await;
                     }
                 }
-                Err(err) => ctx.talk.bad(format!("Uloženie zlyhalo: {err}")),
+                Err(err) => ctx.talk.failed("Uloženie zlyhalo", &err),
             }
             let _ = saves_done.try_update(|n| *n += 1);
         });
@@ -160,7 +160,7 @@ fn RepackKey(offer: RwSignal<Option<RepackOffer>>) -> impl IntoView {
                     let _ = offer.try_set(None);
                     reload_presentation_lists(bs).await;
                 }
-                Err(err) => ctx.talk.bad(err.user_text("Úprava prezentácií")),
+                Err(err) => ctx.talk.failed("Úprava prezentácií zlyhala", &err),
             }
             let _ = busy.try_set(false);
         });

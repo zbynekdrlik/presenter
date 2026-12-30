@@ -13,7 +13,7 @@ use presenter_core::bible::resolver::Step;
 use super::compare::{self, NumberedText};
 use super::scroll::ScrollPlan;
 use super::sheet::Sheet;
-use super::{nav, reader, study_error, Chapter, Study};
+use super::{nav, reader, Chapter, Study, NOT_READ};
 use crate::api::call::call;
 use crate::components::icon::{self, icon};
 use crate::state::study::{StudyRoute, StudyView};
@@ -88,7 +88,7 @@ fn fetch_entry(s: Study, number: String) {
         let entry = match call(ReadWord, number.clone(), ()).await {
             Ok(entry) => Lexicon::Ready(Box::new(entry)),
             Err(err) if err.is_not_found() => Lexicon::Missing,
-            Err(err) => Lexicon::Failed(study_error(&err)),
+            Err(err) => Lexicon::Failed(err.told(NOT_READ)),
         };
         s.lexicon.update(|entries| {
             entries.insert(number, entry);

@@ -11,7 +11,7 @@ use presenter_api::study::reading::{
 
 use super::scroll::ScrollPlan;
 use super::sheet::Sheet;
-use super::{add_to_sermon, nav, study_error, Chapter, Study, REMOTE_TRANSLATION};
+use super::{add_to_sermon, nav, Chapter, Study, NOT_READ, REMOTE_TRANSLATION};
 use crate::api::call::call;
 use crate::state::study::{
     crossref_target, hidden_crossrefs, verse_reference, StudyRoute, StudySheet, FIRST_CROSSREFS,
@@ -81,7 +81,7 @@ fn fetch(s: Study, key: RefKey) {
             },
             Err(err) => CrossRefs::Failed {
                 key,
-                message: study_error(&err),
+                message: err.told(NOT_READ),
             },
         });
     });

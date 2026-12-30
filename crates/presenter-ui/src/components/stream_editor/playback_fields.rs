@@ -245,7 +245,7 @@ fn FolderState(
             let _ = is_asking.try_set(false);
             match result {
                 Ok(()) => load_status(status, url, 0),
-                Err(err) => ctx.talk.bad(format!("Obnovenie zlyhalo: {err}")),
+                Err(err) => ctx.talk.failed("Obnovenie zlyhalo", &err),
             }
         });
     };

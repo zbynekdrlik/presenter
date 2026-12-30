@@ -27,7 +27,7 @@ use super::sheet::Sheet;
 use super::sheet_left::{self, chapter_label, open_verse, verse_label, SheetLeft};
 use super::sheet_story::{follow, stored_line, Ask, Held};
 use super::subject::Subject;
-use super::{nav, reader, study_error, Study};
+use super::{nav, reader, Study, NOT_READ};
 use crate::api::call::call;
 use crate::components::icon::{self, icon};
 use crate::state::study::{place_id, place_number, StudySheet};
@@ -525,7 +525,7 @@ pub(super) fn PlaceSheet(s: Study, number: u32) -> impl IntoView {
                 let answer = match call(ReadPlace, id, Reader::of(&asked)).await {
                     Ok(detail) => Loaded::Ready(Box::new(detail)),
                     Err(err) if err.is_not_found() => Loaded::Missing,
-                    Err(err) => Loaded::Failed(study_error(&err)),
+                    Err(err) => Loaded::Failed(err.told(NOT_READ)),
                 };
                 // The sheet may be gone (Back during the read), and only the
                 // translation still read may land.

@@ -285,7 +285,7 @@ async fn load_presentation_slides(ctx: &TabletContext, presentation_id: BiblePre
         }
         Err(e) => {
             ctx.slides_read.set(Reading::Failed);
-            ctx.show_toast(&e.user_text("Načítanie prezentácie"), "error");
+            ctx.show_toast(&e.told("Načítanie prezentácie zlyhalo"), "error");
         }
     }
 }

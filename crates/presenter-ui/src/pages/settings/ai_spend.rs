@@ -229,7 +229,7 @@ pub fn AiSpendCard() -> impl IntoView {
     let overview = RwSignal::new(None::<Result<Spend, String>>);
     leptos::task::spawn_local(async move {
         let answer = call(ReadSpend, (), ()).await;
-        overview.set(Some(answer.map_err(|err| err.user_text("Načítanie"))));
+        overview.set(Some(answer.map_err(|err| err.told("Načítanie zlyhalo"))));
     });
     view! {
         <section class="settings__card" data-role="ai-spend-card">

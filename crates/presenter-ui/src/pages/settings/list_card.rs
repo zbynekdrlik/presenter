@@ -114,18 +114,6 @@ pub(super) struct RowParts {
     pub(super) actions: AnyView,
 }
 
-/// A failed request's line: the card's `prefix`, then the server's own (Slovak)
-/// message when it sent one ([`ApiError::Refused`]) or the card's own refusal
-/// ([`ApiError::NotFound`]), else the error as it is.
-pub(super) fn failure_text(prefix: &str, err: &ApiError) -> String {
-    match err {
-        ApiError::Refused(_, message) | ApiError::NotFound(message) => {
-            format!("{prefix} {message}")
-        }
-        other => format!("{prefix} {other}"),
-    }
-}
-
 /// A list card's state. `Copy` (signals and a `'static` reference only).
 pub(super) struct ListCard<T: CardItem> {
     /// The last applied list. Written only by [`Self::fetch`]; cards read it through
@@ -226,7 +214,7 @@ impl<T: CardItem> ListCard<T> {
                     self.editor.finish_save(&ticket, None);
                 }
                 Err(err) => {
-                    let message = failure_text(text.save_failed, &err);
+                    let message = err.told(text.save_failed);
                     if !self.editor.finish_save(&ticket, Some(&message)) {
                         self.talk.bad(message);
                     }
@@ -255,7 +243,7 @@ impl<T: CardItem> ListCard<T> {
                         self.fetch().await;
                         self.talk.good(self.text.deleted);
                     }
-                    Err(err) => self.talk.bad(failure_text(self.text.delete_failed, &err)),
+                    Err(err) => self.talk.failed(self.text.delete_failed, &err),
                 }
             });
         });
@@ -417,31 +405,5 @@ impl<T: CardItem> ListCard<T> {
             </div>
         }
         .into_any()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::failure_text;
-    use crate::api::ApiError;
-
-    #[test]
-    fn a_refusal_shows_the_servers_own_words_and_anything_else_the_error() {
-        let refused = ApiError::Refused(422, "Mikrofón „guest“: neplatná IP adresa.".into());
-        assert_eq!(
-            failure_text("Mikrofón sa nepodarilo uložiť.", &refused),
-            "Mikrofón sa nepodarilo uložiť. Mikrofón „guest“: neplatná IP adresa."
-        );
-        let gone = ApiError::NotFound("Tento mikrofón medzitým niekto odstránil.".into());
-        assert_eq!(
-            failure_text("Mikrofón sa nepodarilo uložiť.", &gone),
-            "Mikrofón sa nepodarilo uložiť. Tento mikrofón medzitým niekto odstránil."
-        );
-        let status = ApiError::Status(500, "Internal Server Error".into());
-        assert_eq!(
-            failure_text("Pripojenie sa nepodarilo uložiť.", &status),
-            "Pripojenie sa nepodarilo uložiť. HTTP 500: Internal Server Error",
-            "the connection cards' lines are unchanged"
-        );
     }
 }

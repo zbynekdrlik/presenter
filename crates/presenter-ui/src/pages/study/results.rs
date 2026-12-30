@@ -11,7 +11,7 @@ use presenter_core::bible::SearchOrder;
 use super::favourites::switch;
 use super::hit::Hit;
 use super::scroll::{self, ScrollPlan};
-use super::{nav, study_error, Chapter, Search, Study, REMOTE_TRANSLATION};
+use super::{nav, Chapter, Search, Study, NOT_READ, REMOTE_TRANSLATION};
 use crate::api::call::call;
 use crate::components::icon::{self, icon};
 use crate::state::study::{search_marker, visible_favourites, StudySheet, StudyView};
@@ -41,7 +41,7 @@ pub(super) fn fetch_search(s: Study, translation: String, query: String, scope: 
             Ok(hits) => Search::Ready { key, hits },
             Err(err) => Search::Failed {
                 key,
-                message: study_error(&err),
+                message: err.told(NOT_READ),
             },
         });
         scroll::settle(s);

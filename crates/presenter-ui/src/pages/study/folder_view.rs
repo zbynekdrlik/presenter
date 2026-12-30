@@ -17,7 +17,7 @@ use presenter_api::study::bookmarks::{Bookmark, InFolder, ListBookmarks};
 use super::audio::stop_if_stale;
 use super::bookmark_folders::{folder_by_id, load_folders};
 use super::passages::{follow_reading, ListCopy, ListenButton, PassageList, Texts};
-use super::{nav, study_error, Study};
+use super::{nav, Study, NOT_READ};
 use crate::api::call::call;
 use crate::api::ApiError;
 use crate::components::icon::{self, icon};
@@ -76,7 +76,7 @@ impl Reads {
                 Err(ApiError::Refused(404, _) | ApiError::Status(404, _)) => {
                     Load::Failed("Taký priečinok už nemáš.".to_string())
                 }
-                Err(err) => Load::Failed(study_error(&err)),
+                Err(err) => Load::Failed(err.told(NOT_READ)),
             };
             let _ = self.list.try_set(next);
         });

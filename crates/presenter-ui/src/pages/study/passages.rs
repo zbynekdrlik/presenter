@@ -27,7 +27,7 @@ use super::audio::{
 };
 use super::long_press::LongPress;
 use super::scroll::ScrollPlan;
-use super::{nav, study_error, Study};
+use super::{nav, Study, NOT_READ};
 use crate::api::chapter::load_chapter;
 use crate::components::icon::{self, icon};
 use crate::state::bible_translations::REMOTE;
@@ -158,7 +158,7 @@ fn fetch(s: Study, texts: RwSignal<HashMap<String, Text>>, place: Place) {
                 }
                 Text::Ready(text.verses)
             }
-            Err(err) => Text::Failed(study_error(&err)),
+            Err(err) => Text::Failed(err.told(NOT_READ)),
         };
         // The list may be gone (another day, another view): nothing to land on.
         let _ = texts.try_update(|map| map.insert(key, text));

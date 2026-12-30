@@ -61,7 +61,7 @@ impl Cards {
                     }
                 }
                 Err(err) => {
-                    self.ctx.talk.bad(err.user_text(what));
+                    self.ctx.talk.failed(what, &err);
                     self.saves.read_again(id);
                 }
             }

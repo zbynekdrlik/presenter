@@ -70,7 +70,7 @@ fn send(
         let mut next = Some(draft);
         while let Some(draft) = next {
             if let Err(e) = call(SavePreferences, (), draft).await {
-                ctx.talk.bad(format!("Uloženie zlyhalo: {e}"));
+                ctx.talk.failed("Uloženie zlyhalo", &e);
                 if let Ok(stored) = call(ReadPreferences, (), ()).await {
                     bs.preferred_main.set(stored.preferred_main_or_default());
                     bs.preferred_secondary

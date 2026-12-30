@@ -79,8 +79,7 @@ bolted onto `DraftValues`; `host_editor.rs` holds only the shared editor (state 
 `render_editor`, focus), and form-specific copy lives with its form (the connection cards' lock
 tooltips are in `connection_form.rs`).
 Everything else is shared: put a new list behaviour or guard in `list_card.rs` /
-`host_editor.rs`, never in one card. A failed save / delete line is
-`failure_text` (the server's own message for `ApiError::Refused` / `NotFound`).
+`host_editor.rs`, never in one card.
 
 - The editor `<form>` is `novalidate` (#852): every form's own `validate` answers an empty
   field in the message line; a native `required` bubble would block the submit and the line
