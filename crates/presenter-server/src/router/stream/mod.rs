@@ -23,6 +23,8 @@ mod presets_tests;
 mod scenes;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod whole_tests;
 
 pub(super) fn routes() -> Router<AppState> {
     outputs::routes()
