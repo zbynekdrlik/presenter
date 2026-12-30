@@ -11,6 +11,7 @@ use presenter_core::AbleSetSettingsDraft;
 use presenter_persistence::SettingsAuditSource;
 
 use super::AppState;
+use crate::config::ServerConfig;
 use crate::router::asked::asked;
 
 /// #601 end-to-end: a genuine title disagreement between the live setlist and
@@ -189,4 +190,37 @@ async fn the_state_says_that_the_notes_cannot_be_heard() {
     drop(theirs);
     state.osc_bridge.start(true, port, state.clone()).await;
     assert!(unheard().await.is_null());
+}
+
+/// Every operator's page goes by the server's answer (#1142), so what the server
+/// forgets is switched off on all of them in the middle of a service.
+#[tokio::test]
+async fn the_song_is_followed_also_after_ableton_was_off_and_after_a_restart() {
+    let state = AppState::in_memory().await.unwrap();
+    let now = state.set_ableset_follow(true, "test").await.unwrap();
+    assert!(now.follow_enabled);
+
+    for enabled in [true, false] {
+        let draft = AbleSetSettingsDraft {
+            enabled,
+            host: "127.0.0.1".to_string(),
+            osc_port: crate::ports::free(),
+            http_port: crate::ports::free(),
+            library_name: "Hymnal".to_string(),
+            song_prefix_length: 3,
+        };
+        let by = SettingsAuditSource::HttpSetter;
+        state
+            .update_ableset_settings(draft, by, "test")
+            .await
+            .unwrap();
+        let now = state.ableset_status_snapshot().await;
+        assert!(now.follow_enabled, "Ableton: {enabled}");
+    }
+
+    let config = ServerConfig::for_tests("sqlite::memory:");
+    let restarted = AppState::new(state.repository.clone(), &config).unwrap();
+    assert!(!restarted.ableset_status_snapshot().await.follow_enabled);
+    restarted.start_ableton(None).await.unwrap();
+    assert!(restarted.ableset_status_snapshot().await.follow_enabled);
 }
