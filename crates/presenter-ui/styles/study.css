@@ -1337,6 +1337,14 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
     margin: 0 auto;
   }
 
+  .study > .unread,
+  .study-strip .unread {
+    width: 100%;
+    max-width: 720px;
+    margin-right: auto;
+    margin-left: auto;
+  }
+
   .study-bar {
     grid-template-columns: minmax(0, 260px) auto minmax(0, 260px);
     justify-content: center;

@@ -55,6 +55,7 @@ test("a list of songs that could not be read says so, and is read again with its
 
 test("a form of the settings is closed until its values were read", async ({ page }) => {
   const heal = await garble(page, "/integrations/ableset/settings");
+  await garble(page, "/ai/spend");
   const stored: string[] = [];
   page.on("request", (request) => {
     if (request.method() === "PUT") stored.push(request.url());
@@ -64,6 +65,7 @@ test("a form of the settings is closed until its values were read", async ({ pag
   await expect(unread).toContainText("Nepodarilo sa načítať");
   await expect(role(page, "ableset-enabled")).toBeDisabled();
   await expect(role(page, "ableset-submit")).toBeDisabled();
+  await expect(role(page, "ai-spend-unread")).toContainText("Nepodarilo sa načítať");
   // The other forms do not wait for it.
   await expect(role(page, "feature-companion-toggle")).toBeEnabled();
   await heal();
