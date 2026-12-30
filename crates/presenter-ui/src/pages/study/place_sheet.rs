@@ -9,7 +9,7 @@
 //! URL `s=miesto-a0a52ec`, so Back closes it and a link opens it again.
 
 use leptos::prelude::*;
-use presenter_api::study::sheets::{Place, ReadPlace, Reader};
+use presenter_api::study::sheets::{Place, ReadPlace};
 use presenter_api::study::stories::{
     ReadScene, SceneAsk, SceneStart, StartScene, Story, StoryState,
 };
@@ -20,16 +20,17 @@ use wasm_bindgen::JsCast;
 
 use super::era_map::{EraMap, EraPlace};
 use super::photo_viewer::PhotoStrip;
-use super::place_article::{ArticleState, ArticleWords, PlaceArticleView, PlaceVideos};
+use super::place_article::{article_of, ArticleWords, PlaceArticleView, PlaceVideos};
 use super::place_questions::{added_view, PlaceQuestions, Questions};
 use super::place_texts::{slovak_texts, SlovakTexts};
-use super::sheet::Sheet;
 use super::sheet_left::{self, chapter_label, open_verse, verse_label, SheetLeft};
+use super::sheet_of::{sheet_of, Named};
 use super::sheet_story::{follow, stored_line, Ask, Held};
 use super::subject::Subject;
-use super::{nav, reader, Study, NOT_READ};
+use super::{nav, reader, Study};
 use crate::api::call::call;
 use crate::components::icon::{self, icon};
+use crate::state::read::Read;
 use crate::state::study::{place_id, place_number, StudySheet};
 use crate::state::study_place_story::area_colour;
 use crate::state::study_places::{
@@ -44,24 +45,14 @@ const WORDS: ArticleWords = ArticleWords {
     off: "AI tu nie je zapnutá — zobrazujem len mapu, fotky a verše.",
 };
 
-#[derive(Debug, Clone, PartialEq)]
-enum Loaded {
-    Loading,
-    Ready(Box<Place>),
-    Missing,
-    Failed(String),
-}
-
-impl Loaded {
-    fn marker(&self) -> &'static str {
-        match self {
-            Self::Loading => "loading",
-            Self::Ready(_) => "ready",
-            Self::Missing => "missing",
-            Self::Failed(_) => "error",
-        }
-    }
-}
+const NAMED: Named = Named {
+    role: "place-sheet",
+    of: "data-place",
+    title: "Miesto",
+    loading: "place-loading",
+    missing: ("place-missing", "Toto miesto sa nenašlo."),
+    error: "place-error",
+};
 
 /// The place an event landed on.
 pub(super) fn tapped_place(ev: &web_sys::Event) -> Option<u32> {
@@ -233,7 +224,7 @@ fn gather(s: Study, id: &str, article: Held<PlaceArticle>, scene: Held<PlaceScen
     let Some((book, chapter, translation)) = untrack(|| reading(s)) else {
         // Opened away from the reader (compare, a link): no chapter, so no
         // era scene; the map shows the place alone.
-        let _ = scene.try_set(Some(Ok(Story::unwritten(StoryState::Off))));
+        let _ = scene.try_set(Read::Here(Story::unwritten(StoryState::Off)));
         return;
     };
     let place = id.to_string();
@@ -264,23 +255,17 @@ fn map_block(s: Study, detail: &Place, scene: SceneSignal) -> impl IntoView {
     let legend = RwSignal::new(false);
     // A Memo: a poll bringing the same scene redraws nothing and never flies
     // the map back from where the reader panned it.
-    let stored = Memo::new(move |_| {
-        scene.with(|held| {
-            held.as_ref()
-                .and_then(|r| r.as_ref().ok())
-                .and_then(|v| v.body.clone())
-        })
-    });
+    let stored = Memo::new(move |_| scene.with(|held| held.here()?.body.clone()));
     let scene_state = move || {
         scene.with(|held| match held {
-            None => "loading",
-            Some(Err(_)) => "failed",
-            Some(Ok(view)) if view.body.is_some() => "ready",
-            Some(Ok(view)) => view.state.as_str(),
+            Read::Underway => "loading",
+            Read::Failed(_) => "failed",
+            Read::Here(view) if view.body.is_some() => "ready",
+            Read::Here(view) => view.state.as_str(),
         })
     };
     let making = move || {
-        scene.with(|held| held.is_none() || matches!(held, Some(Ok(view)) if view.running()))
+        scene.with(|held| *held == Read::Underway || held.here().is_some_and(Story::running))
     };
     let place = EraPlace {
         name: detail.name.clone(),
@@ -377,12 +362,7 @@ fn foot_view(
     texts: SlovakTexts,
     update: AnyView,
 ) -> impl IntoView {
-    let stored = move || {
-        article.with(|held| match held {
-            Some(Ok(view)) => stored_line(view),
-            _ => None,
-        })
-    };
+    let stored = move || article.with(|held| stored_line(held.here()?));
     view! {
         <footer class="study-place__foot">
             <div class="study-place__stored">
@@ -405,8 +385,8 @@ fn foot_view(
 
 fn detail_view(s: Study, id: String, detail: &Place) -> impl IntoView {
     let everything = RwSignal::new(false);
-    let article: Held<PlaceArticle> = RwSignal::new(None);
-    let scene: SceneSignal = RwSignal::new(None);
+    let article: Held<PlaceArticle> = RwSignal::new(Read::Underway);
+    let scene: SceneSignal = RwSignal::new(Read::Underway);
     gather(s, &id, article, scene, Ask::Open);
     let reader = s
         .route
@@ -418,7 +398,7 @@ fn detail_view(s: Study, id: String, detail: &Place) -> impl IntoView {
         questions,
     };
     parts.restore(s, move || {
-        article.with(Option::is_some) && scene.with(Option::is_some) && questions.settled()
+        article.with(Read::is_settled) && scene.with(Read::is_settled) && questions.settled()
     });
     let open = Callback::new(move |link: TextLink| {
         let at = (
@@ -428,18 +408,21 @@ fn detail_view(s: Study, id: String, detail: &Place) -> impl IntoView {
         );
         open_verse(s, parts.left(), &link.book_code, at);
     });
-    let state = ArticleState::of(article);
     let own_photos = table_photos(detail);
     // Memos: a poll bringing the same photos and videos rebuilds nothing (a
     // reader swiping in the viewer stays on the photo).
     let photos = Memo::new(move |_| {
-        state
-            .with(|held| held.article().map(|a| a.photos.clone()))
+        article
+            .with(|held| Some(article_of(held)?.photos.clone()))
             .filter(|photos| !photos.is_empty())
             .unwrap_or_else(|| own_photos.clone())
     });
     let videos = Memo::new(move |_| {
-        state.with(|held| held.article().map(|a| a.videos.clone()).unwrap_or_default())
+        article.with(|held| {
+            article_of(held)
+                .map(|a| a.videos.clone())
+                .unwrap_or_default()
+        })
     });
     let texts = slovak_texts(Subject::Place(id.clone()), article);
     let retry = {
@@ -447,20 +430,18 @@ fn detail_view(s: Study, id: String, detail: &Place) -> impl IntoView {
         Callback::new(move |()| gather(s, &id, article, scene, Ask::Retry))
     };
     let busy = move || {
-        let article_busy =
-            article.with(|held| held.is_none() || matches!(held, Some(Ok(v)) if v.running()));
-        let scene_busy = scene.with(|held| matches!(held, Some(Ok(v)) if v.running()));
-        article_busy || scene_busy
+        article.with(|held| !held.is_settled() || held.here().is_some_and(Story::running))
+            || scene.with(|held| held.here().is_some_and(Story::running))
     };
     let off =
-        move || article.with(|held| matches!(held, Some(Ok(v)) if v.state == StoryState::Off));
+        move || article.with(|held| matches!(held, Read::Here(v) if v.state == StoryState::Off));
     let update = {
         let id = id.clone();
         move |_| gather(s, &id, article, scene, Ask::Update)
     };
     let updating = move || {
-        article.with(|held| matches!(held, Some(Ok(v)) if v.updating))
-            || scene.with(|held| matches!(held, Some(Ok(v)) if v.updating))
+        article.with(|held| matches!(held, Read::Here(v) if v.updating))
+            || scene.with(|held| matches!(held, Read::Here(v) if v.updating))
     };
     let update_button = view! {
         <button
@@ -490,7 +471,7 @@ fn detail_view(s: Study, id: String, detail: &Place) -> impl IntoView {
             <p class="study-sheet__hint" data-role="place-unknown">"Poloha miesta nie je známa."</p>
         })}
         <PhotoStrip photos=photos texts=texts />
-        <PlaceArticleView words=WORDS state=state retry=retry open=open added=move || added_view(questions, open) />
+        <PlaceArticleView words=WORDS state=article retry=retry open=open added=move || added_view(questions, open) />
         <PlaceQuestions questions=questions open=open />
         <PlaceVideos videos=videos texts=texts />
         <section class="study-place__section">
@@ -505,79 +486,10 @@ fn detail_view(s: Study, id: String, detail: &Place) -> impl IntoView {
 
 #[component]
 pub(super) fn PlaceSheet(s: Study, number: u32) -> impl IntoView {
-    let loaded = RwSignal::new(Loaded::Loading);
     let id = place_id(number);
-    // The verses come numbered as the translation being read does (#1052):
-    // another translation asks again, another verse does not.
-    let translation = Memo::new(move |_| {
-        s.route
-            .with(|route| route.translation.clone())
-            .unwrap_or_default()
-    });
-    Effect::new({
+    let detail = {
         let id = id.clone();
-        move |_| {
-            s.retry.track();
-            let asked = translation.get();
-            loaded.set(Loaded::Loading);
-            let id = id.clone();
-            leptos::task::spawn_local(async move {
-                let answer = match call(ReadPlace, id, Reader::of(&asked)).await {
-                    Ok(detail) => Loaded::Ready(Box::new(detail)),
-                    Err(err) if err.is_not_found() => Loaded::Missing,
-                    Err(err) => Loaded::Failed(err.told(NOT_READ)),
-                };
-                // The sheet may be gone (Back during the read), and only the
-                // translation still read may land.
-                if translation.try_get_untracked().as_deref() == Some(asked.as_str()) {
-                    let _ = loaded.try_set(answer);
-                }
-            });
-        }
-    });
-    let title = Signal::derive(move || {
-        loaded.with(|held| match held {
-            Loaded::Ready(detail) => detail.name.clone(),
-            _ => "Miesto".to_string(),
-        })
-    });
-    let state = Signal::derive(move || loaded.with(Loaded::marker));
-    let body = {
-        let id = id.clone();
-        move || {
-            loaded.with(|held| match held {
-                Loaded::Loading => view! {
-                    <p class="study-sheet__hint" data-role="place-loading">"Načítava sa\u{2026}"</p>
-                }
-                .into_any(),
-                Loaded::Missing => view! {
-                    <p class="study-sheet__hint" data-role="place-missing">"Toto miesto sa nenašlo."</p>
-                }
-                .into_any(),
-                Loaded::Failed(message) => {
-                    let message = message.clone();
-                    view! {
-                        <div class="study-error" data-role="place-error" role="alert">
-                            <p>{message}</p>
-                            <button
-                                type="button"
-                                class="ws-button"
-                                data-role="study-retry"
-                                on:click=move |_| s.retry.update(|n| *n = n.wrapping_add(1))
-                            >
-                                "Skúsiť znova"
-                            </button>
-                        </div>
-                    }
-                    .into_any()
-                }
-                Loaded::Ready(detail) => detail_view(s, id.clone(), detail).into_any(),
-            })
-        }
+        move |place: &Place| detail_view(s, id.clone(), place).into_any()
     };
-    view! {
-        <Sheet s=s role="place-sheet" title=title modal=true state=state>
-            <div class="study-place" data-place=id.clone()>{body}</div>
-        </Sheet>
-    }
+    sheet_of(s, ReadPlace, id, NAMED, |place| &place.name, detail)
 }

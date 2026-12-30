@@ -15,10 +15,11 @@ use presenter_core::BiblePresentationId;
 
 use super::sermon_state::editor_for;
 use super::sheet::Sheet;
-use super::{nav, snapshot_translation, Study, NOT_READ};
+use super::{nav, snapshot_translation, Study};
 use crate::api::call::call;
 use crate::api::ApiError;
 use crate::components::icon::{self, icon};
+use crate::state::read::NOT_READ;
 use crate::state::sermon_edit::TextChange;
 use crate::state::sermon_list::add_choices;
 use crate::state::session;

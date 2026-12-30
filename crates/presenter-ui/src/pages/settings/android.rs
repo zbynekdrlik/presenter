@@ -220,8 +220,7 @@ pub fn AndroidCard() -> impl IntoView {
             .into_any(),
         }
     };
-    let displays = card.items();
-    let count_of = Signal::derive(move || Some(displays.with(Vec::len)));
+    let count_of = card.count();
 
     view! {
         <section class="settings__card">

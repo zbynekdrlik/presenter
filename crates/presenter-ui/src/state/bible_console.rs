@@ -257,7 +257,7 @@ pub fn resolve_request(
     target: &PreviewTarget,
     main: &str,
     secondary: Option<&str>,
-    character_limit: u32,
+    character_limit: Option<u32>,
 ) -> PassageAsk {
     let (verse_start, verse_end) = match target.segment.verse_start {
         Some(start) => (
@@ -276,7 +276,7 @@ pub fn resolve_request(
         chapter: target.segment.chapter,
         verse_start,
         verse_end,
-        character_limit: Some(character_limit),
+        character_limit,
         ..Default::default()
     }
 }
@@ -287,12 +287,13 @@ pub fn preview_key(
     target: &PreviewTarget,
     main: &str,
     secondary: Option<&str>,
-    character_limit: u32,
+    character_limit: Option<u32>,
 ) -> String {
     format!(
-        "{}|{main}|{}|{character_limit}",
+        "{}|{main}|{}|{}",
         target_key("preview", target),
-        secondary.unwrap_or("")
+        secondary.unwrap_or(""),
+        character_limit.unwrap_or_default(),
     )
 }
 
@@ -499,7 +500,12 @@ mod tests {
     #[test]
     fn a_single_verse_requests_itself_and_a_chapter_requests_from_verse_1() {
         let verse = view("zid 11 1");
-        let request = resolve_request(verse.default_target().unwrap(), "slk-seb", Some(""), 320);
+        let request = resolve_request(
+            verse.default_target().unwrap(),
+            "slk-seb",
+            Some(""),
+            Some(320),
+        );
         assert_eq!(
             (request.chapter, request.verse_start, request.verse_end),
             (11, 1, Some(1))
@@ -509,7 +515,12 @@ mod tests {
         assert_eq!(request.character_limit, Some(320));
 
         let chapter = view("zid 13");
-        let request = resolve_request(chapter.default_target().unwrap(), "slk-seb", None, 320);
+        let request = resolve_request(
+            chapter.default_target().unwrap(),
+            "slk-seb",
+            None,
+            Some(320),
+        );
         assert_eq!((request.verse_start, request.verse_end), (1, None));
 
         let range = view("mt 5,3-12");
@@ -517,7 +528,7 @@ mod tests {
             range.default_target().unwrap(),
             "slk-seb",
             Some("eng-kjv"),
-            320,
+            Some(320),
         );
         assert_eq!((request.verse_start, request.verse_end), (3, Some(12)));
         assert_eq!(request.secondary_translation.as_deref(), Some("eng-kjv"));
@@ -527,15 +538,18 @@ mod tests {
     fn the_preview_key_changes_with_the_passage_the_translations_and_the_limit() {
         let first = view("zid 11 1");
         let target = first.default_target().unwrap();
-        let key = preview_key(target, "slk-seb", None, 320);
-        assert_eq!(key, preview_key(target, "slk-seb", None, 320));
-        assert_ne!(key, preview_key(target, "slk-roh", None, 320));
-        assert_ne!(key, preview_key(target, "slk-seb", Some("eng-kjv"), 320));
-        assert_ne!(key, preview_key(target, "slk-seb", None, 200));
+        let key = preview_key(target, "slk-seb", None, Some(320));
+        assert_eq!(key, preview_key(target, "slk-seb", None, Some(320)));
+        assert_ne!(key, preview_key(target, "slk-roh", None, Some(320)));
+        assert_ne!(
+            key,
+            preview_key(target, "slk-seb", Some("eng-kjv"), Some(320))
+        );
+        assert_ne!(key, preview_key(target, "slk-seb", None, Some(200)));
         let second = view("zid 11 2");
         assert_ne!(
             key,
-            preview_key(second.default_target().unwrap(), "slk-seb", None, 320)
+            preview_key(second.default_target().unwrap(), "slk-seb", None, Some(320))
         );
     }
 

@@ -20,10 +20,11 @@ use presenter_core::talk_summary::{
 };
 
 use super::scroll::ScrollPlan;
-use super::{nav, Study, NOT_READ};
+use super::{nav, Study};
 use crate::api::call::call;
-use crate::api::ApiError;
 use crate::components::icon::{self, icon};
+use crate::components::unread::Unread;
+use crate::state::read::{Read, NOT_READ};
 use crate::state::study::StudyRoute;
 
 /// A running summary is read again this often.
@@ -94,41 +95,27 @@ pub(super) fn TalkSummaryView(s: Study, id: Option<i64>) -> impl IntoView {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum ListLoad {
-    Loading,
-    Ready(TalkSummaryList),
-    Failed(String),
-}
-
 #[component]
 fn SummaryList(s: Study) -> impl IntoView {
-    let load = RwSignal::new(ListLoad::Loading);
-    leptos::task::spawn_local(async move {
-        let next = match call(ListTalks, (), ()).await {
-            Ok(list) => ListLoad::Ready(list),
-            Err(err) => ListLoad::Failed(err.told(NOT_READ)),
-        };
-        let _ = load.try_set(next);
-    });
-    let state = move || {
-        load.try_with(|load| match load {
-            ListLoad::Loading => "loading",
-            ListLoad::Ready(_) => "ready",
-            ListLoad::Failed(_) => "error",
-        })
-        .unwrap_or("loading")
+    let load = RwSignal::new(Read::<TalkSummaryList>::Underway);
+    let read = move |()| {
+        load.set(Read::Underway);
+        leptos::task::spawn_local(async move {
+            let _ = load.try_set(Read::of(call(ListTalks, (), ()).await));
+        });
     };
+    read(());
+    let state = move || load.try_with(Read::marker).unwrap_or("loading");
     let enabled = Memo::new(move |_| {
-        load.try_with(|l| matches!(l, ListLoad::Ready(list) if list.enabled))
+        load.try_with(|l| l.here().is_some_and(|list| list.enabled))
             .unwrap_or(false)
     });
     let off = move || {
-        load.try_with(|l| matches!(l, ListLoad::Ready(list) if !list.enabled))
+        load.try_with(|l| l.here().is_some_and(|list| !list.enabled))
             .unwrap_or(false)
     };
     let rows = move || match load.try_get() {
-        Some(ListLoad::Ready(list)) => list.summaries,
+        Some(Read::Here(list)) => list.summaries,
         _ => Vec::new(),
     };
     view! {
@@ -141,14 +128,10 @@ fn SummaryList(s: Study) -> impl IntoView {
                 <p class="study-talk__note" data-role="talk-off">{OFF_TEXT}</p>
             })}
             <StartForm s=s enabled=enabled />
-            {move || load.try_with(|l| match l {
-                ListLoad::Failed(message) => Some(view! {
-                    <p class="study-talk__error" role="alert" data-role="talk-list-error">
-                        {message.clone()}
-                    </p>
-                }),
-                _ => None,
-            }).flatten()}
+            {move || {
+                let words = load.try_with(|l| l.failed().map(str::to_string)).flatten()?;
+                Some(view! { <Unread role="talk-list-error" words=words again=read /> })
+            }}
             <ul class="study-talk__rows">
                 <For each=rows key=|row| (row.id, row.status, row.title.clone()) let:row>
                     <SummaryRow s=s row=row />
@@ -261,30 +244,19 @@ fn StartForm(s: Study, enabled: Memo<bool>) -> impl IntoView {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum OneLoad {
-    Loading,
-    Ready(TalkSummary),
-    Failed(String),
-}
-
 /// Reads summary `id`, again every [`POLL_MS`] while it runs and the view is
 /// on screen (the signal is gone once the view is left). A failed re-read of
 /// a running summary keeps what is shown and asks again — a blip of the
 /// network or the tunnel must not stop the page while the server works on —
 /// and only [`POLL_ERRORS`] failures in a row show the error.
-fn read(load: RwSignal<OneLoad>, id: i64, errors: u32) {
+fn read(load: RwSignal<Read<TalkSummary>>, id: i64, errors: u32) {
     leptos::task::spawn_local(async move {
         let answer = call(ReadTalk, id, ()).await;
         let polling = load.try_with_untracked(is_running).unwrap_or(false);
         let (next, errors) = match answer {
-            Ok(summary) => (Some(OneLoad::Ready(summary)), 0),
+            Ok(summary) => (Some(Read::Here(summary)), 0),
             Err(_) if polling && errors + 1 < POLL_ERRORS => (None, errors + 1),
-            Err(ApiError::Status(404, _) | ApiError::Refused(404, _)) => (
-                Some(OneLoad::Failed("Také zhrnutie tu nie je.".to_string())),
-                0,
-            ),
-            Err(err) => (Some(OneLoad::Failed(err.told(NOT_READ))), 0),
+            Err(err) => (Some(Read::of(Err(err))), 0),
         };
         if let Some(next) = next {
             if load.try_set(next).is_some() {
@@ -301,19 +273,18 @@ fn read(load: RwSignal<OneLoad>, id: i64, errors: u32) {
     });
 }
 
-fn is_running(load: &OneLoad) -> bool {
-    matches!(load, OneLoad::Ready(summary) if summary.status == SummaryStatus::Running)
+fn is_running(load: &Read<TalkSummary>) -> bool {
+    matches!(load, Read::Here(summary) if summary.status == SummaryStatus::Running)
 }
 
 #[component]
 fn SummaryDetail(s: Study, id: i64) -> impl IntoView {
-    let load = RwSignal::new(OneLoad::Loading);
+    let load = RwSignal::new(Read::Underway);
     read(load, id, 0);
     let status = move || {
         load.try_with(|load| match load {
-            OneLoad::Loading => "loading",
-            OneLoad::Failed(_) => "error",
-            OneLoad::Ready(summary) => summary.status.as_str(),
+            Read::Here(summary) => summary.status.as_str(),
+            read => read.marker(),
         })
         .unwrap_or("loading")
     };
@@ -328,14 +299,18 @@ fn SummaryDetail(s: Study, id: i64) -> impl IntoView {
                 {icon(icon::BACK)}
                 <span>"Všetky zhrnutia"</span>
             </button>
-            {move || match load.try_get().unwrap_or(OneLoad::Loading) {
-                OneLoad::Loading => view! {
+            {move || match load.try_get().unwrap_or(Read::Underway) {
+                Read::Underway => view! {
                     <p class="study-talk__note">"Načítavam…"</p>
                 }.into_any(),
-                OneLoad::Failed(message) => view! {
-                    <p class="study-talk__error" role="alert" data-role="talk-load-error">{message}</p>
-                }.into_any(),
-                OneLoad::Ready(summary) => view! { <SummaryBodyView s=s summary=summary /> }.into_any(),
+                Read::Failed(words) => {
+                    let again = move |()| {
+                        load.set(Read::Underway);
+                        read(load, id, 0);
+                    };
+                    view! { <Unread role="talk-load-error" words=words again=again /> }.into_any()
+                }
+                Read::Here(summary) => view! { <SummaryBodyView s=s summary=summary /> }.into_any(),
             }}
         </article>
     }

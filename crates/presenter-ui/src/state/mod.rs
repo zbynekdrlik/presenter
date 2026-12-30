@@ -32,6 +32,7 @@ pub mod phone_shell;
 pub mod playlist_edit;
 pub mod poll;
 pub mod prepared_saves;
+pub mod read;
 pub mod reading_plan;
 pub mod save_note;
 pub mod saves;

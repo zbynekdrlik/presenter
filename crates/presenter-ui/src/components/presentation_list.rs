@@ -60,8 +60,11 @@ pub fn PresentationList() -> impl IntoView {
                     .into_any()
             }
             Some(Listed::Playlist(playlist)) => rows.playlist(playlist, is_edit),
-            None if catalog.opened.get().is_some() => none("Načítavam piesne…"),
-            None => none("Vyber knižnicu alebo playlist."),
+            None => none(match catalog.opened.get() {
+                None => "Vyber knižnicu alebo playlist.",
+                Some(opened) if catalog.is_unread(opened) => "Piesne sa nenačítali.",
+                Some(_) => "Načítavam piesne…",
+            }),
         }
     };
 
@@ -204,7 +207,7 @@ impl Rows {
     /// The name of the library every song is in.
     fn libraries_by_song(self) -> HashMap<PresentationId, String> {
         self.ctx.catalog.libraries.with(|libraries| {
-            let songs = libraries.iter().flat_map(|library| {
+            let songs = libraries.rows().iter().flat_map(|library| {
                 let songs = library.presentations.iter();
                 songs.map(|song| (song.id, library.name.clone()))
             });

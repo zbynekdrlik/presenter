@@ -239,8 +239,7 @@ pub fn ResolumeCard() -> impl IntoView {
             .into_any(),
         }
     };
-    let hosts = card.items();
-    let count_of = Signal::derive(move || Some(hosts.with(Vec::len)));
+    let count_of = card.count();
 
     view! {
         <section class="settings__card">

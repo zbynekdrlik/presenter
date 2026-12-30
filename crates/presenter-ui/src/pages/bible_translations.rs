@@ -9,7 +9,9 @@ use presenter_api::bible::console::{
 use presenter_core::BiblePreferencesDraft;
 
 use crate::api::call::call;
+use crate::api::ApiError;
 use crate::state::bible::BibleState;
+use crate::state::read::Read;
 use crate::state::session::{get_persistent, set_persistent};
 
 const MAIN: &str = "bibleMainTranslation";
@@ -23,9 +25,19 @@ pub(super) fn load_translations(bs: BibleState) {
     // Set once the first choice is there, so it is not saved as a new one.
     let is_loaded = RwSignal::new(false);
     let first_books = FirstBooks::new(None);
-    leptos::task::spawn_local(async move {
-        read_choice(bs, first_books).await;
-        is_loaded.set(true);
+    Effect::new(move |_| {
+        bs.choice_asked.track();
+        if is_loaded.get_untracked() {
+            return;
+        }
+        leptos::task::spawn_local(async move {
+            match read_choice(bs, first_books).await {
+                Ok(()) => is_loaded.set(true),
+                Err(err) => bs
+                    .choice_read
+                    .set(Read::Failed(err.told("Preklady sa nenačítali"))),
+            }
+        });
     });
     keep_choice(bs, is_loaded);
     read_books(bs, first_books);
@@ -33,29 +45,31 @@ pub(super) fn load_translations(bs: BibleState) {
 
 /// The choice of this browser wins, so two operators each have their own, and
 /// "none" survives a reload (#701).
-async fn read_choice(bs: BibleState, first_books: FirstBooks) {
+async fn read_choice(bs: BibleState, first_books: FirstBooks) -> Result<(), ApiError> {
     let own_main = get_persistent(MAIN).filter(|main| !main.is_empty());
     let ask = ConsoleAsk {
         translation: own_main.clone(),
     };
-    if let Ok(start) = call(StartConsole, (), ask).await {
-        // Before the translation is set: `read_books` looks for them then.
-        if let (Some(code), Some(list)) = (start.books_translation, start.books) {
-            first_books.set_value(Some((code, list)));
-        }
-        let kept = start.preferences;
-        if kept.main_translation.is_some() {
-            bs.selected_translation.set(kept.main_translation.clone());
-        }
-        if kept.secondary_translation.is_some() {
-            let second = kept.secondary_translation.clone();
-            bs.secondary_translation.set(second);
-        }
-        bs.character_limit.set(kept.character_limit);
-        bs.preferred_main.set(kept.preferred_main_or_default());
-        bs.preferred_secondary
-            .set(kept.preferred_secondary_or_default());
+    // Both before anything is set: with a half of them the page would work with a
+    // choice that nobody made.
+    let start = call(StartConsole, (), ask).await?;
+    let all = call(ListTranslations, (), ()).await?;
+    // Before the translation is set: `read_books` looks for them then.
+    if let (Some(code), Some(list)) = (start.books_translation, start.books) {
+        first_books.set_value(Some((code, list)));
     }
+    let kept = start.preferences;
+    if kept.main_translation.is_some() {
+        bs.selected_translation.set(kept.main_translation.clone());
+    }
+    if kept.secondary_translation.is_some() {
+        let second = kept.secondary_translation.clone();
+        bs.secondary_translation.set(second);
+    }
+    bs.character_limit.set(Some(kept.character_limit));
+    bs.preferred_main.set(kept.preferred_main_or_default());
+    bs.preferred_secondary
+        .set(kept.preferred_secondary_or_default());
     if own_main.is_some() {
         bs.selected_translation.set(own_main);
     }
@@ -63,14 +77,13 @@ async fn read_choice(bs: BibleState, first_books: FirstBooks) {
         let second = Some(second).filter(|second| !second.is_empty());
         bs.secondary_translation.set(second);
     }
-    if let Ok(all) = call(ListTranslations, (), ()).await {
-        if bs.selected_translation.with_untracked(Option::is_none) {
-            if let Some(first) = all.first() {
-                bs.selected_translation.set(Some(first.code.clone()));
-            }
+    if bs.selected_translation.with_untracked(Option::is_none) {
+        if let Some(first) = all.first() {
+            bs.selected_translation.set(Some(first.code.clone()));
         }
-        bs.translations.set(all);
     }
+    bs.translations.set(all);
+    Ok(())
 }
 
 /// A new choice is kept in this browser and at the server.
@@ -88,7 +101,6 @@ fn keep_choice(bs: BibleState, is_loaded: RwSignal<bool>) {
         let draft = BiblePreferencesDraft {
             main_translation: main,
             secondary_translation: second,
-            character_limit: Some(bs.character_limit.get_untracked()),
             ..Default::default()
         };
         leptos::task::spawn_local(async move {
@@ -102,6 +114,7 @@ fn keep_choice(bs: BibleState, is_loaded: RwSignal<bool>) {
 fn read_books(bs: BibleState, first_books: FirstBooks) {
     let main = bs.selected_translation;
     Effect::new(move || {
+        bs.choice_asked.track();
         let Some(code) = main.get() else {
             return;
         };
@@ -116,7 +129,13 @@ fn read_books(bs: BibleState, first_books: FirstBooks) {
                     };
                     match call(ReadBooks, (), ask).await {
                         Ok(list) => list,
-                        Err(_) => return,
+                        Err(err) => {
+                            if main.get_untracked().as_deref() == Some(code.as_str()) {
+                                let words = err.told("Knihy prekladu sa nenačítali");
+                                bs.choice_read.set(Read::Failed(words));
+                            }
+                            return;
+                        }
                     }
                 }
             };
@@ -127,6 +146,7 @@ fn read_books(bs: BibleState, first_books: FirstBooks) {
             bs.books.set(list);
             // The last write: it says that the books are there (tests wait for it).
             bs.books_translation.set(Some(code));
+            bs.choice_read.set(Read::Here(()));
         });
     });
 }

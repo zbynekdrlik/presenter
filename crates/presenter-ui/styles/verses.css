@@ -711,10 +711,6 @@
   background: var(--own);
 }
 
-.verses .song-none .ws-button {
-  margin-left: 14px;
-}
-
 /* A verse, a piece. A long chapter's scrolls, so the slides keep their room. */
 .chapter {
   display: grid;

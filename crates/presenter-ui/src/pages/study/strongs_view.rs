@@ -7,10 +7,11 @@ use leptos::prelude::*;
 use presenter_api::study::words::{self, Occurrence, OccurrencesAsk, ReadOccurrences};
 
 use super::scroll::{self, ScrollPlan};
-use super::word_sheet::Lexicon;
-use super::{nav, Study, NOT_READ};
+use super::{nav, Study};
 use crate::api::call::call;
 use crate::api::ApiError;
+use crate::components::unread::Unread;
+use crate::state::read::{Read, NOT_READ};
 use crate::state::study::StudyRoute;
 use crate::state::study::StudyView;
 use crate::state::study_word::{
@@ -308,7 +309,7 @@ pub(super) fn StrongsView(s: Study) -> impl IntoView {
     let number = move || on_route(s).map(|(number, _)| number).unwrap_or_default();
     let lemma = move || {
         s.lexicon.with(|entries| match entries.get(&number()) {
-            Some(Lexicon::Ready(entry)) => Some(entry.lemma.clone()),
+            Some(Read::Here(Some(entry))) => Some(entry.lemma.clone()),
             _ => None,
         })
     };
@@ -385,17 +386,7 @@ pub(super) fn StrongsView(s: Study) -> impl IntoView {
                     failure()
                         .map(|message| {
                             view! {
-                                <div class="study-error" data-role="strongs-error" role="alert">
-                                    <p>{message}</p>
-                                    <button
-                                        type="button"
-                                        class="ws-button"
-                                        data-role="study-retry"
-                                        on:click=move |_| s.retry.update(|n| *n = n.wrapping_add(1))
-                                    >
-                                        "Skúsiť znova"
-                                    </button>
-                                </div>
+                                <Unread role="strongs-error" words=message key_role="study-retry" again=move |()| s.read_again() />
                             }
                         })
                 }}

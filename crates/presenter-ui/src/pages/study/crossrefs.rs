@@ -11,8 +11,10 @@ use presenter_api::study::reading::{
 
 use super::scroll::ScrollPlan;
 use super::sheet::Sheet;
-use super::{add_to_sermon, nav, Chapter, Study, NOT_READ, REMOTE_TRANSLATION};
+use super::{add_to_sermon, nav, Chapter, Study, REMOTE_TRANSLATION};
 use crate::api::call::call;
+use crate::components::unread::Unread;
+use crate::state::read::NOT_READ;
 use crate::state::study::{
     crossref_target, hidden_crossrefs, verse_reference, StudyRoute, StudySheet, FIRST_CROSSREFS,
 };
@@ -220,28 +222,17 @@ pub(super) fn CrossRefSheet(s: Study) -> impl IntoView {
             .with(|route| route.translation.clone())
             .unwrap_or_default()
     };
-    let list =
-        move || {
-            s.crossrefs.with(|held| {
+    let list = move || {
+        s.crossrefs.with(|held| {
                 match held {
             CrossRefs::Idle => view! {
-                <p class="study-sheet__hint" data-role="crossref-loading">"Načítava sa\u{2026}"</p>
+                <p class="study-sheet__hint" data-role="crossref-loading">"Načítavam…"</p>
             }
             .into_any(),
             CrossRefs::Failed { message, .. } => {
                 let message = message.clone();
                 view! {
-                    <div class="study-error" data-role="crossref-error" role="alert">
-                        <p>{message}</p>
-                        <button
-                            type="button"
-                            class="ws-button"
-                            data-role="study-retry"
-                            on:click=move |_| s.retry.update(|n| *n = n.wrapping_add(1))
-                        >
-                            "Skúsiť znova"
-                        </button>
-                    </div>
+                    <Unread role="crossref-error" words=message key_role="study-retry" again=move |()| s.read_again() />
                 }
                 .into_any()
             }
@@ -281,7 +272,7 @@ pub(super) fn CrossRefSheet(s: Study) -> impl IntoView {
             }
         }
             })
-        };
+    };
     view! {
         <Sheet s=s role="crossref-sheet" title=title modal=true>
             <div data-role="crossref-list">{list}</div>

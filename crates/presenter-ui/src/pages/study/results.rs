@@ -11,9 +11,11 @@ use presenter_core::bible::SearchOrder;
 use super::favourites::switch;
 use super::hit::Hit;
 use super::scroll::{self, ScrollPlan};
-use super::{nav, Chapter, Search, Study, NOT_READ, REMOTE_TRANSLATION};
+use super::{nav, Chapter, Search, Study, REMOTE_TRANSLATION};
 use crate::api::call::call;
 use crate::components::icon::{self, icon};
+use crate::components::unread::Unread;
+use crate::state::read::NOT_READ;
 use crate::state::study::{search_marker, visible_favourites, StudySheet, StudyView};
 use crate::state::study_search::search_translation_row;
 use crate::state::study_word::{search_scopes, SCOPE_ALL};
@@ -281,17 +283,7 @@ pub(super) fn SearchResults(s: Study) -> impl IntoView {
                     failure()
                         .map(|message| {
                             view! {
-                                <div class="study-error" data-role="search-error" role="alert">
-                                    <p>{message}</p>
-                                    <button
-                                        type="button"
-                                        class="ws-button"
-                                        data-role="study-retry"
-                                        on:click=move |_| s.retry.update(|n| *n = n.wrapping_add(1))
-                                    >
-                                        "Skúsiť znova"
-                                    </button>
-                                </div>
+                                <Unread role="search-error" words=message key_role="study-retry" again=move |()| s.read_again() />
                             }
                         })
                 }}

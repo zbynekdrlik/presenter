@@ -16,7 +16,7 @@ use crate::state::sermon_edit::SaveState;
 const SECONDARY_MISSING: &str = "Druhý preklad sa nepodarilo načítať — slajdy ho zatiaľ nemajú";
 
 fn char_badge(field: &'static str, text: &str, limit: Option<u32>) -> impl IntoView {
-    let (count, over) = slide_char_count(text, limit.unwrap_or(u32::MAX));
+    let (count, over) = slide_char_count(text, limit);
     view! {
         <span
             class="sermon-slide__chars"

@@ -28,6 +28,7 @@ pub(super) fn listen(ctx: AppContext, op: OperatorState) {
             ctx.nameplates_version.update(|v| *v += 1);
             again(SlideSaves { ctx, op }, "the server is back");
             leptos::task::spawn_local(async move { ctx.catalog.read_again().await });
+            leptos::task::spawn_local(ctx.read_layouts());
         }
     });
 }

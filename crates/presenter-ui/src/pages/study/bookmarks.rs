@@ -27,9 +27,11 @@ use super::bookmark_writes::{self as writes, with_unsent};
 use super::place_text::{shown_text, EditHint};
 use super::scroll::{self, ScrollPlan};
 use super::sheet::Sheet;
-use super::{nav, reader, Chapter, Study, NOT_READ};
+use super::{nav, reader, Chapter, Study};
 use crate::api::call::call;
 use crate::components::icon::{self, icon};
+use crate::components::unread::Unread;
+use crate::state::read::Read;
 use crate::state::session;
 use crate::state::study::{StudyRoute, StudySheet, StudyView};
 use crate::state::study_bookmarks::{
@@ -42,14 +44,8 @@ const KEY_FOLDER: &str = "studyBookmarkFolder";
 /// The lines of a folded row; the same number in `study.css`.
 const FOLDED_LINES: f64 = 3.0;
 
-/// What the Záložky sheet shows.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(super) enum BookmarkList {
-    #[default]
-    Loading,
-    Ready(Vec<Bookmark>),
-    Failed(String),
-}
+/// The bookmarks of the folder in the Záložky sheet.
+pub(super) type BookmarkList = Read<Vec<Bookmark>>;
 
 fn kept_folder() -> Option<i64> {
     folder_to_open(
@@ -83,13 +79,10 @@ pub(super) fn load(s: Study, folder: Option<i64>) {
             if s.bookmark_edits.try_get_untracked() != edits {
                 continue;
             }
-            s.bookmarks.set(match answer {
-                Ok(mut rows) => {
-                    with_unsent(s, folder, &mut rows);
-                    BookmarkList::Ready(rows)
-                }
-                Err(err) => BookmarkList::Failed(err.told(NOT_READ)),
-            });
+            s.bookmarks.set(Read::of(answer.map(|mut rows| {
+                with_unsent(s, folder, &mut rows);
+                rows
+            })));
             return;
         }
     });
@@ -98,7 +91,7 @@ pub(super) fn load(s: Study, folder: Option<i64>) {
 /// Change one row on screen, if it is there.
 pub(super) fn update_row(s: Study, id: i64, change: impl FnOnce(&mut Bookmark)) {
     s.bookmarks.update(|list| {
-        if let BookmarkList::Ready(rows) = list {
+        if let Read::Here(rows) = list {
             if let Some(row) = rows.iter_mut().find(|row| row.id == id) {
                 change(row);
             }
@@ -108,7 +101,7 @@ pub(super) fn update_row(s: Study, id: i64, change: impl FnOnce(&mut Bookmark)) 
 
 pub(super) fn remove_row(s: Study, id: i64) {
     s.bookmarks.update(|list| {
-        if let BookmarkList::Ready(rows) = list {
+        if let Read::Here(rows) = list {
             rows.retain(|row| row.id != id);
         }
     });
@@ -226,7 +219,7 @@ fn AddHere(ui: ListUi) -> impl IntoView {
 /// The rows on screen: none while the list is not `Ready`.
 fn with_rows<T>(s: Study, read: impl FnOnce(&[Bookmark]) -> T) -> T {
     s.bookmarks.with(|list| match list {
-        BookmarkList::Ready(rows) => read(rows),
+        Read::Here(rows) => read(rows),
         _ => read(&[]),
     })
 }
@@ -391,32 +384,24 @@ const EMPTY_FOLDER: &str =
 
 #[component]
 fn ListState(s: Study, folder: Option<i64>) -> impl IntoView {
-    move || match s.bookmarks.get() {
-        BookmarkList::Loading => view! {
+    move || {
+        match s.bookmarks.get() {
+        Read::Underway => view! {
             <p class="study-empty" data-role="bookmarks-loading">"Načítavam…"</p>
         }
         .into_any(),
-        BookmarkList::Failed(message) => view! {
-            <div class="study-error" data-role="bookmarks-error" role="alert">
-                <p>{message}</p>
-                <button
-                    type="button"
-                    class="ws-button"
-                    data-role="bookmarks-retry"
-                    on:click=move |_| load(s, folder)
-                >
-                    "Skúsiť znova"
-                </button>
-            </div>
+        Read::Failed(message) => view! {
+            <Unread role="bookmarks-error" words=message key_role="bookmarks-retry" again=move |()| load(s, folder) />
         }
         .into_any(),
-        BookmarkList::Ready(rows) if rows.is_empty() => view! {
+        Read::Here(rows) if rows.is_empty() => view! {
             <p class="study-empty" data-role="bookmarks-empty">
                 {if folder.is_some() { EMPTY_FOLDER } else { EMPTY_DEFAULT }}
             </p>
         }
         .into_any(),
-        BookmarkList::Ready(_) => ().into_any(),
+        Read::Here(_) => ().into_any(),
+    }
     }
 }
 
@@ -554,7 +539,7 @@ fn go_back_to(s: Study, id: i64) {
 #[component]
 pub(super) fn BookmarksSheet(s: Study, folder: Option<i64>) -> impl IntoView {
     // A list from an earlier visit (or folder) is never shown as this one's answer.
-    s.bookmarks.set(BookmarkList::Loading);
+    s.bookmarks.set(Read::Underway);
     let read = read_folder(s, folder);
     let back = s.bookmark_back.try_update_value(Option::take).flatten();
     let ui = ListUi::new(s, folder, back);
@@ -573,13 +558,7 @@ pub(super) fn BookmarksSheet(s: Study, folder: Option<i64>) -> impl IntoView {
         writes::list_left(s);
     });
     // The settle marker of the specs: `ready` once this visit's list answered.
-    let state = Signal::derive(move || {
-        s.bookmarks.with(|list| match list {
-            BookmarkList::Loading => "loading",
-            BookmarkList::Ready(_) => "ready",
-            BookmarkList::Failed(_) => "error",
-        })
-    });
+    let state = Signal::derive(move || s.bookmarks.with(Read::marker));
     let any = Memo::new(move |_| with_rows(s, |rows| !rows.is_empty()));
     view! {
         <Sheet

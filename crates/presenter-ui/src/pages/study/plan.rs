@@ -18,8 +18,10 @@ use presenter_core::bible::reading_plan::{BoundPlan, PlanWeek};
 use presenter_core::words::short_date;
 
 use super::scroll::ScrollPlan;
-use super::{nav, Study, NOT_READ};
+use super::{nav, Study};
 use crate::api::call::call;
+use crate::components::unread::Unread;
+use crate::state::read::Read;
 use crate::state::reading_plan::{
     day_summary, find_day, next_listen_day, parse_plan_continue, parse_plan_read, play_items,
     reading_key, today_day, KEY_PLAN_CONTINUE, KEY_PLAN_READ, PLAN_ID,
@@ -29,18 +31,11 @@ use crate::state::study::{StudyRoute, StudyView};
 
 use day::PlanDayView;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum PlanLoad {
-    Idle,
-    Loading,
-    Ready(BoundPlan),
-    Failed(String),
-}
-
 /// The page's plan: `Copy`, a field of [`Study`].
 #[derive(Clone, Copy)]
 pub(super) struct PlanState {
-    load: RwSignal<PlanLoad>,
+    /// None until somebody opened it.
+    load: RwSignal<Option<Read<BoundPlan>>>,
     /// ☰ "Čítací plán" asked for today's day: the list gives way to it once
     /// the plan is known (and covers today).
     open_today: StoredValue<bool>,
@@ -54,7 +49,7 @@ pub(super) struct PlanState {
 impl PlanState {
     pub(super) fn new() -> Self {
         Self {
-            load: RwSignal::new(PlanLoad::Idle),
+            load: RwSignal::new(None),
             open_today: StoredValue::new(false),
             continue_days: RwSignal::new(parse_plan_continue(
                 session::get_persistent(KEY_PLAN_CONTINUE).as_deref(),
@@ -110,7 +105,7 @@ fn set_continue_days(s: Study, on: bool) {
 pub(super) fn continue_after(s: Study, day: u16) -> bool {
     let enabled = s.plan.continue_days.get_untracked();
     let next = s.plan.load.with_untracked(|load| {
-        let PlanLoad::Ready(plan) = load else {
+        let Some(Read::Here(plan)) = load else {
             return None;
         };
         let next = next_listen_day(plan, day, enabled)?;
@@ -168,7 +163,7 @@ pub(super) fn open_from_menu(s: Study) {
 /// The list replaced by today's day, once, when the menu asked for it.
 fn land_on_today(s: Study) {
     let day = s.plan.load.with_untracked(|load| match load {
-        PlanLoad::Ready(plan) => Some(today_day(plan, today())),
+        Some(Read::Here(plan)) => Some(today_day(plan, today())),
         _ => None,
     });
     let Some(day) = day else {
@@ -187,13 +182,10 @@ fn land_on_today(s: Study) {
 }
 
 fn load(s: Study) {
-    s.plan.load.set(PlanLoad::Loading);
+    s.plan.load.set(Some(Read::Underway));
     leptos::task::spawn_local(async move {
         let answer = call(ReadPlan, PLAN_ID.to_string(), ()).await;
-        s.plan.load.set(match answer {
-            Ok(bound) => PlanLoad::Ready(bound),
-            Err(err) => PlanLoad::Failed(err.told(NOT_READ)),
-        });
+        s.plan.load.set(Some(Read::of(answer)));
         if s.plan.open_today.get_value() {
             land_on_today(s);
         }
@@ -205,25 +197,18 @@ fn load(s: Study) {
 pub(super) fn PlanView(s: Study) -> impl IntoView {
     if s.plan
         .load
-        .with_untracked(|load| matches!(load, PlanLoad::Idle | PlanLoad::Failed(_)))
+        .with_untracked(|load| matches!(load, None | Some(Read::Failed(_))))
     {
         load(s);
     }
     let day = Memo::new(move |_| route_day(s));
     let scroller = NodeRef::<leptos::html::Main>::new();
     let state = move || {
-        s.plan.load.with(|load| match load {
-            PlanLoad::Idle | PlanLoad::Loading => "loading",
-            PlanLoad::Failed(_) => "error",
-            PlanLoad::Ready(_) => "ready",
-        })
+        s.plan
+            .load
+            .with(|load| load.as_ref().map_or("loading", Read::marker))
     };
-    let ready = Memo::new(move |_| {
-        s.plan.load.with(|load| match load {
-            PlanLoad::Ready(plan) => Some(plan.clone()),
-            _ => None,
-        })
-    });
+    let ready = Memo::new(move |_| s.plan.load.with(|load| load.as_ref()?.here().cloned()));
     // Another day starts at its top; the list where the reader is in the plan.
     let is_list = Memo::new(move |_| ready.with(Option::is_some) && day.get().is_none());
     Effect::new(move |_| {
@@ -236,10 +221,9 @@ pub(super) fn PlanView(s: Study) -> impl IntoView {
         }
     });
     let failure = move || {
-        s.plan.load.with(|load| match load {
-            PlanLoad::Failed(message) => Some(message.clone()),
-            _ => None,
-        })
+        s.plan
+            .load
+            .with(|load| load.as_ref()?.failed().map(str::to_string))
     };
     view! {
         <main
@@ -255,17 +239,7 @@ pub(super) fn PlanView(s: Study) -> impl IntoView {
                 failure()
                     .map(|message| {
                         view! {
-                            <div class="study-error" role="alert" data-role="plan-error">
-                                <p>{message}</p>
-                                <button
-                                    type="button"
-                                    class="ws-button"
-                                    data-role="plan-retry"
-                                    on:click=move |_| load(s)
-                                >
-                                    "Skúsiť znova"
-                                </button>
-                            </div>
+                            <Unread role="plan-error" words=message key_role="plan-retry" again=move |()| load(s) />
                         }
                     })
             }}

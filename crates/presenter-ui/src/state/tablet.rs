@@ -5,6 +5,7 @@ use presenter_core::{BibleBroadcast, BiblePresentationId, BibleSlideId, TimersOv
 use std::collections::HashMap;
 use wasm_bindgen::{JsCast, UnwrapThrowExt};
 
+use crate::state::read::Read;
 use crate::state::session;
 use crate::state::tap_shield::TapShield;
 use crate::state::wall_tap::TapAction;
@@ -14,15 +15,6 @@ pub const NOTHING_OPEN: &str = "Vyber prezentáciu";
 
 const DEFAULT_SCALE: u32 = 100;
 const SCALE_KEY: &str = "tablet-scale";
-
-/// How the reading of something ended that is empty on the page.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Reading {
-    Underway,
-    Done,
-    /// The page asks again every 10 s.
-    Failed,
-}
 
 /// The slide that a tap of this page put on the wall.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,11 +28,12 @@ pub struct OwnSlide {
 #[derive(Clone)]
 pub struct TabletContext {
     pub presentations: RwSignal<Vec<PreparedRow>>,
-    pub list_read: RwSignal<Reading>,
+    /// The page asks for it every 10 s.
+    pub list_read: RwSignal<Read<()>>,
     pub current_presentation_id: RwSignal<Option<BiblePresentationId>>,
     pub current_presentation_name: RwSignal<String>,
     pub slides: RwSignal<Vec<BibleSlide>>,
-    pub slides_read: RwSignal<Reading>,
+    pub slides_read: RwSignal<Read<()>>,
     pub slides_cache: RwSignal<HashMap<BiblePresentationId, Vec<BibleSlide>>>,
     pub active_broadcast: RwSignal<Option<BibleBroadcast>>,
     pub sidebar_open: RwSignal<bool>,
@@ -79,11 +72,11 @@ impl TabletContext {
 
         Self {
             presentations: RwSignal::new(Vec::new()),
-            list_read: RwSignal::new(Reading::Underway),
+            list_read: RwSignal::new(Read::Underway),
             current_presentation_id: RwSignal::new(None),
             current_presentation_name: RwSignal::new(NOTHING_OPEN.to_string()),
             slides: RwSignal::new(Vec::new()),
-            slides_read: RwSignal::new(Reading::Underway),
+            slides_read: RwSignal::new(Read::Underway),
             slides_cache: RwSignal::new(HashMap::new()),
             active_broadcast: RwSignal::new(None),
             own_slide: RwSignal::new(None),
@@ -126,7 +119,7 @@ impl TabletContext {
 
     /// Opens a presentation; its slides are still to be read.
     pub fn open(&self, id: BiblePresentationId, name: String) {
-        self.slides_read.set(Reading::Underway);
+        self.slides_read.set(Read::Underway);
         self.current_presentation_id.set(Some(id));
         self.current_presentation_name.set(name);
     }

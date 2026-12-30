@@ -15,9 +15,9 @@ use presenter_core::bible::place_story::{
 use presenter_core::bible::text_refs::TextLink;
 
 use super::place_article::{paragraphs, sources_view};
-use super::NOT_READ;
 use crate::api::call::call;
 use crate::api::ApiError;
+use crate::state::read::NOT_READ;
 use crate::state::study_place_story::{poll_delay_ms, MAX_POLLS};
 
 /// So many answers are shown at once, the newest first.

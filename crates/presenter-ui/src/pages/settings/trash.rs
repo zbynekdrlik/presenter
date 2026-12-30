@@ -14,22 +14,26 @@ use presenter_core::{LibraryId, PresentationId};
 
 use super::format_timestamp;
 use crate::api::call::call;
+use crate::components::unread::Unread;
+use crate::state::read::{ask_again, renew, Read};
 
 #[component]
 pub fn TrashCard() -> impl IntoView {
     let talk = use_ctx!(Talk);
-    let songs = RwSignal::new(Vec::<TrashedSong>::new());
-    let libraries = RwSignal::new(Vec::<TrashedLibrary>::new());
+    let songs = RwSignal::new(Read::<Vec<TrashedSong>>::Underway);
+    let libraries = RwSignal::new(Read::<Vec<TrashedLibrary>>::Underway);
 
+    // What stands there when a list cannot be read is said in the list.
     let read = move || async move {
-        if let Ok(list) = call(ListTrashedSongs, (), ()).await {
-            songs.set(list);
-        }
-        if let Ok(list) = call(ListTrashedLibraries, (), ()).await {
-            libraries.set(list);
-        }
+        let _ = renew(songs, call(ListTrashedSongs, (), ()).await);
+        let _ = renew(libraries, call(ListTrashedLibraries, (), ()).await);
     };
     leptos::task::spawn_local(read());
+    let read_anew = Callback::new(move |()| {
+        ask_again(songs);
+        ask_again(libraries);
+        leptos::task::spawn_local(read());
+    });
 
     // Both lists again: a library brings its own songs back with it.
     let restore = move |id: PresentationId| {
@@ -60,12 +64,9 @@ pub fn TrashCard() -> impl IntoView {
                 </div>
             </header>
             <div class="settings__list" data-role="trash-list">
-                <Show
-                    when=move || !songs.get().is_empty()
-                    fallback=|| view! { <p class="settings__empty">"Kôš je prázdny."</p> }
-                >
+                {move || songs.with(|read| nothing(read, "trash-empty", "Kôš je prázdny.", read_anew))}
                     <For
-                        each=move || songs.get()
+                        each=move || songs.with(|read| read.rows().to_vec())
                         key=|item| item.id
                         children=move |item: TrashedSong| {
                             let id = item.id;
@@ -94,7 +95,6 @@ pub fn TrashCard() -> impl IntoView {
                             }
                         }
                     />
-                </Show>
             </div>
         </section>
         <section class="settings__card" data-role="trash-libraries-card">
@@ -105,18 +105,12 @@ pub fn TrashCard() -> impl IntoView {
                 </div>
             </header>
             <div class="settings__list" data-role="trash-libraries-list">
-                <Show
-                    when=move || !libraries.get().is_empty()
-                    fallback=|| {
-                        view! {
-                            <p class="settings__empty" data-role="trash-libraries-empty">
-                                "Kôš knižníc je prázdny."
-                            </p>
-                        }
-                    }
-                >
+                {move || {
+                    let words = "Kôš knižníc je prázdny.";
+                    libraries.with(|read| nothing(read, "trash-libraries-empty", words, read_anew))
+                }}
                     <For
-                        each=move || libraries.get()
+                        each=move || libraries.with(|read| read.rows().to_vec())
                         key=|item| item.id
                         children=move |item: TrashedLibrary| {
                             let id = item.id;
@@ -143,8 +137,27 @@ pub fn TrashCard() -> impl IntoView {
                             }
                         }
                     />
-                </Show>
             </div>
         </section>
     }
+}
+
+/// What stands in a bin with no rows.
+fn nothing<T>(
+    read: &Read<Vec<T>>,
+    role: &'static str,
+    empty: &'static str,
+    again: Callback<()>,
+) -> Option<AnyView> {
+    let words = match read {
+        Read::Here(rows) if !rows.is_empty() => return None,
+        Read::Here(_) => empty,
+        Read::Underway => "Načítavam…",
+        Read::Failed(words) => {
+            let words = words.clone();
+            let view = view! { <Unread role="trash-unread" words=words again=again /> };
+            return Some(view.into_any());
+        }
+    };
+    Some(view! { <p class="settings__empty" data-role=role>{words}</p> }.into_any())
 }

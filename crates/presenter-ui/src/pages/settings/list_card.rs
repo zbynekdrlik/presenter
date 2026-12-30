@@ -19,6 +19,7 @@
 
 use std::hash::Hash;
 
+use gloo_timers::callback::Interval;
 use leptos::prelude::*;
 
 use super::host_editor::{
@@ -28,7 +29,9 @@ use super::host_editor::{
 use super::STATUS_REFRESH_MS;
 use crate::api::ApiError;
 use crate::components::talk::Talk;
+use crate::components::unread::Unread;
 use crate::state::newest::Newest;
+use crate::state::read::{not_read, Read};
 
 /// One item of a list card, plus the API calls that list, save and delete it.
 // `async fn` in a crate-private trait: the futures run on `spawn_local` and never
@@ -118,7 +121,7 @@ pub(super) struct RowParts {
 pub(super) struct ListCard<T: CardItem> {
     /// The last applied list. Written only by [`Self::fetch`]; cards read it through
     /// [`Self::items`].
-    items: RwSignal<Vec<T>>,
+    items: RwSignal<Read<Vec<T>>>,
     editor: ListEditor<T::Form, T::Id>,
     answers: StoredValue<Newest>,
     talk: Talk,
@@ -137,14 +140,15 @@ impl<T: CardItem> ListCard<T> {
     /// The card's state; loads the list and starts the 5 s status poll.
     pub(super) fn new(talk: Talk, text: &'static CardText<T::Form>) -> Self {
         let card = Self {
-            items: RwSignal::new(Vec::new()),
+            items: RwSignal::new(Read::Underway),
             editor: ListEditor::new(text.form),
             answers: StoredValue::new(Newest::default()),
             talk,
             text,
         };
         card.reload();
-        gloo_timers::callback::Interval::new(STATUS_REFRESH_MS, move || card.reload()).forget();
+        // It ends with the card.
+        StoredValue::new_local(Interval::new(STATUS_REFRESH_MS, move || card.reload()));
         card
     }
 
@@ -152,10 +156,9 @@ impl<T: CardItem> ListCard<T> {
         leptos::task::spawn_local(self.fetch());
     }
 
-    /// The list as last applied, read-only (the card header counts it): only
-    /// [`Self::fetch`] writes it, so no card shows an older list over a newer one.
-    pub(super) fn items(self) -> ReadSignal<Vec<T>> {
-        self.items.read_only()
+    /// How many items the list has, for the card's header.
+    pub(super) fn count(self) -> Signal<Option<usize>> {
+        Signal::derive(move || self.items.with(|read| read.here().map(Vec::len)))
     }
 
     /// Every list fetch goes through here (poll, save, delete, a card's own Test):
@@ -165,19 +168,21 @@ impl<T: CardItem> ListCard<T> {
         let Some(number) = self.answers.try_update_value(Newest::ask) else {
             return;
         };
-        let Ok(list) = T::list().await else {
-            return;
-        };
+        let answer = T::list().await;
         let is_newest = self
             .answers
             .try_update_value(|answers| answers.is_newest(number));
         if is_newest != Some(true) {
             return;
         }
+        let list = match answer {
+            Ok(list) => list,
+            Err(err) => return not_read(self.items, &err),
+        };
         if self.editor.forget_missing(list.iter().map(T::id)) {
             self.talk.plain(self.text.removed_elsewhere);
         }
-        self.items.set(list);
+        self.items.set(Read::Here(list));
     }
 
     fn open_new(self) {
@@ -185,9 +190,10 @@ impl<T: CardItem> ListCard<T> {
     }
 
     fn open_edit(self, id: &T::Id) {
-        let values = self
-            .items
-            .with_untracked(|list| list.iter().find(|item| item.id() == *id).map(T::values));
+        let values = self.items.with_untracked(|list| {
+            let mut all = list.rows().iter();
+            all.find(|item| item.id() == *id).map(T::values)
+        });
         if let Some(values) = values {
             self.editor.open_item(id.clone(), values);
         }
@@ -227,7 +233,8 @@ impl<T: CardItem> ListCard<T> {
         let name = self
             .items
             .with_untracked(|list| {
-                list.iter()
+                list.rows()
+                    .iter()
                     .find(|item| item.id() == id)
                     .map(|item| item.label().to_string())
             })
@@ -268,7 +275,7 @@ impl<T: CardItem> ListCard<T> {
         let add_lock = Memo::new(move |_| editor.trigger_lock(&EditTarget::New));
         let add_ref = NodeRef::<leptos::html::Button>::new();
         focus_on_close(editor, add_ref, EditTarget::New);
-        let each_item = move || items.get();
+        let each_item = move || items.with(|read| read.rows().to_vec());
         let row_view = move |item: T| self.render_row(item, row);
 
         view! {
@@ -288,11 +295,21 @@ impl<T: CardItem> ListCard<T> {
                             {render_editor(spec, editor, true, save)}
                         </li>
                     </Show>
-                    <Show when=move || items.with(Vec::is_empty) && !adding()>
-                        <li class="settings__list-empty" data-role=format!("{role}-empty")>
-                            {empty_text}
-                        </li>
-                    </Show>
+                    {move || items.with(|read| match read {
+                        Read::Here(list) if !list.is_empty() || adding() => None,
+                        Read::Here(_) => Some(view! {
+                            <li class="settings__list-empty" data-role=format!("{role}-empty")>
+                                {empty_text}
+                            </li>
+                        }.into_any()),
+                        Read::Underway => Some(view! {
+                            <li class="settings__list-empty">"Načítavam…"</li>
+                        }.into_any()),
+                        // Asked again with the next look at the states.
+                        Read::Failed(words) => Some(view! {
+                            <li><Unread role="list-unread" words=words.clone() /></li>
+                        }.into_any()),
+                    })}
                     <For each=each_item key=T::key children=row_view />
                 </ul>
             </>
@@ -317,13 +334,23 @@ impl<T: CardItem> ListCard<T> {
         let status = {
             let id = id.clone();
             Memo::new(move |_| {
-                items.with(|list| list.iter().find(|x| x.id() == id).and_then(T::status))
+                items.with(|list| {
+                    list.rows()
+                        .iter()
+                        .find(|x| x.id() == id)
+                        .and_then(T::status)
+                })
             })
         };
         let timestamps = {
             let id = id.clone();
             Memo::new(move |_| {
-                items.with(|list| list.iter().find(|x| x.id() == id).and_then(T::timestamps))
+                items.with(|list| {
+                    list.rows()
+                        .iter()
+                        .find(|x| x.id() == id)
+                        .and_then(T::timestamps)
+                })
             })
         };
         let enabled = item.is_enabled().to_string();

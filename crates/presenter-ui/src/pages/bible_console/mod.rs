@@ -156,7 +156,7 @@ pub(in crate::pages) struct Console {
     phone: RwSignal<bool>,
     /// The second translation and the limit of characters on one slide.
     second: RwSignal<Option<String>>,
-    limit: RwSignal<u32>,
+    limit: RwSignal<Option<u32>>,
     /// Which chapter the cards beside the console are of.
     chapter_key: Memo<Option<String>>,
     pub chapter: RwSignal<Option<Chapter>>,

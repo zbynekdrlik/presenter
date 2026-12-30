@@ -34,12 +34,17 @@ pub(super) fn BibleSettings() -> impl IntoView {
 
     let on_typed = move |ev: web_sys::Event| {
         if let Ok(typed) = event_target_value(&ev).parse::<i64>() {
-            limit.set(within_range(typed));
+            limit.set(Some(within_range(typed)));
         }
     };
-    let step = move |by: i64| limit.update(|limit| *limit = within_range(i64::from(*limit) + by));
+    let step = move |by: i64| {
+        limit.update(|limit| *limit = limit.map(|now| within_range(i64::from(now) + by)));
+    };
+    let is_unknown = move || limit.with(Option::is_none);
     let on_save = move |_| {
-        let limit = limit.get_untracked();
+        let Some(limit) = limit.get_untracked() else {
+            return;
+        };
         let draft = presenter_core::BiblePreferencesDraft {
             main_translation: bs.selected_translation.get_untracked(),
             secondary_translation: bs.secondary_translation.get_untracked(),
@@ -75,6 +80,7 @@ pub(super) fn BibleSettings() -> impl IntoView {
                     class="ws-button ws-icon"
                     data-role="char-limit-less"
                     aria-label="Menej znakov"
+                    prop:disabled=is_unknown
                     on:click=move |_| step(-STEP)
                 >
                     {icon(MINUS)}
@@ -86,7 +92,8 @@ pub(super) fn BibleSettings() -> impl IntoView {
                     inputmode="numeric"
                     min=CHARACTER_LIMIT_RANGE.start().to_string()
                     max=CHARACTER_LIMIT_RANGE.end().to_string()
-                    prop:value=move || limit.get().to_string()
+                    prop:disabled=is_unknown
+                    prop:value=move || limit.get().map(|limit| limit.to_string()).unwrap_or_default()
                     on:change=on_typed
                 />
                 <button
@@ -94,12 +101,19 @@ pub(super) fn BibleSettings() -> impl IntoView {
                     class="ws-button ws-icon"
                     data-role="char-limit-more"
                     aria-label="Viac znakov"
+                    prop:disabled=is_unknown
                     on:click=move |_| step(STEP)
                 >
                     {icon(PLUS)}
                 </button>
             </span>
-            <button type="button" class="ws-button" data-role="save-preferences" on:click=on_save>
+            <button
+                type="button"
+                class="ws-button"
+                data-role="save-preferences"
+                prop:disabled=is_unknown
+                on:click=on_save
+            >
                 "Uložiť limit"
             </button>
             <RepackKey offer=repack_offer />

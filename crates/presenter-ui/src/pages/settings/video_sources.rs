@@ -1,10 +1,12 @@
 //! NDI video-sources card for the settings page (#347).
 
 use crate::components::talk::Talk;
+use crate::components::unread::Unread;
 use leptos::prelude::*;
 
 use crate::api::call::call;
 use crate::state::poll::Poll;
+use crate::state::read::{ask_again, renew, Read};
 use presenter_api::devices::cameras::{
     ActivateCamera, AddCamera, Cameras, DeactivateCameras, DeleteCamera, ListCameras, ReadCameras,
     VideoSourceState,
@@ -112,7 +114,7 @@ pub(crate) fn status_hint(
 #[component]
 pub fn VideoSourcesCard() -> impl IntoView {
     let talk = use_ctx!(Talk);
-    let sources = RwSignal::new(Vec::<VideoSource>::new());
+    let sources = RwSignal::new(Read::<Vec<VideoSource>>::Underway);
     // #546: one call answers all three questions the operator has — can this server see
     // the NDI network, what is ON it, and is each mapped source actually working. A
     // source can go silent at any moment, including mid-service.
@@ -127,17 +129,13 @@ pub fn VideoSourcesCard() -> impl IntoView {
             .unwrap_or_default()
     });
     let new_ndi_name = RwSignal::new(String::new());
-    leptos::task::spawn_local(async move {
-        if let Ok(list) = call(ListCameras, (), ()).await {
-            sources.set(list);
-        }
-    });
+    // What stands there when it cannot be read is said in the list.
+    let read = move || async move {
+        let _ = renew(sources, call(ListCameras, (), ()).await);
+    };
+    leptos::task::spawn_local(read());
     let refresh = move || {
-        leptos::task::spawn_local(async move {
-            if let Ok(list) = call(ListCameras, (), ()).await {
-                sources.set(list);
-            }
-        });
+        leptos::task::spawn_local(read());
         // Don't make the operator wait up to 5s to see what their click did.
         poll.ask();
     };
@@ -160,7 +158,10 @@ pub fn VideoSourcesCard() -> impl IntoView {
     // A name that is already mapped can't be added again from this card: with the NDI name
     // as the only identity (#789), a duplicate row would be indistinguishable from the
     // original. (The API itself still accepts one — see the ticket.)
-    let is_mapped = move |name: &str| sources.with(|list| list.iter().any(|s| s.ndi_name == name));
+    let has = |list: &Read<Vec<VideoSource>>, name: &str| {
+        list.rows().iter().any(|source| source.ndi_name == name)
+    };
+    let is_mapped = move |name: &str| sources.with(|list| has(list, name));
     // True while an add is in flight — until the refetched list shows the new row — so a
     // double click on a chip can't post the same name twice.
     let adding = RwSignal::new(false);
@@ -175,7 +176,7 @@ pub fn VideoSourcesCard() -> impl IntoView {
         }
         // Untracked: a handler is not a reactive scope (`is_mapped` is the tracked read the
         // chips' `Memo` subscribes through).
-        let already = sources.with_untracked(|list| list.iter().any(|s| s.ndi_name == ndi_name));
+        let already = sources.with_untracked(|list| has(list, &ndi_name));
         if already {
             talk.bad("Tento zdroj NDI už je pridaný");
             return;
@@ -187,9 +188,7 @@ pub fn VideoSourcesCard() -> impl IntoView {
                     if clear_input {
                         new_ndi_name.set(String::new());
                     }
-                    if let Ok(list) = call(ListCameras, (), ()).await {
-                        sources.set(list);
-                    }
+                    read().await;
                     poll.ask();
                     talk.good("Zdroj je pridaný");
                 }
@@ -261,8 +260,16 @@ pub fn VideoSourcesCard() -> impl IntoView {
                 </div>
             </header>
             <div class="settings__source-list" data-role="video-source-list">
+                {move || {
+                    let words = sources.with(|list| list.failed().map(str::to_string))?;
+                    let again = move |()| {
+                        ask_again(sources);
+                        refresh();
+                    };
+                    Some(view! { <Unread role="video-sources-unread" words=words again=again /> })
+                }}
                 <For
-                    each=move || sources.get()
+                    each=move || sources.with(|list| list.rows().to_vec())
                     // Keyed on identity, NOT on the live state: the badge, hint and detail
                     // below read the poll through reactive closures, so they update on
                     // every poll without destroying and rebuilding the row (and its buttons).

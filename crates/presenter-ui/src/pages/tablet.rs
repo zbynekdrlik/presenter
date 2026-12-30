@@ -7,7 +7,8 @@ use wasm_bindgen::JsCast;
 use crate::api::call::{call, call_within};
 use crate::components::talk::Shield;
 use crate::live::{self, line::LineState};
-use crate::state::tablet::{Reading, TabletContext, NOTHING_OPEN};
+use crate::state::read::{not_read, Read};
+use crate::state::tablet::{TabletContext, NOTHING_OPEN};
 use crate::state::wall_tap::TapAction;
 use crate::utils::dom_attr::bool_attr;
 use crate::utils::window::window;
@@ -124,12 +125,12 @@ pub fn TabletPage() -> impl IntoView {
         leptos::task::spawn_local(async move {
             // Fetch presentations
             let answer = call(ListPrepared, (), ListAsk::default()).await;
-            if answer.is_err() {
-                ctx.list_read.set(Reading::Failed);
+            if let Err(err) = &answer {
+                not_read(ctx.list_read, err);
             }
             if let Ok(presentations) = answer {
                 // The list comes first: a hung sermon read must not hide it.
-                ctx.list_read.set(Reading::Done);
+                ctx.list_read.set(Read::Here(()));
                 ctx.presentations.set(presentations.clone());
                 // A failed read only loses the preselection.
                 let today: Vec<BiblePresentationId> = call(ReadTodaysSermons, (), ())
@@ -259,15 +260,18 @@ async fn load_presentation_slides(ctx: &TabletContext, presentation_id: BiblePre
         .get(&presentation_id)
         .cloned();
     if let Some(slides) = cached {
-        ctx.slides_read.set(Reading::Done);
+        ctx.slides_read.set(Read::Here(()));
         ctx.slides.set(slides);
         return;
     }
 
     // Clear stale slides so the UI shows the correct state while fetching. A
     // read that repeats a failed one says that it failed until it is through.
-    if ctx.slides_read.get_untracked() != Reading::Failed {
-        ctx.slides_read.set(Reading::Underway);
+    if ctx
+        .slides_read
+        .with_untracked(|read| read.failed().is_none())
+    {
+        ctx.slides_read.set(Read::Underway);
     }
     ctx.slides.set(Vec::new());
 
@@ -280,11 +284,11 @@ async fn load_presentation_slides(ctx: &TabletContext, presentation_id: BiblePre
             ctx.slides_cache.update(|cache| {
                 cache.insert(presentation_id, detail.slides.clone());
             });
-            ctx.slides_read.set(Reading::Done);
+            ctx.slides_read.set(Read::Here(()));
             ctx.slides.set(detail.slides);
         }
         Err(e) => {
-            ctx.slides_read.set(Reading::Failed);
+            not_read(ctx.slides_read, &e);
             ctx.show_toast(&e.told("Načítanie prezentácie zlyhalo"), "error");
         }
     }
@@ -328,14 +332,12 @@ async fn refresh_presentations(ctx: &TabletContext) {
 }
 
 async fn read_presentations(ctx: &TabletContext) {
-    let Ok(fresh) = call_within(ListPrepared, (), ListAsk::default(), READ_LIMIT_MS).await else {
-        // A list that was read once stays as it is.
-        if ctx.list_read.get_untracked() == Reading::Underway {
-            ctx.list_read.set(Reading::Failed);
-        }
-        return;
+    let answer = call_within(ListPrepared, (), ListAsk::default(), READ_LIMIT_MS).await;
+    let fresh = match answer {
+        Ok(fresh) => fresh,
+        Err(err) => return not_read(ctx.list_read, &err),
     };
-    ctx.list_read.set(Reading::Done);
+    ctx.list_read.set(Read::Here(()));
     read_missing_slides(ctx);
 
     let old = ctx.presentations.get_untracked();

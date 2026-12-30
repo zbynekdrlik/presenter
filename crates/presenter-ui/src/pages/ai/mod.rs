@@ -34,6 +34,8 @@ struct Talk {
     tools: RwSignal<Vec<ToolRun>>,
     /// An answer is on its way.
     waits: RwSignal<bool>,
+    /// The server is asked to forget it.
+    clearing: RwSignal<bool>,
     error: RwSignal<Option<String>>,
     /// Does the AI answer? Not known before it was asked.
     connected: RwSignal<Option<bool>>,
@@ -47,6 +49,7 @@ impl Talk {
             messages: RwSignal::new(Vec::new()),
             tools: RwSignal::new(Vec::new()),
             waits: RwSignal::new(false),
+            clearing: RwSignal::new(false),
             error: RwSignal::new(None),
             connected: RwSignal::new(None),
             clears: RwSignal::new(0),
@@ -56,10 +59,15 @@ impl Talk {
     /// The conversation this browser had, from the server.
     fn restore(self) {
         leptos::task::spawn_local(async move {
-            if let Ok(conversation) = call(ReadConversation, (), this_conversation()).await {
-                if !conversation.messages.is_empty() {
+            match call(ReadConversation, (), this_conversation()).await {
+                Ok(conversation) if conversation.messages.is_empty() => {}
+                Ok(conversation) => {
                     self.messages.set(conversation.messages);
                     scroll_to_the_end();
+                }
+                Err(err) => {
+                    let words = err.told("Predošlý rozhovor sa nenačítal");
+                    self.error.set(Some(words));
                 }
             }
         });
@@ -147,14 +155,26 @@ impl Talk {
         }
     }
 
+    /// What the server still remembers stays on the page.
     fn clear(self) {
-        self.clears.update(|times| *times += 1);
-        self.messages.set(Vec::new());
-        self.tools.set(Vec::new());
-        self.error.set(None);
+        self.clearing.set(true);
         leptos::task::spawn_local(async move {
-            let _ = call(ClearConversation, (), this_conversation()).await;
+            match call(ClearConversation, (), this_conversation()).await {
+                Ok(()) => {
+                    self.clears.update(|times| *times += 1);
+                    self.messages.set(Vec::new());
+                    self.tools.set(Vec::new());
+                    self.error.set(None);
+                }
+                Err(err) => self.error.set(Some(err.told("Rozhovor sa nevymazal"))),
+            }
+            self.clearing.set(false);
         });
+    }
+
+    /// Nothing can be said now.
+    fn is_busy(self) -> bool {
+        self.waits.get() || self.clearing.get()
     }
 }
 
@@ -190,6 +210,7 @@ pub fn AiPage() -> impl IntoView {
                     class="ws-button ws-quiet talk-clear"
                     data-role="ai-clear"
                     title="Vymazať rozhovor"
+                    prop:disabled=move || talk.clearing.get()
                     on:click=move |_| talk.clear()
                 >
                     {icon(BIN)}
@@ -277,7 +298,7 @@ fn step(tool: &str, done: Option<ToolAction>) -> impl IntoView {
 fn Ask(talk: Talk) -> impl IntoView {
     let text = RwSignal::new(String::new());
     let send = move || {
-        if text.with_untracked(|text| text.trim().is_empty()) || talk.waits.get_untracked() {
+        if text.with_untracked(|text| text.trim().is_empty()) || untrack(|| talk.is_busy()) {
             return;
         }
         talk.say(text.get_untracked());
@@ -304,14 +325,14 @@ fn Ask(talk: Talk) -> impl IntoView {
                         text.set(whole);
                     }
                 }
-                prop:disabled=move || talk.waits.get()
+                prop:disabled=move || talk.is_busy()
             ></textarea>
             <button
                 type="button"
                 class="ws-button ws-main"
                 data-role="ai-send"
                 on:click=move |_| send()
-                prop:disabled=move || talk.waits.get() || text.with(|text| text.trim().is_empty())
+                prop:disabled=move || talk.is_busy() || text.with(|text| text.trim().is_empty())
             >
                 "Odoslať"
             </button>

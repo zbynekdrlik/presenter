@@ -13,25 +13,20 @@ use presenter_core::bible::resolver::Step;
 use super::compare::{self, NumberedText};
 use super::scroll::ScrollPlan;
 use super::sheet::Sheet;
-use super::{nav, reader, Chapter, Study, NOT_READ};
+use super::{nav, reader, Chapter, Study};
 use crate::api::call::call;
 use crate::components::icon::{self, icon};
+use crate::components::unread::Unread;
+use crate::state::read::{if_there, Read};
 use crate::state::study::{StudyRoute, StudyView};
 use crate::state::study_word::{
     find_word, first_sentence, linked_parts, neighbour_word, WordInfo, WordPlace, SCOPE_ALL,
 };
 
-/// A Strong's entry in memory.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Lexicon {
-    Loading,
-    Ready(Box<Word>),
-    /// No such entry here: the dictionary was not imported.
-    Missing,
-    Failed(String),
-}
+/// A Strong's entry in memory; none where the dictionary was not imported.
+type Entry = Read<Option<Box<Word>>>;
 
-pub(super) type LexiconEntries = HashMap<String, Lexicon>;
+pub(super) type LexiconEntries = HashMap<String, Entry>;
 
 /// What the page holds of the word on the route.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,14 +77,11 @@ fn word_on_page(s: Study) -> Option<WordOnPage> {
 
 fn fetch_entry(s: Study, number: String) {
     s.lexicon.update(|entries| {
-        entries.insert(number.clone(), Lexicon::Loading);
+        entries.insert(number.clone(), Read::Underway);
     });
     leptos::task::spawn_local(async move {
-        let entry = match call(ReadWord, number.clone(), ()).await {
-            Ok(entry) => Lexicon::Ready(Box::new(entry)),
-            Err(err) if err.is_not_found() => Lexicon::Missing,
-            Err(err) => Lexicon::Failed(err.told(NOT_READ)),
-        };
+        let answer = if_there(call(ReadWord, number.clone(), ()).await);
+        let entry = Read::of(answer.map(|entry| entry.map(Box::new)));
         s.lexicon.update(|entries| {
             entries.insert(number, entry);
         });
@@ -111,9 +103,9 @@ pub(super) fn install(s: Study) {
         let Some(number) = number.get() else {
             return;
         };
-        let needed = s.lexicon.with_untracked(|entries| {
-            matches!(entries.get(&number), None | Some(Lexicon::Failed(_)))
-        });
+        let needed = s
+            .lexicon
+            .with_untracked(|entries| matches!(entries.get(&number), None | Some(Read::Failed(_))));
         if needed {
             fetch_entry(s, number);
         }
@@ -296,32 +288,24 @@ pub(super) fn WordSheet(s: Study) -> impl IntoView {
         s.lexicon
             .with(|entries| entries.get(&number.get()).cloned())
     });
-    let body = move || match entry.get() {
-        Some(Lexicon::Ready(entry)) => entry_view(s, &entry, full).into_any(),
-        Some(Lexicon::Missing) => view! {
+    let body = move || {
+        match entry.get() {
+        Some(Read::Here(Some(entry))) => entry_view(s, &entry, full).into_any(),
+        Some(Read::Here(None)) => view! {
             <p class="study-sheet__hint" data-role="word-sheet-missing">
                 "Slovník nie je nainštalovaný"
             </p>
         }
         .into_any(),
-        Some(Lexicon::Failed(message)) => view! {
-            <div class="study-error" data-role="word-sheet-error" role="alert">
-                <p>{message}</p>
-                <button
-                    type="button"
-                    class="ws-button"
-                    data-role="study-retry"
-                    on:click=move |_| s.retry.update(|n| *n = n.wrapping_add(1))
-                >
-                    "Skúsiť znova"
-                </button>
-            </div>
+        Some(Read::Failed(message)) => view! {
+            <Unread role="word-sheet-error" words=message key_role="study-retry" again=move |()| s.read_again() />
         }
         .into_any(),
-        Some(Lexicon::Loading) | None => view! {
-            <p class="study-sheet__hint" data-role="word-sheet-loading">"Načítava sa\u{2026}"</p>
+        Some(Read::Underway) | None => view! {
+            <p class="study-sheet__hint" data-role="word-sheet-loading">"Načítavam…"</p>
         }
         .into_any(),
+    }
     };
     let tabs = move || info.get().map(|word| tabs_view(s, word.numbers, number));
     // A phone's backdrop covers the text's own retry.
@@ -347,17 +331,7 @@ pub(super) fn WordSheet(s: Study) -> impl IntoView {
             strongs=Signal::derive(move || number.get())
         >
             <Show when=text_failed>
-                <div class="study-error" data-role="word-sheet-text-error" role="alert">
-                    <p>"Text sa nepodarilo načítať."</p>
-                    <button
-                        type="button"
-                        class="ws-button"
-                        data-role="study-retry"
-                        on:click=move |_| s.retry.update(|n| *n = n.wrapping_add(1))
-                    >
-                        "Skúsiť znova"
-                    </button>
-                </div>
+                <Unread role="word-sheet-text-error" words="Text sa nepodarilo načítať." key_role="study-retry" again=move |()| s.read_again() />
             </Show>
             {tabs}
             <div class="study-word-entry">{body}</div>

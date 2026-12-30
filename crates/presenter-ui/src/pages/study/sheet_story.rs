@@ -7,8 +7,8 @@ use leptos::prelude::*;
 use presenter_api::study::stories::{Story, StoryState};
 use wasm_bindgen::JsValue;
 
-use super::NOT_READ;
 use crate::api::ApiError;
+use crate::state::read::{Read, NOT_READ};
 use crate::state::study_place_story::{poll_delay_ms, stored_label, MAX_POLLS};
 
 /// Why the sheet asks for its stories.
@@ -22,7 +22,7 @@ pub(super) enum Ask {
     Update,
 }
 
-pub(super) type Held<T> = RwSignal<Option<Result<Story<T>, String>>>;
+pub(super) type Held<T> = RwSignal<Read<Story<T>>>;
 
 /// A refusal (the daily cap, a network blip) never wipes a stored story off
 /// the sheet: it is kept with the reason; only a sheet with nothing to show
@@ -30,7 +30,7 @@ pub(super) type Held<T> = RwSignal<Option<Result<Story<T>, String>>>;
 fn refused<T: Clone + Send + Sync + 'static>(target: Held<T>, message: String) {
     let kept = target
         .try_with_untracked(|held| match held {
-            Some(Ok(view)) if view.body.is_some() => Some(view.clone()),
+            Read::Here(view) if view.body.is_some() => Some(view.clone()),
             _ => None,
         })
         .flatten();
@@ -38,11 +38,11 @@ fn refused<T: Clone + Send + Sync + 'static>(target: Held<T>, message: String) {
         Some(mut view) => {
             view.updating = false;
             view.error = Some(message);
-            Ok(view)
+            Read::Here(view)
         }
-        None => Err(message),
+        None => Read::Failed(message),
     };
-    let _ = target.try_set(Some(shown));
+    let _ = target.try_set(shown);
 }
 
 /// Read a story, start it as `ask` says, then read it again while a job makes
@@ -78,7 +78,7 @@ where
     let mut attempt = 0;
     loop {
         let running = view.running();
-        if target.try_set(Some(Ok(view))).is_some() || !running || attempt >= MAX_POLLS {
+        if target.try_set(Read::Here(view)).is_some() || !running || attempt >= MAX_POLLS {
             return;
         }
         gloo_timers::future::TimeoutFuture::new(poll_delay_ms(attempt)).await;
@@ -86,8 +86,8 @@ where
         view = match read().await {
             Ok(view) => view,
             // A blip: keep what is shown, ask again.
-            Err(_) => match target.try_with_untracked(|held| held.clone()).flatten() {
-                Some(Ok(shown)) => shown,
+            Err(_) => match target.try_get_untracked() {
+                Some(Read::Here(shown)) => shown,
                 _ => return,
             },
         };

@@ -2,12 +2,14 @@
 
 use leptos::prelude::*;
 use presenter_api::library::playlists::Entry;
+use presenter_api::stage::ReadLayouts;
 use presenter_core::{
     AbleSetStatusSnapshot, BiblePresentationId, PlaylistId, Presentation, PresentationId,
-    SearchResult, StageDisplayLayout,
+    StageDisplayLayout,
 };
 
 use super::{arrow_step, catalog, on_now, saves, session, slide_saves, song_load};
+use crate::api::call::call;
 use crate::components::talk::Talk;
 
 /// Load stage monitor baseline from persistent storage.
@@ -109,8 +111,6 @@ pub struct AppContext {
     pub stage_monitor_baseline: RwSignal<Option<(usize, usize)>>,
     /// What the page says and asks.
     pub talk: Talk,
-    pub search_results: RwSignal<Vec<SearchResult>>,
-    pub search_loading: RwSignal<bool>,
     pub ws_connected: RwSignal<bool>,
     /// #850 §6.1: the operator renders as a phone (`state::phone_shell`).
     pub phone_shell: RwSignal<bool>,
@@ -150,13 +150,23 @@ impl AppContext {
             stage_layouts: RwSignal::new(Vec::new()),
             stage_monitor_baseline: RwSignal::new(load_baseline_from_storage()),
             talk: Talk::default(),
-            search_results: RwSignal::new(Vec::new()),
-            search_loading: RwSignal::new(false),
             ws_connected: RwSignal::new(false),
             phone_shell: RwSignal::new(false),
             ableset_status: RwSignal::new(None),
             bible_presentations_version: RwSignal::new(0),
             nameplates_version: RwSignal::new(0),
+        }
+    }
+
+    /// The layouts to choose from. They change only with the server, so they are
+    /// read until they are here: at the start and with each new line.
+    pub async fn read_layouts(self) {
+        if !self.stage_layouts.with_untracked(Vec::is_empty) {
+            return;
+        }
+        match call(ReadLayouts, (), ()).await {
+            Ok(layouts) => self.stage_layouts.set(layouts),
+            Err(err) => leptos::logging::log!("the stage layouts were not read: {err:?}"),
         }
     }
 

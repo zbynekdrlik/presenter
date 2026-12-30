@@ -11,6 +11,8 @@ use presenter_core::bible::text_refs::{link_pieces, ArticleLinks, LinkPiece, Tex
 use super::place_texts::SlovakTexts;
 use super::sheet_story::Held;
 use super::video_player::VideoPlayer;
+use crate::components::unread::Unread;
+use crate::state::read::Read;
 
 /// What the article area calls itself and says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,42 +25,18 @@ pub(super) struct ArticleWords {
     pub(super) off: &'static str,
 }
 
-/// What the article area shows.
-#[derive(Debug, Clone, PartialEq)]
-pub(super) enum ArticleState {
-    /// The first read is on its way.
-    Asking,
-    View(Story<PlaceArticle>),
-    /// The read or the start failed (the server's Slovak reason).
-    Failed(String),
+/// The article, once it is made.
+pub(super) fn article_of(held: &Read<Story<PlaceArticle>>) -> Option<&PlaceArticle> {
+    held.here()?.body.as_ref()
 }
 
-impl ArticleState {
-    pub(super) fn of(article: Held<PlaceArticle>) -> Signal<Self> {
-        Signal::derive(move || {
-            article.with(|held| match held {
-                None => Self::Asking,
-                Some(Ok(view)) => Self::View(view.clone()),
-                Some(Err(message)) => Self::Failed(message.clone()),
-            })
-        })
-    }
-
-    pub(super) fn marker(&self) -> &'static str {
-        match self {
-            Self::Asking => "loading",
-            Self::View(view) if view.body.is_some() => "ready",
-            Self::View(view) if view.state == StoryState::Off => "off",
-            Self::View(view) if view.running() => "loading",
-            Self::View(_) | Self::Failed(_) => "error",
-        }
-    }
-
-    pub(super) fn article(&self) -> Option<&PlaceArticle> {
-        match self {
-            Self::View(view) => view.body.as_ref(),
-            _ => None,
-        }
+fn marker(held: &Read<Story<PlaceArticle>>) -> &'static str {
+    match held {
+        Read::Here(view) if view.body.is_some() => "ready",
+        Read::Here(view) if view.state == StoryState::Off => "off",
+        Read::Here(view) if view.running() => "loading",
+        Read::Here(_) => "error",
+        read => read.marker(),
     }
 }
 
@@ -212,7 +190,7 @@ fn article_body(
 #[component]
 pub(super) fn PlaceArticleView(
     words: ArticleWords,
-    #[prop(into)] state: Signal<ArticleState>,
+    state: Held<PlaceArticle>,
     retry: Callback<()>,
     /// A Bible reference of the text was tapped.
     open: Callback<TextLink>,
@@ -223,8 +201,8 @@ pub(super) fn PlaceArticleView(
     let added_alone = added.clone();
     let body = move || {
         state.with(|held| match held {
-            ArticleState::Asking => gathering(words).into_any(),
-            ArticleState::View(view) => match (&view.body, view.state) {
+            Read::Underway => gathering(words).into_any(),
+            Read::Here(view) => match (&view.body, view.state) {
                 (Some(article), _) => {
                     let failed_update =
                         view.error.clone().filter(|_| !view.updating).map(|reason| {
@@ -246,17 +224,17 @@ pub(super) fn PlaceArticleView(
                 (None, _) if view.running() => gathering(words).into_any(),
                 (None, _) => failed(view.error.clone().unwrap_or_default(), retry).into_any(),
             },
-            ArticleState::Failed(message) => failed(message.clone(), retry).into_any(),
+            Read::Failed(message) => failed(message.clone(), retry).into_any(),
         })
     };
     // No article (not made, failed): the added answers stay readable.
-    let without_article = Memo::new(move |_| state.with(|held| held.article().is_none()));
+    let without_article = Memo::new(move |_| state.with(|held| article_of(held).is_none()));
     let alone = move || without_article.get().then(|| added_alone.run());
     view! {
         <section
             class="study-place__section study-place__article"
             data-role="place-article"
-            data-article-state=move || state.with(ArticleState::marker)
+            data-article-state=move || state.with(marker)
         >
             <h3 class="study-place__label">{words.label}</h3>
             {body}
@@ -267,17 +245,7 @@ pub(super) fn PlaceArticleView(
 
 fn failed(message: String, retry: Callback<()>) -> impl IntoView {
     view! {
-        <div class="study-error" data-role="place-article-error" role="alert">
-            <p>{message}</p>
-            <button
-                type="button"
-                class="ws-button"
-                data-role="place-retry"
-                on:click=move |_| retry.run(())
-            >
-                "Skúsiť znova"
-            </button>
-        </div>
+        <Unread role="place-article-error" words=message key_role="place-retry" again=move |()| retry.run(()) />
     }
 }
 

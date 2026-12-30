@@ -4,6 +4,8 @@ use leptos::prelude::*;
 
 use super::icon::{icon, DOTS, PLUS};
 use super::modal::{self, Dialog};
+use super::unread::Unread;
+use crate::state::catalog::Catalog;
 use crate::state::operator::OperatorState;
 
 /// "Knižnice" or "Playlisty", with the buttons for all of them and for a new one.
@@ -18,11 +20,11 @@ pub struct Kind {
     pub new_dialog: Dialog,
 }
 
-/// `how_many` there are, also those the list does not show.
+/// `how_many` there are, also those the list does not show; None = not read.
 pub fn list_head(
     op: OperatorState,
     kind: Kind,
-    how_many: impl Fn() -> usize + Send + Sync + 'static,
+    how_many: impl Fn() -> Option<usize> + Send + Sync + 'static,
 ) -> impl IntoView {
     let open = move |dialog| modal::open(op, dialog);
     view! {
@@ -33,7 +35,10 @@ pub fn list_head(
                 class="ws-button ws-quiet ws-icon"
                 data-role=kind.all_role
                 aria-label=kind.all
-                title=move || format!("{} ({})", kind.all, how_many())
+                title=move || match how_many() {
+                    Some(count) => format!("{} ({count})", kind.all),
+                    None => kind.all.to_string(),
+                }
                 on:click=move |_| open(kind.all_dialog)
             >
                 {icon(DOTS)}
@@ -50,4 +55,10 @@ pub fn list_head(
             </button>
         </header>
     }
+}
+
+/// A list that could not be read, instead of its rows.
+pub fn unread(catalog: Catalog, role: &'static str, words: String) -> AnyView {
+    let again = move |()| catalog.read_all();
+    view! { <Unread role=role words=words again=again /> }.into_any()
 }

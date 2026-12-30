@@ -6,21 +6,24 @@ use leptos::prelude::*;
 use super::row_status::state_label;
 use super::{format_timestamp, parse_port_in_range, STATUS_REFRESH_MS};
 use crate::api::call::call;
+use crate::components::until_read::UntilRead;
 use crate::state::poll::Poll;
+use crate::state::read::{renew, Read};
 use presenter_api::devices::ableton::{
     ReadAbleSet, ReadLastNote, ReadSongPlayed, SetAbleSet, SetNotes,
 };
-use presenter_core::{AbleSetSettingsDraft, OscSettingsDraft, VelocityMode};
+use presenter_core::{AbleSetSettings, AbleSetSettingsDraft, OscSettingsDraft, VelocityMode};
 
 #[component]
 pub fn AbletonCard() -> impl IntoView {
     let talk = use_ctx!(Talk);
     let enabled = RwSignal::new(false);
-    let host = RwSignal::new(String::from("fohabl.lan"));
-    let http_port = RwSignal::new(String::from("80"));
-    let library = RwSignal::new(String::from("NEW LEVEL"));
-    let osc_port = RwSignal::new(String::from("39051"));
-    let song_prefix_length = RwSignal::new(3u8);
+    let host = RwSignal::new(String::new());
+    let http_port = RwSignal::new(String::new());
+    let library = RwSignal::new(String::new());
+    let osc_port = RwSignal::new(String::new());
+    let song_prefix_length = RwSignal::new(0u8);
+    let read = RwSignal::new(Read::Underway);
     let form_status = RwSignal::new(String::new());
     let form_state = RwSignal::new(String::from("idle"));
     let busy = RwSignal::new(false);
@@ -32,31 +35,35 @@ pub fn AbletonCard() -> impl IntoView {
     note.every(STATUS_REFRESH_MS);
     let osc_status = note.known;
 
-    leptos::task::spawn_local(async move {
-        if let Ok(cfg) = call(ReadAbleSet, (), ()).await {
-            enabled.set(cfg.enabled);
-            host.set(cfg.host);
-            http_port.set(cfg.http_port.to_string());
-            library.set(cfg.library_name);
-            osc_port.set(cfg.osc_port.to_string());
-            song_prefix_length.set(cfg.song_prefix_length);
-        }
-    });
+    let show = move |cfg: AbleSetSettings| {
+        enabled.set(cfg.enabled);
+        host.set(cfg.host);
+        http_port.set(cfg.http_port.to_string());
+        library.set(cfg.library_name);
+        osc_port.set(cfg.osc_port.to_string());
+        song_prefix_length.set(cfg.song_prefix_length);
+    };
+    let ask = move |()| {
+        leptos::task::spawn_local(async move {
+            let _ = renew(read, call(ReadAbleSet, (), ()).await.map(show));
+        });
+    };
 
     let on_submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let want_enabled = enabled.get_untracked();
         let host_val = host.get_untracked().trim().to_string();
-        // Ableton ports stay lenient: invalid / out-of-range input falls back to
-        // the sane default (the original used `toNumber(value, fallback)`, which
-        // fell back on non-numeric input; we additionally fall back on
-        // out-of-range, which is safe because the draft field is `u16` and the
-        // server still validates). `parse_port_in_range` avoids the u16
-        // overflow-truncation a naive parse would hit on a too-large value.
-        let http_port_val = parse_port_in_range(&http_port.get_untracked()).unwrap_or(80);
+        let ports = (
+            parse_port_in_range(&http_port.get_untracked()),
+            parse_port_in_range(&osc_port.get_untracked()),
+        );
+        let (Some(http_port_val), Some(listen_port)) = ports else {
+            form_state.set("error".to_string());
+            form_status.set("Port musí byť od 1 do 65535.".to_string());
+            return;
+        };
         let library_val = library.get_untracked().trim().to_string();
-        let listen_port = parse_port_in_range(&osc_port.get_untracked()).unwrap_or(39051);
-        let prefix = song_prefix_length.get_untracked().max(1);
+        let prefix = song_prefix_length.get_untracked();
         busy.set(true);
         form_state.set("loading".to_string());
         form_status.set("Ukladám nastavenia Abletonu…".to_string());
@@ -83,12 +90,7 @@ pub fn AbletonCard() -> impl IntoView {
             .await;
             match result {
                 Ok(cfg) => {
-                    enabled.set(cfg.enabled);
-                    host.set(cfg.host);
-                    http_port.set(cfg.http_port.to_string());
-                    library.set(cfg.library_name);
-                    osc_port.set(cfg.osc_port.to_string());
-                    song_prefix_length.set(cfg.song_prefix_length);
+                    show(cfg);
                     form_state.set("success".to_string());
                     form_status.set("Nastavenia Abletonu sú uložené.".to_string());
                     talk.good("Nastavenia Abletonu sú uložené.");
@@ -134,6 +136,7 @@ pub fn AbletonCard() -> impl IntoView {
             <form class="settings__form" data-role="ableset-form" autocomplete="off"
                 data-mode=move || if enabled.get() { "enabled" } else { "disabled" }
                 on:submit=on_submit>
+                <UntilRead read=read role="ableset-unread" ask=ask>
                 <div class="settings__form-row settings__form-row--single">
                     <label class="settings__form-checkbox">
                         <input type="checkbox" data-role="ableset-enabled"
@@ -189,6 +192,7 @@ pub fn AbletonCard() -> impl IntoView {
                 <p id="ableton-form-status" class="settings__form-status" data-role="ableset-form-status" data-state=move || form_state.get()>
                     {move || form_status.get()}
                 </p>
+                </UntilRead>
             </form>
             <div class="settings__status-panel">
                 <span class=move || format!("settings__status settings__status--{}", ableset_state_label())

@@ -19,6 +19,7 @@ use crate::components::icon::{icon, BIN, HANDLE, PLUS};
 use crate::components::save_note::save_note;
 use crate::components::slide_columns::SlideColumnsControl;
 use crate::components::slide_list_scroll::{center, find_slide, handle_wheel_event};
+use crate::components::unread::Unread;
 use crate::state::app_context::AppContext;
 use crate::state::bible::BibleState;
 use crate::state::bible_deck::{topics, Topic};
@@ -203,20 +204,8 @@ pub(super) fn PreparedDeck() -> impl IntoView {
         let Some(why) = bs.active_slides_failed.get() else {
             return Some(none("Načítavam…").into_any());
         };
-        let again = view! {
-            <p class="song-none">
-                {format!("Slajdy sa nenačítali: {why}")}
-                <button
-                    type="button"
-                    class="ws-button"
-                    data-role="prepared-read-again"
-                    on:click=move |_| cards.saves.read_again(id)
-                >
-                    "Skúsiť znova"
-                </button>
-            </p>
-        };
-        Some(again.into_any())
+        let again = move |()| cards.saves.read_again(id);
+        Some(view! { <Unread role="prepared-unread" words=why again=again /> }.into_any())
     };
     let ids = Memo::new(move |_| {
         slides.with(|slides| slides.iter().map(|slide| slide.id).collect::<Vec<_>>())

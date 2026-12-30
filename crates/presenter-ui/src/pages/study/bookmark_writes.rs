@@ -17,10 +17,11 @@ use presenter_api::study::bookmarks::{
     InFolder, ListBookmarks, NewBookmark, OwnText, RewriteBookmark, Side,
 };
 
-use super::bookmarks::{keep_folder, load, scroll_to_top, update_row, BookmarkList};
+use super::bookmarks::{keep_folder, load, scroll_to_top, update_row};
 use super::{end_undo_toast, Study, Undo};
 use crate::api::call::{call_within, send};
 use crate::api::ApiError;
+use crate::state::read::Read;
 use crate::state::saves::page::look_after;
 use crate::state::saves::run::{self, go, Kept, Looked, SavesOf, LOOK_WITHIN_MS};
 use crate::state::saves::{End, Saves, Step};
@@ -196,7 +197,7 @@ pub(super) fn with_unsent(s: Study, folder: Option<i64>, rows: &mut [Bookmark]) 
 pub(super) fn write_text(s: Study, folder: Option<i64>, id: i64, text: Option<String>) {
     keep_folder(folder);
     let saved = s.bookmarks.with_untracked(|list| match list {
-        BookmarkList::Ready(rows) => {
+        Read::Here(rows) => {
             let row = rows.iter().find(|row| row.id == id)?;
             Some(row.edited.clone())
         }

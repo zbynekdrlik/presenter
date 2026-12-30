@@ -52,6 +52,7 @@ mod sermon_text;
 mod sermons;
 mod sheet;
 mod sheet_left;
+mod sheet_of;
 mod sheet_story;
 mod strongs_view;
 mod subject;
@@ -79,7 +80,9 @@ use crate::api::call::call;
 use crate::api::chapter::load_chapter;
 use crate::api::ApiError;
 use crate::components::talk::{Talk, TalkParts};
+use crate::components::unread::Unread;
 use crate::state::bible_console::versification;
+use crate::state::read::{Read, NOT_READ};
 use crate::state::saves::Saves;
 use crate::state::sermon_edit::TextChange;
 use crate::state::session;
@@ -96,7 +99,7 @@ use add_to_sermon::AddToSermonSheet;
 use audio::{ListenSheet, PlayerBar};
 use bookmark_writes::{BookmarkWrites, UnsentTexts};
 use bookmarks::{BookmarkList, BookmarksSheet};
-use compare::{CompareCell, CompareView};
+use compare::CompareView;
 use crossrefs::{CrossRefSheet, CrossRefs};
 use favourites::{FavouriteSheet, Favourites, TranslationsSheet};
 use field::StudyField;
@@ -235,7 +238,7 @@ struct Study {
     /// Under 420 px: four favourite chips beside ▾, not five (#921).
     narrow: RwSignal<bool>,
     /// The compare view's chapters by `chapter_key`.
-    compare: RwSignal<HashMap<String, CompareCell>>,
+    compare: RwSignal<HashMap<String, Read<ChapterText>>>,
     /// The cross-references of the verse the sheets are about.
     crossrefs: RwSignal<CrossRefs>,
     /// The "Čísla" chip (`study.strongsNumbers`).
@@ -355,10 +358,12 @@ impl Study {
         self.undo.set(Some(undo));
         self.notice.set(Some(message));
     }
-}
 
-/// What the reader asked for did not come.
-const NOT_READ: &str = "Nepodarilo sa načítať";
+    /// Reads again what the open view and its sheet could not read.
+    fn read_again(self) {
+        self.retry.update(|count| *count = count.wrapping_add(1));
+    }
+}
 
 /// A translation a sermon can snapshot: every one but the on-demand NLT.
 fn snapshot_translation(code: &str) -> Option<&str> {
@@ -665,7 +670,7 @@ pub fn StudyPage() -> impl IntoView {
         editors: StoredValue::new_local(HashMap::new()),
         owner: StoredValue::new_local(Owner::current().unwrap_or_default()),
         live: RwSignal::new(None),
-        bookmarks: RwSignal::new(BookmarkList::default()),
+        bookmarks: RwSignal::new(Read::Underway),
         bookmark_folders: RwSignal::new(None),
         folder_reads: RwSignal::new(bookmark_folders::FolderReads::default()),
         sermon_texts: StoredValue::new(Saves::default()),
@@ -853,17 +858,7 @@ pub fn StudyPage() -> impl IntoView {
                     .get()
                     .map(|message| {
                         view! {
-                            <div class="study-error" data-role="study-page-error" role="alert">
-                                <p>{message}</p>
-                                <button
-                                    type="button"
-                                    class="ws-button"
-                                    data-role="study-retry"
-                                    on:click=move |_| fetch_translations(s)
-                                >
-                                    "Skúsiť znova"
-                                </button>
-                            </div>
+                            <Unread role="study-page-error" words=message key_role="study-retry" again=move |()| fetch_translations(s) />
                         }
                     })
             }}
@@ -872,21 +867,7 @@ pub fn StudyPage() -> impl IntoView {
                     .get()
                     .map(|code| {
                         view! {
-                            <div
-                                class="study-error study-error--strip"
-                                data-role="study-structure-error"
-                                role="alert"
-                            >
-                                <p>"Zoznam kníh sa nepodarilo načítať. Odkazy a listovanie nefungujú."</p>
-                                <button
-                                    type="button"
-                                    class="ws-button"
-                                    data-role="study-retry"
-                                    on:click=move |_| ensure_structure(s, code.clone())
-                                >
-                                    "Skúsiť znova"
-                                </button>
-                            </div>
+                            <div class="study-strip"><Unread role="study-structure-error" words="Zoznam kníh sa nepodarilo načítať. Odkazy a listovanie nefungujú." key_role="study-retry" again=move |()| ensure_structure(s, code.clone()) /></div>
                         }
                     })
             }}

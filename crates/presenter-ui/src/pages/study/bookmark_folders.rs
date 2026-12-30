@@ -21,10 +21,11 @@ use presenter_api::study::bookmarks::{
 };
 use wasm_bindgen::JsCast;
 
-use super::bookmarks::{BookmarkList, ListUi};
+use super::bookmarks::ListUi;
 use super::{nav, Study};
 use crate::api::call::call;
 use crate::components::icon::{self, icon};
+use crate::state::read::Read;
 use crate::state::study::StudySheet;
 use crate::state::study_bookmarks::folder_delete_question;
 use crate::utils::tap::is_from_keyboard;
@@ -181,7 +182,7 @@ fn leave_the_list(ui: ListUi, ev: &web_sys::MouseEvent) {
 /// (it is this folder's), else the count the folder list read.
 fn held_count(s: Study, read: usize) -> usize {
     s.bookmarks.with(|list| match list {
-        BookmarkList::Ready(rows) => rows.len(),
+        Read::Here(rows) => rows.len(),
         _ => read,
     })
 }

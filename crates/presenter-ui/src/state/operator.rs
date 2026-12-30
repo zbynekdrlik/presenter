@@ -190,6 +190,12 @@ impl OperatorState {
             paste_in_flight: RwSignal::new(false),
         }
     }
+
+    /// The search of the head is over: nothing is looked for and nothing shown.
+    pub fn close_search(self) {
+        self.search_open.set(false);
+        self.search_query.set(String::new());
+    }
 }
 
 impl Default for OperatorState {
