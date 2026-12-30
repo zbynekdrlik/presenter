@@ -96,6 +96,41 @@ async fn a_page_gets_the_files_of_its_list() {
     assert_eq!(bytes_of(copy).await, b"a copy");
 }
 
+/// #1206: on its way to the computer of the stream a film lies in the same cable as
+/// the live picture. As fast as the cable takes it, it pushes the picture out.
+#[tokio::test]
+async fn a_film_leaves_the_cable_room_for_the_live_picture() {
+    let (state, _dir) = server().await;
+    let long = vec![b'.'; 4 * 1024 * 1024];
+    let film = StandIn {
+        id: FILM,
+        name: "film.mp4",
+        mime: "video/mp4",
+        bytes: &long,
+        copy: Some(&long),
+    };
+    state.graphics().playback.has(FOLDER, &[film]).await;
+    let film = format!("/stream/playback/{FOLDER}/{FILM}");
+    // From here on time goes by only while everybody waits.
+    tokio::time::pause();
+    for (address, range, bytes) in [
+        (&film, "bytes=0-", 4 * 1024 * 1024),
+        (&film, "bytes=2097152-", 2 * 1024 * 1024),
+        (&format!("{film}/copy"), "bytes=0-", 4 * 1024 * 1024),
+    ] {
+        let begun = tokio::time::Instant::now();
+        let sent = bytes_of(part(&state, address, range).await).await;
+        assert_eq!(sent.len(), bytes, "{address} {range}");
+        // 200 megabits a second at the most, and nobody waits for long.
+        let (least, most) = (bytes as u64 / 25_000, bytes as u64 / 8_000);
+        let took = begun.elapsed().as_millis() as u64;
+        assert!(
+            (least..most).contains(&took),
+            "{address} {range}: {took} ms"
+        );
+    }
+}
+
 /// A browser moves in a film by its ranges.
 #[tokio::test]
 async fn a_part_of_a_film_is_sent() {

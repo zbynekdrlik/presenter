@@ -10,8 +10,10 @@
 //! that refuses autoplay with sound gets it muted, OBS plays it with sound).
 //! A video that errors or will not start is skipped after a second; one that
 //! stalls (no `ended`, no `error`) is skipped by a watchdog of its duration
-//! plus a margin. A list of ONE video loops it natively (`loop`), so it
-//! never remounts. Items change with the element's content transition (cut /
+//! plus a margin. The page keeps its videos in memory (#1206, [`KeptFilms`]): one
+//! that comes round again asks the server for nothing. A list of ONE video loops
+//! it natively (`loop`); only once, when it is in memory, it is mounted anew at its
+//! end. Items change with the element's content transition (cut /
 //! crossfade over an opaque base / fade through empty, the fade clamped to
 //! half a photo) using the same `@starting-style` + `--leaving` layers as the
 //! text crossfade (#716/#834). An empty playlist (no files yet, nothing synced,
@@ -35,16 +37,17 @@
 use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsValue;
-use leptos::web_sys::{HtmlMediaElement, HtmlVideoElement, VisibilityState};
+use leptos::web_sys::{HtmlImageElement, HtmlMediaElement, HtmlVideoElement, VisibilityState};
 use presenter_core::{
     ContentTransition, Frame, ImageFit, PlaybackFiles, PlaybackItem, PlaybackItemKind,
 };
 use wasm_bindgen_futures::JsFuture;
 
 use super::codecs;
+use super::kept_films::KeptFilms;
 use super::playback_model::{
-    clear, hold_ms, refetch_delay_ms, replay_of, settle, show, video_watchdog_ms, Change, Cursor,
-    MediaLayer, Replay, FADE_REMOVE_BUFFER_MS,
+    clear, goes_round, hold_ms, refetch_delay_ms, replay_of, settle, show, video_watchdog_ms,
+    Change, Cursor, MediaLayer, Replay, FADE_REMOVE_BUFFER_MS,
 };
 use super::playlist::Playlist;
 
@@ -57,6 +60,13 @@ const VIDEO_METADATA_TIMEOUT_MS: u32 = 30_000;
 /// The element's reactive state, `Copy` so every timer and handler can own it.
 #[derive(Clone, Copy)]
 struct Player {
+    /// `stream_elements.id`.
+    element: i64,
+    /// `None` in the editor's preview, which may be a phone on its own data.
+    kept: Option<KeptFilms>,
+    /// The photo that comes next, loaded while this item is seen: the server sends
+    /// it slowly (#1206).
+    ahead: StoredValue<Option<HtmlImageElement>, LocalStorage>,
     items: RwSignal<Vec<PlaybackItem>>,
     layers: RwSignal<Vec<MediaLayer>>,
     cursor: StoredValue<Cursor>,
@@ -87,7 +97,8 @@ impl Player {
             .unwrap_or(false)
     }
 
-    /// One item only: a video then loops natively and never "ends".
+    /// One item only: a video then loops natively and "ends" only to go over to
+    /// memory.
     fn single_item(self) -> bool {
         self.items
             .try_with_untracked(|items| items.len() == 1)
@@ -119,6 +130,9 @@ pub fn ElementPlayback(
     z: i32,
 ) -> impl IntoView {
     let player = Player {
+        element: id,
+        kept: use_context(),
+        ahead: StoredValue::new_local(None),
         items: RwSignal::new(Vec::new()),
         layers: RwSignal::new(Vec::new()),
         cursor: StoredValue::new(Cursor::default()),
@@ -128,8 +142,10 @@ pub fn ElementPlayback(
         image_seconds,
     };
     watch_visibility(player);
-    if let Some(list) = Playlist::of(&files) {
-        fetch_playlist(player, list);
+    match (Playlist::of(&files), player.kept) {
+        (Some(list), _) => fetch_playlist(player, list),
+        (None, Some(kept)) => kept.want(id, Vec::new()),
+        (None, None) => {}
     }
 
     let container_style = format!(
@@ -245,7 +261,8 @@ fn PlaybackLayer(
 
 /// A video item: plays once to `ended`, then the loop moves on. The only item
 /// of a folder loops natively instead (`loop`, read reactively, so a folder
-/// that gains items lets the video end and the loop move on).
+/// that gains items lets the video end and the loop move on). It plays from the
+/// page's memory if it is there.
 #[component]
 fn PlaybackVideo(
     player: Player,
@@ -257,6 +274,15 @@ fn PlaybackVideo(
 ) -> impl IntoView {
     let video_ref = NodeRef::<leptos::html::Video>::new();
     let metadata_seen = StoredValue::new(false);
+    // Whom to give it back to.
+    let mut lender = None;
+    let mut src = url.clone();
+    if let Some((kept, here)) = player.kept.and_then(|kept| Some((kept, kept.take(&url)?))) {
+        lender = Some((kept, url.clone()));
+        src = here;
+    }
+    let is_kept = lender.is_some();
+    let failed = lender.clone();
     // Start playback once the element is in the DOM (the `autoplay` attribute
     // alone is not enough under a strict autoplay policy, and an unmuted video
     // needs the muted fallback), and arm the no-metadata watchdog.
@@ -282,15 +308,18 @@ fn PlaybackVideo(
         }
     });
     // A stalled video fires neither `ended` nor `error`: skip it after its own
-    // duration plus a margin (a natively looping only item is left alone).
+    // duration plus a margin (the only item goes round and is left alone).
+    let watched = url.clone();
     let on_metadata = move |_| {
         let _ = metadata_seen.try_set_value(true);
         let duration = video_ref
             .get_untracked()
             .map(|video| video.duration())
             .unwrap_or(f64::NAN);
+        let watched = watched.clone();
         Timeout::new(video_watchdog_ms(duration), move || {
-            if !player.single_item() {
+            let goes_round = |items: &Vec<PlaybackItem>| goes_round(items, &watched);
+            if player.items.try_with_untracked(goes_round) == Some(false) {
                 item_done(player, ticket);
             }
         })
@@ -307,15 +336,21 @@ fn PlaybackVideo(
         if let Some(video) = video_ref.try_get_untracked().flatten() {
             release(&video);
         }
+        if let Some((kept, url)) = &lender {
+            kept.give_back(url);
+        }
     });
-    let looping = move || player.items.with(|items| items.len() == 1);
+    let looping = move || {
+        let goes_over = !is_kept && player.kept.is_some_and(|kept| kept.has(&url));
+        player.items.with(|items| goes_round(items, &url)) && !goes_over
+    };
     view! {
         <video
             node_ref=video_ref
             class="stream-playback__media"
             data-role="stream-playback-media"
             data-file-id=file_id
-            src=url
+            src=src
             style=media_style
             autoplay
             playsinline
@@ -323,8 +358,13 @@ fn PlaybackVideo(
             prop:muted=muted
             prop:loop=looping
             on:loadedmetadata=on_metadata
-            on:ended=move |_| item_done(player, ticket)
-            on:error=move |_| skip_later(player, ticket)
+            on:ended=move |_| film_ended(player, ticket)
+            on:error=move |_| {
+                if let Some((kept, url)) = &failed {
+                    kept.leave(url);
+                }
+                skip_later(player, ticket);
+            }
         />
     }
 }
@@ -353,6 +393,14 @@ fn fetch_playlist(player: Player, list: Playlist) {
 /// A fetched playlist: store it; start the loop when idle, clear when empty.
 /// A playing item is never interrupted — the next step reads the new list.
 fn apply_playlist(player: Player, items: Vec<PlaybackItem>) {
+    if !player.alive() {
+        return;
+    }
+    if let Some(kept) = player.kept {
+        let films = items.iter();
+        let films = films.filter(|item| item.kind == PlaybackItemKind::Video);
+        kept.want(player.element, films.map(|film| film.url.clone()).collect());
+    }
     let empty = items.is_empty();
     let unchanged = player
         .items
@@ -385,25 +433,22 @@ fn advance(player: Player) {
         Some((item, ticket)) => show_item(player, item, ticket),
         None => {
             if let Some(leaving) = player.layers.try_update(|ls| clear(ls, player.change)) {
-                schedule_settle(player, leaving, None);
+                schedule_settle(player, player.change, leaving, None);
             }
         }
     }
 }
 
 /// Put `item` on screen; a photo schedules its own end. A one-item folder
-/// loops onto itself: its photo stays put, its video restarts with a hard cut
-/// (a transition onto the same item would only dip the picture).
+/// loops onto itself: its photo stays put, its video restarts over its last
+/// picture (a transition onto the same item would only dip the picture).
 fn show_item(player: Player, item: PlaybackItem, ticket: u64) {
     let kind = item.kind;
     let replay = player
         .layers
         .try_with_untracked(|ls| replay_of(ls, &item))
         .unwrap_or(Replay::New);
-    let change = match replay {
-        Replay::New => player.change,
-        Replay::KeepImage | Replay::RestartVideo => Change::Cut,
-    };
+    let (change, fade) = replay.change(player.change);
     // A kept photo is on screen already.
     let mut mounted_now = true;
     if replay != Replay::KeepImage {
@@ -414,7 +459,7 @@ fn show_item(player: Player, item: PlaybackItem, ticket: u64) {
             seq,
             item,
             ticket,
-            fade: change.fades(),
+            fade,
             leaving: false,
             held: false,
         };
@@ -424,21 +469,37 @@ fn show_item(player: Player, item: PlaybackItem, ticket: u64) {
         };
         mounted_now = shown.mounted;
         let pending = (!shown.mounted).then_some(pending);
-        schedule_settle(player, shown.leaving, pending);
+        schedule_settle(player, change, shown.leaving, pending);
     }
     if kind == PlaybackItemKind::Image {
         let hold = hold_ms(player.image_seconds, change, mounted_now);
         Timeout::new(hold, move || item_done(player, ticket)).forget();
     }
+    load_ahead(player);
+}
+
+fn load_ahead(player: Player) {
+    let next = |items: &Vec<PlaybackItem>| {
+        let next = |cursor: &Cursor| cursor.next(items).map(|(_, item)| item.clone());
+        player.cursor.try_with_value(next).flatten()
+    };
+    let next = player.items.try_with_untracked(next).flatten();
+    let photo = next.filter(|item| item.kind == PlaybackItemKind::Image);
+    let photo = photo.and_then(|item| {
+        let photo = HtmlImageElement::new().ok()?;
+        photo.set_src(&item.url);
+        Some(photo)
+    });
+    let _ = player.ahead.try_set_value(photo);
 }
 
 /// After the fade: drop the `leaving` layers and mount a waiting fade-through
 /// item (only if it is still the current one).
-fn schedule_settle(player: Player, leaving: Vec<u64>, pending: Option<MediaLayer>) {
+fn schedule_settle(player: Player, change: Change, leaving: Vec<u64>, pending: Option<MediaLayer>) {
     if leaving.is_empty() && pending.is_none() {
         return;
     }
-    let wait = player.change.fade_ms() + FADE_REMOVE_BUFFER_MS;
+    let wait = change.fade_ms() + FADE_REMOVE_BUFFER_MS;
     Timeout::new(wait, move || {
         let pending = pending.filter(|layer| player.is_current(layer.ticket));
         let _ = player.layers.try_update(|ls| settle(ls, &leaving, pending));
@@ -458,6 +519,17 @@ fn item_done(player: Player, ticket: u64) {
         return;
     }
     advance(player);
+}
+
+/// A video ended. When a list has one item, the film begins anew from memory or
+/// gives way to the one that replaced it (#1206): at once, also on a hidden page,
+/// where nobody sees it.
+fn film_ended(player: Player, ticket: u64) {
+    if player.single_item() && player.is_current(ticket) {
+        advance(player);
+    } else {
+        item_done(player, ticket);
+    }
 }
 
 /// `true` while the page is hidden (`document.visibilityState`).

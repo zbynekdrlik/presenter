@@ -4,6 +4,7 @@
 use presenter_core::missing;
 use std::io::SeekFrom;
 use std::path::Path;
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{header, HeaderValue, StatusCode};
@@ -22,11 +23,13 @@ fn unreadable(err: std::io::Error) -> AppError {
 }
 
 /// The response for `path`: 200 (no / ignored range), 206 (one range) or 416.
-/// Also the study read-aloud's chapter files (#1051).
+/// Also the study read-aloud's chapter files (#1051). After each [`CHUNK_BYTES`]
+/// the sending rests for `rest`.
 pub(super) async fn file_response(
     path: &Path,
     mime: &str,
     range: Option<&str>,
+    rest: Duration,
 ) -> Result<Response, AppError> {
     let mut file = match tokio::fs::File::open(path).await {
         Ok(file) => file,
@@ -55,12 +58,13 @@ pub(super) async fn file_response(
             .await
             .map_err(unreadable)?;
     }
-    let mut response = (status, Body::from_stream(file_chunks(file, count))).into_response();
+    let mut response = (status, Body::from_stream(file_chunks(file, count, rest))).into_response();
     insert(&mut response, header::CONTENT_TYPE, mime);
     insert(&mut response, header::CONTENT_LENGTH, &count.to_string());
     insert(&mut response, header::ACCEPT_RANGES, "bytes");
     // The playlist URL carries `?v=<size+date token>`, so a replaced file gets
-    // a new URL; an hour of caching saves re-reads on every loop.
+    // a new URL; an hour of caching saves re-reads of photographs on every loop
+    // (a browser keeps no film, #1206).
     insert(&mut response, header::CACHE_CONTROL, "public, max-age=3600");
     insert(&mut response, header::X_CONTENT_TYPE_OPTIONS, "nosniff");
     if status == StatusCode::PARTIAL_CONTENT {
@@ -120,6 +124,7 @@ fn insert(response: &mut Response, name: header::HeaderName, value: &str) {
 fn file_chunks(
     mut file: tokio::fs::File,
     count: u64,
+    rest: Duration,
 ) -> impl Stream<Item = std::io::Result<Bytes>> + Send + 'static {
     async_stream::try_stream! {
         let mut remaining = count;
@@ -132,6 +137,9 @@ fn file_chunks(
             }
             remaining -= read as u64;
             yield Bytes::copy_from_slice(&buffer[..read]);
+            if remaining > 0 && !rest.is_zero() {
+                tokio::time::sleep(rest).await;
+            }
         }
     }
 }
