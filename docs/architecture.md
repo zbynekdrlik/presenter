@@ -114,13 +114,14 @@ has data of its own is a crate from the table above, and whoever wants to change
 `AppState` holds these parts and connects them. What is still written in `state/`: the way of a verse to the
 program, the addresses of the devices, the switches that a site stores (recorder, transcription, tips of the
 AI, Companion), and the interpreter's tips and places with the storing of the transcript. The way of a note
-from Ableton is in `osc/`. The handlers of the usage log, the audits, the bill of the AI and its settings still
-ask the database directly.
+from Ableton is in `osc/`, the usage log and what was changed or sent and when is in `records.rs`.
 
 New code keeps to this:
 
-- A handler or a tool of the AI asks the part that owns the data. It does not write a table itself, and
-  `AppState` does not get a field for another area's data.
+- A handler or a tool of the AI asks the part that owns the data. It cannot reach the database itself:
+  `AppState::repository()` is there only for tests and for the trial of the AI. `AppState` does not get a field
+  for another area's data.
 - What the server and a page say to each other is written once, in `presenter-api`.
-- A page takes its colours and controls from the theme and from `wstack-look`. The sizes of texts have no
-  names yet (zbynekdrlik/wstack#74): take one that is there already.
+- A page takes its colours, sizes of text, corners and controls by name from `wstack-look` and the theme.
+  `scripts/ci/check_ui_names.py` refuses one written by hand; the displays on the stage and the pictures of the
+  stream are drawn for one place and keep their own.

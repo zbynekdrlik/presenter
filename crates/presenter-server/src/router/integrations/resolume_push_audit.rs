@@ -6,6 +6,7 @@ use serde::Deserialize;
 use tracing::instrument;
 
 use super::super::AppError;
+use crate::records::PushesAsked;
 use crate::state::AppState;
 use presenter_persistence::ResolumePushAuditEntry;
 
@@ -29,12 +30,13 @@ pub(crate) async fn list_resolume_push_audit(
     State(state): State<AppState>,
     Query(q): Query<ResolumePushAuditQuery>,
 ) -> Result<Json<Vec<ResolumePushAuditEntry>>, AppError> {
-    let limit = q.limit.unwrap_or(100).min(1000);
-    let rows = state
-        .repository()
-        .list_resolume_push_audit(q.host.as_deref(), q.outcome.as_deref(), q.since, limit)
-        .await?;
-    Ok(Json(rows))
+    let asked = PushesAsked {
+        host: q.host,
+        outcome: q.outcome,
+        since: q.since,
+        limit: q.limit,
+    };
+    Ok(Json(state.records().pushes(asked).await?))
 }
 
 #[cfg(test)]

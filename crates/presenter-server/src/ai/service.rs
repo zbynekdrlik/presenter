@@ -8,7 +8,8 @@ use chrono::Local;
 use presenter_ai::{
     Ai, AiInUse, CallRecord, HealthCache, Paid, Provider, ProviderConfig, SpendBook,
 };
-use presenter_persistence::{AiCall, Repository};
+use presenter_api::assistant::AiSettingsChange;
+use presenter_persistence::{AiCall, AiSpend, Repository, SettingsAuditSource};
 
 use super::{AiSettings, AI_SETTINGS};
 use crate::state::AppState;
@@ -35,6 +36,31 @@ impl AiService {
     pub(crate) async fn stored(&self) -> anyhow::Result<AiSettings> {
         let stored = self.repository.setting(&AI_SETTINGS).await?;
         Ok(stored.unwrap_or_else(|| Provider::default().into()))
+    }
+
+    /// What `ask` does not name stays; an empty key takes the key away. The next
+    /// question of the chat goes by it.
+    pub(crate) async fn change(&self, ask: AiSettingsChange, actor: &str) -> anyhow::Result<()> {
+        let mut settings = self.stored().await?;
+        if let Some(address) = ask.api_url {
+            settings.api_url = address;
+        }
+        if let Some(key) = ask.api_key {
+            settings.api_key = Some(key).filter(|key| !key.is_empty());
+        }
+        if let Some(model) = ask.model {
+            settings.model = model;
+        }
+        let by = SettingsAuditSource::HttpSetter;
+        let settings = self
+            .repository
+            .change_setting(&AI_SETTINGS, &settings, by, actor, || ());
+        settings.await
+    }
+
+    /// By month and purpose, from the month `since` (`YYYY-MM`).
+    pub(crate) async fn spent_since(&self, since: &str) -> anyhow::Result<Vec<AiSpend>> {
+        self.repository.ai_spend(since).await
     }
 }
 

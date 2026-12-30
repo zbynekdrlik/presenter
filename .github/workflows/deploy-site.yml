@@ -660,7 +660,8 @@ jobs:
       # Runs BEFORE the service (re)start so the new service reads it.
       - name: Configure listening transcription
         env:
-          LISTEN_SONIOX_API_KEY: ${{ secrets.LISTEN_SONIOX_API_KEY }}
+          # #1200: each site has its own key, so Soniox knows what each one costs.
+          LISTEN_SONIOX_API_KEY: ${{ secrets[format('LISTEN_SONIOX_API_KEY_{0}', inputs.site)] }}
           LISTEN_SONIOX_MODEL: ${{ vars.LISTEN_SONIOX_MODEL }}
           LISTEN_GEMINI_API_KEY: ${{ secrets.LISTEN_GEMINI_API_KEY }}
           LISTEN_GEMINI_MODEL: ${{ vars.LISTEN_GEMINI_MODEL }}

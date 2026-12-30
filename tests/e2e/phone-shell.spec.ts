@@ -93,6 +93,7 @@ test("the tabs and Viac switch all six sections, the URL follows and Back return
 });
 
 for (const [name, profile] of [
+  ["320x568", { ...PHONE_390, viewport: { width: 320, height: 568 } }],
   ["360x740", PHONE_360],
   ["390x844", PHONE_390],
   ["844x390", PHONE_LANDSCAPE],

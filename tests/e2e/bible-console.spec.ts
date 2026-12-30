@@ -353,7 +353,7 @@ for (const viewport of [
       expect(secondRow.y).toBeLessThan(show.y);
       expect(prev.x).toBeLessThan(show.x);
       expect(show.x).toBeLessThan(next.x);
-      await expect(field).toHaveCSS("font-size", "17px");
+      await expect(field).toHaveCSS("font-size", "16px");
       await expect(page.locator('[data-role="console-translations"] [data-row] > b')).toHaveText([
         "Preklad",
         "Pod ním",

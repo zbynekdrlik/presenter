@@ -176,7 +176,8 @@ preparation (the sermon views are in `sermon-prep.md`).
   width. Four sheets: `study.css` (reader, header, field, menu, sheets), `study_sermons.css` (also the bookmarks),
   `study_places.css`, `study_listen.css` (player, plan, summaries). `.study` is `position: fixed` over the body and
   a stacking context of its own (z 1), so the shared question (z 1000) lies over every sheet. No `inset`, flex `gap`,
-  `min()`/`clamp()`: the preacher's iPad has Safari 12, and a variable with a value it does not know empties the rule. The phone test is `body[data-shell]`, the landscape row
+  `clamp()`: the preacher's iPad has Safari 12 (it knows `min()` and `max()`), and beside a `var()` a function it
+  does not know is not skipped but empties the line. The phone test is `body[data-shell]`, the landscape row
   keys on `(orientation: landscape) and (min-width: 560px)` like the rail. ≥ 1024 px docks the
   sheets as the side pane.
 - **The service worker has no `fetch` handler:** network-only, and a page under test stays

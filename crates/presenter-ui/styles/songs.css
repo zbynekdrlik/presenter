@@ -10,7 +10,7 @@
   left: 0;
   grid-template-columns: 304px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
-  font: 400 14px/1.4 var(--ui);
+  font: 400 var(--text-base)/1.4 var(--ui);
 }
 
 /* ── The lists ── */
@@ -54,7 +54,7 @@
   margin: 0;
   overflow: hidden;
   color: var(--muted);
-  font: 600 12.5px/1.4 var(--ui);
+  font: 600 var(--text-note)/1.4 var(--ui);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -197,7 +197,7 @@
   padding: 6px 10px 0;
   color: var(--muted);
   font-weight: 600;
-  font-size: 12.5px;
+  font-size: var(--text-note);
 }
 
 .list-break > span {
@@ -254,7 +254,7 @@
   width: 36px;
   height: 3px;
   margin-left: -18px;
-  border-radius: 2px;
+  border-radius: var(--round-mark);
   background: var(--line);
   transition: background 0.15s;
 }
@@ -265,7 +265,7 @@
   flex: none;
   padding: 12px;
   background: var(--panel);
-  font: 400 14px/1.4 var(--ui);
+  font: 400 var(--text-base)/1.4 var(--ui);
 }
 
 .tally {
@@ -275,7 +275,7 @@
   margin-bottom: 8px;
   color: var(--muted);
   font-weight: 600;
-  font-size: 12.5px;
+  font-size: var(--text-note);
 }
 
 .tally::before {
@@ -321,7 +321,7 @@
   justify-content: center;
   height: 157.5px;
   overflow: hidden;
-  border-radius: 6px;
+  border-radius: var(--round-mark);
   background: var(--wall);
   color: var(--wall-text);
   text-align: center;
@@ -360,7 +360,7 @@
   padding: 0 16px;
   overflow: hidden;
   font-weight: 600;
-  font-size: 15px;
+  font-size: var(--text-read);
   line-height: 1.32;
   text-wrap: balance;
 }
@@ -369,7 +369,7 @@
   flex: none;
   padding: 4px 16px 0;
   color: var(--wall-quiet);
-  font-size: 12.5px;
+  font-size: var(--text-note);
 }
 
 .now-keys {
@@ -418,7 +418,7 @@
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  font: 650 25px/1.2 var(--ui);
+  font: 650 var(--text-big)/1.2 var(--ui);
   letter-spacing: -0.018em;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -503,7 +503,7 @@
   content: "";
   display: block;
   height: 6px;
-  border-radius: 3px;
+  border-radius: var(--round-mark);
   background: var(--tone);
   opacity: 0.42;
   transition:
@@ -522,7 +522,7 @@
   margin-top: 1px;
   overflow: hidden;
   color: var(--muted);
-  font: 500 12px/1.4 var(--ui);
+  font: 500 var(--text-tiny)/1.4 var(--ui);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -540,7 +540,7 @@
   align-items: center;
   margin: 0 24px 6px;
   padding: 6px 6px 6px 14px;
-  border-radius: 12px;
+  border-radius: var(--round-panel);
   background: var(--panel);
 }
 
@@ -556,7 +556,7 @@
 
 .picked kbd {
   color: var(--muted);
-  font: 500 12px/1 var(--ui);
+  font: 500 var(--text-tiny)/1 var(--ui);
 }
 
 .picked-block {
@@ -594,10 +594,10 @@
   justify-content: center;
   height: 36px;
   border: 1px dashed var(--line);
-  border-radius: 9px;
+  border-radius: var(--round-key);
   color: var(--muted);
   font-weight: 600;
-  font-size: 12.5px;
+  font-size: var(--text-note);
   cursor: pointer;
 }
 
@@ -607,7 +607,7 @@
   flex-direction: column;
   min-width: 0;
   overflow: hidden;
-  border-radius: 10px;
+  border-radius: var(--round-key);
   background: var(--wall);
   text-align: center;
   cursor: pointer;
@@ -659,7 +659,7 @@
 .slide-main {
   color: var(--wall-rest);
   font-weight: 650;
-  font-size: 18px;
+  font-size: var(--text-head);
   font-size: clamp(14px, calc(4.1vw / var(--in-row)), 24px);
   line-height: 1.24;
   letter-spacing: -0.006em;
@@ -669,7 +669,7 @@
 .slide-translation,
 .slide-stage {
   color: var(--wall-quiet);
-  font-size: 14px;
+  font-size: var(--text-base);
   font-size: clamp(12px, calc(2.7vw / var(--in-row)), 16px);
   line-height: 1.3;
 }
@@ -696,7 +696,7 @@
   background: var(--deep);
   color: var(--tone);
   font-weight: 600;
-  font-size: 12.5px;
+  font-size: var(--text-note);
   text-align: left;
 }
 
@@ -828,7 +828,7 @@ span.slide-layout {
   margin: 0;
   padding: 4px 6px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--round-key);
   outline: 0;
   background: none;
   font-family: var(--ui);
@@ -889,7 +889,7 @@ span.slide-layout {
   height: 17px;
   margin: 0;
   border: 1.5px solid currentColor;
-  border-radius: 5px;
+  border-radius: var(--round-mark);
   background: none;
   cursor: pointer;
   -webkit-appearance: none;
@@ -920,7 +920,7 @@ span.slide-layout {
   margin: 0 2px 0 6px;
   padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--round-key);
   background: none;
   color: inherit;
   cursor: grab;
@@ -951,10 +951,10 @@ select.slide-layout {
   margin: 0 4px 0 0;
   padding: 0 4px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--round-key);
   background: none;
   color: inherit;
-  font: 500 12.5px/1.4 var(--ui);
+  font: 500 var(--text-note)/1.4 var(--ui);
   text-overflow: ellipsis;
   cursor: pointer;
 }
@@ -968,12 +968,12 @@ select.slide-layout option {
   flex: none;
   margin-right: 4px;
   font-weight: 500;
-  font-size: 12px;
+  font-size: var(--text-note);
 }
 
 .slide-saved[data-status="failed"] {
   padding: 2px 7px;
-  border-radius: 6px;
+  border-radius: var(--round-key);
   background: var(--live);
   color: var(--on-live);
 }
@@ -1006,11 +1006,11 @@ select.slide-layout option {
   margin-right: 0;
   padding: 0 6px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--round-key);
   outline: 0;
   background: var(--wall-edge);
   color: inherit;
-  font: 600 12.5px/1.4 var(--ui);
+  font: 600 var(--text-note)/1.4 var(--ui);
 }
 
 .is-edited input.slide-part::placeholder {
@@ -1139,7 +1139,7 @@ select.slide-layout option {
   body:not([data-shell="phone"]) .now-screen p {
     -webkit-line-clamp: 4;
     padding: 0 8px;
-    font-size: 12.5px;
+    font-size: var(--text-note);
   }
   body:not([data-shell="phone"]) .now-screen small {
     align-self: flex-start;
@@ -1188,7 +1188,7 @@ select.slide-layout option {
 }
 
 [data-shell="phone"] .list-head h2 {
-  font-size: 13.5px;
+  font-size: var(--text-base);
 }
 
 [data-shell="phone"] .list .ws-button.ws-icon,
@@ -1200,7 +1200,7 @@ select.slide-layout option {
 [data-shell="phone"] .list-break {
   min-height: 44px;
   padding: 8px 12px 0;
-  font-size: 13.5px;
+  font-size: var(--text-base);
 }
 
 [data-shell="phone"]:not([data-song="open"]) .song,
@@ -1291,12 +1291,12 @@ select.slide-layout option {
 }
 
 [data-shell="phone"] .slide-main {
-  font-size: 18px;
+  font-size: var(--text-head);
 }
 
 [data-shell="phone"] .slide-translation,
 [data-shell="phone"] .slide-stage {
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 /* The number and the part stand beside the text. */
@@ -1306,7 +1306,7 @@ select.slide-layout option {
   width: 66px;
   height: auto;
   padding: 6px 4px;
-  font-size: 12px;
+  font-size: var(--text-tiny);
   line-height: 1.2;
   text-align: center;
 }
@@ -1319,7 +1319,7 @@ select.slide-layout option {
 
 [data-shell="phone"] .slide:not(.is-edited) .slide-number {
   font-weight: 600;
-  font-size: 17px;
+  font-size: var(--text-read);
   opacity: 1;
 }
 
@@ -1337,7 +1337,7 @@ select.slide-layout option {
 
 [data-shell="phone"] .is-edited .slide-translation,
 [data-shell="phone"] .is-edited .slide-stage {
-  font-size: 16px;
+  font-size: var(--text-read);
 }
 
 [data-shell="phone"] .slide-tools {
@@ -1358,7 +1358,7 @@ select.slide-layout option {
 
 [data-shell="phone"] select.slide-layout {
   height: 44px;
-  font-size: 16px;
+  font-size: var(--text-read);
 }
 
 [data-shell="phone"] .is-edited .slide-foot {
@@ -1367,7 +1367,7 @@ select.slide-layout option {
 
 [data-shell="phone"] .is-edited input.slide-part {
   height: 38px;
-  font-size: 16px;
+  font-size: var(--text-read);
 }
 
 /* On its side there is room for both. */

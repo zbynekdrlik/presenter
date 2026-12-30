@@ -103,7 +103,7 @@ for (const [size, viewport, column] of [
 
     // The song's name leads the page.
     const title = page.locator('[data-role="slides-song-bubble"]');
-    await expect(title).toHaveCSS("font-size", "25px");
+    await expect(title).toHaveCSS("font-size", "24px");
     await expect(title).toHaveText((await rows.nth(0).locator("span").first().innerText()).trim());
     expect(errors).toEqual([]);
   });

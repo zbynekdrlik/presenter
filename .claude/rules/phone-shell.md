@@ -50,9 +50,8 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
   it (`Entries::show`). The operator's page says what lies over it in `state/phone_over.rs` (`impl Page`); on a
   computer nothing does, but `go_to` closes the dialog and the question there too, or they stay over the wrong
   section. Known: Forward to a song does nothing on a phone on its side.
-- **16 px fields** come from `@media (pointer: coarse) { input, select, textarea { font-size:
-  max(16px, 1em) !important } }` in `base.css` — every surface, every new field.
-  `!important` because the fields' own class rules are more specific.
+- **16 px fields** come from the rule for `(pointer: coarse)` in `base.css`: every page, every new field.
+  `!important` because the fields' own classes are more specific.
 - **No sideways scroll.** The 2026-10-15 offenders were the absolutely positioned brand-nav and
   the unwrapped timers row. A new flex row gets `flex-wrap`, a long token `overflow-wrap:
   anywhere`; `phone-shell.spec.ts` checks every section at 360×740, 390×844 and 844×390.
@@ -115,8 +114,11 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
   it is on the wall (`beside_red` in `utils/color.rs` moves a part's own colour away from it); the
   song's parts have colours and a map under the song's name. `operator-songs-look.spec.ts` pins it.
 - **Colours are wstack's** (`wstack-look`, themes `blue` and `turquoise`, chosen in Nastavenia →
-  "Farby", `state/theme.rs`). A sheet names a variable, never a number; `theme.css` adds only what wstack
-  has no name for (`--wall…`, `--on-live`). wstack's classes (`ws-button`,
+  "Farby", `state/theme.rs`), and so are the six sizes of text (`--text-tiny` … `--text-big`) and the four
+  corners (`--round-mark` … `--round-sheet`); its README says what each is for. A sheet names a variable, never
+  a number: `scripts/ci/check_ui_names.py` refuses one. `theme.css` adds only what wstack has no name for
+  (`--wall…`, `--on-live`), and what one page alone has gets its name in that page's sheet (`--clock` of the
+  timers). wstack's classes (`ws-button`,
   `ws-row`, `ws-modes`, `ws-field`) come after the page's own sheets, so a rule of ours that changes
   one needs two classes. Safari 12 opens the desktop page: no `inset`, no `gap` in a flex box.
 - **The bar** (`components/header.rs`, `frame.css`) is one row of 56 px on a computer: Piesne, Biblia

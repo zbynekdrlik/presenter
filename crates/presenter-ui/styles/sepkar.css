@@ -35,7 +35,7 @@ body.sepkar {
 
 .sepkar__title {
   margin: 0;
-  font-size: 20px;
+  font-size: var(--text-head);
   font-weight: 600;
 }
 
@@ -60,7 +60,7 @@ body.sepkar {
 .sepkar__today {
   min-width: 0;
   padding: 16px;
-  border-radius: 14px;
+  border-radius: var(--round-panel);
   background: var(--section);
 }
 
@@ -71,14 +71,14 @@ body.sepkar {
 /* 16 px: iOS Safari zooms the page into any smaller field on focus. */
 .ws-named > .ws-field.sepkar__input {
   height: 48px;
-  font-size: 16px;
+  font-size: var(--text-read);
 }
 
 .sepkar__counter {
   display: block;
   margin: -8px 2px 12px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-note);
   text-align: right;
 }
 
@@ -90,7 +90,7 @@ body.sepkar {
 .ws-button.sepkar__send {
   width: 100%;
   height: 52px;
-  font-size: 17px;
+  font-size: var(--text-read);
 }
 
 .sepkar__error,
@@ -98,7 +98,7 @@ body.sepkar {
 .sepkar__list-error {
   margin: 12px 0 0;
   padding: 11px 14px;
-  border-radius: 9px;
+  border-radius: var(--round-key);
   background: var(--said-bad);
   color: var(--text);
   overflow-wrap: anywhere;
@@ -115,7 +115,7 @@ body.sepkar {
 .sepkar__today-title {
   margin: 0 0 8px;
   color: var(--muted);
-  font-size: 15px;
+  font-size: var(--text-read);
   font-weight: 500;
 }
 
@@ -130,7 +130,7 @@ body.sepkar {
 
 .sepkar__row {
   padding: 10px 14px;
-  border-radius: 10px;
+  border-radius: var(--round-key);
   background: var(--panel);
   overflow-wrap: anywhere;
 }
@@ -143,13 +143,13 @@ body.sepkar {
 }
 
 .sepkar__row-text {
-  font-size: 17px;
+  font-size: var(--text-read);
 }
 
 .sepkar__row-meta {
   margin-top: 2px;
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: var(--text-note);
 }
 
 .sepkar__empty {
@@ -159,7 +159,7 @@ body.sepkar {
 
 .sepkar__version {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-note);
 }
 
 @media (min-width: 900px) {

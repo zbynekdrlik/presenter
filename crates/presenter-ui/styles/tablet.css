@@ -6,6 +6,14 @@
 
 body.tablet {
   --tablet-scale: 1;
+  /* The texts of a slide, which he sets larger or smaller. */
+  --slide-ref: 1.4rem;
+  --slide-main: 1.35rem;
+  --slide-other: 1.2rem;
+  --slide-gap: 1rem;
+  /* The bar while the sermon's time runs out, and when it is over. */
+  --time-short: #8a4b0c;
+  --time-over: #a01525;
   display: flex;
   flex-direction: column;
   height: 100vh;
@@ -51,7 +59,7 @@ body.tablet {
   height: 44px;
   color: var(--text);
   font-weight: 600;
-  font-size: 17px;
+  font-size: var(--text-head);
 }
 
 .tablet-open span {
@@ -102,24 +110,24 @@ body.tablet {
 .tablet-clock {
   color: var(--text);
   font-weight: 600;
-  font-size: 24px;
+  font-size: var(--text-big);
 }
 
 .tablet-sermon {
   margin-left: 22px;
-  font-size: 15px;
+  font-size: var(--text-read);
 }
 
 .tablet-sermon b {
   margin: 0 7px;
   color: var(--text);
   font-weight: 700;
-  font-size: 24px;
+  font-size: var(--text-big);
 }
 
 .tablet-network {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-note);
   white-space: nowrap;
 }
 
@@ -130,7 +138,7 @@ body.tablet {
 /* On a ground of its own: it is to be seen on every colour of the bar. */
 .tablet-network[data-way="lost"] {
   padding: 5px 9px;
-  border-radius: 7px;
+  border-radius: var(--round-key);
   background: var(--warn);
   color: var(--on-warn);
   font-weight: 600;
@@ -139,7 +147,7 @@ body.tablet {
 /* Three classes and more: a mouse over it would grey it (wstack's `:hover`). */
 .tablet-keys .ws-button.tablet-clear {
   padding: 0 16px;
-  font-size: 15px;
+  font-size: var(--text-read);
 }
 
 .tablet-keys .ws-button.tablet-clear.is-shown {
@@ -173,31 +181,32 @@ body.tablet {
 
 /* The time given to the sermon: enough of it, its last tenth, none left (#171). */
 .tablet-bar[data-zone="green"] {
-  background: #14532d;
+  background: var(--said-ok);
 }
 
 .tablet-bar[data-zone="orange"] {
-  background: #8a4b0c;
+  background: var(--time-short);
 }
 
 .tablet-bar[data-zone="red"] {
-  background: #a01525;
+  background: var(--time-over);
 }
 
 .tablet-bar:not([data-zone="neutral"]) .tablet-time,
 .tablet-bar:not([data-zone="neutral"]) .tablet-network:not([data-way="lost"]),
 .tablet-bar:not([data-zone="neutral"]) .ws-icon {
-  color: #fff;
+  color: var(--on-live);
 }
 
 .tablet-bar:not([data-zone="neutral"]) .tablet-clear:not(.is-shown) {
-  background: rgba(0, 0, 0, 0.35);
-  color: #fff;
+  --on-the-time: rgba(0, 0, 0, 0.35);
+  background: var(--on-the-time);
+  color: var(--on-live);
 }
 
 /* Red also on the red of a sermon that is over its time. */
 .tablet-bar:not([data-zone="neutral"]) .tablet-clear.is-shown {
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0 0 2px var(--on-live);
 }
 
 /* Tapped and not confirmed yet, and not done (#1009). */
@@ -214,7 +223,7 @@ body.tablet {
 
 .tablet-more {
   padding: 10px;
-  font: 400 15px/1.45 var(--ui);
+  font: 400 var(--text-read)/1.45 var(--ui);
 }
 
 .tablet-more b {
@@ -281,7 +290,7 @@ body.tablet {
 .tablet-list__top h2 {
   margin: 0;
   color: var(--muted);
-  font: 500 14px/1.4 var(--ui);
+  font: 500 var(--text-base)/1.4 var(--ui);
 }
 
 .tablet-list__top .ws-button.ws-icon {
@@ -293,20 +302,19 @@ body.tablet {
   height: auto;
   min-height: 52px;
   padding: 7px 12px;
-  border-radius: 10px;
-  font-size: 16px;
+  font-size: var(--text-read);
   white-space: normal;
 }
 
 .tablet-list small {
-  font-size: 13.5px;
+  font-size: var(--text-note);
 }
 
 .tablet-empty {
   margin: 0;
   padding: 12px;
   color: var(--muted);
-  font-size: 16px;
+  font-size: var(--text-read);
 }
 
 /* ── The verses ── */
@@ -326,7 +334,7 @@ body.tablet {
   margin-bottom: 14px;
   padding: 12px 18px 15px;
   border: 3px solid transparent;
-  border-radius: 14px;
+  border-radius: var(--round-panel);
   background: var(--section);
   background-clip: padding-box;
   line-height: 1.5;
@@ -353,7 +361,7 @@ body.tablet {
   right: 0;
   left: 0;
   height: 3px;
-  border-radius: 2px;
+  border-radius: var(--round-mark);
   background: var(--line);
 }
 
@@ -365,7 +373,7 @@ body.tablet {
   margin-bottom: 5px;
   color: var(--link);
   font-weight: 600;
-  font-size: calc(1.4rem * var(--tablet-scale));
+  font-size: calc(var(--slide-ref) * var(--tablet-scale));
   line-height: 1.35;
 }
 
@@ -376,7 +384,7 @@ body.tablet {
 }
 
 .tablet-slide__main {
-  font-size: calc(1.35rem * var(--tablet-scale));
+  font-size: calc(var(--slide-main) * var(--tablet-scale));
 }
 
 .tablet-slide__body .tablet-slide__translation {
@@ -384,7 +392,7 @@ body.tablet {
   padding-top: 8px;
   border-top: 1px solid var(--line);
   color: var(--soft);
-  font-size: calc(1.2rem * var(--tablet-scale));
+  font-size: calc(var(--slide-other) * var(--tablet-scale));
 }
 
 /* Red is the wall and nothing else; amber is a tap that is not there. */
@@ -409,10 +417,10 @@ body.tablet {
   right: 16px;
   z-index: 1;
   padding: 0 10px;
-  border-radius: 12px;
+  border-radius: var(--round-panel);
   background: var(--live);
   color: var(--on-live);
-  font: 600 14px/23px var(--ui);
+  font: 600 var(--text-base)/23px var(--ui);
   /* A tap on it is one on the verse. */
   pointer-events: none;
 }
@@ -451,7 +459,7 @@ body.tablet {
   min-height: 44px;
   margin: 0;
   color: var(--muted);
-  font-size: calc(1rem * var(--tablet-scale));
+  font-size: calc(var(--slide-gap) * var(--tablet-scale));
   pointer-events: none;
 }
 
@@ -499,7 +507,7 @@ body.tablet {
 
   .tablet-clock,
   .tablet-sermon b {
-    font-size: 21px;
+    font-size: var(--text-head);
   }
 
   .tablet-list {
@@ -521,11 +529,6 @@ body.tablet {
 
 /* The longest line, "Kázeň 1:02:05 naposledy", fits beside the clock. */
 @media (max-width: 350px) {
-  .tablet-clock,
-  .tablet-sermon b {
-    font-size: 18px;
-  }
-
   .tablet-time {
     margin-right: 6px;
     margin-left: 6px;

@@ -1,7 +1,6 @@
 use super::client::ClientIp;
 use super::contract::Call;
 use super::AppError;
-use crate::ai::AI_SETTINGS;
 use crate::state::AppState;
 use axum::extract::State;
 use axum::response::sse::{Event, Sse};
@@ -11,7 +10,6 @@ use presenter_api::assistant::{
     self, AiStatus, ChangeAiSettings, ClearConversation, Message, ReadAiSettings, ReadAiStatus,
     ReadConversation, Say, Speaker, Step, ToolAction,
 };
-use presenter_persistence::SettingsAuditSource;
 use std::convert::Infallible;
 use std::time::{Duration, SystemTime};
 use tracing::{error, info_span, instrument, warn, Instrument};
@@ -220,25 +218,7 @@ pub(super) async fn update_settings(
     ClientIp(actor): ClientIp,
     Call { ask, .. }: Call<ChangeAiSettings>,
 ) -> Result<(), AppError> {
-    let mut settings = state.ai_service().stored().await?;
-
-    if let Some(url) = ask.api_url {
-        settings.api_url = url;
-    }
-    if let Some(key) = ask.api_key {
-        settings.api_key = if key.is_empty() { None } else { Some(key) };
-    }
-    if let Some(model) = ask.model {
-        settings.model = model;
-    }
-
-    let by = SettingsAuditSource::HttpSetter;
-    state
-        .repository()
-        // The chat reads the stored settings each time.
-        .change_setting(&AI_SETTINGS, &settings, by, &actor, || ())
-        .await?;
-    Ok(())
+    Ok(state.ai_service().change(ask, &actor).await?)
 }
 
 #[instrument(skip_all)]
