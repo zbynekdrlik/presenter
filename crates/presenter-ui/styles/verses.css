@@ -1058,9 +1058,6 @@
 /* ── A tablet or a small notebook ── */
 
 @media (max-width: 1180px) {
-  body:not([data-shell="phone"]) .verse-tabs button {
-    font-size: var(--text-note);
-  }
   body:not([data-shell="phone"]) .verse-tr {
     padding-left: 8px;
     font-size: var(--text-tiny);
@@ -1071,23 +1068,18 @@
   body:not([data-shell="phone"]) .verse-tr button {
     min-width: 30px;
     padding: 0 4px;
-    font-size: var(--text-note);
   }
   body:not([data-shell="phone"]) .verse-pick span {
     left: 9px;
-    font-size: var(--text-tiny);
   }
   body:not([data-shell="phone"]) .verse-pick select {
     padding-left: 9px;
-    font-size: var(--text-base);
   }
   .verses .now-screen p {
     -webkit-line-clamp: 4;
-    font-size: var(--text-note);
   }
   .verses .now-screen p.other {
     -webkit-line-clamp: 2;
-    font-size: var(--text-tiny);
   }
 }
 
@@ -1121,12 +1113,10 @@
   body:not([data-shell="phone"]) .verses .now-screen p.other {
     -webkit-line-clamp: 2;
     margin-top: 3px;
-    font-size: var(--text-tiny);
   }
   body:not([data-shell="phone"]) .verses .now-screen small {
     align-self: center;
     padding-top: 2px;
-    font-size: var(--text-tiny);
   }
 }
 
@@ -1138,12 +1128,10 @@
 
 [data-shell="phone"] .verse-tabs {
   margin: 10px 14px 0;
-  border-radius: var(--round-panel);
 }
 
 [data-shell="phone"] .verse-tabs button {
   height: 38px;
-  border-radius: var(--round-key);
   font-size: var(--text-base);
 }
 
@@ -1176,7 +1164,6 @@
   height: 44px;
   margin-top: 6px;
   padding-left: 4px;
-  font-size: var(--text-note);
 }
 
 [data-shell="phone"] .verse-tr + .verse-tr {
@@ -1195,7 +1182,6 @@
   padding: 0 12px;
   border: solid transparent;
   border-width: 3px 0;
-  border-radius: var(--round-key);
   background-clip: padding-box;
   font-size: var(--text-base);
 }
@@ -1213,7 +1199,6 @@
 [data-shell="phone"] .verse-older > summary,
 [data-shell="phone"] .list-more > summary {
   height: 44px;
-  font-size: var(--text-note);
 }
 
 [data-shell="phone"] .tick-row {
@@ -1513,13 +1498,12 @@
 
 [data-shell="phone"] .slide-gap {
   height: 44px;
-  font-size: var(--text-note);
 }
 
 [data-shell="phone"] .verse .slide-main:focus,
 [data-shell="phone"] .verse.is-edited .slide-main,
 [data-shell="phone"] .slide-face input.slide-ref {
-  font-size: var(--text-note);
+  font-size: var(--text-read);
 }
 
 [data-shell="phone"] .slide-face input.slide-ref {

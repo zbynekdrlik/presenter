@@ -15,12 +15,16 @@ html {
 }
 
 /* iOS zooms into a field with a text under 16 px when it is tapped. `!important`
-   because the fields' own classes (0.85rem, 0.9rem …) are more specific. */
-@media (pointer: coarse) {
-  input,
-  select,
-  textarea {
-    font-size: max(var(--text-read), 1em) !important;
+   because the fields' own classes say more. Safari 12 has no `max()`: beside a name
+   it would not skip such a line but give the field the size of what is around, so
+   there the fields keep the size of their class. */
+@supports (width: max(1px, 1em)) {
+  @media (pointer: coarse) {
+    input,
+    select,
+    textarea {
+      font-size: max(var(--text-read), 1em) !important;
+    }
   }
 }
 

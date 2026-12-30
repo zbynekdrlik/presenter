@@ -301,7 +301,6 @@ body.tablet {
   height: auto;
   min-height: 52px;
   padding: 7px 12px;
-  border-radius: var(--round-key);
   font-size: var(--text-read);
   white-space: normal;
 }

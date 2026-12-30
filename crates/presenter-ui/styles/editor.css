@@ -632,7 +632,6 @@ button.scene:disabled {
 
 .props .ws-named > span {
   margin-bottom: 3px;
-  font-size: var(--text-note);
   white-space: nowrap;
 }
 
@@ -890,7 +889,6 @@ button.scene:disabled {
 .pictures .ws-button {
   height: 32px;
   padding: 0 6px;
-  font-size: var(--text-base);
 }
 
 /* ── Menovky: the list, and beside it where a plate is played ── */

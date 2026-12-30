@@ -55,10 +55,6 @@
   white-space: normal;
 }
 
-.study .ws-button.ws-quiet {
-  font-size: var(--text-base);
-}
-
 .study .ws-button.ws-icon {
   flex: none;
   width: 44px;
@@ -378,7 +374,6 @@ body[data-shell="phone"] .study-scopes > .ws-button {
   min-height: 46px;
   margin-left: 5px;
   padding: 0 3px;
-  font-size: var(--text-base);
   -webkit-touch-callout: none;
   user-select: none;
   -webkit-user-select: none;
@@ -853,7 +848,6 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
 
 .study-sheet__foot .ws-button {
   width: 100%;
-  font-size: var(--text-base);
 }
 
 .study-sheet__hint {
@@ -982,7 +976,6 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
 
 .study-menu__moves > .ws-button {
   flex: 1;
-  font-size: var(--text-base);
 }
 
 .study-menu__moves > .ws-button + .ws-button {
@@ -1215,7 +1208,6 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
 @media (min-width: 560px) {
   .study-favs > .study-fav {
     min-width: 58px;
-    font-size: var(--text-base);
   }
 }
 

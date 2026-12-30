@@ -506,7 +506,6 @@ body.settings {
     height: 44px;
     border: solid transparent;
     border-width: 3px 0;
-    border-radius: var(--round-key);
     background-clip: padding-box;
   }
   /* A line of text, and what a finger hits is higher than it. */

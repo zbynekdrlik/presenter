@@ -721,14 +721,12 @@ body.framed[data-shell="phone"] {
   height: 44px;
   border: solid transparent;
   border-width: 3px 0;
-  border-radius: var(--round-key);
   background-clip: padding-box;
 }
 
 [data-shell="phone"] .ws-row.ws-row {
   height: 48px;
   padding: 0 12px;
-  border-radius: var(--round-key);
   font-size: var(--text-read);
 }
 

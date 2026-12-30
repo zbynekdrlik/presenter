@@ -522,7 +522,7 @@
   margin-top: 1px;
   overflow: hidden;
   color: var(--muted);
-  font: 500 var(--text-note)/1.4 var(--ui);
+  font: 500 var(--text-tiny)/1.4 var(--ui);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
