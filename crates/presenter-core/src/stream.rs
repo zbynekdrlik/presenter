@@ -464,7 +464,7 @@ impl StreamElementProps {
     /// Every text style of this element. Empty for the non-text kinds.
     /// Exhaustive match: a new element KIND with a `TextStyle` must add its
     /// styles here, or its font can be deleted while in use and the output page
-    /// does not load it before a take (see stream-graphics.md).
+    /// does not load it before a take (see stream-output-page.md).
     pub fn text_styles(&self) -> Vec<&TextStyle> {
         match self {
             StreamElementProps::Image { .. }
@@ -505,8 +505,8 @@ impl StreamElementProps {
 // ---------------------------------------------------------------------------
 
 /// The persisted activation snapshot for one output — the payload of the
-/// `StreamState` LiveEvent and the StreamManager's in-memory cache. `base` is
-/// exclusive (`Option`); overlays are an independent set.
+/// `StreamState` LiveEvent. `base` is exclusive (`Option`); overlays are an
+/// independent set.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StreamShowState {

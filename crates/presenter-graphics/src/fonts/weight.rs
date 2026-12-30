@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 /// table names them. Heavy and Black are kept apart (both 900) so
 /// [`family_weights`] can separate them within a family.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum WeightKeyword {
+pub(super) enum WeightKeyword {
     Thin,
     ExtraLight,
     Light,
@@ -34,7 +34,7 @@ pub(crate) enum WeightKeyword {
 
 impl WeightKeyword {
     /// The CSS / `usWeightClass` weight the word stands for.
-    pub(crate) fn weight(self) -> u16 {
+    pub(super) fn weight(self) -> u16 {
         match self {
             Self::Thin => 100,
             Self::ExtraLight => 200,
@@ -75,7 +75,7 @@ const KEYWORDS: [(&str, WeightKeyword); 18] = [
 
 /// The places a face names its style, in the order they are trusted.
 #[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct StyleNames<'a> {
+pub(super) struct StyleNames<'a> {
     /// The family the face belongs to (name 16 → 1). It is cut out of the full
     /// name and the filename, so "Blackadder Italic" is not a Black face.
     pub family: &'a str,
@@ -91,7 +91,7 @@ pub(crate) struct StyleNames<'a> {
 
 impl StyleNames<'_> {
     /// The face's own style label for the editor: name 17, else name 2.
-    pub(crate) fn display(&self) -> Option<String> {
+    pub(super) fn display(&self) -> Option<String> {
         self.typographic_subfamily
             .or(self.subfamily)
             .map(str::trim)
@@ -102,7 +102,7 @@ impl StyleNames<'_> {
 
 /// The weight word of the first style name that carries one (name 17, then 2,
 /// then the full name, then the filename), or `None`.
-pub(crate) fn weight_from_style_name(names: &StyleNames) -> Option<WeightKeyword> {
+pub(super) fn weight_from_style_name(names: &StyleNames) -> Option<WeightKeyword> {
     let family = squash(names.family);
     let candidates = [
         names.typographic_subfamily.map(squash),
@@ -120,7 +120,7 @@ pub(crate) fn weight_from_style_name(names: &StyleNames) -> Option<WeightKeyword
 
 /// The face weight and whether it came from the style name: a non-default OS/2
 /// weight is trusted; the default 400 (or no OS/2 table) yields to the keyword.
-pub(crate) fn resolve_weight(
+pub(super) fn resolve_weight(
     os2_weight: Option<u16>,
     keyword: Option<WeightKeyword>,
 ) -> (u16, bool) {
@@ -133,7 +133,7 @@ pub(crate) fn resolve_weight(
 
 /// True when name 17 or name 2 says Italic or Oblique (the filename never
 /// counts: a family's files are often all named after the family).
-pub(crate) fn style_says_italic(names: &StyleNames) -> bool {
+pub(super) fn style_says_italic(names: &StyleNames) -> bool {
     [names.typographic_subfamily, names.subfamily]
         .into_iter()
         .flatten()
@@ -143,7 +143,7 @@ pub(crate) fn style_says_italic(names: &StyleNames) -> bool {
 
 /// One face's weight as [`family_weights`] reads it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct FaceWeight {
+pub(super) struct FaceWeight {
     pub weight: u16,
     pub keyword: Option<WeightKeyword>,
     /// `weight` came from `keyword` (see [`resolve_weight`]).
@@ -155,7 +155,7 @@ pub(crate) struct FaceWeight {
 /// whose weight came from its name moves below it: to 800, or to 850 when
 /// another face already holds 800 (Nexa: XBold 800, Heavy 850, Black 900).
 /// Upright and italic faces move together, so the Italic toggle keeps working.
-pub(crate) fn family_weights(faces: &[FaceWeight]) -> Vec<u16> {
+pub(super) fn family_weights(faces: &[FaceWeight]) -> Vec<u16> {
     let style_heavy = |f: &FaceWeight| f.from_style && f.keyword == Some(WeightKeyword::Heavy);
     let black_at_900 = faces
         .iter()
@@ -175,7 +175,7 @@ pub(crate) fn family_weights(faces: &[FaceWeight]) -> Vec<u16> {
 /// [`family_weights`], ascending. Such faces collide in `/stream/fonts.css`
 /// (the browser uses one of them), e.g. an OS/2-declared Heavy 900 next to a
 /// name-derived Black 900, which no rule here may move.
-pub(crate) fn colliding_styles(faces: &[(u16, bool)]) -> Vec<(u16, bool)> {
+pub(super) fn colliding_styles(faces: &[(u16, bool)]) -> Vec<(u16, bool)> {
     let mut counts: BTreeMap<(u16, bool), usize> = BTreeMap::new();
     for &face in faces {
         *counts.entry(face).or_default() += 1;

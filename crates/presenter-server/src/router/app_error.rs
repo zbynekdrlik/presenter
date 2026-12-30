@@ -118,7 +118,10 @@ impl AppError {
             Why::Provider => StatusCode::BAD_GATEWAY,
             Why::Store => StatusCode::INTERNAL_SERVER_ERROR,
         };
-        Self::new(status, refusal.words.clone())
+        Self {
+            detail: refusal.detail.clone(),
+            ..Self::new(status, refusal.words.clone())
+        }
     }
 
     /// Who asks so often waits: 429, or 503 for a connection that has no room.

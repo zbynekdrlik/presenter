@@ -2960,6 +2960,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "presenter-graphics"
+version = "1.21.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "presenter-api",
+ "presenter-core",
+ "presenter-kit",
+ "presenter-library",
+ "presenter-persistence",
+ "presenter-program",
+ "read-fonts",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
+ "tracing",
+ "uuid",
+ "wiremock",
+]
+
+[[package]]
 name = "presenter-importer"
 version = "1.21.0"
 dependencies = [
@@ -2988,6 +3013,7 @@ dependencies = [
  "chrono",
  "reqwest",
  "serde",
+ "sha2",
  "thiserror 1.0.69",
  "tokio",
  "tracing",
@@ -3165,6 +3191,7 @@ dependencies = [
  "presenter-api",
  "presenter-cameras",
  "presenter-core",
+ "presenter-graphics",
  "presenter-importer",
  "presenter-kit",
  "presenter-library",
@@ -3177,7 +3204,6 @@ dependencies = [
  "presenter-study",
  "qrcode",
  "rcgen",
- "read-fonts",
  "regex",
  "reqwest",
  "rosc",

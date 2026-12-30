@@ -112,19 +112,13 @@ mod tests {
     /// file must change these on purpose.
     #[test]
     fn the_vendored_maplibre_is_the_pinned_release() {
-        use sha2::{Digest, Sha256};
-        let hex = |bytes: &[u8]| {
-            Sha256::digest(bytes)
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect::<String>()
-        };
+        use presenter_kit::sha256_hex;
         assert_eq!(
-            hex(MAPLIBRE_JS.as_bytes()),
+            sha256_hex(MAPLIBRE_JS.as_bytes()),
             "a9c9e2aa36d4d5b63b131f27c1272f1a28883eeecc0eddd1e0dbfae4033bc7c9"
         );
         assert_eq!(
-            hex(MAPLIBRE_CSS.as_bytes()),
+            sha256_hex(MAPLIBRE_CSS.as_bytes()),
             "ab1e70d59ec40465bae7e7030da2f3ccf28133fd502e62bd598eefbadfd7a732"
         );
     }

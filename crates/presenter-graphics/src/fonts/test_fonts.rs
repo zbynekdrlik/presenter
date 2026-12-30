@@ -20,8 +20,14 @@ use std::collections::BTreeMap;
 use read_fonts::{FontRef, TableProvider};
 
 /// The committed OFL fixture font (family "Gruppo"; `OS/2` version 4, 96 bytes).
-pub(crate) const GRUPPO_TTF: &[u8] =
-    include_bytes!("../../../../../tests/e2e/fixtures/fonts/Gruppo-Regular.ttf");
+pub const GRUPPO_TTF: &[u8] =
+    include_bytes!("../../../../tests/e2e/fixtures/fonts/Gruppo-Regular.ttf");
+
+/// Records of the `name` table.
+pub const SUBFAMILY: u16 = 2;
+pub const FULL_NAME: u16 = 4;
+pub const TYPO_FAMILY: u16 = 16;
+pub const TYPO_SUBFAMILY: u16 = 17;
 
 const SFNT_HEADER_LEN: usize = 12;
 const TABLE_RECORD_LEN: usize = 16;
@@ -40,14 +46,14 @@ fn record_pos(font: &[u8], tag: &[u8; 4]) -> usize {
 }
 
 /// Byte offset of `tag`'s table data, as declared in its record.
-pub(crate) fn table_offset(font: &[u8], tag: &[u8; 4]) -> u32 {
+pub fn table_offset(font: &[u8], tag: &[u8; 4]) -> u32 {
     be_u32(font, record_pos(font, tag) + 8)
 }
 
 /// Copy of `font` whose `OS/2` table carries `version` (length unchanged).
 /// `with_os2_version(GRUPPO_TTF, 5)` is the exact font-id-71 defect seen on
 /// SNV/PP: a version-5 OS/2 that is only 96 bytes long (v5 needs 100).
-pub(crate) fn with_os2_version(font: &[u8], version: u16) -> Vec<u8> {
+pub fn with_os2_version(font: &[u8], version: u16) -> Vec<u8> {
     let mut out = font.to_vec();
     let at = table_offset(font, b"OS/2") as usize;
     out[at..at + 2].copy_from_slice(&version.to_be_bytes());
@@ -55,7 +61,7 @@ pub(crate) fn with_os2_version(font: &[u8], version: u16) -> Vec<u8> {
 }
 
 /// Copy of `font` whose directory declares `length` bytes for `tag`.
-pub(crate) fn with_table_length(font: &[u8], tag: &[u8; 4], length: u32) -> Vec<u8> {
+pub fn with_table_length(font: &[u8], tag: &[u8; 4], length: u32) -> Vec<u8> {
     let mut out = font.to_vec();
     let at = record_pos(font, tag) + 12;
     out[at..at + 4].copy_from_slice(&length.to_be_bytes());
@@ -63,7 +69,7 @@ pub(crate) fn with_table_length(font: &[u8], tag: &[u8; 4], length: u32) -> Vec<
 }
 
 /// Copy of `font` whose directory points `tag` at `offset`.
-pub(crate) fn with_table_offset(font: &[u8], tag: &[u8; 4], offset: u32) -> Vec<u8> {
+pub fn with_table_offset(font: &[u8], tag: &[u8; 4], offset: u32) -> Vec<u8> {
     let mut out = font.to_vec();
     let at = record_pos(font, tag) + 8;
     out[at..at + 4].copy_from_slice(&offset.to_be_bytes());
@@ -73,7 +79,7 @@ pub(crate) fn with_table_offset(font: &[u8], tag: &[u8; 4], offset: u32) -> Vec<
 /// Copy of `font` whose `from` table record is re-tagged `to` — the table is
 /// then MISSING under its real tag. Pick a `to` that keeps the directory
 /// sorted (e.g. `post` → `pozt`) so only the one defect is introduced.
-pub(crate) fn with_table_renamed(font: &[u8], from: &[u8; 4], to: &[u8; 4]) -> Vec<u8> {
+pub fn with_table_renamed(font: &[u8], from: &[u8; 4], to: &[u8; 4]) -> Vec<u8> {
     let mut out = font.to_vec();
     let at = record_pos(font, from);
     out[at..at + 4].copy_from_slice(to);
@@ -81,7 +87,7 @@ pub(crate) fn with_table_renamed(font: &[u8], from: &[u8; 4], to: &[u8; 4]) -> V
 }
 
 /// Copy of `font` whose `OS/2` `usWeightClass` (bytes 4..6) is `weight`.
-pub(crate) fn with_os2_weight(font: &[u8], weight: u16) -> Vec<u8> {
+pub fn with_os2_weight(font: &[u8], weight: u16) -> Vec<u8> {
     let mut out = font.to_vec();
     let at = table_offset(font, b"OS/2") as usize + 4;
     out[at..at + 2].copy_from_slice(&weight.to_be_bytes());
@@ -90,7 +96,7 @@ pub(crate) fn with_os2_weight(font: &[u8], weight: u16) -> Vec<u8> {
 
 /// Copy of `font` flagged italic in `OS/2` `fsSelection` (bytes 62..64): the
 /// ITALIC bit set and the REGULAR bit cleared, as a real italic face has it.
-pub(crate) fn with_os2_italic(font: &[u8]) -> Vec<u8> {
+pub fn with_os2_italic(font: &[u8]) -> Vec<u8> {
     let mut out = font.to_vec();
     let at = table_offset(font, b"OS/2") as usize + 62;
     let flags = u16::from_be_bytes([out[at], out[at + 1]]);
@@ -106,7 +112,7 @@ pub(crate) fn with_os2_italic(font: &[u8]) -> Vec<u8> {
 /// is APPENDED at a 4-byte aligned offset and the `name` record is repointed at
 /// it. The old table stays behind as an unused gap, which OTS accepts (it only
 /// checks alignment, bounds and overlap), so no other table moves.
-pub(crate) fn with_names(font: &[u8], names: &[(u16, &str)]) -> Vec<u8> {
+pub fn with_names(font: &[u8], names: &[(u16, &str)]) -> Vec<u8> {
     let mut strings = existing_names(font);
     for &(id, text) in names {
         strings.insert(id, text.to_string());
@@ -165,4 +171,13 @@ fn build_name_table(strings: &BTreeMap<u16, String>) -> Vec<u8> {
     table.extend_from_slice(&records);
     table.extend_from_slice(&storage);
     table
+}
+
+/// A face of `family` styled `style` in name 17 while its OS/2 weight stays the
+/// default 400: how Nexa's faces are mislabelled.
+pub fn mislabelled(family: &str, style: &str) -> Vec<u8> {
+    with_names(
+        GRUPPO_TTF,
+        &[(TYPO_FAMILY, family), (TYPO_SUBFAMILY, style)],
+    )
 }

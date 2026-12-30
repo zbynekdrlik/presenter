@@ -20,14 +20,14 @@ use super::{
 use crate::drive::{DriveClient, DriveError, RemoteFile};
 use presenter_kit::Env;
 
-const FOLDER_ID: &str = "1SynthRootFolderZZZZZZZZZZZZZZZZ9";
-const PHOTO: &str = "1SynthPhotoAAAAAAAAAAAAAAAAAAAA1";
-const CLIP: &str = "1SynthClipCCCCCCCCCCCCCCCCCCCCCC3";
+pub(super) const FOLDER_ID: &str = "1SynthRootFolderZZZZZZZZZZZZZZZZ9";
+pub(super) const PHOTO: &str = "1SynthPhotoAAAAAAAAAAAAAAAAAAAA1";
+pub(super) const CLIP: &str = "1SynthClipCCCCCCCCCCCCCCCCCCCCCC3";
 const LOGO: &str = "1SynthPngFFFFFFFFFFFFFFFFFFFFFFF6";
 const SUBFOLDER: &str = "1SynthFolderBBBBBBBBBBBBBBBBBBBB2";
 const PDF: &str = "1SynthPdfEEEEEEEEEEEEEEEEEEEEEEE5";
-const DAY_1: &str = "Mon, 14 Sep 2026 10:09:42 GMT";
-const DAY_2: &str = "Tue, 15 Sep 2026 08:00:00 GMT";
+pub(super) const DAY_1: &str = "Mon, 14 Sep 2026 10:09:42 GMT";
+pub(super) const DAY_2: &str = "Tue, 15 Sep 2026 08:00:00 GMT";
 
 /// A budget that never refuses.
 fn unlimited() -> Budget {
@@ -37,7 +37,7 @@ fn unlimited() -> Budget {
     }
 }
 
-fn folder() -> DriveFolder {
+pub(super) fn folder() -> DriveFolder {
     DriveFolder {
         id: FOLDER_ID.to_string(),
         resource_key: None,
@@ -45,7 +45,7 @@ fn folder() -> DriveFolder {
 }
 
 /// One listing entry: `(id, mime or "folder", name)`.
-type Entry<'a> = (&'a str, &'a str, &'a str);
+pub(super) type Entry<'a> = (&'a str, &'a str, &'a str);
 
 /// A synthetic listing page in Drive's markup.
 fn listing_html(entries: &[Entry<'_>]) -> String {
@@ -80,7 +80,7 @@ const FULL: [Entry<'static>; 6] = [
     (LOGO, "image/png", "logo.png"),
 ];
 
-async fn mount_listing(server: &MockServer, entries: &[Entry<'_>]) {
+pub(super) async fn mount_listing(server: &MockServer, entries: &[Entry<'_>]) {
     Mock::given(method("GET"))
         .and(path("/embeddedfolderview"))
         .and(query_param("id", FOLDER_ID))
@@ -93,7 +93,13 @@ async fn mount_listing(server: &MockServer, entries: &[Entry<'_>]) {
 }
 
 /// HEAD + GET of one file on the mock download endpoint.
-async fn mount_file(server: &MockServer, id: &str, mime: &str, body: &[u8], last_modified: &str) {
+pub(super) async fn mount_file(
+    server: &MockServer,
+    id: &str,
+    mime: &str,
+    body: &[u8],
+    last_modified: &str,
+) {
     Mock::given(method("HEAD"))
         .and(path("/download"))
         .and(query_param("id", id))

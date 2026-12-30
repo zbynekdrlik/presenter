@@ -64,9 +64,7 @@ impl AppState {
             spend.follow();
         }
 
-        // #843: the playback element's Drive mirror (startup pass, every 5 min,
-        // on stream config changes and on refresh).
-        self.spawn_playback_sync_task();
+        self.graphics.start();
 
         // #852: šepkár tips — midnight / 4 h boundary event + 30-day retention.
         self.spawn_interpreter_tips_task();

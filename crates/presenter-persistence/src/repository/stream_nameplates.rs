@@ -12,7 +12,7 @@
 
 use super::util::RepositoryError;
 use super::Repository;
-use crate::entities::{stream_nameplate, stream_output};
+use crate::entities::stream_nameplate;
 use chrono::Utc;
 use presenter_core::missing;
 use presenter_core::stream::{Nameplate, NameplateKind};
@@ -31,7 +31,7 @@ const NAMEPLATE_TEXT_MAX: usize = 200;
 impl Repository {
     /// List an output's person plates, ordered by `position` then id.
     pub async fn list_stream_nameplates(&self, slug: &str) -> anyhow::Result<Vec<Nameplate>> {
-        let output_id = Self::nameplate_output_id_by_slug(&self.db, slug).await?;
+        let output_id = Self::output_by_slug(&self.db, slug).await?.id;
         let models = stream_nameplate::Entity::find()
             .filter(stream_nameplate::Column::OutputId.eq(output_id))
             .order_by_asc(stream_nameplate::Column::Position)
@@ -52,7 +52,7 @@ impl Repository {
         let primary = validate_nameplate_text(primary_text, false)?;
         let secondary = validate_nameplate_text(secondary_text, true)?;
         let txn = self.db.begin().await?;
-        let output_id = Self::nameplate_output_id_by_slug(&txn, slug).await?;
+        let output_id = Self::output_by_slug(&txn, slug).await?.id;
         let position = Self::next_nameplate_position(&txn, output_id).await?;
         let now = Utc::now();
         let inserted = stream_nameplate::ActiveModel {
@@ -70,35 +70,39 @@ impl Repository {
         Ok(nameplate_from_model(inserted))
     }
 
-    /// Update a person plate's texts.
+    /// Update a person plate's texts. Answers also with the slug of its output.
     #[instrument(skip_all)]
     pub async fn update_stream_nameplate(
         &self,
         nameplate_id: i64,
         primary_text: &str,
         secondary_text: &str,
-    ) -> anyhow::Result<Nameplate> {
+    ) -> anyhow::Result<(Nameplate, String)> {
         let primary = validate_nameplate_text(primary_text, false)?;
         let secondary = validate_nameplate_text(secondary_text, true)?;
         let txn = self.db.begin().await?;
         let plate = Self::nameplate_by_id(&txn, nameplate_id).await?;
+        let output = Self::output_by_id(&txn, plate.output_id).await?;
         let mut active = plate.into_active_model();
         active.primary_text = Set(primary);
         active.secondary_text = Set(secondary);
         active.updated_at = Set(Utc::now().into());
         let updated = active.update(&txn).await?;
         txn.commit().await?;
-        Ok(nameplate_from_model(updated))
+        Ok((nameplate_from_model(updated), output.slug))
     }
 
-    /// Delete a person plate.
+    /// Delete a person plate. Answers with the slug of its output.
     #[instrument(skip_all)]
-    pub async fn delete_stream_nameplate(&self, nameplate_id: i64) -> anyhow::Result<()> {
-        let plate = Self::nameplate_by_id(&self.db, nameplate_id).await?;
+    pub async fn delete_stream_nameplate(&self, nameplate_id: i64) -> anyhow::Result<String> {
+        let txn = self.db.begin().await?;
+        let plate = Self::nameplate_by_id(&txn, nameplate_id).await?;
+        let output = Self::output_by_id(&txn, plate.output_id).await?;
         stream_nameplate::Entity::delete_by_id(plate.id)
-            .exec(&self.db)
+            .exec(&txn)
             .await?;
-        Ok(())
+        txn.commit().await?;
+        Ok(output.slug)
     }
 
     /// Fetch one person plate by id (used to resolve its texts at show time).
@@ -108,25 +112,13 @@ impl Repository {
         ))
     }
 
-    /// The owning output's slug for a plate id — the id-addressed
-    /// update/delete handlers must broadcast `StreamNameplatesChanged` on the
-    /// owning output. A missing plate id surfaces `NotFound` (404).
-    pub async fn stream_nameplate_output_slug(&self, nameplate_id: i64) -> anyhow::Result<String> {
-        let plate = Self::nameplate_by_id(&self.db, nameplate_id).await?;
-        let output = stream_output::Entity::find_by_id(plate.output_id)
-            .one(&self.db)
-            .await?
-            .ok_or(RepositoryError::NotFound(missing::OUTPUT))?;
-        Ok(output.slug)
-    }
-
     /// Rewrite the plate order: `ids` MUST be exactly the output's full plate set
     /// (no dupes, none missing); `position` is rewritten 0..n by list order. A
     /// partial/duplicate set is `Invalid` (422). Mirrors `set_scene_order_in`.
     #[instrument(skip_all)]
     pub async fn set_nameplate_order(&self, slug: &str, ids: Vec<i64>) -> anyhow::Result<()> {
         let txn = self.db.begin().await?;
-        let output_id = Self::nameplate_output_id_by_slug(&txn, slug).await?;
+        let output_id = Self::output_by_slug(&txn, slug).await?.id;
         let plates = stream_nameplate::Entity::find()
             .filter(stream_nameplate::Column::OutputId.eq(output_id))
             .all(&txn)
@@ -152,18 +144,6 @@ impl Repository {
     }
 
     // ---- Private helpers --------------------------------------------------
-
-    async fn nameplate_output_id_by_slug<C: ConnectionTrait>(
-        conn: &C,
-        slug: &str,
-    ) -> anyhow::Result<i32> {
-        let output = stream_output::Entity::find()
-            .filter(stream_output::Column::Slug.eq(slug))
-            .one(conn)
-            .await?
-            .ok_or(RepositoryError::NotFound(missing::OUTPUT))?;
-        Ok(output.id)
-    }
 
     async fn nameplate_by_id<C: ConnectionTrait>(
         conn: &C,

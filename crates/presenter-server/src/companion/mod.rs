@@ -30,9 +30,6 @@ use tokio::sync::{broadcast::error::RecvError, Mutex};
 use tracing::{info, warn};
 use uuid::Uuid;
 
-// The one output whose plate list (and #870 slot labels) Companion tracks.
-pub(crate) use nameplates::DEFAULT_OUTPUT as NAMEPLATE_OUTPUT;
-
 const COMPANION_SERVER_NAME: &str = "presenter";
 const COMPANION_PROTOCOL_VERSION: &str = env!("CARGO_PKG_VERSION");
 

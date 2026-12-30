@@ -7,10 +7,16 @@ use super::catalog::{
     catalog_layouts, initial_catalog, refresh_catalog, CatalogLayout, CatalogOutput, CatalogScene,
     CompanionCatalog,
 };
+use super::tests::{seed_scene, seed_stream};
 use super::variables::CompanionVariableState;
 use super::*;
+use crate::config::ServerConfig;
 use futures_util::{SinkExt, StreamExt};
+use presenter_api::stream::presets::NewPreset;
+use presenter_api::stream::scenes::SceneEdit;
 use presenter_core::SceneKind;
+use presenter_graphics::COMPANIONS_OUTPUT;
+use presenter_persistence::Repository;
 use serde_json::Value;
 use tokio::time::{timeout, Duration};
 use tokio_tungstenite::tungstenite::Message as WsMessage;
@@ -18,41 +24,11 @@ use tokio_tungstenite::tungstenite::Message as WsMessage;
 pub(super) type ClientWs =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
-/// A fully ISOLATED `AppState` over its own temp-file SQLite DB.
-/// `AppState::in_memory()` shares ONE DB process-wide
-/// (`.claude/rules/stream-graphics.md`), so a parallel test creating a stream
-/// output would change THIS test's catalog and race the "unchanged → no
-/// re-send" assertions. Keep the returned `TempDir` alive for the test.
-pub(super) async fn isolated_state(companion_enabled: bool) -> (AppState, tempfile::TempDir) {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let url = format!(
-        "sqlite://{}?mode=rwc",
-        dir.path().join("catalog.db").display()
-    );
-    let repo = presenter_persistence::Repository::connect(
-        &presenter_persistence::DatabaseSettings::new(&url),
-    )
-    .await
-    .expect("isolated repository");
-    let mut config = crate::config::ServerConfig::for_tests(url);
-    config.companion.enabled_override = Some(companion_enabled);
-    (AppState::new(repo, &config).expect("state"), dir)
-}
-
-/// Seed an output with a base scene "Chvaly" and an overlay scene "Verse".
-/// Returns `(base_id, overlay_id)`.
-async fn seed_output(state: &AppState, slug: &str) -> (i64, i64) {
-    let repo = state.repository();
-    repo.create_stream_output(slug, "Test 814").await.unwrap();
-    let base = repo
-        .create_stream_scene_in(slug, "Chvaly", SceneKind::Base, None)
-        .await
-        .unwrap();
-    let overlay = repo
-        .create_stream_scene_in(slug, "Verse", SceneKind::Overlay, None)
-        .await
-        .unwrap();
-    (base.id, overlay.id)
+pub(super) async fn with_companion(enabled: bool) -> AppState {
+    let repository = Repository::connect_in_memory().await.unwrap();
+    let mut config = ServerConfig::for_tests("sqlite::memory:");
+    config.companion.enabled_override = Some(enabled);
+    AppState::new(repository, &config).unwrap()
 }
 
 /// `(name, kind)` of every scene of `slug` in a serialised catalog message.
@@ -63,7 +39,7 @@ fn scenes_of(catalog: &Value, slug: &str) -> Vec<(String, String)> {
         .iter()
         .find(|output| output["slug"] == slug)
         .unwrap_or_else(|| panic!("catalog has no output {slug:?}: {catalog}"));
-    assert_eq!(output["name"], "Test 814");
+    assert_eq!(output["name"], "Test");
     output["scenes"]
         .as_array()
         .expect("scenes must be an array")
@@ -111,8 +87,8 @@ fn catalog_layouts_are_the_operator_selectable_set_incl_api_layouts() {
 
 #[tokio::test]
 async fn catalog_message_carries_layouts_and_stream_scenes() {
-    let (state, _dir) = isolated_state(false).await;
-    seed_output(&state, "t814-msg").await;
+    let state = with_companion(false).await;
+    seed_stream(&state, "t814-msg").await;
 
     let catalog = initial_catalog(&state).await;
     let message = serde_json::to_value(OutgoingMessage::Catalog {
@@ -173,8 +149,8 @@ fn apply_catalog_reports_only_content_changes() {
 
 #[tokio::test]
 async fn refresh_catalog_resends_only_when_outputs_or_scenes_change() {
-    let (state, _dir) = isolated_state(false).await;
-    let (base, _overlay) = seed_output(&state, "t814-refresh").await;
+    let state = with_companion(false).await;
+    let (base, _overlay) = seed_stream(&state, "t814-refresh").await;
     let mut variables = CompanionVariableState::default();
     variables.apply_catalog(initial_catalog(&state).await);
 
@@ -183,19 +159,15 @@ async fn refresh_catalog_resends_only_when_outputs_or_scenes_change() {
 
     // A config write that does not touch names/kinds (a scene transition — like
     // an element edit) bumps config_revision but leaves the catalog identical.
-    state
-        .repository()
-        .set_stream_scene_transition(base, Some(250))
-        .await
-        .unwrap();
+    let longer = SceneEdit {
+        transition_ms: Some(Some(250)),
+        ..SceneEdit::default()
+    };
+    state.graphics().scenes.edit(base, longer).await.unwrap();
     assert!(!refresh_catalog(&state, &mut variables).await);
 
     // A new overlay scene → re-send, and the stored catalog carries it.
-    state
-        .repository()
-        .create_stream_scene_in("t814-refresh", "Logo", SceneKind::Overlay, None)
-        .await
-        .unwrap();
+    seed_scene(&state, "t814-refresh", "Logo", SceneKind::Overlay).await;
     assert!(refresh_catalog(&state, &mut variables).await);
     let stored = serde_json::to_value(variables.catalog()).unwrap();
     assert_eq!(
@@ -208,11 +180,11 @@ async fn refresh_catalog_resends_only_when_outputs_or_scenes_change() {
     );
 
     // A renamed base scene → re-send.
-    state
-        .repository()
-        .rename_stream_scene(base, "Chvály")
-        .await
-        .unwrap();
+    let renamed = SceneEdit {
+        name: Some("Chvály".to_string()),
+        ..SceneEdit::default()
+    };
+    state.graphics().scenes.edit(base, renamed).await.unwrap();
     assert!(refresh_catalog(&state, &mut variables).await);
     let stored = serde_json::to_value(variables.catalog()).unwrap();
     assert_eq!(scenes_of(&stored, "t814-refresh")[0].0, "Chvály");
@@ -222,19 +194,20 @@ async fn refresh_catalog_resends_only_when_outputs_or_scenes_change() {
 /// it, and `stream_preset_switch` switches every output by preset NAME.
 #[tokio::test]
 async fn presets_are_in_the_catalog_and_switch_by_name() {
-    let (state, _dir) = isolated_state(false).await;
-    let (base, _overlay) = seed_output(&state, "t1022-cat").await;
+    let state = with_companion(false).await;
+    let (base, _overlay) = seed_stream(&state, "t1022-cat").await;
     let mut variables = CompanionVariableState::default();
     variables.apply_catalog(initial_catalog(&state).await);
     let stored = serde_json::to_value(variables.catalog()).unwrap();
     assert_eq!(stored["presets"][0]["name"], "Predvolený");
     assert_eq!(stored["presets"][0]["active"], true);
 
-    let first = state.repository().active_stream_preset().await.unwrap();
-    state
-        .stream_create_preset("Vianočný koncert", Some(first.id))
-        .await
-        .unwrap();
+    let concert = NewPreset {
+        name: "Vianočný koncert".to_string(),
+        from_preset_id: None,
+    };
+    let presets = &state.graphics().presets;
+    presets.add(concert).await.unwrap();
     assert!(refresh_catalog(&state, &mut variables).await);
     let stored = serde_json::to_value(variables.catalog()).unwrap();
     assert_eq!(stored["presets"][1]["name"], "Vianočný koncert");
@@ -249,14 +222,12 @@ async fn presets_are_in_the_catalog_and_switch_by_name() {
     super::stream::execute_stream_command(&state, command)
         .await
         .unwrap();
-    let active = state.repository().active_stream_preset().await.unwrap();
+    let presets = presets.list().await.unwrap();
+    let active = presets.iter().find(|preset| preset.is_active).unwrap();
     assert_eq!(active.name, "Vianočný koncert");
     // The linked base scene is the same scene (nothing remembered → cleared).
-    let def = state
-        .repository()
-        .load_output_def("t1022-cat")
-        .await
-        .unwrap();
+    let outputs = &state.graphics().outputs;
+    let def = outputs.read("t1022-cat", None).await.unwrap();
     assert!(def.scenes.iter().any(|s| s.id == base));
     assert!(super::protocol::parse_command(
         "stream_preset_switch",
@@ -307,8 +278,8 @@ async fn next_catalog(ws: &mut ClientWs) -> Value {
 // (same reason as `router/tests.rs::live_ws_connection_registers_stage_presence`).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn companion_socket_sends_catalog_on_connect_and_resends_on_config_change() {
-    let (state, _dir) = isolated_state(true).await;
-    let (base, _overlay) = seed_output(&state, "t814-ws").await;
+    let state = with_companion(true).await;
+    let (base, _overlay) = seed_stream(&state, "t814-ws").await;
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -340,19 +311,18 @@ async fn companion_socket_sends_catalog_on_connect_and_resends_on_config_change(
     );
 
     // A catalog-neutral config write (a scene transition — like an element
-    // edit): it bumps config_revision and fires StreamConfigChanged, but the
+    // edit): the pages are told of it, but the
     // re-resolved catalog is identical, so the session must send NO catalog.
-    state
-        .repository()
-        .set_stream_scene_transition(base, Some(250))
-        .await
-        .unwrap();
-    state.stream_config_write_notify("t814-ws").await.unwrap();
+    let longer = SceneEdit {
+        transition_ms: Some(Some(250)),
+        ..SceneEdit::default()
+    };
+    state.graphics().scenes.edit(base, longer).await.unwrap();
     // Ordering barrier: the session handles the live events one at a time in
     // their order, so the list of the nameplates arrives only AFTER the notify
     // above was fully handled. Any `catalog` frame before it means the neutral
     // write re-sent — the change gate in `handle_live_event` is broken.
-    let output = NAMEPLATE_OUTPUT.to_string();
+    let output = COMPANIONS_OUTPUT.to_string();
     let changed = crate::live::LiveEvent::StreamNameplatesChanged { output };
     state.live_hub().publish(changed);
     loop {
@@ -367,12 +337,7 @@ async fn companion_socket_sends_catalog_on_connect_and_resends_on_config_change(
     }
 
     // A new overlay scene → the catalog is re-sent, carrying it.
-    state
-        .repository()
-        .create_stream_scene_in("t814-ws", "Logo", SceneKind::Overlay, None)
-        .await
-        .unwrap();
-    state.stream_config_write_notify("t814-ws").await.unwrap();
+    seed_scene(&state, "t814-ws", "Logo", SceneKind::Overlay).await;
     let second = next_catalog(&mut ws).await;
     assert_eq!(
         scenes_of(&second, "t814-ws"),

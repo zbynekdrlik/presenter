@@ -132,8 +132,12 @@ impl Repository {
     /// built-in whitelist by core validation (`validate_props`). Deduped in Rust
     /// (the font count is small; avoids a DISTINCT-projection query).
     pub async fn distinct_font_families(&self) -> anyhow::Result<Vec<String>> {
+        Self::font_families(&self.db).await
+    }
+
+    pub(super) async fn font_families<C: ConnectionTrait>(conn: &C) -> anyhow::Result<Vec<String>> {
         let families: BTreeSet<String> = stream_font::Entity::find()
-            .all(&self.db)
+            .all(conn)
             .await?
             .into_iter()
             .map(|f| f.family)

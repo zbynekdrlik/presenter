@@ -4,6 +4,7 @@ members = [
     "crates/presenter-api",
     "crates/presenter-cameras",
     "crates/presenter-core",
+    "crates/presenter-graphics",
     "crates/presenter-kit",
     "crates/presenter-library",
     "crates/presenter-listen",

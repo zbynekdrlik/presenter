@@ -18,16 +18,16 @@ use tokio::io::AsyncWriteExt;
 use crate::drive::RemoteFile;
 
 /// The manifest's file name inside a folder directory.
-pub(crate) const MANIFEST_FILE: &str = "manifest.json";
+pub(super) const MANIFEST_FILE: &str = "manifest.json";
 
 /// The extension of the copy that every Chromium plays (#1188,
 /// [`super::plain`]), beside the original `<file_id>.mp4`.
-pub(crate) const COPY_EXT: &str = "plain.webm";
+pub(super) const COPY_EXT: &str = "plain.webm";
 
 /// What a cached file is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum FileKind {
+pub(super) enum FileKind {
     Image,
     Video,
     /// A song (#1185).
@@ -48,19 +48,19 @@ impl FileKind {
 /// One cached, playable file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ManifestItem {
-    pub(crate) file_id: String,
-    pub(crate) name: String,
+pub(super) struct ManifestItem {
+    pub(super) file_id: String,
+    pub(super) name: String,
     /// The MIME type from the Drive listing (served as `Content-Type`).
-    pub(crate) mime: String,
-    pub(crate) kind: FileKind,
+    pub(super) mime: String,
+    pub(super) kind: FileKind,
     /// The cached file's extension (from [`playable`]).
-    pub(crate) ext: String,
-    pub(crate) size: Option<u64>,
-    pub(crate) last_modified: Option<String>,
+    pub(super) ext: String,
+    pub(super) size: Option<u64>,
+    pub(super) last_modified: Option<String>,
     /// `None` = not made yet, or not needed ([`Self::needs_copy`]).
     #[serde(default)]
-    pub(crate) copy: Option<ItemCopy>,
+    pub(super) copy: Option<ItemCopy>,
 }
 
 /// What became of an item's copy (#1188).
@@ -70,7 +70,7 @@ pub(crate) struct ManifestItem {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-pub(crate) enum ItemCopy {
+pub(super) enum ItemCopy {
     Ready {
         size: u64,
     },
@@ -85,12 +85,12 @@ pub(crate) enum ItemCopy {
 
 impl ManifestItem {
     /// `true` for a file that only a browser with the licensed codecs plays.
-    pub(crate) fn needs_copy(&self) -> bool {
+    pub(super) fn needs_copy(&self) -> bool {
         matches!(self.ext.as_str(), "mp4" | "m4a")
     }
 
     /// `true` when a copy should be made now.
-    pub(crate) fn wants_copy(&self, now: DateTime<Utc>) -> bool {
+    pub(super) fn wants_copy(&self, now: DateTime<Utc>) -> bool {
         self.needs_copy()
             && match &self.copy {
                 None => true,
@@ -101,7 +101,7 @@ impl ManifestItem {
             }
     }
 
-    pub(crate) fn copy_name(&self) -> String {
+    pub(super) fn copy_name(&self) -> String {
         format!("{}.{COPY_EXT}", self.file_id)
     }
 
@@ -128,18 +128,18 @@ impl ManifestItem {
         std::iter::once(itself).chain(copy).collect()
     }
 
-    pub(crate) fn file_names(&self) -> Vec<String> {
+    pub(super) fn file_names(&self) -> Vec<String> {
         let files = self.files(DateTime::UNIX_EPOCH);
         files.iter().map(RetiredFile::file_name).collect()
     }
 
     /// The bytes of the item and its copy.
-    pub(crate) fn bytes(&self) -> u64 {
+    pub(super) fn bytes(&self) -> u64 {
         let files = self.files(DateTime::UNIX_EPOCH);
         files.iter().filter_map(|file| file.size).sum()
     }
 
-    pub(crate) fn copy_mime(&self) -> &'static str {
+    pub(super) fn copy_mime(&self) -> &'static str {
         match self.kind {
             FileKind::Audio => "audio/webm",
             FileKind::Image | FileKind::Video => "video/webm",
@@ -147,14 +147,14 @@ impl ManifestItem {
     }
 
     /// The same file with the same bytes.
-    pub(crate) fn is_same(&self, other: &Self) -> bool {
+    pub(super) fn is_same(&self, other: &Self) -> bool {
         self.file_id == other.file_id && version_token(self) == version_token(other)
     }
 
     /// The cached file's name: `<file_id>.<ext>`. Both parts are validated
     /// (`is_valid_drive_file_id` + the [`playable`] whitelist), so the name can
     /// never carry `/` or `..`.
-    pub(crate) fn file_name(&self) -> String {
+    pub(super) fn file_name(&self) -> String {
         format!("{}.{}", self.file_id, self.ext)
     }
 }
@@ -162,48 +162,48 @@ impl ManifestItem {
 /// The mirror state of one folder.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct Manifest {
-    pub(crate) folder_id: String,
+pub(super) struct Manifest {
+    pub(super) folder_id: String,
     #[serde(default)]
-    pub(crate) items: Vec<ManifestItem>,
+    pub(super) items: Vec<ManifestItem>,
     /// The last SUCCESSFUL listing (even if some files failed to download).
     #[serde(default)]
-    pub(crate) synced_at: Option<DateTime<Utc>>,
+    pub(super) synced_at: Option<DateTime<Utc>>,
     /// The last error (a failed listing, or files that failed to download).
     #[serde(default)]
-    pub(crate) last_error: Option<String>,
+    pub(super) last_error: Option<String>,
     #[serde(default)]
-    pub(crate) error_at: Option<DateTime<Utc>>,
+    pub(super) error_at: Option<DateTime<Utc>>,
     /// Files of the folder that the last syncs could not fetch.
     #[serde(default)]
-    pub(crate) failures: Vec<FileFailure>,
+    pub(super) failures: Vec<FileFailure>,
     /// Files that left the folder: still on disk and still SERVED for
     /// [`RETIRE_GRACE_SECS`], because an output page refetches its playlist
     /// only every 60 s and would otherwise request a pruned file (a 404 on
     /// the broadcast page).
     #[serde(default)]
-    pub(crate) retired: Vec<RetiredFile>,
+    pub(super) retired: Vec<RetiredFile>,
 }
 
 /// How long a file that left the folder stays on disk and is served.
-pub(crate) const RETIRE_GRACE_SECS: i64 = 300;
+pub(super) const RETIRE_GRACE_SECS: i64 = 300;
 
 /// A cached file that left the folder (see [`Manifest::retired`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct RetiredFile {
-    pub(crate) file_id: String,
-    pub(crate) ext: String,
-    pub(crate) mime: String,
-    pub(crate) size: Option<u64>,
+pub(super) struct RetiredFile {
+    pub(super) file_id: String,
+    pub(super) ext: String,
+    pub(super) mime: String,
+    pub(super) size: Option<u64>,
     /// Kept so a file that comes back can be matched without a re-download.
     #[serde(default)]
-    pub(crate) last_modified: Option<String>,
-    pub(crate) retired_at: DateTime<Utc>,
+    pub(super) last_modified: Option<String>,
+    pub(super) retired_at: DateTime<Utc>,
 }
 
 impl RetiredFile {
-    pub(crate) fn file_name(&self) -> String {
+    pub(super) fn file_name(&self) -> String {
         format!("{}.{}", self.file_id, self.ext)
     }
 }
@@ -211,7 +211,7 @@ impl RetiredFile {
 /// The retired list after a sync: the previous retirees still inside their
 /// grace period, plus the old items that left the new playlist (or changed
 /// their cache name). A retiree that came back is not retired any more.
-pub(crate) fn retire(
+pub(super) fn retire(
     old: &Manifest,
     items: &[ManifestItem],
     now: DateTime<Utc>,
@@ -241,17 +241,17 @@ pub(crate) fn retire(
 /// for the editor's status line.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct FileFailure {
-    pub(crate) file_id: String,
-    pub(crate) name: String,
-    pub(crate) streak: u32,
-    pub(crate) retry_at: DateTime<Utc>,
-    pub(crate) reason: String,
+pub(super) struct FileFailure {
+    pub(super) file_id: String,
+    pub(super) name: String,
+    pub(super) streak: u32,
+    pub(super) retry_at: DateTime<Utc>,
+    pub(super) reason: String,
 }
 
 /// The manifest's `last_error` for its failing files: how many, and the first
 /// one's name + reason. `None` when nothing fails.
-pub(crate) fn failure_summary(failures: &[FileFailure]) -> Option<String> {
+pub(super) fn failure_summary(failures: &[FileFailure]) -> Option<String> {
     let first = failures.first()?;
     Some(format!(
         "{} súbor(ov) sa nepodarilo stiahnuť — {}: {}",
@@ -268,7 +268,7 @@ pub(crate) fn failure_summary(failures: &[FileFailure]) -> Option<String> {
 /// script when opened directly. Videos are `mp4` (H.264 in OBS) and `webm`;
 /// `video/quicktime` does not play in Chromium (#843 research). Songs are what
 /// it plays without a picture (#1185).
-pub(crate) fn playable(mime: &str) -> Option<(FileKind, &'static str)> {
+pub(super) fn playable(mime: &str) -> Option<(FileKind, &'static str)> {
     let kind_ext = match mime {
         "image/jpeg" | "image/jpg" | "image/pjpeg" => (FileKind::Image, "jpg"),
         "image/png" => (FileKind::Image, "png"),
@@ -291,7 +291,7 @@ pub(crate) fn playable(mime: &str) -> Option<(FileKind, &'static str)> {
 /// `true` when a cached file must be (re)downloaded: it is missing on disk,
 /// the manifest has no record of it, or the HEAD reports a different size or
 /// last-modified. A field the HEAD did not report is not compared.
-pub(crate) fn needs_download(
+pub(super) fn needs_download(
     old: Option<&ManifestItem>,
     remote: &RemoteFile,
     cached: bool,
@@ -308,19 +308,19 @@ pub(crate) fn needs_download(
 /// A short cache-busting token for an item's URL (`?v=`): changes whenever the
 /// cached bytes change (size or last-modified), so the output page's browser
 /// cache never serves an old version of a replaced file.
-pub(crate) fn version_token(item: &ManifestItem) -> String {
+pub(super) fn version_token(item: &ManifestItem) -> String {
     let key = format!(
         "{}|{}",
         item.size.unwrap_or_default(),
         item.last_modified.as_deref().unwrap_or_default()
     );
-    let mut hash = crate::state::stream_assets::sha256_hex(key.as_bytes());
+    let mut hash = presenter_kit::sha256_hex(key.as_bytes());
     hash.truncate(12);
     hash
 }
 
 /// The id-addressed URL the output page loads an item from.
-pub(crate) fn item_url(folder_id: &str, item: &ManifestItem) -> String {
+pub(super) fn item_url(folder_id: &str, item: &ManifestItem) -> String {
     format!(
         "/stream/playback/{folder_id}/{}?v={}",
         item.file_id,
@@ -349,7 +349,7 @@ fn copy_of(folder_id: &str, item: &ManifestItem) -> PlainCopy {
 }
 
 /// The API playlist of a folder (`items` = the given, already filtered list).
-pub(crate) fn to_playlist(
+pub(super) fn to_playlist(
     folder_id: &str,
     manifest: Option<&Manifest>,
     items: &[ManifestItem],
@@ -387,7 +387,7 @@ pub(crate) fn to_playlist(
 
 /// Read a folder's manifest. `None` when there is none yet; a corrupt manifest
 /// is logged and treated as none (the next sync rewrites it).
-pub(crate) async fn read_manifest(dir: &Path) -> Option<Manifest> {
+pub(super) async fn read_manifest(dir: &Path) -> Option<Manifest> {
     let path = dir.join(MANIFEST_FILE);
     let bytes = match tokio::fs::read(&path).await {
         Ok(bytes) => bytes,
@@ -410,7 +410,7 @@ pub(crate) async fn read_manifest(dir: &Path) -> Option<Manifest> {
 /// (`sync_all`, so a power cut never leaves an empty manifest behind the
 /// rename), then renamed over the old one. The tmp file is removed when the
 /// write or the rename fails.
-pub(crate) async fn write_manifest(dir: &Path, manifest: &Manifest) -> std::io::Result<()> {
+pub(super) async fn write_manifest(dir: &Path, manifest: &Manifest) -> std::io::Result<()> {
     let json = serde_json::to_vec_pretty(manifest).map_err(std::io::Error::other)?;
     tokio::fs::create_dir_all(dir).await?;
     let tmp = dir.join(format!(".manifest-{}.tmp", uuid::Uuid::new_v4()));

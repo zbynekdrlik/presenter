@@ -33,6 +33,7 @@ and access from outside need it.
 | `presenter-sermons` | What is prepared for the wall before a service: a passage divided into slides, the preachers' sermons, the presentations with verses. The one place that writes them | core, api, kit, persistence, scripture |
 | `presenter-library` | The church's songs: libraries, songs and their slides, playlists, what the two halls take from each other. Says that something changed to whoever follows it | core, api, kit, persistence |
 | `presenter-program` | What is on the screens now: the song and its slide, the song start from AbleSet, the layout of the displays, the texts of another program, the timers, the verse on the wall and the order of its changes. The one place that changes it | core, api, kit, persistence, library |
+| `presenter-graphics` | The stream's graphics: outputs, scenes, elements, presets, what is on air, the names of guests, the pictures, fonts and films that are drawn. The one place that changes them | core, api, kit, persistence, program |
 | `presenter-server` | The process: HTTP, live socket, state, integrations, the AI chat with its tools | all of the above |
 | `presenter-ui` | All pages, WebAssembly: one library and seven small programs, one for each kind of device (`programs.json`). Outside the workspace, with its own lock file and build (`scripts/build-ui.sh`) | core, api |
 
@@ -93,8 +94,10 @@ to every TV; the state only chooses the source.
 An **output** is one page (`/stream/{slug}`), it holds **scenes** (one base scene, any number of overlays),
 a scene holds **elements** (`StreamElementProps`: image, colour, countdown, lyrics, verse, nameplate,
 playback). Switching a scene is a small live message;
-editing one raises the output's revision and the page loads its definition again. The state is in the
-database and survives a restart. Reasons and the wire format: [ADR 0009](adr/0009-stream-graphics.md).
+editing one raises the output's revision and the page loads its definition again. `presenter-graphics` stores
+a change whole or not at all and tells the pages of one change after another. What is on is in the
+database and survives a restart; only the name of a guest does not.
+Reasons and the wire format: [ADR 0009](adr/0009-stream-graphics.md).
 
 ## Two churches
 

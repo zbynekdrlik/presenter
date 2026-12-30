@@ -10,6 +10,7 @@ pub mod capture;
 mod clock;
 #[cfg(any(test, feature = "test-helpers"))]
 mod closed_port;
+mod digest;
 mod env;
 mod failures;
 mod finish;
@@ -19,6 +20,7 @@ mod refusal;
 pub use clock::{every, local_today, ticker, ticker_after};
 #[cfg(any(test, feature = "test-helpers"))]
 pub use closed_port::ClosedPort;
+pub use digest::sha256_hex;
 pub use env::{parse_bool_flag, Account, ApiKey, Env};
 pub use failures::{retry_pause, worth_a_line, FailureStreak};
 pub use finish::to_the_end;

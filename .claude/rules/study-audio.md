@@ -56,7 +56,7 @@ credit), voice **Adrian** for every translation (owner pick).
   recordings are 24 kHz (`SAMPLE_RATE`, sent with every ask): two in one file must match.
 - **API** (`router/study/aloud.rs`): `GET /bible/study/audio`, `POST …/chapter`
   `{translation, bookCode, chapter, voice?}` (a POST: a prefetch never pays),
-  `GET …/file/<64 hex>.mp3` Range-aware (`stream_playback::parse_range`; Safari needs 206).
+  `GET …/file/<64 hex>.mp3` Range-aware (`router/ranges.rs::parse_range`; Safari needs 206).
   Refusals: off/NLT 409, voice/empty 422, cap 429, Soniox 502.
 - **A synthesis never rides one request (#1067):** a chapter can take 120 s and the Cloudflare tunnel
   cuts an origin request at 100 s. `POST …/chapter` goes through `Aloud::chapter`: cache → peer →

@@ -42,6 +42,7 @@ mod stream_countdown_tests;
 mod stream_font_face_tests;
 mod stream_fonts;
 mod stream_nameplates;
+mod stream_on_air;
 #[cfg(test)]
 mod stream_output_name_tests;
 #[cfg(test)]
@@ -51,6 +52,8 @@ mod stream_preset_tests;
 mod stream_presets;
 #[cfg(test)]
 mod stream_tests;
+#[cfg(test)]
+mod stream_write_tests;
 mod study_text_translations;
 #[cfg(test)]
 mod study_text_translations_tests;
@@ -95,6 +98,7 @@ pub use listen_transcript::{ListenTranscriptError, NewTranscriptSentence};
 pub use stored_setting::{StoredSetting, UnreadableSetting};
 pub use stream_assets::NewStreamAsset;
 pub use stream_fonts::NewStreamFont;
+pub use stream_on_air::StreamOutputNow;
 pub use sync::TrashedPresentation;
 pub use sync_apply::{sync_should_apply, SyncApplyOutcome, PRUNE_HORIZON};
 pub use ui_usage::{UiUsageControl, UiUsageCount};

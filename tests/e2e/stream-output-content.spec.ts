@@ -14,17 +14,6 @@
  *   - a 4000-char SlideText is clipped to its Frame (overflow hidden, box does
  *     not grow past the Frame);
  *   - zero console errors AND warnings (asserted last).
- *
- * ── INTEGRATION NOTE (same as #709's stream-output.spec.ts) ───────────────────
- * The `/stream/api/*` scene/element seeding + activation below is owned by the
- * PARALLEL lanes #706 (StreamManager + stream_state LiveEvent) and #707 (REST).
- * Those land on other branches, so this spec PASSES only after #706/#707 are
- * integrated with #709+#710. The worship-stage (POST /stage/state) and Bible
- * (POST /bible/trigger-slide, /bible/clear) endpoints it triggers DO exist
- * today — only the scene/element seeding depends on the sibling lanes. Every
- * `/stream/api/*` shape below is the epic-#718 §5/§8 + #707 contract; the
- * create-body field names are CONTRACT ASSUMPTIONS centralized in the helpers
- * here for one-place reconcile. See the ticket hand-back's CONTRACT-ASSUMPTIONS.
  */
 
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";

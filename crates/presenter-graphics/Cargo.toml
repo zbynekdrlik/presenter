@@ -1,0 +1,42 @@
+[package]
+name = "presenter-graphics"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = []
+# Fonts that a browser refuses, made from a good one; a folder of Drive that is
+# mirrored already.
+test-helpers = []
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+presenter-api = { path = "../presenter-api" }
+presenter-core = { path = "../presenter-core" }
+presenter-kit = { path = "../presenter-kit" }
+presenter-persistence = { path = "../presenter-persistence" }
+presenter-program = { path = "../presenter-program" }
+# #778: family, weight and italic of an uploaded font. Google fontations
+# `read-fonts` (maintained; replaces the unmaintained ttf-parser flagged by
+# RUSTSEC-2026-0192). Pure Rust, reads TTF + OTF; the default `std` feature
+# enables `NameString`'s Display-based decoding.
+read-fonts = "0.44"
+regex = "1"
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util", "process"] }
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+presenter-kit = { path = "../presenter-kit", features = ["test-helpers"] }
+presenter-library = { path = "../presenter-library" }
+tempfile = "3.10"
+tokio = { workspace = true, features = ["test-util"] }
+wiremock = "0.6"

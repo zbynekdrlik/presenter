@@ -35,9 +35,9 @@ pipelines. Companion drives scene switching via a new `stream_*` command family.
 Companion (Bitfocus)
    │ JSON/WS (companion sub-server, own port)
    ▼
-companion/stream.rs ──► AppState (state/stream.rs: StreamManager, own lock)
+companion/stream.rs ──► presenter-graphics (one change after another)
                               │  persists activation + config to SQLite (repository/stream*.rs)
-                              │  publishes LiveEvent::StreamState / StreamConfigChanged
+                              │  tells LiveEvent::StreamState / StreamConfigChanged
                               ▼
                         LiveHub (/live/ws) ────────────────┐
                                                            ▼
@@ -57,7 +57,7 @@ Existing pipelines feed content UNCHANGED:                 │
 | 1 | **Output page = WASM stage-style page** at `/stream/{slug}` (OBS is CEF/Chromium; WASM is proven long-running on the Android stage displays). | SSR + vanilla JS: would hand-roll DOM diffing, scene switching, per-element styling/transitions that Leptos gives for free; console-zero harder in hand-written JS. |
 | 1b | **`stream_outputs` table for N nameable outputs now**; migration seeds one default `stream`. | A single hardcoded output: the table costs ~nothing now; retrofitting N later costs a schema PR + an OBS-URL migration. |
 | 2 | **Structural columns + a typed JSON `props` column**: `kind`/`z_order`/`position`/`scene_id`/FKs are real columns; all style/config lives in `props`, typed by a serde-tagged `StreamElementProps`, validated on every write. | Fully normalized style tables: a migration per style knob + joins, for zero benefit on single-site config data. |
-| 3 | **Active state persisted in the DB** (`stream_outputs.active_scene_id`; `stream_scenes.is_active` for overlays) + an in-memory cache. A cold OBS load / server restart restores the last look with no Companion action. | In-memory only: a restart blanks the stream until someone re-triggers. Settings-KV: not a user setting; would abuse the audited-setter path. |
+| 3 | **Active state persisted in the DB** (`stream_outputs.active_scene_id`; `stream_scenes.is_active` for overlays), without a copy in memory (since 1.21.0). A cold OBS load / server restart restores the last look with no Companion action. | In-memory only: a restart blanks the stream until someone re-triggers. Settings-KV: not a user setting; would abuse the audited-setter path. |
 | 4 | **Assets = hash-named files on disk** (`<workdir>/stream-assets/<sha256>.<ext>`) + a `stream_assets` metadata row; dedup by sha256; delete refused (409) while referenced. | DB blobs: bloat sqlite/backups. Unhashed filenames: no dedup, cache-busting pain. |
 | 5 | **Companion command family `stream_*`** parsed in a NEW `companion/stream.rs`. | Growing `parse_command`/`handle_incoming_message` inline: function-length gate risk. |
 | 6 | **Editor v1 = numeric property panel + live iframe preview**. Drag-on-canvas = v2. | Canvas drag in v1: no DnD lib in tree; a pointer-event editor is its own project. |

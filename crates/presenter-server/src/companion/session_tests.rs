@@ -1,10 +1,11 @@
 //! What a button box sees on a real connection when buttons are pressed.
 
-use super::catalog_tests::{isolated_state, next_frame};
+use super::catalog_tests::{next_frame, with_companion};
 use super::*;
 use crate::live::LiveEvent;
 use futures_util::SinkExt;
 use presenter_core::{ActiveNameplate, NameplateSource};
+use presenter_graphics::COMPANIONS_OUTPUT;
 use serde_json::{json, Value};
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 
@@ -12,7 +13,7 @@ use tokio_tungstenite::tungstenite::Message as WsMessage;
 /// than the presses skips some values. It never goes back to an older one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn presses_in_quick_succession_never_bring_an_old_value_back() {
-    let (state, _dir) = isolated_state(true).await;
+    let state = with_companion(true).await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let app = build_router(state.clone());
@@ -54,7 +55,7 @@ async fn presses_in_quick_succession_never_bring_an_old_value_back() {
 /// before that is older than what it read, so it is not shown any more.
 #[tokio::test]
 async fn a_session_that_fell_behind_never_goes_back_to_what_it_missed() {
-    let (state, _dir) = isolated_state(true).await;
+    let state = with_companion(true).await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let app = build_router(state.clone());
@@ -70,7 +71,7 @@ async fn a_session_that_fell_behind_never_goes_back_to_what_it_missed() {
     // can fall behind. Nothing is on air, so all of it is old.
     for seq in 1..=1000 {
         state.live_hub().publish(LiveEvent::StreamNameplate {
-            output: NAMEPLATE_OUTPUT.to_string(),
+            output: COMPANIONS_OUTPUT.to_string(),
             active: Some(ActiveNameplate {
                 source: NameplateSource::Person,
                 nameplate_id: Some(1),
