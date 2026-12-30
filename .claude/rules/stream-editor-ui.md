@@ -6,6 +6,7 @@ paths:
   - "tests/e2e/stream-editor*.ts"
   - "tests/e2e/stream-presets.spec.ts"
   - "tests/e2e/operator-labels-h4.spec.ts"
+  - "tests/e2e/stream-uploads.spec.ts"
 ---
 
 # The editor of the stream's graphics (`/ui/stream`, #713, redrawn in #1142)
@@ -62,6 +63,19 @@ that OBS shows (`/stream/{slug}`) is `components/stream/` (`stream-output-page.m
 - A plate that is on the stream and in no list (it was deleted) has a row of its own with „Naživo“
   (`LooseNameplate`, also at the operator's): whatever is on can be taken off.
 - The stored keys `stream-editor-output` and `stream-editor-tab` are plain values without `presenter:`.
+
+## Files sent into Playback (#1202)
+
+- A new element begins with „Nahrané“; Google Drive is the other choice and both keep what they hold.
+- **The files are here at once, the list of the element only after „Uložiť“.** So a removal, an order and
+  „Vrátiť“ touch no file, and whoever leaves is asked also while files are being sent (`draft_has_work`).
+- `uploads.rs` sends one file after another, sorted by name with numbers as numbers. A lost connection ends
+  nothing: the same piece again until it is answered. An `AbortController` that ran out of time is used up.
+- A mouse drags any file of the list; a finger only the chosen one, or the page could not be scrolled. The
+  drag holds only from where and to where, so a file that arrives meanwhile is not lost.
+- The pointer is captured by the list, not by the file: a keyed `<For>` moves a row with `insertBefore`,
+  which takes its capture and its focus away.
+- A file dropped beside its place must not open instead of the page (`utils/file_drop.rs`).
 
 ## Live checks at SNV and PP
 

@@ -10,6 +10,7 @@ paths:
   - "tests/e2e/stream-font*.spec.ts"
   - "tests/e2e/stream-countdown-flicker.spec.ts"
   - "tests/e2e/stream-timer-overlay.spec.ts"
+  - "tests/e2e/stream-uploads-output.spec.ts"
 ---
 
 # The page that OBS shows (`/stream/{slug}`, #718)
@@ -38,7 +39,10 @@ Each file says at its top what it draws and why. The server's side is in `stream
   (`resolve_transition_ms`). When only the kind is known (a scene that leaves): `kind_transition_ms`.
 - **The page may be hidden for hours** (OBS hides a source that no view shows, #868): the loop of photographs
   rests, and a removed film lets its media go at once, or the browser of the strih grows by gigabytes.
-- **Music belongs to the page (#1185):** an element is built anew at each change of the output.
+- **Music belongs to the page (#1185):** an element is built anew at each change of the output. A player goes
+  on when its songs changed (#1202): the song that plays stays, unless it was an uploaded one that is not in
+  the list any more. `components/stream/music.rs::players` decides which player is whose.
+- A list of files comes from Drive or from the uploaded ones; `playlist.rs` is the one place that knows.
 - What a film or a song cannot do is written with `console.log`: the plain Chromium of the tests cannot play
   H.264, and a warning would fail every test that wants a clean console.
 - Only the faces of a font that the output uses are loaded (#1112): all 396 kept two cores busy for 27 s.
