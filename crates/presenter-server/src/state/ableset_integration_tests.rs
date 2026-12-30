@@ -43,7 +43,7 @@ async fn a_title_disagreement_is_in_the_status() {
     let draft = AbleSetSettingsDraft {
         enabled: true,
         host: addr.ip().to_string(),
-        osc_port: 39051,
+        osc_port: crate::ports::free(),
         http_port: addr.port(),
         library_name: "Hymnal".to_string(),
         song_prefix_length: 3,
@@ -83,25 +83,6 @@ async fn a_title_disagreement_is_in_the_status() {
     assert_eq!((status.mismatch_count, status.cache_size), (0, Some(1)));
 }
 
-/// #655 F16: a resolution attempt while AbleSet is disabled must still be
-/// recorded in the ring buffer.
-#[tokio::test]
-async fn disabled_resolution_still_records_attempt_in_ring_buffer() {
-    let state = AppState::in_memory().await.unwrap();
-    // AbleSet is disabled by default on a fresh in-memory state
-    // (`AbleSetSettingsDraft::default()`).
-    let result = state.resolve_ableset_presentation("017").await.unwrap();
-    assert_eq!(result, None);
-
-    let snapshot = state.ableset_status_snapshot().await;
-    assert_eq!(
-        snapshot.recent_attempts.len(),
-        1,
-        "a disabled-path resolution attempt must still be recorded, not silently dropped"
-    );
-    assert!(!snapshot.recent_attempts[0].found);
-}
-
 /// #1142: a word corrected during the service must not make the next note wait
 /// for all the libraries; a new name must be found at once.
 #[tokio::test]
@@ -115,14 +96,7 @@ async fn the_songs_are_read_again_for_a_new_name_and_not_for_a_new_word() {
         .await
         .unwrap()
         .presentation;
-    let draft = AbleSetSettingsDraft {
-        enabled: true,
-        host: "ableset.invalid".to_string(),
-        osc_port: 39051,
-        http_port: 80,
-        library_name: "Hymnal".to_string(),
-        song_prefix_length: 3,
-    };
+    let draft = crate::ableset::fake::silent("Hymnal");
     state
         .update_ableset_settings(draft, SettingsAuditSource::HttpSetter, "test")
         .await
@@ -164,14 +138,7 @@ async fn notes_during_changes_of_the_names_end_with_the_last_name() {
         .unwrap()
         .presentation;
 
-    let draft = AbleSetSettingsDraft {
-        enabled: true,
-        host: "ableset.invalid".to_string(),
-        osc_port: 39051,
-        http_port: 80,
-        library_name: "Hymnal".to_string(),
-        song_prefix_length: 3,
-    };
+    let draft = crate::ableset::fake::silent("Hymnal");
     state
         .update_ableset_settings(draft, SettingsAuditSource::HttpSetter, "test")
         .await

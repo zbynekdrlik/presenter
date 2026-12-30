@@ -1,197 +1,135 @@
+//! The notes Ableton sends (OSC over UDP): each asks for a slide of the song
+//! that plays.
+
 mod handler;
 mod parser;
 mod song_start;
 
+use std::io;
 use std::num::NonZeroU16;
 use std::sync::Arc;
 
+use crate::ports;
 use crate::state::AppState;
 use chrono::{DateTime, Utc};
 use presenter_api::devices::ableton::OscStatusSnapshot;
-use presenter_core::{OscSettings, VelocityMode};
-use presenter_kit::Env;
+use presenter_kit::{Env, Refusal};
 use tokio::sync::oneshot;
 use tokio::{
     net::UdpSocket,
-    sync::{Mutex, RwLock},
+    sync::{Mutex, MutexGuard, RwLock},
     task::JoinHandle,
 };
 use tracing::debug;
 
-use handler::{run_listener, ListenerConfig};
+use handler::run_listener;
 
-pub(crate) struct OscConfig {
-    /// Goes into the stored setting at the start.
-    pub(crate) listen_port: Option<u16>,
-    /// Only shown in the OSC status.
-    pub(crate) host_port: Option<u16>,
+/// The port of `PRESENTER_OSC_LISTEN_PORT`; it goes into the stored setting at
+/// the start.
+pub(crate) fn port_of(env: &Env) -> Option<u16> {
+    let port = env.parsed::<NonZeroU16>("PRESENTER_OSC_LISTEN_PORT");
+    port.map(NonZeroU16::get)
 }
 
-impl OscConfig {
-    pub(crate) fn read(env: &Env) -> Self {
-        let port = env.parsed::<NonZeroU16>("PRESENTER_OSC_LISTEN_PORT");
-        Self {
-            listen_port: port.map(NonZeroU16::get),
-            host_port: env.parsed("PRESENTER_OSC_HOST_PORT"),
-        }
-    }
-}
-
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct OscBridge {
     inner: Arc<OscBridgeInner>,
 }
 
+#[derive(Default)]
 struct OscBridgeInner {
     status: RwLock<OscStatusInner>,
-    listener: Mutex<Option<ListenerGuard>>,
-    host_port_override: Option<u16>,
+    listener: Mutex<Option<Listener>>,
 }
 
-struct ListenerGuard {
+struct Listener {
+    port: u16,
     shutdown: oneshot::Sender<()>,
     handle: JoinHandle<()>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Default)]
 struct OscStatusInner {
     enabled: bool,
     listening: bool,
     listen_port: u16,
-    host_port: Option<u16>,
-    address_pattern: String,
-    velocity_mode: VelocityMode,
     last_message_at: Option<DateTime<Utc>>,
     last_note: Option<u8>,
     last_velocity: Option<u8>,
     last_error: Option<String>,
 }
 
-impl Default for OscStatusInner {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            listening: false,
-            listen_port: 39051,
-            host_port: None,
-            address_pattern: "/note".to_string(),
-            velocity_mode: VelocityMode::OneBased,
-            last_message_at: None,
-            last_note: None,
-            last_velocity: None,
-            last_error: None,
-        }
-    }
+/// A change of what is listened to. The port is taken already and nothing has
+/// changed yet: a change that is dropped leaves everything as it was. The next
+/// one waits until this one is dropped.
+pub(crate) struct Change<'a> {
+    bridge: &'a OscBridge,
+    listener: MutexGuard<'a, Option<Listener>>,
+    to: Ear,
 }
 
-impl OscStatusInner {
-    fn with_host_override(host_port: Option<u16>) -> Self {
-        let mut status = Self::default();
-        status.host_port = host_port;
-        status
-    }
-}
-
-impl From<&OscStatusInner> for OscStatusSnapshot {
-    fn from(inner: &OscStatusInner) -> Self {
-        Self {
-            enabled: inner.enabled,
-            listening: inner.listening,
-            listen_port: inner.listen_port,
-            host_port: inner.host_port,
-            address_pattern: inner.address_pattern.clone(),
-            velocity_mode: inner.velocity_mode,
-            last_message_at: inner.last_message_at,
-            last_note: inner.last_note,
-            last_velocity: inner.last_velocity,
-            last_error: inner.last_error.clone(),
-        }
-    }
+enum Ear {
+    Off {
+        port: u16,
+    },
+    /// It listens at that port, and a song that is just starting goes on.
+    Same,
+    New {
+        port: u16,
+        socket: UdpSocket,
+    },
 }
 
 impl OscBridge {
-    pub(crate) fn new(config: &OscConfig) -> Self {
-        Self {
-            inner: Arc::new(OscBridgeInner {
-                status: RwLock::new(OscStatusInner::with_host_override(config.host_port)),
-                listener: Mutex::new(None),
-                host_port_override: config.host_port,
-            }),
-        }
+    /// The port is taken before anybody stores the setting, so one that cannot
+    /// be used changes nothing (#1142).
+    pub(crate) async fn change(&self, enabled: bool, port: u16) -> Result<Change<'_>, Refusal> {
+        let listener = self.inner.listener.lock().await;
+        let lives = |listener: &Listener| !listener.handle.is_finished();
+        let to = if !enabled {
+            Ear::Off { port }
+        } else if listener
+            .as_ref()
+            .is_some_and(|listener| listener.port == port && lives(listener))
+        {
+            Ear::Same
+        } else {
+            let taken = take(port).await;
+            let (port, socket) = taken.map_err(|err| ports::refused(port, &err))?;
+            Ear::New { port, socket }
+        };
+        Ok(Change {
+            bridge: self,
+            listener,
+            to,
+        })
     }
 
-    pub async fn apply_settings(
-        &self,
-        settings: OscSettings,
-        app_state: AppState,
-    ) -> anyhow::Result<()> {
-        {
-            let mut status = self.inner.status.write().await;
-            status.enabled = settings.enabled;
-            status.listen_port = settings.listen_port;
-            status.host_port = self.inner.host_port_override;
-            status.address_pattern = settings.address_pattern.clone();
-            status.velocity_mode = settings.velocity_mode;
-            status.last_error = None;
-        }
-
-        self.stop_listener().await;
-
-        if !settings.enabled {
-            return Ok(());
-        }
-
-        match self.start_listener(settings, app_state).await {
-            Ok(()) => Ok(()),
-            Err(err) => {
+    /// At a start the setting is stored already: a port that cannot be used is
+    /// shown with it.
+    pub(crate) async fn start(&self, enabled: bool, port: u16, app_state: AppState) {
+        match self.change(enabled, port).await {
+            Ok(mut change) => change.finish(app_state).await,
+            Err(refusal) => {
                 let mut status = self.inner.status.write().await;
-                status.listening = false;
-                status.last_error = Some(err.to_string());
-                Err(err)
+                status.enabled = enabled;
+                status.listen_port = port;
+                status.last_error = Some(refusal.words);
             }
         }
     }
 
     pub async fn status(&self) -> OscStatusSnapshot {
         let status = self.inner.status.read().await;
-        OscStatusSnapshot::from(&*status)
-    }
-
-    async fn start_listener(
-        &self,
-        settings: OscSettings,
-        app_state: AppState,
-    ) -> anyhow::Result<()> {
-        use anyhow::Context;
-
-        let socket = UdpSocket::bind(("0.0.0.0", settings.listen_port))
-            .await
-            .with_context(|| {
-                format!("failed to bind OSC listener port {}", settings.listen_port)
-            })?;
-        socket
-            .set_broadcast(true)
-            .with_context(|| "failed to enable broadcast for OSC listener")?;
-
-        let (shutdown_tx, shutdown_rx) = oneshot::channel();
-        let inner = self.inner.clone();
-        let config = ListenerConfig::from_settings(&settings);
-        let handle = tokio::spawn(async move {
-            run_listener(socket, shutdown_rx, app_state, inner.clone(), config).await;
-        });
-
-        {
-            let mut guard = self.inner.listener.lock().await;
-            *guard = Some(ListenerGuard {
-                shutdown: shutdown_tx,
-                handle,
-            });
+        OscStatusSnapshot {
+            enabled: status.enabled,
+            listening: status.listening,
+            listen_port: status.listen_port,
+            last_message_at: status.last_message_at,
+            last_note: status.last_note,
+            last_velocity: status.last_velocity,
+            last_error: status.last_error.clone(),
         }
-
-        let mut status = self.inner.status.write().await;
-        status.listening = true;
-        status.last_error = None;
-        Ok(())
     }
 
     /// End the listener task where it stands, as a panic would: its locals are
@@ -202,42 +140,69 @@ impl OscBridge {
             listener.handle.abort();
         }
     }
+}
 
-    async fn stop_listener(&self) {
-        let mut guard = self.inner.listener.lock().await;
-        if let Some(listener) = guard.take() {
-            if listener.shutdown.send(()).is_err() {
-                debug!("osc listener already stopped");
-            }
-            if let Err(err) = listener.handle.await {
-                debug!(?err, "osc listener join failed");
-            }
+impl Change<'_> {
+    pub(crate) async fn finish(&mut self, app_state: AppState) {
+        let inner = &self.bridge.inner;
+        let (enabled, port, socket) = match std::mem::replace(&mut self.to, Ear::Same) {
+            Ear::Same => return,
+            Ear::Off { port } => (false, port, None),
+            Ear::New { port, socket } => (true, port, Some(socket)),
+        };
+        if let Some(before) = self.listener.take() {
+            before.stop().await;
         }
-        let mut status = self.inner.status.write().await;
-        status.listening = false;
+        *self.listener = socket.map(|socket| {
+            let (shutdown, ends) = oneshot::channel();
+            let listening = run_listener(socket, ends, app_state, inner.clone());
+            let handle = tokio::spawn(listening);
+            Listener {
+                port,
+                shutdown,
+                handle,
+            }
+        });
+        let mut status = inner.status.write().await;
+        status.enabled = enabled;
+        status.listening = enabled;
+        status.listen_port = port;
+        status.last_error = None;
     }
+}
+
+impl Listener {
+    async fn stop(self) {
+        if self.shutdown.send(()).is_err() {
+            debug!("osc listener already stopped");
+        }
+        if let Err(err) = self.handle.await {
+            debug!(?err, "osc listener join failed");
+        }
+    }
+}
+
+/// The port and what comes to it; 0 is any free one.
+async fn take(port: u16) -> io::Result<(u16, UdpSocket)> {
+    let socket = UdpSocket::bind(("0.0.0.0", port)).await?;
+    Ok((socket.local_addr()?.port(), socket))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::handler::{compute_index, store_partial_event, ListenerConfig};
+    use super::handler::{slide_of, store_partial_event};
     use super::parser::{extract_note_velocity, Extracted};
-    use presenter_core::VelocityMode;
     use rosc::{OscMessage, OscType};
     use std::{collections::HashMap, sync::Arc};
     use tokio::sync::Mutex;
 
     #[test]
     fn extract_two_arguments_returns_note_and_velocity() {
-        let config = ListenerConfig {
-            address_pattern: "/note".to_string(),
-            velocity_mode: VelocityMode::OneBased,
-        };
         let message = OscMessage {
             addr: "/note".to_string(),
             args: vec![OscType::Int(60), OscType::Int(90)],
         };
-        match extract_note_velocity(&message, &config) {
+        match extract_note_velocity(&message) {
             Extracted::Complete(60, 90) => {}
             other => panic!("unexpected extraction result: {:?}", other),
         }
@@ -245,39 +210,25 @@ mod tests {
 
     #[test]
     fn extract_three_arguments_uses_last_two_values() {
-        let config = ListenerConfig {
-            address_pattern: "/note".to_string(),
-            velocity_mode: VelocityMode::OneBased,
-        };
         let message = OscMessage {
             addr: "/note".to_string(),
             args: vec![OscType::Int(1), OscType::Int(62), OscType::Int(45)],
         };
-        match extract_note_velocity(&message, &config) {
+        match extract_note_velocity(&message) {
             Extracted::Complete(62, 45) => {}
             other => panic!("unexpected extraction result: {:?}", other),
         }
     }
 
     #[test]
-    fn compute_index_zero_based_mapping() {
-        assert_eq!(compute_index(0, VelocityMode::ZeroBased), Some(0));
-        assert_eq!(compute_index(5, VelocityMode::ZeroBased), Some(5));
-    }
-
-    #[test]
-    fn compute_index_one_based_mapping() {
-        assert_eq!(compute_index(0, VelocityMode::OneBased), None);
-        assert_eq!(compute_index(1, VelocityMode::OneBased), Some(0));
-        assert_eq!(compute_index(7, VelocityMode::OneBased), Some(6));
+    fn the_first_slide_is_velocity_one() {
+        assert_eq!(slide_of(0), None);
+        assert_eq!(slide_of(1), Some(0));
+        assert_eq!(slide_of(7), Some(6));
     }
 
     #[tokio::test]
     async fn split_messages_merge_into_single_event() {
-        let config = ListenerConfig {
-            address_pattern: "/note".to_string(),
-            velocity_mode: VelocityMode::OneBased,
-        };
         let accumulator = Arc::new(Mutex::new(HashMap::new()));
 
         let note_message = OscMessage {
@@ -288,7 +239,7 @@ mod tests {
             channel,
             note,
             velocity,
-        } = extract_note_velocity(&note_message, &config)
+        } = extract_note_velocity(&note_message)
         {
             assert_eq!(note, Some(19));
             assert!(velocity.is_none());
@@ -307,7 +258,7 @@ mod tests {
             channel,
             note,
             velocity,
-        } = extract_note_velocity(&velocity_message, &config)
+        } = extract_note_velocity(&velocity_message)
         {
             assert!(note.is_none());
             assert_eq!(velocity, Some(7));

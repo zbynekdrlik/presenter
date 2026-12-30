@@ -1,6 +1,7 @@
 use rosc::{OscMessage, OscType};
 
-use super::handler::ListenerConfig;
+/// The address of a whole note; upper and lower case are the same.
+const NOTE: &str = "/note";
 
 #[derive(Debug)]
 pub(super) enum Extracted {
@@ -19,8 +20,8 @@ pub(super) enum SplitKind {
     Velocity,
 }
 
-pub(super) fn extract_note_velocity(message: &OscMessage, config: &ListenerConfig) -> Extracted {
-    if let Some((note, velocity)) = parse_compound_message(message, config) {
+pub(super) fn extract_note_velocity(message: &OscMessage) -> Extracted {
+    if let Some((note, velocity)) = parse_compound_message(message) {
         return Extracted::Complete(note, velocity);
     }
     if let Some((channel, kind, value)) = parse_split_message(message) {
@@ -40,10 +41,8 @@ pub(super) fn extract_note_velocity(message: &OscMessage, config: &ListenerConfi
     Extracted::Ignore
 }
 
-fn parse_compound_message(message: &OscMessage, config: &ListenerConfig) -> Option<(u8, u8)> {
-    let addr = message.addr.to_ascii_lowercase();
-    let pattern = config.address_pattern.to_ascii_lowercase();
-    if addr != pattern {
+fn parse_compound_message(message: &OscMessage) -> Option<(u8, u8)> {
+    if !message.addr.eq_ignore_ascii_case(NOTE) {
         return None;
     }
     let mut numeric = Vec::new();

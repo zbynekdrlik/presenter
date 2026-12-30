@@ -6,7 +6,7 @@ use std::{
 
 use anyhow::anyhow;
 use chrono::Utc;
-use presenter_core::{OscSettings, PresentationId, Slide, VelocityMode};
+use presenter_core::{PresentationId, Slide};
 use presenter_program::{NoteOrigin, NoteOutcome, NoteStamp};
 use rosc::{decoder, OscPacket};
 use tokio::{
@@ -34,20 +34,6 @@ const SONG_START_LOG: &str = "presenter::song_start";
 /// How often one note is resolved again because AbleSet moved to another song
 /// between the read and the trigger.
 const MAX_SONG_MOVES: usize = 3;
-
-pub(super) struct ListenerConfig {
-    pub(super) address_pattern: String,
-    pub(super) velocity_mode: VelocityMode,
-}
-
-impl ListenerConfig {
-    pub(super) fn from_settings(settings: &OscSettings) -> Self {
-        Self {
-            address_pattern: settings.address_pattern.clone(),
-            velocity_mode: settings.velocity_mode,
-        }
-    }
-}
 
 /// The last note that reached the stage, for the duplicate check.
 struct ShownNote {
@@ -147,17 +133,10 @@ pub(super) struct PendingPair {
     velocity: Option<(u8, StdInstant)>,
 }
 
-pub(super) fn compute_index(velocity: u8, mode: VelocityMode) -> Option<usize> {
-    match mode {
-        VelocityMode::ZeroBased => Some(velocity as usize),
-        VelocityMode::OneBased => {
-            if velocity == 0 {
-                None
-            } else {
-                Some((velocity.saturating_sub(1)) as usize)
-            }
-        }
-    }
+/// The velocity of a note is the number of its slide, from one; zero ends a
+/// note.
+pub(super) fn slide_of(velocity: u8) -> Option<usize> {
+    velocity.checked_sub(1).map(usize::from)
 }
 
 pub(super) async fn store_partial_event(
@@ -223,7 +202,6 @@ pub(super) async fn run_listener(
     mut shutdown: oneshot::Receiver<()>,
     app_state: AppState,
     inner: Arc<OscBridgeInner>,
-    config: ListenerConfig,
 ) {
     let mut guard = WaitGuard(Some(app_state.clone()));
     let mut session = Session::default();
@@ -250,15 +228,15 @@ pub(super) async fn run_listener(
             result = socket.recv_from(&mut buf) => {
                 match result {
                     Ok((len, _remote)) => {
-                        if let Err(err) = handle_packet(&buf[..len], &app_state, &inner, &config, &mut session, &accumulator).await {
+                        if let Err(err) = handle_packet(&buf[..len], &app_state, &inner, &mut session, &accumulator).await {
                             warn!(?err, "failed to handle osc packet");
                             let mut status = inner.status.write().await;
-                            status.last_error = Some(err.to_string());
+                            status.last_error = Some("Nota z Abletonu sa nespracovala".to_string());
                         }
                     }
                     Err(err) => {
                         let mut status = inner.status.write().await;
-                        status.last_error = Some(err.to_string());
+                        status.last_error = Some("Noty z Abletonu neprichádzajú".to_string());
                         warn!(?err, "osc listener socket error");
                         tokio::time::sleep(Duration::from_millis(50)).await;
                     }
@@ -286,14 +264,11 @@ async fn handle_packet(
     data: &[u8],
     app_state: &AppState,
     inner: &Arc<OscBridgeInner>,
-    config: &ListenerConfig,
     session: &mut Session,
     accumulator: &Arc<Mutex<HashMap<String, PendingPair>>>,
 ) -> anyhow::Result<()> {
     match decoder::decode_udp(data) {
-        Ok((_, packet)) => {
-            process_packet(packet, app_state, inner, config, session, accumulator).await
-        }
+        Ok((_, packet)) => process_packet(packet, app_state, inner, session, accumulator).await,
         Err(err) => Err(anyhow!(err)),
     }
 }
@@ -302,16 +277,15 @@ async fn process_packet(
     packet: OscPacket,
     app_state: &AppState,
     inner: &Arc<OscBridgeInner>,
-    config: &ListenerConfig,
     session: &mut Session,
     accumulator: &Arc<Mutex<HashMap<String, PendingPair>>>,
 ) -> anyhow::Result<()> {
     let mut queue = vec![packet];
     while let Some(packet) = queue.pop() {
         match packet {
-            OscPacket::Message(message) => match extract_note_velocity(&message, config) {
+            OscPacket::Message(message) => match extract_note_velocity(&message) {
                 Extracted::Complete(note, velocity) => {
-                    handle_note(note, velocity, app_state, inner, config, session).await?;
+                    handle_note(note, velocity, app_state, inner, session).await?;
                 }
                 Extracted::Pending {
                     channel,
@@ -321,7 +295,7 @@ async fn process_packet(
                     if let Some((note, velocity)) =
                         store_partial_event(accumulator, channel, note, velocity).await
                     {
-                        handle_note(note, velocity, app_state, inner, config, session).await?;
+                        handle_note(note, velocity, app_state, inner, session).await?;
                     }
                 }
                 Extracted::Ignore => {}
@@ -341,13 +315,12 @@ async fn handle_note(
     velocity: u8,
     app_state: &AppState,
     inner: &Arc<OscBridgeInner>,
-    config: &ListenerConfig,
     session: &mut Session,
 ) -> anyhow::Result<()> {
     update_status_for_message(inner, note, velocity).await;
 
     match note {
-        19 | 20 => trigger_slide(velocity, app_state, config, session).await,
+        19 | 20 => trigger_slide(velocity, app_state, session).await,
         _ => Ok(()),
     }
 }
@@ -372,19 +345,10 @@ async fn update_status_for_message(inner: &Arc<OscBridgeInner>, note: u8, veloci
 async fn trigger_slide(
     velocity: u8,
     app_state: &AppState,
-    config: &ListenerConfig,
     session: &mut Session,
 ) -> anyhow::Result<()> {
     let observation = app_state.song_observation();
-    if !observation.enabled {
-        debug!("AbleSet integration is off; skipping OSC trigger");
-        // #655 F16: warned about once and recorded, with the last known song.
-        if let Some(song) = &observation.song {
-            app_state.resolve_ableset_presentation(&song.prefix).await?;
-        }
-        return Ok(());
-    }
-    let Some(index) = compute_index(velocity, config.velocity_mode) else {
+    let Some(index) = slide_of(velocity) else {
         return Ok(());
     };
     let note = Note {
@@ -454,7 +418,7 @@ async fn follow_ableset(app_state: &AppState, inner: &Arc<OscBridgeInner>, sessi
     };
     if let Err(err) = result {
         warn!(?err, "failed to show a song start");
-        inner.status.write().await.last_error = Some(err.to_string());
+        inner.status.write().await.last_error = Some("Slajd sa po note neukázal".to_string());
     }
 }
 

@@ -9,10 +9,8 @@ use crate::api::call::call;
 use crate::components::until_read::UntilRead;
 use crate::state::poll::Poll;
 use crate::state::read::{renew, Read};
-use presenter_api::devices::ableton::{
-    ReadAbleSet, ReadLastNote, ReadSongPlayed, SetAbleSet, SetNotes,
-};
-use presenter_core::{AbleSetSettings, AbleSetSettingsDraft, OscSettingsDraft, VelocityMode};
+use presenter_api::devices::ableton::{ReadAbleSet, ReadLastNote, ReadSongPlayed, SetAbleSet};
+use presenter_core::{AbleSetSettings, AbleSetSettingsDraft};
 
 #[component]
 pub fn AbletonCard() -> impl IntoView {
@@ -68,7 +66,7 @@ pub fn AbletonCard() -> impl IntoView {
         form_state.set("loading".to_string());
         form_status.set("Ukladám nastavenia Abletonu…".to_string());
         leptos::task::spawn_local(async move {
-            let ableset_draft = AbleSetSettingsDraft {
+            let draft = AbleSetSettingsDraft {
                 enabled: want_enabled,
                 host: host_val,
                 osc_port: listen_port,
@@ -76,19 +74,7 @@ pub fn AbletonCard() -> impl IntoView {
                 library_name: library_val,
                 song_prefix_length: prefix,
             };
-            let osc_draft = OscSettingsDraft {
-                enabled: want_enabled,
-                listen_port,
-                address_pattern: "/note".to_string(),
-                velocity_mode: VelocityMode::OneBased,
-            };
-            let result = async {
-                let cfg = call(SetAbleSet, (), ableset_draft).await?;
-                call(SetNotes, (), osc_draft).await?;
-                Ok::<_, crate::api::ApiError>(cfg)
-            }
-            .await;
-            match result {
+            match call(SetAbleSet, (), draft).await {
                 Ok(cfg) => {
                     show(cfg);
                     form_state.set("success".to_string());

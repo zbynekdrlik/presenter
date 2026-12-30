@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 use presenter_api::library::slides::SlideTexts;
 use presenter_api::stage::SlideOnStage;
 use presenter_core::{
-    AbleSetSettingsDraft, Library, LibraryId, OscSettings, Presentation, PresentationId, Slide,
-    SlideContent, SlideGroup, SlideId, SlideText, StageDisplaySnapshot, VelocityMode,
+    AbleSetSettingsDraft, Library, LibraryId, Presentation, PresentationId, Slide, SlideContent,
+    SlideGroup, SlideId, SlideText, StageDisplaySnapshot,
 };
 use presenter_library::Edit;
 use presenter_persistence::SettingsAuditSource;
@@ -132,14 +132,9 @@ impl Rig {
             .apply_settings(ableset)
             .await
             .unwrap();
-        let mut osc = self.state.osc_settings().await.unwrap();
-        osc.enabled = false;
-        let app = self.state.clone();
-        self.state
-            .osc_bridge
-            .apply_settings(osc, app)
-            .await
-            .unwrap();
+        let notes = &self.state.osc_bridge;
+        let mut off = notes.change(false, self.osc_target.port()).await.unwrap();
+        off.finish(self.state.clone()).await;
     }
 
     /// Follow the fake AbleSet (a saved setting).
@@ -147,7 +142,7 @@ impl Rig {
         let draft = AbleSetSettingsDraft {
             enabled: true,
             host: addr.ip().to_string(),
-            osc_port: 39051,
+            osc_port: self.osc_target.port(),
             http_port: addr.port(),
             library_name: "Hymnal".to_string(),
             song_prefix_length: 3,
@@ -329,24 +324,13 @@ async fn seed_songs(state: &AppState) -> Vec<Presentation> {
     songs
 }
 
+/// The state listens to the notes on any free port.
 pub(super) async fn start_osc(state: &AppState) -> (UdpSocket, SocketAddr) {
-    for _ in 0..20 {
-        let probe = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        let port = probe.local_addr().unwrap().port();
-        drop(probe);
-        let now = chrono::Utc::now();
-        let mode = VelocityMode::OneBased;
-        let settings = OscSettings::new(true, port, "/note".to_string(), mode, now, now);
-        let started = state
-            .osc_bridge
-            .apply_settings(settings, state.clone())
-            .await;
-        if started.is_ok() {
-            let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-            return (socket, SocketAddr::from(([127, 0, 0, 1], port)));
-        }
-    }
-    panic!("no free OSC port");
+    let mut notes = state.osc_bridge.change(true, 0).await.unwrap();
+    notes.finish(state.clone()).await;
+    let port = state.osc_status_snapshot().await.listen_port;
+    let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    (socket, SocketAddr::from(([127, 0, 0, 1], port)))
 }
 
 // ─── What a frame says ───

@@ -3,9 +3,8 @@ use crate::live::LiveEvent;
 use crate::router::asked::raw;
 use axum::http::{Method, StatusCode};
 use presenter_core::{
-    bible::BibleIngestionBatch, AbleSetSettingsDraft, BiblePassage, BibleReference,
-    BibleSlideOutput, BibleTranslation, Library, LibraryId, Presentation, PresentationId, Slide,
-    SlideContent, SlideId, SlideText,
+    bible::BibleIngestionBatch, BiblePassage, BibleReference, BibleSlideOutput, BibleTranslation,
+    Library, LibraryId, Presentation, PresentationId, Slide, SlideContent, SlideId, SlideText,
 };
 
 /// Regression for #339: cold-reboot verification of PR #334 on prod
@@ -673,14 +672,7 @@ async fn ableset_resolves_presentation_through_cache() {
 
     // Enable AbleSet pointing at that library (start_tracker spawns async and
     // returns Ok without a live host, so the snapshot reports enabled=true).
-    let draft = AbleSetSettingsDraft {
-        enabled: true,
-        host: "ableset.invalid".to_string(),
-        osc_port: 39051,
-        http_port: 80,
-        library_name: "Hymnal".to_string(),
-        song_prefix_length: 3,
-    };
+    let draft = crate::ableset::fake::silent("Hymnal");
     state
         .update_ableset_settings(
             draft,
@@ -734,14 +726,7 @@ async fn ableset_cache_invalidates_after_presentation_create_delete_rename() {
         .unwrap()
         .presentation;
 
-    let draft = AbleSetSettingsDraft {
-        enabled: true,
-        host: "ableset.invalid".to_string(),
-        osc_port: 39051,
-        http_port: 80,
-        library_name: "Hymnal".to_string(),
-        song_prefix_length: 3,
-    };
+    let draft = crate::ableset::fake::silent("Hymnal");
     state
         .update_ableset_settings(
             draft,
@@ -811,14 +796,7 @@ async fn ableset_cache_invalidates_after_library_rename() {
         .unwrap()
         .presentation;
 
-    let draft = AbleSetSettingsDraft {
-        enabled: true,
-        host: "ableset.invalid".to_string(),
-        osc_port: 39051,
-        http_port: 80,
-        library_name: "Old Name".to_string(),
-        song_prefix_length: 3,
-    };
+    let draft = crate::ableset::fake::silent("Old Name");
     state
         .update_ableset_settings(
             draft,
@@ -893,14 +871,7 @@ async fn seed_ableset_with_song(
         .unwrap()
         .presentation;
 
-    let draft = presenter_core::AbleSetSettingsDraft {
-        enabled: true,
-        host: "ableset.invalid".to_string(),
-        osc_port: 39051,
-        http_port: 80,
-        library_name: library_name.to_string(),
-        song_prefix_length: 3,
-    };
+    let draft = crate::ableset::fake::silent(library_name);
     state
         .update_ableset_settings(
             draft,
@@ -1013,14 +984,7 @@ async fn ableset_cache_records_library_not_found_error_on_rebuild() {
     let state = AppState::in_memory().await.unwrap();
 
     // Enable AbleSet pointing at a library that does NOT exist.
-    let draft = presenter_core::AbleSetSettingsDraft {
-        enabled: true,
-        host: "ableset.invalid".to_string(),
-        osc_port: 39051,
-        http_port: 80,
-        library_name: "Nonexistent Library".to_string(),
-        song_prefix_length: 3,
-    };
+    let draft = crate::ableset::fake::silent("Nonexistent Library");
     state
         .update_ableset_settings(
             draft,

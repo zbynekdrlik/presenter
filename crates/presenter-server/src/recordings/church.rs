@@ -249,11 +249,7 @@ pub(super) async fn add_wall(http: &reqwest::Client, base: &str, port: u16) {
 
 pub(super) async fn follow_ableset(http: &reqwest::Client, base: &str, ableset: &AbleSet) {
     let page = Page { http, base };
-    let notes = json!({ "enabled": true, "listenPort": ableset.notes_port,
-        "addressPattern": "/note", "velocityMode": "one_based" });
-    page.send(Method::PUT, "/integrations/osc/settings", notes)
-        .await;
-    let setlist = json!({ "enabled": true, "host": "127.0.0.1", "oscPort": 39051,
+    let setlist = json!({ "enabled": true, "host": "127.0.0.1", "oscPort": ableset.notes_port,
         "httpPort": ableset.setlist_port, "libraryName": "Hymns", "songPrefixLength": 3 });
     page.send(Method::PUT, "/integrations/ableset/settings", setlist)
         .await;

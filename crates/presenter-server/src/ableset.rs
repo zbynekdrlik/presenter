@@ -195,7 +195,7 @@ impl AbleSetBridge {
             status.now_playing(None)
         };
         self.inner.tell_now_playing(now_playing);
-        self.inner.watch.reset(settings.enabled);
+        self.inner.watch.reset();
 
         if !settings.enabled {
             return Ok(());

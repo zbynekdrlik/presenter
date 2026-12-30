@@ -415,11 +415,7 @@ async fn switch_ableton(enabled: bool) -> Result<AbleSetStatusSnapshot, ApiError
     let now = call(ReadAbleSet, (), ()).await?;
     let ask = AbleSetSettingsDraft {
         enabled,
-        host: now.host,
-        osc_port: now.osc_port,
-        http_port: now.http_port,
-        library_name: now.library_name,
-        song_prefix_length: now.song_prefix_length,
+        ..now.draft()
     };
     call(SetAbleSet, (), ask).await?;
     call(ReadSongPlayed, (), ()).await

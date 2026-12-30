@@ -3,10 +3,9 @@ use chrono::{Duration, Utc};
 use presenter_core::{
     bible::BibleIngestionBatch, playlist::PlaylistEntryKind, AndroidStageDisplayDraft,
     BiblePassage, BibleReference, BibleTranslation, CountdownTimer, Library, LibraryId,
-    OscSettingsDraft, PlaylistEntry, PlaylistEntryId, PreachTimer, Presentation, PresentationId,
-    ResolumeHostDraft, SearchResultKind, Slide, SlideContent, SlideGroup, SlideId, SlideText,
-    StageState, TimerState, TimersState, VelocityMode, VideoSourceDraft, DEFAULT_ADB_PORT,
-    DEFAULT_LAUNCH_PACKAGE,
+    PlaylistEntry, PlaylistEntryId, PreachTimer, Presentation, PresentationId, ResolumeHostDraft,
+    SearchResultKind, Slide, SlideContent, SlideGroup, SlideId, SlideText, StageState, TimerState,
+    TimersState, VideoSourceDraft, DEFAULT_ADB_PORT, DEFAULT_LAUNCH_PACKAGE,
 };
 
 fn sample_library() -> Library {
@@ -259,44 +258,6 @@ async fn bible_translation_large_batch_is_persisted() {
         .await
         .unwrap();
     assert!(head.is_some());
-}
-
-#[tokio::test]
-async fn osc_settings_default_is_seeded() {
-    let repo = Repository::connect_in_memory().await.unwrap();
-    let settings = repo.get_osc_settings().await.unwrap();
-    assert!(!settings.enabled);
-    assert_eq!(settings.listen_port, 39051);
-    assert_eq!(settings.address_pattern, "/note");
-    assert_eq!(settings.velocity_mode, VelocityMode::OneBased);
-}
-
-#[tokio::test]
-async fn osc_settings_upsert_updates_values() {
-    let repo = Repository::connect_in_memory().await.unwrap();
-    let draft = OscSettingsDraft {
-        enabled: true,
-        listen_port: 10023,
-        address_pattern: "/presenter/trigger".to_string(),
-        velocity_mode: VelocityMode::OneBased,
-    };
-    let updated = repo
-        .upsert_osc_settings(
-            &draft,
-            crate::audit::SettingsAuditSource::HttpSetter,
-            "test",
-        )
-        .await
-        .unwrap();
-    assert!(updated.enabled);
-    assert_eq!(updated.listen_port, 10023);
-    assert_eq!(updated.address_pattern, "/presenter/trigger");
-    assert_eq!(updated.velocity_mode, VelocityMode::OneBased);
-
-    // upsert idempotency
-    let second = repo.get_osc_settings().await.unwrap();
-    assert_eq!(second.address_pattern, updated.address_pattern);
-    assert_eq!(second.listen_port, updated.listen_port);
 }
 
 #[tokio::test]
@@ -1107,7 +1068,6 @@ async fn second_startup_writes_no_audit_rows() {
 
     // Connect, trigger settings reads (force singleton creation).
     let repo = Repository::connect_in_memory().await.unwrap();
-    let _ = repo.get_osc_settings().await.unwrap();
     let _ = repo.get_ableset_settings().await.unwrap();
 
     let first_count = repo
@@ -1115,13 +1075,9 @@ async fn second_startup_writes_no_audit_rows() {
         .await
         .unwrap()
         .len();
-    assert!(
-        first_count >= 2,
-        "expected at least 2 startup default rows, got {first_count}"
-    );
+    assert_eq!(first_count, 1, "the default row is written once");
 
     // Second "startup" — same DB, same reads.
-    let _ = repo.get_osc_settings().await.unwrap();
     let _ = repo.get_ableset_settings().await.unwrap();
 
     let second_count = repo

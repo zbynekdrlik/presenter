@@ -39,24 +39,21 @@ let oscPort = 0;
 
 test.describe.configure({ timeout: 180_000 });
 
-async function putSettings(integration: string, settings: unknown) {
-  const res = await fetch(new URL(`/integrations/${integration}/settings`, baseURL), {
+async function configure(enabled: boolean) {
+  const res = await fetch(new URL("/integrations/ableset/settings", baseURL), {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(settings),
+    body: JSON.stringify({
+      enabled,
+      host: "127.0.0.1",
+      httpPort: ableSet!.port,
+      oscPort,
+      libraryName: "_E2E #1095",
+      songPrefixLength: 3,
+    }),
   });
-  expect(res.ok, `${integration} settings: ${res.status}`).toBeTruthy();
+  expect(res.ok, `AbleSet settings: ${res.status}`).toBeTruthy();
 }
-
-const configure = (enabled: boolean) =>
-  putSettings("ableset", {
-    enabled,
-    host: "127.0.0.1",
-    httpPort: ableSet!.port,
-    oscPort,
-    libraryName: "_E2E #1095",
-    songPrefixLength: 3,
-  });
 
 async function status() {
   const res = await fetch(new URL("/integrations/ableset/status", baseURL));
@@ -72,12 +69,6 @@ test.beforeAll(async ({}, testInfo) => {
   server = await startTestServer(cfg.port, cfg.dbUrl, cfg.oscPort);
   ableSet = await startMockAbleSet();
   ableSet.setSetlist([{ id: "a", name: SONG }], "a");
-  await putSettings("osc", {
-    enabled: true,
-    listenPort: oscPort,
-    addressPattern: "/note",
-    velocityMode: "one_based",
-  });
 });
 
 test.beforeEach(async () => {

@@ -1,6 +1,9 @@
 //! A wall and a television of the settings: added, changed, removed.
 
+use std::net::{TcpListener, UdpSocket};
+
 use axum::http::{Method, StatusCode};
+use presenter_api::devices::ableton::{ReadAbleSet, ReadLastNote, SetAbleSet};
 use presenter_api::devices::displays::{
     AddDisplay, DeleteDisplay, DisplayDraft, EditDisplay, ListDisplays,
 };
@@ -8,6 +11,7 @@ use presenter_api::devices::walls::{AddWall, DeleteWall, EditWall, ListWalls};
 use presenter_core::{ResolumeHostDraft, DEFAULT_LAUNCH_PACKAGE};
 use serde_json::json;
 
+use crate::ableset::fake::silent;
 use crate::android_stage::AndroidStageConfig;
 use crate::config::ServerConfig;
 use crate::router::asked::{asked, raw};
@@ -112,4 +116,67 @@ async fn a_television_opens_our_app_until_another_one_is_named_and_then_keeps_it
     assert_eq!(status, StatusCode::OK, "{renamed}");
     assert_eq!(renamed["label"], "Stage Renamed");
     assert_eq!(renamed["launchComponent"], "com.example/.Main");
+}
+
+/// #1142: the setting was stored first and the port taken after it. A port that
+/// another program has then stayed in the settings, with nobody listening.
+#[tokio::test]
+async fn a_port_that_another_program_has_is_refused_and_nothing_changes() {
+    let state = AppState::in_memory().await.unwrap();
+    let mut ableton = silent("Hymns");
+    let before = asked(&state, SetAbleSet, (), ableton.clone())
+        .await
+        .unwrap();
+    let theirs = UdpSocket::bind("0.0.0.0:0").unwrap();
+    let port = theirs.local_addr().unwrap().port();
+    let refusal = |port: u16| {
+        let words = format!("Port {port} sa nedá použiť, zadaj iný");
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "message": words }),
+        )
+    };
+
+    ableton.osc_port = port;
+    let ask = serde_json::to_value(&ableton).unwrap();
+    let address = "/integrations/ableset/settings";
+    let answer = raw(&state, Method::PUT, address, Some(ask)).await;
+    assert_eq!(answer, refusal(port));
+    let stored = asked(&state, ReadAbleSet, (), ()).await.unwrap();
+    assert_eq!(stored, before);
+    let notes = asked(&state, ReadLastNote, (), ()).await.unwrap();
+    assert_eq!(
+        (notes.listening, notes.listen_port),
+        (true, before.osc_port)
+    );
+
+    let theirs = TcpListener::bind("0.0.0.0:0").unwrap();
+    let port = theirs.local_addr().unwrap().port();
+    let ask = json!({ "companionEnabled": true, "companionPort": port });
+    let answer = raw(&state, Method::POST, "/settings/features", Some(ask)).await;
+    assert_eq!(answer, refusal(port));
+}
+
+/// The same port again leaves the listener alone: a song that is just starting
+/// would lose its first note.
+#[tokio::test]
+async fn a_setting_beside_the_port_does_not_stop_the_notes() {
+    let state = AppState::in_memory().await.unwrap();
+    let mut ableton = silent("Hymns");
+    asked(&state, SetAbleSet, (), ableton.clone())
+        .await
+        .unwrap();
+    ableton.library_name = "Psalms".to_string();
+    asked(&state, SetAbleSet, (), ableton.clone())
+        .await
+        .unwrap();
+    let notes = asked(&state, ReadLastNote, (), ()).await.unwrap();
+    assert!(notes.listening && notes.last_error.is_none());
+
+    ableton.enabled = false;
+    asked(&state, SetAbleSet, (), ableton.clone())
+        .await
+        .unwrap();
+    let free_again = UdpSocket::bind(("0.0.0.0", ableton.osc_port));
+    assert!(free_again.is_ok(), "nobody listens any more");
 }
