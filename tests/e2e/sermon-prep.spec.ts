@@ -353,13 +353,17 @@ test("a text whose answer got lost on the way is stored, and the page says so by
   await expect(role(page, "sermon-item")).toBeVisible();
   await startEditing(page);
 
+  // The server has the text a moment before the answer is thrown away, so the
+  // route stays: taken off in that moment it would let the answer through.
+  let areLost = true;
   await page.route(WRITES, async (route) => {
+    if (!areLost) return route.continue();
     await route.fetch();
     await route.abort();
   });
   await text(page).fill(SHORT);
   await expect.poll(async () => (await sermons.read(id)).text).toBe(SHORT);
-  await page.unroute(WRITES);
+  areLost = false;
   // The other device's verse makes the page read the sermon again at the latest.
   await sermons.addVerses(id, 2);
   await expect(text(page)).toHaveValue(new RegExp("Hebrejom 11:2"));

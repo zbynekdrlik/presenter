@@ -11,7 +11,9 @@ paths:
   what it asks (`ask`) and what it answers. The server serves it with `.serve(ReadChapter, chapter)`, a
   page makes it with `call(ReadChapter, at, ask)`. No address and no wire struct is written anywhere else.
   `scripts/ci/test_wire_types.py` refuses a second one on the page. An address that no page asks (Companion,
-  dcontroller, a script) stays a plain route until a page does. The live messages are types of
+  dcontroller, a script) stays a plain route until a page does. What nobody asks, nobody at a hall and no
+  test, is removed. A field that a page needed until now is first allowed to be missing (`#[serde(default)]`)
+  and removed a release later: a page opened before the deploy still reads the answer. The live messages are types of
   `presenter-core`; the contract names their sockets (`live.rs`).
 - `GET` and `DELETE` ask in the address, the others in a JSON body, never both. In the address the fields
   stand in the order of their names and one that is `None` is left out: a browser test that catches a

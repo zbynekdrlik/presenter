@@ -190,7 +190,7 @@ fn load_library_from_directory(dir: &Path) -> Result<Option<Library>> {
         return Ok(None);
     }
 
-    let library = Library::new(name, presentations)?;
+    let library = Library::new(name, presentations);
     Ok(Some(library))
 }
 

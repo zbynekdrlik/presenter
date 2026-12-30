@@ -25,7 +25,7 @@ pub enum AiError {
     #[error(transparent)]
     OutOfCredit(Refusal),
     /// It answered a question, and the caller could not read the answer.
-    #[error("the AI's answer cannot be used: {0}")]
+    #[error("odpoveď AI sa nedá použiť: {0}")]
     Unusable(String),
     #[error(transparent)]
     Failed(#[from] anyhow::Error),
@@ -33,7 +33,7 @@ pub enum AiError {
 
 /// The provider's no in its own words, for the log and the status.
 #[derive(Debug, thiserror::Error)]
-#[error("AI API returned {status}: {body}")]
+#[error("AI odpovedala chybou {status}: {body}")]
 pub struct Refusal {
     pub status: StatusCode,
     pub body: String,
@@ -267,13 +267,13 @@ impl Ai {
             .timeout(completion.limits.timeout)
             .send()
             .await
-            .context("failed to reach AI API")?;
+            .context("AI neodpovedá")?;
         let status = response.status();
         if !status.is_success() {
             let body = response.text().await.unwrap_or_else(|_| "no body".into());
             return Err(Refusal::new(status, &body).into());
         }
         let reply = response.json().await;
-        reply.context("failed to parse AI API response")
+        reply.context("odpoveď AI sa nedá prečítať")
     }
 }

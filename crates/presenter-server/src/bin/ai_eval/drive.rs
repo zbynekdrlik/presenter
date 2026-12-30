@@ -72,21 +72,13 @@ pub async fn drive_case(
 
     let ai = candidate(candidate_url, candidate_model, env);
 
-    let (final_response, error, turns, usage) = match run_agent(
-        &case.user_message,
-        &mut conversation,
-        &state,
-        &ai,
-        None,
-        None,
-    )
-    .await
-    {
-        Ok((response, _actions, turn_metadata, usage)) => {
-            (Some(response), None, turn_metadata, usage)
-        }
-        Err(e) => (None, Some(format!("{e:#}")), Vec::new(), None),
-    };
+    let (final_response, error, turns, usage) =
+        match run_agent(&case.user_message, &mut conversation, &state, &ai, None).await {
+            Ok((response, _actions, turn_metadata, usage)) => {
+                (Some(response), None, turn_metadata, usage)
+            }
+            Err(e) => (None, Some(format!("{e:#}")), Vec::new(), None),
+        };
 
     // #662 defect 7: scan only THIS turn's own activity (never any seeded
     // prior-turn history) — same slicing convention `scorer::score_trace`
@@ -203,8 +195,9 @@ pub async fn drive_case_constrained(
         }
     };
 
-    let (system_prompt, char_limit) =
-        build_system_prompt(&state, Some(constrained::CONSTRAINED_ADDENDUM)).await;
+    let (system_prompt, char_limit) = build_system_prompt(&state).await;
+    let more = constrained::CONSTRAINED_ADDENDUM;
+    let system_prompt = format!("{system_prompt}\n\n## Additional Instructions\n{more}");
     let messages = build_constrained_messages(&system_prompt, &conversation, &case.user_message);
     // Record the user turn in the trace's own conversation too (build_messages
     // above already appended it to the WIRE messages) so a captured constrained

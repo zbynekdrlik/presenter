@@ -264,12 +264,12 @@ async fn seed_stream(state: &AppState, slug: &str) -> (i64, i64) {
         .unwrap();
     let base = state
         .repository()
-        .create_stream_scene(slug, "Chvaly", SceneKind::Base)
+        .create_stream_scene_in(slug, "Chvaly", SceneKind::Base, None)
         .await
         .unwrap();
     let overlay = state
         .repository()
-        .create_stream_scene(slug, "Verse", SceneKind::Overlay)
+        .create_stream_scene_in(slug, "Verse", SceneKind::Overlay, None)
         .await
         .unwrap();
     (base.id, overlay.id)

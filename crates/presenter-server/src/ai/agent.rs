@@ -1,5 +1,7 @@
 use super::agent_guard::{AgentGuard, AgentOutcome, MAX_CONSECUTIVE_REJECTIONS};
-use super::context_budget::{enforce_context_budget, estimate_conversation_bytes};
+use super::context_budget::{
+    enforce_context_budget, estimate_conversation_bytes, trim_conversation,
+};
 use super::{ChatMessage, ToolCallFunction, ToolCallMessage};
 use crate::state::AppState;
 use presenter_ai::{Ai, AiError, Completion, Limits, ToolCall, Usage};
@@ -233,65 +235,68 @@ fn delete_intent_allowed(user_message: &str) -> bool {
     DELETE_KEYWORDS.iter().any(|kw| lower.contains(kw))
 }
 
+type Told = anyhow::Result<Vec<String>>;
+
+fn not_read(what: &str, err: &anyhow::Error) {
+    error!(target: "presenter::ai", "{what} for the AI not read: {err:#}");
+}
+
+/// A list for the prompt. One that cannot be read is not told as an empty one: the
+/// AI would answer that the church has no songs.
+fn listed(what: &str, lines: Told, between: &str) -> String {
+    match lines {
+        Ok(lines) if lines.is_empty() => "(none)".to_string(),
+        Ok(lines) => lines.join(between),
+        Err(err) => {
+            not_read(what, &err);
+            "(cannot be read now)".to_string()
+        }
+    }
+}
+
 /// Build the system prompt with dynamic content from the database.
 ///
 /// The prompt is intentionally short (~40 lines after interpolation).
 /// Detailed formatting rules are NOT included here — the model can call
 /// the `get_style_guide` tool if it needs them. See
 /// `crates/presenter-server/src/ai/style_guide.md`.
-pub async fn build_system_prompt(state: &AppState, extra: Option<&str>) -> (String, u32) {
-    // Worship libraries (bible has its own separate storage after #231)
-    let libraries = &state.songbook().libraries;
-    let libraries = libraries.list(None).await.unwrap_or_default();
-    let library_list: Vec<String> = libraries
-        .iter()
-        // Defensive filter: any library accidentally named "Bible" is NOT a
-        // worship library. Bible content lives in bible_presentations.
-        .filter(|l| !l.name.eq_ignore_ascii_case("Bible"))
-        .map(|l| format!("- {} (id: {})", l.name, l.id))
-        .collect();
-    let libraries_str = if library_list.is_empty() {
-        "(none)".to_string()
-    } else {
-        library_list.join("\n")
-    };
+pub async fn build_system_prompt(state: &AppState) -> (String, u32) {
+    let libraries = state.songbook().libraries.list(None).await;
+    let songs: Told = libraries.map(|all| {
+        // A library named "Bible" is no worship library.
+        let worship = all
+            .iter()
+            .filter(|one| !one.name.eq_ignore_ascii_case("Bible"));
+        worship
+            .map(|one| format!("- {} (id: {})", one.name, one.id))
+            .collect()
+    });
+    let prepared = state.preparation().presentations.list(false).await;
+    let prepared: Told = prepared.map(|all| {
+        let first = all.iter().take(20);
+        first
+            .map(|one| {
+                format!(
+                    "- {} (id: {}, {} slides)",
+                    one.name, one.id, one.slide_count
+                )
+            })
+            .collect()
+    });
+    // Only the codes: get_style_guide has the names.
+    let translations = state.scripture().translations().await;
+    let translations: Told = translations.map(|all| all.into_iter().map(|one| one.code).collect());
 
-    // Bible presentations (up to 20 most recent by repository order)
-    let presentations = &state.preparation().presentations;
-    let bible_presentations = presentations.list(false).await.unwrap_or_default();
-    let bible_list: Vec<String> = bible_presentations
-        .iter()
-        .take(20)
-        .map(|p| format!("- {} (id: {}, {} slides)", p.name, p.id, p.slide_count))
-        .collect();
-    let bible_str = if bible_list.is_empty() {
-        "(none yet)".to_string()
-    } else {
-        bible_list.join("\n")
-    };
+    let prefs = state.scripture().preferences().await;
+    let prefs = prefs.inspect_err(|err| not_read("the preferences", err));
+    let char_limit = prefs.unwrap_or_default().character_limit;
 
-    // Bible translations — just the codes (model doesn't need the long names
-    // on the hot path; get_style_guide has the human-readable mapping)
-    let translations = state.scripture().translations().await.unwrap_or_default();
-    let translation_codes: Vec<String> = translations.iter().map(|t| t.code.clone()).collect();
-    let translations_str = if translation_codes.is_empty() {
-        "(none)".to_string()
-    } else {
-        translation_codes.join(", ")
-    };
-
-    let prefs = state.scripture().preferences().await.unwrap_or_default();
-    let char_limit = prefs.character_limit;
-
-    let mut prompt =
-        format_system_prompt(&libraries_str, &bible_str, &translations_str, char_limit);
-
-    if let Some(extra_prompt) = extra {
-        if !extra_prompt.is_empty() {
-            prompt.push_str("\n\n## Additional Instructions\n");
-            prompt.push_str(extra_prompt);
-        }
-    }
+    let prompt = format_system_prompt(
+        &listed("the libraries", songs, "\n"),
+        &listed("the Bible presentations", prepared, "\n"),
+        &listed("the translations", translations, ", "),
+        char_limit,
+    );
 
     (prompt, char_limit)
 }
@@ -703,14 +708,12 @@ fn last_slide_validation_rule(conversation: &[ChatMessage], from_len: usize) -> 
 /// Run the agentic loop: send to LLM, execute tools, repeat until text response.
 ///
 /// If `progress_tx` is provided, sends real-time progress events for each tool execution.
-/// `extra` is what the settings page adds to the prompt.
 /// See [`RunAgentResult`] for what the success value carries.
 pub async fn run_agent(
     user_message: &str,
     conversation: &mut Vec<ChatMessage>,
     state: &AppState,
     ai: &Ai,
-    extra: Option<&str>,
     progress_tx: Option<tokio::sync::mpsc::UnboundedSender<Step>>,
 ) -> RunAgentResult {
     // Tests inject a small budget / threshold via `run_agent_with_guard`.
@@ -719,7 +722,6 @@ pub async fn run_agent(
         conversation,
         state,
         ai,
-        extra,
         progress_tx,
         AgentGuard::new(state.ai_config().turn_budget, MAX_CONSECUTIVE_REJECTIONS),
     )
@@ -736,11 +738,10 @@ pub(crate) async fn run_agent_with_guard(
     conversation: &mut Vec<ChatMessage>,
     state: &AppState,
     ai: &Ai,
-    extra: Option<&str>,
     progress_tx: Option<tokio::sync::mpsc::UnboundedSender<Step>>,
     mut guard: AgentGuard,
 ) -> RunAgentResult {
-    let (system_prompt, char_limit) = build_system_prompt(state, extra).await;
+    let (system_prompt, char_limit) = build_system_prompt(state).await;
     let config = state.ai_config();
     let limits = Limits {
         max_tokens: config.max_tokens,
@@ -852,57 +853,10 @@ pub(crate) async fn run_agent_with_guard(
     ))
 }
 
-/// Trim the conversation to at most `max_turns` user turns, preserving
-/// tool_call/result pairs. A "turn" is defined as a user message and all
-/// subsequent assistant/tool messages up to the next user message. Trimming
-/// at turn boundaries guarantees that no tool result is ever orphaned from
-/// its originating tool_call, which would break the OpenAI API contract.
-///
-/// Also enforces a hard ceiling of 200 total messages to prevent unbounded
-/// growth within a small number of turns (e.g., a session where the model
-/// makes 50 tool calls per turn). When the ceiling is hit, the oldest user
-/// turn is dropped repeatedly until the conversation fits.
-fn trim_conversation(conversation: &mut Vec<ChatMessage>, max_turns: usize) {
-    const HARD_CEILING: usize = 200;
-
-    // Turn-based trimming: find the (max_turns)-th-from-the-end user message
-    // and drop everything before it.
-    let user_positions: Vec<usize> = conversation
-        .iter()
-        .enumerate()
-        .filter(|(_, m)| m.role == "user")
-        .map(|(i, _)| i)
-        .collect();
-
-    if user_positions.len() > max_turns {
-        let drop_before = user_positions[user_positions.len() - max_turns];
-        if drop_before > 0 {
-            conversation.drain(0..drop_before);
-        }
-    }
-
-    // Hard ceiling: even after turn trim, drop oldest user turns until
-    // conversation fits under HARD_CEILING messages. We always drop
-    // complete turns (to the next user message), never part of a turn.
-    while conversation.len() > HARD_CEILING {
-        let user_positions: Vec<usize> = conversation
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| m.role == "user")
-            .map(|(i, _)| i)
-            .collect();
-        if user_positions.len() < 2 {
-            // Only one user message left; can't drop more without losing it.
-            break;
-        }
-        let next_user = user_positions[1];
-        conversation.drain(0..next_user);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sea_orm::ConnectionTrait;
 
     // --- helpers for trim tests ---
 
@@ -1214,7 +1168,7 @@ mod tests {
         // into one whole verse. It must NOT carry the pre-#394 "split that verse
         // into multiple items, emitted as separate slides" recovery — that
         // instruction now misleads the model.
-        let prompt = format_system_prompt("(none)", "(none yet)", "SEB", 320);
+        let prompt = format_system_prompt("(none)", "(none)", "SEB", 320);
 
         // Stale wording must be gone.
         assert!(
@@ -1251,7 +1205,7 @@ mod tests {
         // to correct one. The prompt names the edit tool for a correction,
         // forbids test presentations and explains that two passages of one
         // chapter get two references on their own.
-        let prompt = format_system_prompt("(none)", "(none yet)", "SEB", 320);
+        let prompt = format_system_prompt("(none)", "(none)", "SEB", 320);
         let flat = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
         assert!(flat.contains("call update_bible_presentation(presentation_id, items, name?)"));
         assert!(flat.contains("NEVER create test, trial or experiment presentations"));
@@ -1307,29 +1261,30 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn build_system_prompt_returns_real_prompt_and_appends_extra() {
+    async fn the_prompt_is_the_real_one_with_the_stored_limit() {
         let state = AppState::in_memory().await.unwrap();
 
-        // No extra: prompt is non-empty, contains the bible-slide guidance, and
-        // does NOT carry an Additional Instructions section. char_limit is the
-        // real configured value, not 0/1 (kills the (String::new(),0/1) and
-        // ("xyzzy",0/1) return-value mutants).
-        let (prompt, char_limit) = build_system_prompt(&state, None).await;
+        let (prompt, char_limit) = build_system_prompt(&state).await;
         assert!(prompt.contains("presentation assistant for a church worship app"));
         assert!(prompt.contains("## Creating Bible slides"));
-        assert!(!prompt.contains("## Additional Instructions"));
         assert!(char_limit > 1, "char_limit must be the real limit, not 0/1");
+    }
 
-        // An EMPTY extra must NOT append the section (the `!extra.is_empty()`
-        // guard — kills the `delete !` mutant at the guard).
-        let (prompt_empty_extra, _) = build_system_prompt(&state, Some("")).await;
-        assert!(!prompt_empty_extra.contains("## Additional Instructions"));
+    #[tokio::test]
+    async fn a_list_that_cannot_be_read_is_not_told_as_an_empty_one() {
+        let state = AppState::in_memory().await.unwrap();
+        let (prompt, _) = build_system_prompt(&state).await;
+        assert_eq!(prompt.matches("(cannot be read now)").count(), 0);
 
-        // A NON-empty extra MUST append it (kills the guard-removed mutant the
-        // other way and proves the append path runs).
-        let (prompt_with_extra, _) = build_system_prompt(&state, Some("CUSTOM RULE 42")).await;
-        assert!(prompt_with_extra.contains("## Additional Instructions"));
-        assert!(prompt_with_extra.contains("CUSTOM RULE 42"));
+        let log = presenter_kit::capture::Capture::install();
+        let database = state.repository().connection();
+        for table in ["libraries", "bible_presentations", "bible_translations"] {
+            let away = format!("ALTER TABLE {table} RENAME TO {table}_away");
+            database.execute_unprepared(&away).await.unwrap();
+        }
+        let (prompt, _) = build_system_prompt(&state).await;
+        assert_eq!(prompt.matches("(cannot be read now)").count(), 3);
+        assert_eq!(log.events("presenter::ai").len(), 3);
     }
 
     #[tokio::test]
@@ -1421,7 +1376,7 @@ mod tests {
         let ai = crate::ai::test_support::ai_at("http://127.0.0.1:1/v1".to_string());
         let mut conversation: Vec<ChatMessage> = Vec::new();
 
-        let result = run_agent("hello", &mut conversation, &state, &ai, None, None).await;
+        let result = run_agent("hello", &mut conversation, &state, &ai, None).await;
         assert!(
             result.is_err(),
             "run_agent must propagate the LLM error (Err), not return a canned Ok value"

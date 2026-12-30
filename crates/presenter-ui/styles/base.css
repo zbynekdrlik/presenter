@@ -2,17 +2,6 @@
 
 :root {
   color-scheme: dark;
-  --operator-bg: #0f172a;
-  --operator-panel: #1e293b;
-  --operator-border: rgba(148, 163, 184, 0.25);
-  --operator-text: #f8fafc;
-  --operator-muted: #94a3b8;
-  --operator-accent: #3b82f6;
-  --operator-accent-dark: #60a5fa;
-  --operator-radius: 12px;
-  --shadow-soft: 0 12px 28px rgba(0, 0, 0, 0.35);
-  --shadow-inner: inset 0 0 0 1px rgba(148, 163, 184, 0.1);
-  --shadow-elevated: 0 18px 40px rgba(0, 0, 0, 0.45);
 }
 
 /* No page scrolls as a whole (iOS would let it bounce); each has its own scrolling

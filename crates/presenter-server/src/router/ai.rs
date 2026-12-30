@@ -49,7 +49,6 @@ pub(super) async fn chat(
         return Err(AppError::bad_request_message("message cannot be empty"));
     }
 
-    let extra = state.ai_service().stored().await?.system_prompt_extra;
     let mut ai = state.ai().await?;
     if id.as_str() == DEPLOY_CHECK_CONVERSATION {
         ai = ai.only_for(DEPLOY_CHECK);
@@ -71,15 +70,9 @@ pub(super) async fn chat(
             let (turn, mut messages) = conversation
                 .begin_turn(|last| should_idle_clear(last, SystemTime::now(), window))
                 .await;
-            let result = crate::ai::agent::run_agent(
-                &message,
-                &mut messages,
-                &state_clone,
-                &ai,
-                extra.as_deref(),
-                Some(tx),
-            )
-            .await;
+            let result =
+                crate::ai::agent::run_agent(&message, &mut messages, &state_clone, &ai, Some(tx))
+                    .await;
             turn.finish(messages).await;
             result
         }
@@ -217,7 +210,6 @@ pub(super) async fn get_settings(
         api_url: settings.api_url,
         api_key_set: settings.api_key.as_ref().is_some_and(|k| !k.is_empty()),
         model: settings.model,
-        system_prompt_extra: settings.system_prompt_extra,
     })
 }
 
@@ -237,9 +229,6 @@ pub(super) async fn update_settings(
     }
     if let Some(model) = ask.model {
         settings.model = model;
-    }
-    if ask.system_prompt_extra.is_some() {
-        settings.system_prompt_extra = ask.system_prompt_extra;
     }
 
     let by = SettingsAuditSource::HttpSetter;
@@ -270,6 +259,7 @@ pub(super) async fn check_status(
     Ok(AiStatus {
         connected: status.connected,
         error: status.error,
+        last_call_failed: status.last_call_failed,
         model_valid: status.model_valid,
     })
 }

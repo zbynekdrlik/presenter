@@ -616,7 +616,7 @@ setter-threading pattern — do NOT re-derive it:
    needs it too once you add a setter (it hits 8 args). Clone the setter to share it across the rVFC
    observer + the ticker (`Option<Rc<…>>` is Clone).
 5. Reset the signal on `NdiVideo` `on_cleanup` AND in `pages/stage.rs` on `NdiSourceDeactivated` /
-   `NdiSourceActivated` / `sync_ndi_source_state` (no-source + changed-source) so it never carries a
+   `NdiSourceActivated` (no source, another source) so it never carries a
    stale value across a source change.
 
 **#500 cover gate:** the ndi-fullscreen neutral covering placeholder (`stage-ndi__placeholder--cover`)
@@ -814,10 +814,10 @@ silent-broadcaster case (#448). `/healthz` keeps `ndi_pipelines` an array but ad
 `ndi_pipelines_busy: true` on `None`, which the stage's last-resort reload guard reads as "unknown →
 reload" (an empty list from a busy manager used to veto the reload). The single-source
 `pipeline_snapshot()` returns `Result<Option<_>, NdiSessionError>` — `Err(Busy)` → `/ndi/snapshot`
-503, only `Ok(None)` → 404 "NDI source not active". The old empty-on-timeout
-`pipeline_snapshots()` wrapper was removed for exactly this reason; don't reintroduce one.
+503, only `Ok(None)` → 404 "NDI source not active". Never a wrapper that answers
+an empty list on a timeout.
 
-Same shape one level up: a **discovery failure** (`discover_sources` errors, or the finder thread
+Same shape one level up: a **discovery failure** (looking fails, or the finder thread
 never came up because `NDIlib_find_create_v2` returned null) is NOT an empty network. Degrading it to
 "nothing is on the air" makes a broken server tell the operator that every sending machine at the
 site is off. Model the two apart (`Discovery::Blind` vs `Discovery::Names(..)`) and say *NDI

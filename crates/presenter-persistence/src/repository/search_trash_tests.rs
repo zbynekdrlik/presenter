@@ -62,7 +62,7 @@ async fn trashed_song_lyrics_are_not_searchable() {
     );
     let presentation = Presentation::new("Doomed Song", vec![slide]).unwrap();
     let pres_id = presentation.id;
-    let library = Library::new("Songs", vec![presentation]).unwrap();
+    let library = Library::new("Songs", vec![presentation]);
     repo.upsert_library(&library).await.unwrap();
 
     // Sanity: searchable while live.
@@ -98,7 +98,7 @@ async fn trashed_library_is_not_searchable_by_name() {
     // Library-kind search result even though it is hidden from
     // `fetch_libraries` / `list_library_summaries`.
     let repo = repo().await;
-    let library = Library::new("VeryUniqueLibraryName", Vec::new()).unwrap();
+    let library = Library::new("VeryUniqueLibraryName", Vec::new());
     let library_id = library.id;
     repo.upsert_library(&library).await.unwrap();
 
@@ -149,7 +149,7 @@ async fn presentation_under_a_tombstoned_library_is_not_searchable() {
         ),
     );
     let presentation = Presentation::new("Orphaned Under Dead Library", vec![slide]).unwrap();
-    let library = Library::new("WillBeTombstonedOnly", vec![presentation]).unwrap();
+    let library = Library::new("WillBeTombstonedOnly", vec![presentation]);
     let library_id = library.id;
     repo.upsert_library(&library).await.unwrap();
 
@@ -246,16 +246,14 @@ async fn search_limit_is_not_consumed_by_presentations_under_a_tombstoned_librar
             Presentation::new("Aardvark Anomaly Match", Vec::new()).unwrap(),
             Presentation::new("Bumblebee Anomaly Match", Vec::new()).unwrap(),
         ],
-    )
-    .unwrap();
+    );
     let anomaly_lib_id = anomaly_lib.id;
     repo.upsert_library(&anomaly_lib).await.unwrap();
 
     let genuine_lib = Library::new(
         "GenuineLib",
         vec![Presentation::new("Zebra Anomaly Match", Vec::new()).unwrap()],
-    )
-    .unwrap();
+    );
     repo.upsert_library(&genuine_lib).await.unwrap();
 
     tombstone_library_row_only(&repo, anomaly_lib_id).await;
@@ -293,16 +291,14 @@ async fn search_limit_is_not_consumed_by_slides_under_a_tombstoned_library() {
             Presentation::new("A1", vec![slide_with_text("Starving Lyric One")]).unwrap(),
             Presentation::new("A2", vec![slide_with_text("Starving Lyric Two")]).unwrap(),
         ],
-    )
-    .unwrap();
+    );
     let anomaly_lib_id = anomaly_lib.id;
     repo.upsert_library(&anomaly_lib).await.unwrap();
 
     let genuine_lib = Library::new(
         "GenuineLib2",
         vec![Presentation::new("G1", vec![slide_with_text("Starving Lyric Three")]).unwrap()],
-    )
-    .unwrap();
+    );
     repo.upsert_library(&genuine_lib).await.unwrap();
 
     tombstone_library_row_only(&repo, anomaly_lib_id).await;
@@ -330,7 +326,7 @@ async fn slide_under_a_library_row_that_no_longer_exists_at_all_is_dropped_silen
         vec![slide_with_text("A vanished library lyric")],
     )
     .unwrap();
-    let library = Library::new("WillBeHardDeleted", vec![presentation]).unwrap();
+    let library = Library::new("WillBeHardDeleted", vec![presentation]);
     let library_id = library.id;
     repo.upsert_library(&library).await.unwrap();
 

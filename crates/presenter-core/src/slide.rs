@@ -169,11 +169,6 @@ impl SlideContent {
             group,
         }
     }
-
-    pub fn with_group(mut self, group: Option<SlideGroup>) -> Self {
-        self.group = group;
-        self
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

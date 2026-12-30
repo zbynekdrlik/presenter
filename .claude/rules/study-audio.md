@@ -66,9 +66,9 @@ credit), voice **Adrian** for every translation (owner pick).
   A later ask finds it running (202, no second synthesis, no peer re-ask), stored (200) or failed
   (its refusal, told to EVERY ask for 30 s so two polling phones both hear it and none restarts a
   failing synthesis at the poll rate — then the chapter is simply tried again). A task that ends
-  without recording its end (a panic, an abort) is marked failed by a drop guard (`JobGuard`), never
+  without recording its end (a panic, an abort) is marked failed by `crate::jobs::JobBoard`, never
   left "running". The page stops asking after 5 min ("Nahrávka sa nepripravila — skús znova", ↻). The page asks
-  again every 2 s while `ChapterAnswer::Preparing`, the bar says "Pripravujem čítanie…", and only
+  again every 2 s while `Recording::Preparing`, the bar says "Pripravujem čítanie…", and only
   the newest ask (`ticket`) may land.
 - **UI** (`pages/study/audio.rs`, pure half `state/study_audio.rs`): `VerseAction::Listen` LAST in
   the verse sheet, the ONLY entry point (owner 09.12.2026: "za mna je hore uz hrozne malo miesta

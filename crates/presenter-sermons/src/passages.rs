@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use presenter_api::bible::console::{PassageAsk, PassageSlides};
 use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
-use presenter_scripture::{RemoteBibleError, Scripture};
+use presenter_scripture::{slide_limit, RemoteBibleError, Scripture};
 
 use crate::compose::{compose_each_verse, compose_passage, Named, Verses};
 use crate::slide::answered;
@@ -28,7 +28,8 @@ impl Passages {
     /// "Nehemiáš 4:1-23" (#1028); with one every slide names the passage.
     ///
     /// # Errors
-    /// The main translation is not installed or cannot be read.
+    /// The main translation is not installed or cannot be read, or the limit
+    /// is refused ([`slide_limit`]).
     pub async fn resolve(&self, ask: &PassageAsk) -> anyhow::Result<PassageSlides> {
         let main = self.scripture.translation(&ask.main_translation).await?;
         let second = match ask.secondary_translation.as_deref() {
@@ -52,7 +53,7 @@ impl Passages {
             None => Named::EachSlide,
         };
         let character_limit = match ask.character_limit {
-            Some(limit) => limit,
+            Some(limit) => slide_limit(limit)?,
             None => self.scripture.preferences().await?.character_limit,
         };
         let verses = self.scripture.verses(&main.code, &at).await?;

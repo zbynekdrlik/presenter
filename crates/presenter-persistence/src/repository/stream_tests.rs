@@ -154,15 +154,15 @@ async fn invalid_and_reserved_slugs_unprocessable() {
 async fn scene_positions_are_per_kind() {
     let repo = repo().await;
     let a = repo
-        .create_stream_scene("stream", "Base A", SceneKind::Base)
+        .create_stream_scene_in("stream", "Base A", SceneKind::Base, None)
         .await
         .unwrap();
     let b = repo
-        .create_stream_scene("stream", "Base B", SceneKind::Base)
+        .create_stream_scene_in("stream", "Base B", SceneKind::Base, None)
         .await
         .unwrap();
     let o = repo
-        .create_stream_scene("stream", "Overlay A", SceneKind::Overlay)
+        .create_stream_scene_in("stream", "Overlay A", SceneKind::Overlay, None)
         .await
         .unwrap();
     assert_eq!(a.position, 0);
@@ -174,11 +174,11 @@ async fn scene_positions_are_per_kind() {
 #[tokio::test]
 async fn duplicate_scene_name_case_insensitive_conflicts() {
     let repo = repo().await;
-    repo.create_stream_scene("stream", "Base", SceneKind::Base)
+    repo.create_stream_scene_in("stream", "Base", SceneKind::Base, None)
         .await
         .unwrap();
     let err = repo
-        .create_stream_scene("stream", "  base  ", SceneKind::Overlay)
+        .create_stream_scene_in("stream", "  base  ", SceneKind::Overlay, None)
         .await
         .unwrap_err();
     assert!(matches!(as_repo_error(&err), RepositoryError::Conflict(_)));
@@ -188,7 +188,7 @@ async fn duplicate_scene_name_case_insensitive_conflicts() {
 async fn element_crud_and_kind_mismatch() {
     let repo = repo().await;
     let scene = repo
-        .create_stream_scene("stream", "Base", SceneKind::Base)
+        .create_stream_scene_in("stream", "Base", SceneKind::Base, None)
         .await
         .unwrap();
     let el = repo
@@ -210,7 +210,7 @@ async fn element_crud_and_kind_mismatch() {
 async fn color_element_round_trips_through_def() {
     let repo = repo().await;
     let scene = repo
-        .create_stream_scene("stream", "Base", SceneKind::Base)
+        .create_stream_scene_in("stream", "Base", SceneKind::Base, None)
         .await
         .unwrap();
     let el = repo
@@ -240,7 +240,7 @@ async fn color_element_round_trips_through_def() {
 async fn invalid_props_rejected_on_create() {
     let repo = repo().await;
     let scene = repo
-        .create_stream_scene("stream", "Base", SceneKind::Base)
+        .create_stream_scene_in("stream", "Base", SceneKind::Base, None)
         .await
         .unwrap();
     // asset_id 0 fails the positive-ref rule in core validate_props.
@@ -255,11 +255,11 @@ async fn invalid_props_rejected_on_create() {
 async fn activation_wrong_kind_unprocessable() {
     let repo = repo().await;
     let base = repo
-        .create_stream_scene("stream", "Base", SceneKind::Base)
+        .create_stream_scene_in("stream", "Base", SceneKind::Base, None)
         .await
         .unwrap();
     let overlay = repo
-        .create_stream_scene("stream", "Overlay", SceneKind::Overlay)
+        .create_stream_scene_in("stream", "Overlay", SceneKind::Overlay, None)
         .await
         .unwrap();
     // Activating an overlay as the base scene is 422.
@@ -289,11 +289,11 @@ async fn activation_wrong_kind_unprocessable() {
 async fn activation_persists_and_reads_back() {
     let repo = repo().await;
     let base = repo
-        .create_stream_scene("stream", "Base", SceneKind::Base)
+        .create_stream_scene_in("stream", "Base", SceneKind::Base, None)
         .await
         .unwrap();
     let overlay = repo
-        .create_stream_scene("stream", "Overlay", SceneKind::Overlay)
+        .create_stream_scene_in("stream", "Overlay", SceneKind::Overlay, None)
         .await
         .unwrap();
     repo.set_active_scene("stream", Some(base.id))
@@ -317,7 +317,7 @@ async fn activation_persists_and_reads_back() {
 async fn delete_active_base_clears_activation() {
     let repo = repo().await;
     let base = repo
-        .create_stream_scene("stream", "Base", SceneKind::Base)
+        .create_stream_scene_in("stream", "Base", SceneKind::Base, None)
         .await
         .unwrap();
     repo.set_active_scene("stream", Some(base.id))
@@ -332,15 +332,15 @@ async fn delete_active_base_clears_activation() {
 async fn scene_reorder_validates_and_rewrites() {
     let repo = repo().await;
     let a = repo
-        .create_stream_scene("stream", "A", SceneKind::Base)
+        .create_stream_scene_in("stream", "A", SceneKind::Base, None)
         .await
         .unwrap();
     let b = repo
-        .create_stream_scene("stream", "B", SceneKind::Base)
+        .create_stream_scene_in("stream", "B", SceneKind::Base, None)
         .await
         .unwrap();
     // Reverse order → positions rewritten.
-    repo.set_scene_order("stream", vec![b.id, a.id])
+    repo.set_scene_order_in("stream", None, vec![b.id, a.id])
         .await
         .unwrap();
     let def = repo.load_output_def("stream").await.unwrap();
@@ -348,13 +348,13 @@ async fn scene_reorder_validates_and_rewrites() {
     assert_eq!(names, vec!["B", "A"]);
     // Wrong set (missing an id) → 422.
     let err = repo
-        .set_scene_order("stream", vec![a.id])
+        .set_scene_order_in("stream", None, vec![a.id])
         .await
         .unwrap_err();
     assert!(matches!(as_repo_error(&err), RepositoryError::Invalid(_)));
     // Duplicate ids → 422.
     let err = repo
-        .set_scene_order("stream", vec![a.id, a.id])
+        .set_scene_order_in("stream", None, vec![a.id, a.id])
         .await
         .unwrap_err();
     assert!(matches!(as_repo_error(&err), RepositoryError::Invalid(_)));
@@ -364,7 +364,7 @@ async fn scene_reorder_validates_and_rewrites() {
 async fn element_reorder_validates_and_rewrites() {
     let repo = repo().await;
     let scene = repo
-        .create_stream_scene("stream", "Base", SceneKind::Base)
+        .create_stream_scene_in("stream", "Base", SceneKind::Base, None)
         .await
         .unwrap();
     // Created in order → z_order 0,1,2.
@@ -408,7 +408,7 @@ async fn config_revision_bumps_on_config_writes_not_activation() {
     let repo = repo().await;
     assert_eq!(rev(&repo).await, 0);
     let scene = repo
-        .create_stream_scene("stream", "Base", SceneKind::Base)
+        .create_stream_scene_in("stream", "Base", SceneKind::Base, None)
         .await
         .unwrap();
     assert_eq!(rev(&repo).await, 1);
@@ -434,11 +434,11 @@ async fn rev(repo: &Repository) -> u64 {
 async fn load_output_def_orders_scenes_and_elements() {
     let repo = repo().await;
     // Overlay created BEFORE the base scene — the def must still sort base first.
-    repo.create_stream_scene("stream", "Overlay", SceneKind::Overlay)
+    repo.create_stream_scene_in("stream", "Overlay", SceneKind::Overlay, None)
         .await
         .unwrap();
     let base = repo
-        .create_stream_scene("stream", "Base", SceneKind::Base)
+        .create_stream_scene_in("stream", "Base", SceneKind::Base, None)
         .await
         .unwrap();
     repo.create_stream_element(base.id, image(1)).await.unwrap();
@@ -457,7 +457,7 @@ async fn load_output_def_orders_scenes_and_elements() {
 async fn load_output_def_skips_unparseable_element() {
     let repo = repo().await;
     let scene = repo
-        .create_stream_scene("stream", "Base", SceneKind::Base)
+        .create_stream_scene_in("stream", "Base", SceneKind::Base, None)
         .await
         .unwrap();
     let good = repo
@@ -509,7 +509,7 @@ async fn asset_delete_refused_while_referenced() {
         .await
         .unwrap();
     let scene = repo
-        .create_stream_scene("stream", "Logo Scene", SceneKind::Base)
+        .create_stream_scene_in("stream", "Logo Scene", SceneKind::Base, None)
         .await
         .unwrap();
     repo.create_stream_element(scene.id, image(asset.id))
@@ -552,7 +552,7 @@ async fn transition_bounds_enforced() {
         .unwrap_err();
     assert!(matches!(as_repo_error(&err), RepositoryError::Invalid(_)));
     let scene = repo
-        .create_stream_scene("stream", "Base", SceneKind::Base)
+        .create_stream_scene_in("stream", "Base", SceneKind::Base, None)
         .await
         .unwrap();
     let err = repo
@@ -622,11 +622,11 @@ async fn kind_transitions_set_clear_and_bump() {
 #[tokio::test]
 async fn rename_scene_clash_against_sibling_conflicts() {
     let repo = repo().await;
-    repo.create_stream_scene("stream", "Alpha", SceneKind::Base)
+    repo.create_stream_scene_in("stream", "Alpha", SceneKind::Base, None)
         .await
         .unwrap();
     let beta = repo
-        .create_stream_scene("stream", "Beta", SceneKind::Base)
+        .create_stream_scene_in("stream", "Beta", SceneKind::Base, None)
         .await
         .unwrap();
     // Renaming Beta to a DIFFERENT existing scene's name clashes (409).
@@ -644,11 +644,11 @@ async fn rename_scene_clash_against_sibling_conflicts() {
 async fn reorder_bumps_config_revision() {
     let repo = repo().await;
     let a = repo
-        .create_stream_scene("stream", "A", SceneKind::Base)
+        .create_stream_scene_in("stream", "A", SceneKind::Base, None)
         .await
         .unwrap();
     let b = repo
-        .create_stream_scene("stream", "B", SceneKind::Base)
+        .create_stream_scene_in("stream", "B", SceneKind::Base, None)
         .await
         .unwrap();
     let before = repo
@@ -656,7 +656,7 @@ async fn reorder_bumps_config_revision() {
         .await
         .unwrap()
         .config_revision;
-    repo.set_scene_order("stream", vec![b.id, a.id])
+    repo.set_scene_order_in("stream", None, vec![b.id, a.id])
         .await
         .unwrap();
     let after = repo
@@ -672,7 +672,7 @@ async fn delete_output_cascades_scenes_and_elements() {
     let repo = repo().await;
     repo.create_stream_output("event", "Event").await.unwrap();
     let scene = repo
-        .create_stream_scene("event", "Base", SceneKind::Base)
+        .create_stream_scene_in("event", "Base", SceneKind::Base, None)
         .await
         .unwrap();
     let el = repo
@@ -760,7 +760,7 @@ async fn distinct_font_families_unions_uploaded_faces() {
 async fn element_with_uploaded_family_rejected_until_font_uploaded() {
     let repo = repo().await;
     let scene = repo
-        .create_stream_scene("stream", "Base F1", SceneKind::Base)
+        .create_stream_scene_in("stream", "Base F1", SceneKind::Base, None)
         .await
         .unwrap();
     // Before any upload, an unknown family is a 422 (core validate_props).
@@ -788,7 +788,7 @@ async fn delete_last_in_use_font_face_is_409_naming_scene() {
         .await
         .unwrap();
     let scene = repo
-        .create_stream_scene("stream", "Uses Brandon 778", SceneKind::Base)
+        .create_stream_scene_in("stream", "Uses Brandon 778", SceneKind::Base, None)
         .await
         .unwrap();
     repo.create_stream_element(scene.id, countdown_with_family(1, "Brandon"))
@@ -819,7 +819,7 @@ async fn delete_non_last_face_of_in_use_family_is_allowed() {
         .await
         .unwrap();
     let scene = repo
-        .create_stream_scene("stream", "Base F2", SceneKind::Base)
+        .create_stream_scene_in("stream", "Base F2", SceneKind::Base, None)
         .await
         .unwrap();
     repo.create_stream_element(scene.id, countdown_with_family(1, "Brandon"))

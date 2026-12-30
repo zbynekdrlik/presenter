@@ -144,7 +144,6 @@ pub struct AiSettings {
     /// The key itself never leaves the server.
     pub api_key_set: bool,
     pub model: String,
-    pub system_prompt_extra: Option<String>,
 }
 
 /// What is left out stays as it is; an empty `api_key` removes the key.
@@ -154,7 +153,6 @@ pub struct AiSettingsChange {
     pub api_url: Option<String>,
     pub api_key: Option<String>,
     pub model: Option<String>,
-    pub system_prompt_extra: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -162,6 +160,10 @@ pub struct AiSettingsChange {
 pub struct AiStatus {
     pub connected: bool,
     pub error: Option<String>,
+    /// The AI answers, only its last call failed: `error` says why (#784). A
+    /// server of 1.17.0 does not say it.
+    #[serde(default)]
+    pub last_call_failed: bool,
     /// Does the backend have the model of the settings (#661)? Said apart from
     /// `connected`, because only a wrong model fails a deploy (#675); `true`
     /// when its list could not be read.

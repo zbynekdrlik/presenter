@@ -160,7 +160,7 @@ preparation (the sermon views are in `sermon-prep.md`).
   `studyRecent`, 12, newest first, case/space duplicates move to the top). What is kept: the typed
   text on Enter, a row's label, "Book N" for a chapter cell, the Strong's number, the search words.
   A pick only FILLS the field (Enter opens it); typing, a blur or Escape closes the list.
-- **A tap on a † is the note's** (`tapped_note`), never the verse's. **A chip tapped during a load**
+- **A tap on a † is the note's** (`tapped(…, NOTE)` in `markup_view.rs`), never the verse's. **A chip tapped during a load**
   keeps the waiting `ScrollPlan`: what is on screen is the chapter being left. **`nav::replace` keeps
   `listed`** unless a sheet closes: a highlight on a closed sheet's step is no second row. **Whatever
   opens a passage leaves its text in the field** (`Field::open`), a row's label or "Book N" too.
@@ -235,8 +235,7 @@ preparation (the sermon views are in `sermon-prep.md`).
   (`ensure_folder`, inside the write's transaction) — another reader's folder is 404 for any use. Folder rules in
   `bookmarks/folders.rs` (1–40 chars, ≤ 30, the default name reserved → 422); a name in use (case-blind)
   is the repository's 409; a folder delete takes its bookmarks in one transaction.
-  `PUT …/bookmark-folders/order` exists (the design's folder
-  reorder) with no UI caller yet: server-only on purpose, tested over HTTP. The folder is in the sheet's URL:
+  The folder is in the sheet's URL:
   `StudySheet::Bookmarks(Option<i64>)` = `s=zalozky` / `s=zalozky<id>`; a row of the folder list is a `nav::replace` (Back closes the
   sheet in one step) and remounts `BookmarksSheet`, whose `load` drops an answer for a folder no longer shown. An own
   folder's list is asked only after a folder read asked by THIS sheet answered (`fresh`, `Study::folder_reads`: only
@@ -283,7 +282,7 @@ preparation (the sermon views are in `sermon-prep.md`).
   Compare's page = the KJV column, on a phone only the verse shown: ◀ ▶ stay in it.
 - **Links add entries, ◀ ▶ and tabs replace.** `popstate` uses `only_sheet_differs`, which also sees a
   change of word under the same sheet, or Back from a link scrolls. ✕ and the backdrop walk the whole run
-  of word entries (`close_word_sheet`), only Back walks one. A list starting on the sheet: the walk ends on
+  of word entries (`close_chained`), only Back walks one. A list starting on the sheet: the walk ends on
   its first entry and `AfterPop::CloseSheet` closes it there, one ✕. "Všetky výskyty" walks the links first
   (`leave_word_sheet`), or a later Back reopens one; a `popstate` finishes what a walk left (`after_pop`).
 - **A failed read keeps the word:** `TextFailed`, never `Gone` (only a Ready text with no such word or a

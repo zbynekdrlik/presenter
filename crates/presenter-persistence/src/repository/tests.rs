@@ -37,9 +37,7 @@ fn sample_library() -> Library {
     )
     .unwrap()
     .with_id(PresentationId::new());
-    Library::new("Default", vec![presentation])
-        .unwrap()
-        .with_id(LibraryId::new())
+    Library::new("Default", vec![presentation]).with_id(LibraryId::new())
 }
 
 fn library_named(name: &str, song_names: &[&str]) -> Library {
@@ -63,9 +61,7 @@ fn library_named(name: &str, song_names: &[&str]) -> Library {
             .with_id(PresentationId::new())
         })
         .collect();
-    Library::new(name, presentations)
-        .unwrap()
-        .with_id(LibraryId::new())
+    Library::new(name, presentations).with_id(LibraryId::new())
 }
 
 #[tokio::test]
@@ -808,7 +804,7 @@ async fn search_presenter_returns_hits() {
         ),
     );
     let accent_presentation = Presentation::new("Ježiš, ja", vec![accent_slide]).unwrap();
-    let accent_library = Library::new("TYMY Worship", vec![accent_presentation]).unwrap();
+    let accent_library = Library::new("TYMY Worship", vec![accent_presentation]);
     repo.upsert_library(&accent_library).await.unwrap();
 
     let results = repo.search_presenter("Chvaly", 10).await.unwrap();

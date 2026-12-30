@@ -5,6 +5,7 @@ use leptos::prelude::*;
 use presenter_api::bible::sermons::{
     self as contract, AddSermon, DeleteSermon, ListSermons, ReadIdentity, Sermons,
 };
+use presenter_core::words::short_date;
 use presenter_core::BiblePresentationId;
 
 use super::add_to_sermon::set_active;
@@ -13,7 +14,7 @@ use super::sermon_state::open_anew;
 use super::{nav, sermon_error, snapshot_translation, Study};
 use crate::api::call::call;
 use crate::components::icon::{self, icon};
-use crate::state::sermon_list::{count_text, only_mine, short_date, split_sermons};
+use crate::state::sermon_list::{count_text, only_mine, split_sermons};
 use crate::state::study::StudyRoute;
 
 #[derive(Clone)]

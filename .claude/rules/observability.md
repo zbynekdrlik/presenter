@@ -66,7 +66,7 @@ paths:
   `method` (a validated token) uses `%`. The tests pin the quoted form.
 - **Client IP = `integrations::extract_client_ip`** (the #793 live-WS rule): X-Forwarded-For only
   from a loopback peer (cloudflared), else the socket peer. Never a second copy of that rule.
-- **`presenter::bible::show`** (INFO) is emitted at the top of `AppState::show_bible_on_wall` — the
+- **`presenter::bible::show`** (INFO) is emitted at the top of `AppState::show_verse` — the
   one wall path of `trigger_bible_slide_output` AND the legacy `trigger_bible_passage` (#850 A2b) —
   from the `BibleShowOrigin` the caller passes (source endpoint, device, client IP). Sources: `api`,
   `prepared`, `console`, `trigger` (`POST /bible/trigger`), `companion`, `ai` (the last two via

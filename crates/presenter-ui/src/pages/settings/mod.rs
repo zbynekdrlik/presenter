@@ -22,7 +22,6 @@ mod companion;
 mod connection_form;
 mod host_editor;
 mod list_card;
-mod list_sync;
 mod listen;
 mod listen_mics;
 mod listen_transcription;

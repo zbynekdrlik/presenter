@@ -183,8 +183,7 @@ paths:
 - **The song row shows what the song plate shows (#956):** `song_texts` =
   `presenter_core::song_plate_title` (the on-stage presentation's title, no setlist number,
   never AbleSet's name, #962) + library, read ONLY from the camera-crew snapshot
-  (`SONG_PLATE_LAYOUT`): cold-load `GET /stage/snapshot?layout=camera-crew`, and
-  `is_song_plate_snapshot` drops `Stage` events of other layouts. The selected layout's
+  (`song_texts` in `components/nameplates/mod.rs`). The selected layout's
   snapshot is wrong here: on SNV (`api-ambient`) it carries AbleSet's song, a different
   song than the plate's.
 - What the list says and asks goes through the page's `Talk` (`components/talk.rs`).
@@ -192,8 +191,6 @@ paths:
   view is first opened, then it stays mounted like the other views.
 - The operator header overflows at phone width (pre-existing). Phone E2E for this view checks
   the PANEL (`[data-view-panel="menovky"]`), not `assertNoHorizontalOverflow` on the page.
-- Picking a view in the phone menu closes the menu (`set_view` resets `mobile_nav_open`);
-  before #871 the overlay stayed open over the picked view.
 
 ## E2E
 - `tests/e2e/operator-nameplates.spec.ts`: tab order + URL, add / rename (`fill` + `blur`) /

@@ -452,27 +452,6 @@ async fn another_readers_folder_is_404() {
         let (status, answer) = call(&state, method.clone(), &uri, body, &[], true).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{method} {uri}: {answer}");
     }
-    // A folder order that is not the whole list is a stale 409.
-    let (status, _) = call(
-        &state,
-        Method::PUT,
-        &format!("{folders}/order"),
-        Some(json!({ "ids": [] })),
-        &[email()],
-        false,
-    )
-    .await;
-    assert_eq!(status, StatusCode::CONFLICT);
-    let (status, _) = call(
-        &state,
-        Method::PUT,
-        &format!("{folders}/order"),
-        Some(json!({ "ids": [id] })),
-        &[email()],
-        false,
-    )
-    .await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
     let (_, listed) = call(&state, Method::GET, folders, None, &[email()], false).await;
     assert_eq!(listed["folders"][0]["name"], "Moje");
 }

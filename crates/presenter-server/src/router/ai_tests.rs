@@ -121,7 +121,6 @@ async fn put_ai_settings_never_touches_a_stored_custom_api_url() {
         api_url: FOREIGN_URL.to_string(),
         api_key: None,
         model: "llama3".to_string(),
-        system_prompt_extra: None,
     };
     state
         .repository()

@@ -56,7 +56,7 @@ pub(crate) fn summarize(server_lost: bool, hosts: &[HostLink], ai_state: &str) -
     }
     let mut down: Vec<String> = hosts
         .iter()
-        .filter(|h| h.state == ResolumeConnectionState::Error)
+        .filter(|h| h.state == Some(ResolumeConnectionState::Error))
         .map(|h| h.label.clone())
         .collect();
     if ai_state == "unavailable" {
@@ -67,7 +67,7 @@ pub(crate) fn summarize(server_lost: bool, hosts: &[HostLink], ai_state: &str) -
     } else if ai_state == "ok"
         && hosts
             .iter()
-            .all(|h| h.state == ResolumeConnectionState::Connected)
+            .all(|h| h.state == Some(ResolumeConnectionState::Connected))
     {
         Health::Ok
     } else {
@@ -204,7 +204,7 @@ mod tests {
     fn host(label: &str, state: ResolumeConnectionState) -> HostLink {
         HostLink {
             label: label.to_string(),
-            state,
+            state: Some(state),
         }
     }
 
@@ -262,6 +262,15 @@ mod tests {
         let health = summarize(true, &hosts, "unavailable");
         assert_eq!(health_label(&health), "Odpojené: server");
         assert_eq!(health_state(&health), "down");
+    }
+
+    #[test]
+    fn a_host_nobody_knows_about_is_neither_well_nor_down() {
+        let not_known = HostLink {
+            label: "Bridge SNV".to_string(),
+            state: None,
+        };
+        assert_eq!(summarize(false, &[not_known], "ok"), Health::Checking);
     }
 
     #[test]

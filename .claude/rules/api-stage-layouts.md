@@ -59,7 +59,7 @@ black while no source is live.
 ## `api-ambient` KEEPS the bottom StatusBar (owner ruling on #799)
 
 "Ambient" never means "strip everything": the owner reversed the original "no clock/status
-chrome" design — `ApiAmbient` takes `ws_state`/`latency_ms` from `pages/stage.rs` and renders
+chrome" design — `ApiAmbient` renders
 `<StatusBar … hide_live=true hide_song_number=true />` with EXACTLY the `ndi-fullscreen` flags
 (clock + connection + video-latency + version; no live pill, no song number). The StatusBar's
 boxes are the shared `stage.css` ones (bottom 7% of the container) — never restyle them per

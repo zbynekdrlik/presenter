@@ -101,7 +101,7 @@ any removed/orphaned pipeline OUTSIDE the lock).
 - `PipelineStartError::SourceSilent { ndi_name, attempt }` (#858): `attempt` is the source's
   consecutive silent-start streak, kept in `NdiManager.silent_streaks`
   (`manager/silent_streak.rs`; a std mutex held only for the count, never across an await).
-  `finalize_start` and `observe_in_flight` count it (`silent_error`); it ENDS on a promote
+  `finalize_start` and `observe_in_flight` count it (`silent` in `manager/lifecycle.rs`); it ENDS on a promote
   (`start_pipeline` AND a supervisor `rebuild_pipeline` — `note_streaming`, which also logs the one
   INFO `NDI pipeline streaming` line), `stop_pipeline(id)` (even with no active entry — a silent
   start leaves only the streak), `stop_all` (clear) and `stop_other_pipelines(keep)` (`retain_only`:

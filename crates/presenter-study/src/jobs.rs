@@ -1,6 +1,6 @@
 //! Paid work that runs beside the requests ([`JobBoard`]).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::{Arc, PoisonError};
 
@@ -47,8 +47,30 @@ impl JobBoard {
         }
     }
 
+    /// Now. For a row that says "running" ask a [`Watch`] instead.
     pub(crate) fn is_live(&self, key: &str) -> bool {
         self.holders.all().contains_key(key)
+    }
+
+    /// Begin it BEFORE the rows are read.
+    pub(crate) fn watch(&self) -> Watch<'_> {
+        Watch {
+            board: self,
+            before: self.holders.all().keys().cloned().collect(),
+        }
+    }
+}
+
+/// Whether a row that says "running" has a job. One that ended while the row
+/// was read has stored its end since: the next read sees it.
+pub(crate) struct Watch<'a> {
+    board: &'a JobBoard,
+    before: HashSet<String>,
+}
+
+impl Watch<'_> {
+    pub(crate) fn has_job(&self, key: &str) -> bool {
+        self.before.contains(key) || self.board.is_live(key)
     }
 }
 

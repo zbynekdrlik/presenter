@@ -17,7 +17,7 @@ paths:
 When code polls or retries against an EXTERNAL dependency that can be unreachable (AbleSet HTTP,
 Resolume HTTP, an NDI lock, an ADB device), a naive "log every failed attempt" loop floods journald
 and can evict retention — real incidents: resolume 163,943 lines (#484), AbleSet 244,039 lines
-(#735), `pipeline_snapshots` lock-timeout thousands of lines (#736). The canonical fix in this repo
+(#735), an NDI lock's timeout thousands of lines (#736). The canonical fix in this repo
 is `presenter-kit` (`crates/presenter-kit/src/failures.rs`), used by every driver:
 
 - **`retry_pause(first, failures, longest)`** — nothing at 0, then `first`, twice as long after each

@@ -33,7 +33,7 @@ async fn seed_flood(repo: &Repository) {
     for n in 0..30 {
         let presentation =
             Presentation::new(format!("Pieseň {n:02}"), vec![slide(0, "iné slová")]).unwrap();
-        let library = Library::new(format!("Salmy {n:02}"), vec![presentation]).unwrap();
+        let library = Library::new(format!("Salmy {n:02}"), vec![presentation]);
         repo.upsert_library(&library).await.unwrap();
     }
 }
@@ -60,7 +60,7 @@ async fn lyric_with_short_words_is_found_past_a_flood_of_partial_library_matches
         ],
     )
     .unwrap();
-    let library = Library::new("Zbor", vec![target]).unwrap();
+    let library = Library::new("Zbor", vec![target]);
     repo.upsert_library(&library).await.unwrap();
 
     let results = repo.search_presenter("s tebou sa neda", 10).await.unwrap();
@@ -84,7 +84,7 @@ async fn a_title_word_plus_a_lyric_word_finds_the_song() {
         vec![slide(0, "Intro"), slide(1, "už sa nedá prehrať")],
     )
     .unwrap();
-    let library = Library::new("Zbor", vec![target]).unwrap();
+    let library = Library::new("Zbor", vec![target]);
     repo.upsert_library(&library).await.unwrap();
 
     let results = repo.search_presenter("vitazim prehrat", 10).await.unwrap();
@@ -105,7 +105,7 @@ async fn a_library_word_plus_a_lyric_word_still_finds_the_song() {
         vec![slide(0, "Intro"), slide(1, "Spasenia skalou mojou")],
     )
     .unwrap();
-    let library = Library::new("HERO", vec![target]).unwrap();
+    let library = Library::new("HERO", vec![target]);
     repo.upsert_library(&library).await.unwrap();
 
     let results = repo.search_presenter("hero spasenia", 10).await.unwrap();
@@ -127,7 +127,7 @@ async fn many_slides_of_title_matches_do_not_crowd_out_a_lyric_match() {
     for title in ["Víťazím A", "Víťazím B"] {
         let slides = (0..30).map(|p| slide(p, "iný text")).collect();
         let presentation = Presentation::new(title, slides).unwrap();
-        let library = Library::new(format!("Knižnica {title}"), vec![presentation]).unwrap();
+        let library = Library::new(format!("Knižnica {title}"), vec![presentation]);
         repo.upsert_library(&library).await.unwrap();
     }
     let slides = (0..6)
@@ -143,7 +143,7 @@ async fn many_slides_of_title_matches_do_not_crowd_out_a_lyric_match() {
         })
         .collect();
     let target = Presentation::new("Pieseň Z", slides).unwrap();
-    repo.upsert_library(&Library::new("Zbor", vec![target]).unwrap())
+    repo.upsert_library(&Library::new("Zbor", vec![target]))
         .await
         .unwrap();
 
@@ -167,7 +167,7 @@ async fn a_long_pasted_query_matches_on_its_first_words() {
         vec![slide(0, "jeden dva tri styri pat sest sedem osem devat")],
     )
     .unwrap();
-    repo.upsert_library(&Library::new("Zbor", vec![target]).unwrap())
+    repo.upsert_library(&Library::new("Zbor", vec![target]))
         .await
         .unwrap();
 

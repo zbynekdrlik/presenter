@@ -55,10 +55,11 @@ async fn a_chat_refused_for_money_is_in_the_status_until_one_is_answered() {
     use_ai_at(&state, provider.uri()).await;
 
     chat(&state).await;
-    let error = format!("posledné AI volanie zlyhalo: AI API returned 403 Forbidden: {refusal}");
+    let error =
+        format!("posledné AI volanie zlyhalo: AI odpovedala chybou 403 Forbidden: {refusal}");
     assert_eq!(
         read(&state, "/ai/status").await,
-        json!({ "connected": false, "error": error, "modelValid": true })
+        json!({ "connected": false, "error": error, "lastCallFailed": true, "modelValid": true })
     );
     assert_eq!(
         read(&state, "/healthz").await["ai"],
@@ -67,7 +68,7 @@ async fn a_chat_refused_for_money_is_in_the_status_until_one_is_answered() {
     chat(&state).await;
     assert_eq!(
         read(&state, "/ai/status").await,
-        json!({ "connected": true, "error": null, "modelValid": true })
+        json!({ "connected": true, "error": null, "lastCallFailed": false, "modelValid": true })
     );
 }
 
@@ -90,7 +91,7 @@ async fn the_environment_wins_only_for_the_calls() {
     }
     let mut state = AppState::in_memory().await.unwrap();
     state.set_test_ai_config(AiConfig::read(&env, &Shared::read(&env)));
-    let ask = json!({ "systemPromptExtra": "Odpovedaj stručne." });
+    let ask = json!({ "apiUrl": "http://stored/v1" });
     raw(&state, Method::PUT, "/ai/settings", Some(ask)).await;
     let written = state.ai_service().stored().await.unwrap();
     assert_eq!((written.api_key, written.model), (None, default.model));

@@ -69,7 +69,7 @@ test("stage page renders ndi-fullscreen layout", async ({ page }) => {
   // Verify placeholder is shown (no active source in test env)
   const placeholder = page.locator(".stage-ndi__placeholder");
   await expect(placeholder).toBeVisible();
-  await expect(placeholder).toContainText("No video source");
+  await expect(placeholder).toContainText("Zdroj obrazu nie je vybraný");
 
   expect(consoleMessages).toEqual([]);
 });

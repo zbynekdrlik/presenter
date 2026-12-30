@@ -6,6 +6,7 @@
 //! licence read from Commons' own metadata. Every failure leaves that part
 //! out, never the article.
 
+use presenter_core::html::decode_entities;
 use std::time::Duration;
 
 use futures_util::future::join_all;
@@ -93,22 +94,7 @@ async fn oembed(http: &reqwest::Client, oembed_url: &str, id: &str) -> Option<Ar
 
 /// The table's photos, then the Commons images of its Wikidata item.
 pub(super) async fn photos(stories: &Stories, place: &PlaceRecord) -> Vec<ArticlePhoto> {
-    let mut photos: Vec<ArticlePhoto> = place
-        .photos
-        .iter()
-        .map(|photo| ArticlePhoto {
-            thumb: photo.url.clone(),
-            full: if photo.full.is_empty() {
-                photo.url.clone()
-            } else {
-                photo.full.clone()
-            },
-            page: photo.page.clone(),
-            credit: photo.credit.clone(),
-            licence: photo.licence.clone(),
-            caption: photo.caption.clone(),
-        })
-        .collect();
+    let mut photos: Vec<ArticlePhoto> = place.photos.iter().map(ArticlePhoto::from).collect();
     if let Some(item) = place.wikidata.as_deref() {
         let config = &stories.config;
         let more = commons_photos(
@@ -412,12 +398,8 @@ pub(super) fn plain_text(html: &str) -> String {
             _ => {}
         }
     }
-    let decoded = out
-        .replace("&amp;", "&")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&nbsp;", " ")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">");
-    decoded.split_whitespace().collect::<Vec<_>>().join(" ")
+    decode_entities(&out)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }

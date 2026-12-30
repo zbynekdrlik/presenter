@@ -93,7 +93,7 @@ paths:
   `interpreter_view::TEXT_SCALES`, stored per device through `state::session::*_persistent` (never
   throws); every TEXT size reads `calc(<px> * var(--interpreter-scale, 1))` (or one of its two capped
   forms, `interpreter-places.md`), the controls (buttons,
-  status bar) keep theirs. The wall-driven Bible area (`bible_area.rs`, `show_detected`) is GONE (#1042: the interpreter never sees the wall); the side column's Bible part is the guest's places + his own reader (`.claude/rules/interpreter-places.md`). "Čísla a mená" = `interpreter_strip::numbers_and_names` over
+  status bar) keep theirs. The interpreter never sees the wall (#1042); the side column's Bible part is the guest's places + his own reader (`.claude/rules/interpreter-places.md`). "Čísla a mená" = `interpreter_strip::numbers_and_names` over
   the newest 3 closed sentences (digits, English number words → digits, a lone "one" only after a
   reference word or a name, capitalised words that are not the sentence's first word). Portrait
   tablet: `display: contents` on the side column puts tips / transcript / places (or the reader) / numbers in one grid,

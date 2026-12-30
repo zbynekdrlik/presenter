@@ -62,12 +62,9 @@ impl Songs {
             Ok(made)
         };
         let (library_id, _, presentation) = self.changes.store(Changed::Names, store).await?;
-        let libraries = self.repository.list_library_summaries(None).await?;
-        let library_summary = libraries.into_iter().find(|one| one.id == library_id);
         Ok(AddedSong {
             library_id,
             presentation,
-            library_summary,
         })
     }
 
@@ -153,20 +150,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_new_song_comes_with_its_library() {
+    async fn a_new_song_is_in_its_library() {
         let site = Site::empty().await;
         site.song("First", &["A"]).await;
         let library = site.songbook.libraries.list(None).await.unwrap()[0].id;
         let added = site.songbook.songs.add(library, "Second", None).await;
         let added = added.unwrap();
         assert_eq!(words(&added.presentation.slides), [""]);
-        let names: Vec<String> = added
-            .library_summary
-            .unwrap()
-            .presentations
-            .into_iter()
-            .map(|song| song.name)
-            .collect();
+        assert_eq!(added.library_id, library);
+        let libraries = site.songbook.libraries.list(None).await.unwrap();
+        let songs = libraries[0].presentations.iter();
+        let names: Vec<_> = songs.map(|song| song.name.as_str()).collect();
         assert_eq!(names, ["First", "Second"]);
     }
 

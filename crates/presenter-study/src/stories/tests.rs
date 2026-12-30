@@ -13,7 +13,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use super::article::{cited_sources, references};
 use super::media::{check_videos, commons_photo, commons_photos, open_licence, plain_text};
 use super::written::ready_there;
-use super::{Stories, StoriesConfig, DEFAULT_DAILY_MAX};
+use super::{Stories, StoriesConfig, CUT_OFF, DEFAULT_DAILY_MAX};
 use crate::fixture::{refusal, Site};
 use crate::{tables, Given};
 use presenter_ai::{Ai, AiInUse};
@@ -79,6 +79,11 @@ fn commons_html_becomes_plain_text() {
     assert_eq!(
         plain_text("&quot;Tell&quot; &#39;Hum&#39;&nbsp;"),
         "\"Tell\" 'Hum'"
+    );
+    // The author's own sign stays, a dash is a dash.
+    assert_eq!(
+        plain_text("&amp;lt;1900 &#8217; 1967&ndash;70"),
+        "&lt;1900 ’ 1967–70"
     );
 }
 
@@ -327,4 +332,36 @@ fn references_name_the_books_in_english() {
 
     assert_eq!(refs[0], "Matthew 4:13");
     assert!(refs.iter().any(|r| r.starts_with("John ")));
+}
+
+/// Now and then a job ends between the read of its row and the look whether it
+/// still runs. Its ready answer was shown as cut off by a restart, and the page
+/// asked no more.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_answer_stored_during_a_read_is_not_a_cut_off_one() {
+    let site = Site::empty().await;
+    let store = site.repository.clone();
+    let stories = Stories::new(
+        config(&[]),
+        site.repository,
+        site.scripture,
+        Arc::new(NeverAsked),
+    );
+    let place = "a0a52ec";
+    for round in 0..20 {
+        let question = format!("Otázka {round}?");
+        let key = super::questions::live_key(place, &question);
+        let job = stories.jobs.decide().await.hold(key);
+        let asked = store.begin_place_question(place, &question, None).await;
+        let id = asked.unwrap().id;
+        let store = store.clone();
+        let ends = store.clone();
+        let end = job.run(async move { ends.end_place_question(id, Err("nevie"), "m").await });
+        let list = stories.questions(place, Some("slk-roh")).await;
+        let list = list.unwrap();
+        end.await.unwrap().unwrap();
+        let shown = list.questions.iter().find(|one| one.id == id).unwrap();
+        assert_ne!(shown.error.as_deref(), Some(CUT_OFF), "round {round}");
+        assert!(store.drop_place_question(place, id).await.unwrap());
+    }
 }

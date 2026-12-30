@@ -217,10 +217,6 @@
 < 200
 {"count":0,"id":1,"name":"Remeslo"}
 
-== PUT /bible/study/bookmark-folders/order
-{"ids":[2,1]}
-< 204
-
 == POST /bible/study/bookmark-folders/delete
 {"id":1}
 < 200

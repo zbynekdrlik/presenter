@@ -1,24 +1,14 @@
 == GET /ai/settings
 < 200
-{
-  "apiKeySet": false,
-  "apiUrl": "https://openrouter.ai/api/v1",
-  "model": "google/gemini-3.8-flash",
-  "systemPromptExtra": null
-}
+{"apiKeySet":false,"apiUrl":"https://openrouter.ai/api/v1","model":"google/gemini-3.8-flash"}
 
 == PUT /ai/settings
-{"apiKey":"a key","apiUrl":"http://127.0.0.1:9/v1","model":"a model","systemPromptExtra":"Be brief."}
+{"apiKey":"a key","apiUrl":"http://127.0.0.1:9/v1","model":"a model"}
 < 204
 
 == GET /ai/settings
 < 200
-{
-  "apiKeySet": true,
-  "apiUrl": "http://127.0.0.1:9/v1",
-  "model": "a model",
-  "systemPromptExtra": "Be brief."
-}
+{"apiKeySet":true,"apiUrl":"http://127.0.0.1:9/v1","model":"a model"}
 
 == PUT /ai/settings
 {"apiKey":""}
@@ -33,18 +23,14 @@
 
 == GET /ai/settings
 < 200
-{
-  "apiKeySet": false,
-  "apiUrl": "http://127.0.0.1:9/v1",
-  "model": "a model",
-  "systemPromptExtra": "Be brief."
-}
+{"apiKeySet":false,"apiUrl":"http://127.0.0.1:9/v1","model":"a model"}
 
 == GET /ai/status
 < 200
 {
   "connected": false,
-  "error": "AI backend unreachable: failed to reach AI API: error sending request for url (http://127.0.0.1:9/v1/models): client error (Connect): tcp connect error: Connection refused (os error 111)",
+  "error": "AI neodpovedá: error sending request for url (http://127.0.0.1:9/v1/models): client error (Connect): tcp connect error: Connection refused (os error 111)",
+  "lastCallFailed": false,
   "modelValid": true
 }
 
@@ -87,7 +73,7 @@
 == POST /ai/chat
 {"conversationId":"a-conversation","message":"Hello"}
 < 200
-"event: error\ndata: {\"type\":\"error\",\"message\":\"failed to reach AI API\"}\n\n"
+"event: error\ndata: {\"type\":\"error\",\"message\":\"AI neodpovedá\"}\n\n"
 
 == POST /ai/chat
 {"message":"Hello"}

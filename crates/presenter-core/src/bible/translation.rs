@@ -12,18 +12,12 @@ pub struct BibleTranslation {
     pub code: String,
     pub name: String,
     pub language: String,
-    #[serde(default = "BibleTranslation::default_show_in_dashboard")]
-    pub show_in_dashboard: bool,
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
 }
 
 impl BibleTranslation {
-    const fn default_show_in_dashboard() -> bool {
-        true
-    }
-
     pub fn new(
         code: impl Into<String>,
         name: impl Into<String>,
@@ -33,18 +27,12 @@ impl BibleTranslation {
             code: code.into(),
             name: name.into(),
             language: language.into(),
-            show_in_dashboard: Self::default_show_in_dashboard(),
             source: None,
         }
     }
 
     pub fn with_source(mut self, source: impl Into<String>) -> Self {
         self.source = Some(source.into());
-        self
-    }
-
-    pub fn with_show_in_dashboard(mut self, show: bool) -> Self {
-        self.show_in_dashboard = show;
         self
     }
 }
@@ -75,8 +63,8 @@ pub const DEFAULT_PREFERRED_SECONDARY: [&str; 2] = ["eng-nlt", "eng-kjv"];
 /// A preferred list keeps at most this many codes: the bar shows 3–4 of
 /// them, every translation is in its ▾ list anyway.
 pub const MAX_PREFERRED_TRANSLATIONS: usize = 12;
-/// The Bible character limits the operator can set (the Settings tab's
-/// field) and a re-pack accepts (#1039): one copy for the UI and the server.
+/// The Bible character limits the operator can set and the server takes
+/// (#1039, `presenter_scripture::slide_limit`).
 pub const CHARACTER_LIMIT_RANGE: std::ops::RangeInclusive<u32> = 1..=4000;
 /// A translation code longer than this is no code (`slk-sevp` is 8).
 const MAX_TRANSLATION_CODE_LEN: usize = 64;

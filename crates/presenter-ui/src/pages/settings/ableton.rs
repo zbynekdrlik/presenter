@@ -6,10 +6,11 @@ use leptos::prelude::*;
 use super::row_status::state_label;
 use super::{format_timestamp, parse_port_in_range, STATUS_REFRESH_MS};
 use crate::api::call::call;
+use crate::state::poll::Poll;
 use presenter_api::devices::ableton::{
-    OscStatusSnapshot, ReadAbleSet, ReadLastNote, ReadSongPlayed, SetAbleSet, SetNotes,
+    ReadAbleSet, ReadLastNote, ReadSongPlayed, SetAbleSet, SetNotes,
 };
-use presenter_core::{AbleSetSettingsDraft, AbleSetStatusSnapshot, OscSettingsDraft, VelocityMode};
+use presenter_core::{AbleSetSettingsDraft, OscSettingsDraft, VelocityMode};
 
 #[component]
 pub fn AbletonCard() -> impl IntoView {
@@ -24,10 +25,13 @@ pub fn AbletonCard() -> impl IntoView {
     let form_state = RwSignal::new(String::from("idle"));
     let busy = RwSignal::new(false);
 
-    let ableset_status = RwSignal::new(Option::<AbleSetStatusSnapshot>::None);
-    let osc_status = RwSignal::new(Option::<OscStatusSnapshot>::None);
+    let song = Poll::of(ReadSongPlayed);
+    song.every(STATUS_REFRESH_MS);
+    let ableset_status = song.known;
+    let note = Poll::of(ReadLastNote);
+    note.every(STATUS_REFRESH_MS);
+    let osc_status = note.known;
 
-    // Initial config + status, then 5s status poll.
     leptos::task::spawn_local(async move {
         if let Ok(cfg) = call(ReadAbleSet, (), ()).await {
             enabled.set(cfg.enabled);
@@ -37,26 +41,7 @@ pub fn AbletonCard() -> impl IntoView {
             osc_port.set(cfg.osc_port.to_string());
             song_prefix_length.set(cfg.song_prefix_length);
         }
-        if let Ok(status) = call(ReadSongPlayed, (), ()).await {
-            ableset_status.set(Some(status));
-        }
-        if let Ok(status) = call(ReadLastNote, (), ()).await {
-            osc_status.set(Some(status));
-        }
     });
-    {
-        let interval = gloo_timers::callback::Interval::new(STATUS_REFRESH_MS, move || {
-            leptos::task::spawn_local(async move {
-                if let Ok(status) = call(ReadSongPlayed, (), ()).await {
-                    ableset_status.set(Some(status));
-                }
-                if let Ok(status) = call(ReadLastNote, (), ()).await {
-                    osc_status.set(Some(status));
-                }
-            });
-        });
-        interval.forget();
-    }
 
     let on_submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
@@ -107,12 +92,8 @@ pub fn AbletonCard() -> impl IntoView {
                     form_state.set("success".to_string());
                     form_status.set("Nastavenia Abletonu sú uložené.".to_string());
                     talk.good("Nastavenia Abletonu sú uložené.");
-                    if let Ok(status) = call(ReadSongPlayed, (), ()).await {
-                        ableset_status.set(Some(status));
-                    }
-                    if let Ok(status) = call(ReadLastNote, (), ()).await {
-                        osc_status.set(Some(status));
-                    }
+                    song.ask();
+                    note.ask();
                 }
                 Err(err) => {
                     form_state.set("error".to_string());
@@ -125,30 +106,20 @@ pub fn AbletonCard() -> impl IntoView {
     };
 
     let ableset_state_label = move || {
-        let status = ableset_status.get();
-        let s = status.as_ref();
-        if s.map(|s| s.enabled).unwrap_or(false) {
-            if s.map(|s| s.tracking).unwrap_or(false) {
-                "tracking"
-            } else {
-                "enabled"
-            }
-        } else {
-            "disabled"
-        }
+        ableset_status.with(|status| match status {
+            None => "checking",
+            Some(status) if !status.enabled => "disabled",
+            Some(status) if status.tracking => "tracking",
+            Some(_) => "enabled",
+        })
     };
     let osc_state_label = move || {
-        let status = osc_status.get();
-        let s = status.as_ref();
-        if s.map(|s| s.enabled).unwrap_or(false) {
-            if s.map(|s| s.listening).unwrap_or(false) {
-                "listening"
-            } else {
-                "enabled"
-            }
-        } else {
-            "disabled"
-        }
+        osc_status.with(|status| match status {
+            None => "checking",
+            Some(status) if !status.enabled => "disabled",
+            Some(status) if status.listening => "listening",
+            Some(_) => "enabled",
+        })
     };
 
     view! {

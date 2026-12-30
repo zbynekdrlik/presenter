@@ -157,8 +157,6 @@ impl TimerFrame {
 #[derive(Debug, Clone)]
 pub(crate) struct PortDriftEvent {
     pub(crate) host_id: ResolumeHostId,
-    #[allow(dead_code)] // carried for future audit/log enrichment
-    pub(crate) old_port: Option<u16>,
     pub(crate) new_port: Option<u16>,
 }
 
@@ -417,7 +415,6 @@ impl ResolumeRegistry {
             if let Some(tx) = self.port_drift_tx.get() {
                 let _ = tx.try_send(PortDriftEvent {
                     host_id: seed.id,
-                    old_port: Some(seed.port),
                     new_port: None,
                 });
             }

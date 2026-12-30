@@ -35,5 +35,5 @@ pub use repository::{
     StoredSetting, StrongsVerse, StudyBookmarkFolderRecord, StudyBookmarkRecord, SyncApplyOutcome,
     TextTranslation, TrashedLibrary, TrashedPresentation, UiUsageControl, UiUsageCount,
     UnreadableSetting, ANNOUNCE_STALE, BOOKMARK_NOT_FOUND, FOLDER_NAME_TAKEN, FOLDER_NOT_FOUND,
-    FOLDER_ORDER_STALE, PRUNE_HORIZON, SERMON_CONFLICT, SERMON_NOT_FOUND,
+    PRUNE_HORIZON, SERMON_CONFLICT, SERMON_NOT_FOUND,
 };

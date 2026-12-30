@@ -7,6 +7,7 @@
 use presenter_core::listen::guest::{
     GuestRefusal, GuestSessionState, GuestStopReason, HOUR_USD_CENTS,
 };
+use presenter_core::listen::transcript::ends_sentence;
 
 /// A new paragraph after this long without text (the preacher paused).
 pub const PARAGRAPH_GAP_MS: f64 = 2_500.0;
@@ -57,10 +58,6 @@ pub struct Transcript {
     pub paragraphs: Vec<Paragraph>,
     next_id: u64,
     last_text_ms: Option<f64>,
-}
-
-fn ends_sentence(text: &str) -> bool {
-    text.trim_end().ends_with(['.', '?', '!', '…'])
 }
 
 impl Transcript {
@@ -291,6 +288,16 @@ mod tests {
         t.end_turn();
         t.push_text(" next", 3_500.0);
         assert_eq!(t.paragraphs.len(), 3);
+    }
+
+    #[test]
+    fn a_sentence_that_ends_in_a_quotation_ends_a_long_paragraph_too() {
+        for end in [".", ".”", "?\"", "!)"] {
+            let mut t = Transcript::default();
+            t.push_text(&format!("{}{end}", "word ".repeat(40)), 0.0);
+            t.push_text(" And he went on", 100.0);
+            assert_eq!(t.paragraphs.len(), 2, "{end}");
+        }
     }
 
     #[test]

@@ -8,14 +8,14 @@
 //! right under the header. Nothing is shown while the song is confirmed, while
 //! no slide comes (an Ableton PC that is off), or with the integration off.
 //!
-//! Mounted once for both shells (`header.rs`), so it polls once.
+//! Mounted once for both shells (`header.rs`), so it polls once. When the server
+//! itself does not answer, which is not AbleSet's fault, nothing is shown.
 
 use leptos::prelude::*;
 use presenter_api::devices::ableton::ReadSongPlayed;
 use presenter_core::AbleSetStatusSnapshot;
 
-use crate::api::call::call;
-use crate::components::ai_status::is_stale;
+use crate::state::poll::Poll;
 
 const REFRESH_MS: u32 = 2_000;
 
@@ -46,42 +46,9 @@ fn tooltip(warning: &Unconfirmed) -> String {
 
 #[component]
 pub fn AbleSetStatusChip() -> impl IntoView {
-    let warning = RwSignal::new(None::<Unconfirmed>);
-    let failures = RwSignal::new(0u32);
-    let in_flight = RwSignal::new(false);
-
-    let poll = move || {
-        if in_flight.get_untracked() {
-            return;
-        }
-        in_flight.set(true);
-        leptos::task::spawn_local(async move {
-            let answer = call(ReadSongPlayed, (), ()).await;
-            // The header may have unmounted while this answer was on its way.
-            if in_flight.try_get_untracked().is_none() {
-                return;
-            }
-            in_flight.set(false);
-            match answer {
-                Ok(status) => {
-                    failures.set(0);
-                    warning.set(unconfirmed(&status));
-                }
-                // One failed poll is a blip. Two: the server itself does not
-                // answer, which is not AbleSet's fault.
-                Err(_) => {
-                    failures.update(|count| *count += 1);
-                    if is_stale(failures.get_untracked()) {
-                        warning.set(None);
-                    }
-                }
-            }
-        });
-    };
-    poll();
-    // Dropped with the owner, which cancels it.
-    let interval = gloo_timers::callback::Interval::new(REFRESH_MS, poll);
-    StoredValue::new_local(interval);
+    let poll = Poll::of(ReadSongPlayed);
+    poll.every(REFRESH_MS);
+    let warning = Memo::new(move |_| poll.known.with(|status| unconfirmed(status.as_ref()?)));
 
     view! {
         <Show when=move || warning.with(Option::is_some)>

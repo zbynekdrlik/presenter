@@ -42,7 +42,7 @@ pub fn NdiFullscreen() -> impl IntoView {
 
             <Show when=move || !ndi_active.get()>
                 <div class="stage-ndi__placeholder">
-                    "No video source configured"
+                    "Zdroj obrazu nie je vybraný"
                 </div>
             </Show>
 

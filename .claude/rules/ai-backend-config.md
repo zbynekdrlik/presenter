@@ -72,9 +72,8 @@ classification and no `requiresClaudeAuth`.
   `PRESENTER_AI_API_URL=http://127.0.0.1:1/v1` (dead loopback) + NO key so no
   test depends on a third party; a loopback host is asked without a key, so
   a chat/`/ai/status` call attempts a real connection and cleanly fails
-  ("failed to reach AI API"). **When you change `Provider::DEFAULT_ADDRESS` (or any AI
+  ("AI neodpovedá"). **When you change `Provider::DEFAULT_ADDRESS` (or any AI
   backend default), re-check EVERY e2e spec that assumed the old dead proxy** —
-  `wasm-ai-chat.spec.ts` (the "not configured" send asserts `failed to reach AI
-  API`), `ai-status-chip.spec.ts` (mocks `/ai/status` via `page.route`, so it is
+  `wasm-ai-chat.spec.ts` (the "not configured" send asserts `AI neodpovedá`), `ai-status-chip.spec.ts` (mocks `/ai/status` via `page.route`, so it is
   insulated), `ai-bible-composition.spec.ts`. Never mock a non-2xx AI response in
   a zero-console spec (#598).

@@ -1,6 +1,6 @@
 #![allow(clippy::cast_possible_truncation)]
 
-use crate::id::{PresentationId, SlideId};
+use crate::id::PresentationId;
 use crate::slide::{resolve_sequence, ResolvedSlide, Slide};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -10,8 +10,6 @@ use thiserror::Error;
 pub enum PresentationError {
     #[error("slide order must be unique; duplicate index {0}")]
     DuplicateOrder(u32),
-    #[error("slide with id {0} not found")]
-    SlideNotFound(SlideId),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -48,37 +46,6 @@ impl Presentation {
         self
     }
 
-    pub fn push_slide(&mut self, slide: Slide) -> Result<(), PresentationError> {
-        if self
-            .slides
-            .iter()
-            .any(|existing| existing.order == slide.order)
-        {
-            return Err(PresentationError::DuplicateOrder(slide.order));
-        }
-        self.slides.push(slide);
-        self.slides.sort_by_key(|slide| slide.order);
-        Ok(())
-    }
-
-    pub fn reorder_slide(
-        &mut self,
-        slide_id: SlideId,
-        new_position: u32,
-    ) -> Result<(), PresentationError> {
-        let current_index = self
-            .slides
-            .iter()
-            .position(|slide| slide.id == slide_id)
-            .ok_or(PresentationError::SlideNotFound(slide_id))?;
-        let mut slide = self.slides.remove(current_index);
-        let bounded_position = new_position.min(self.slides.len() as u32);
-        slide.order = bounded_position;
-        self.slides.insert(bounded_position as usize, slide);
-        self.reindex_orders();
-        Ok(())
-    }
-
     pub fn resolved_slides(&self) -> Vec<ResolvedSlide> {
         resolve_sequence(&self.slides)
     }
@@ -92,12 +59,6 @@ impl Presentation {
             return Err(PresentationError::DuplicateOrder(*order));
         }
         Ok(())
-    }
-
-    fn reindex_orders(&mut self) {
-        for (index, slide) in self.slides.iter_mut().enumerate() {
-            slide.order = index as u32;
-        }
     }
 }
 
@@ -126,29 +87,6 @@ mod tests {
     }
 
     #[test]
-    fn reorder_slide_updates_orders_and_groups() {
-        let mut presentation = Presentation::new(
-            "Test",
-            vec![sample_slide(0, Some("Intro")), sample_slide(1, None)],
-        )
-        .unwrap();
-
-        let second_id = presentation.slides[1].id;
-        presentation.reorder_slide(second_id, 0).unwrap();
-
-        let resolved = presentation.resolved_slides();
-        assert_eq!(resolved[0].order, 0);
-        assert!(resolved[0].effective_group.is_none());
-        assert_eq!(resolved[1].order, 1);
-        assert!(resolved[1]
-            .effective_group
-            .as_ref()
-            .map(|g| g.name())
-            .unwrap()
-            .contains("Intro"));
-    }
-
-    #[test]
     fn resolved_slides_propagate_group() {
         let presentation = Presentation::new(
             "Group Test",
@@ -164,13 +102,5 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![Some("Verse".into()), Some("Verse".into())]
         );
-    }
-
-    #[test]
-    fn reorder_errors_when_slide_missing() {
-        let mut presentation = Presentation::new("Test", vec![sample_slide(0, None)]).unwrap();
-        let random_id = SlideId::new();
-        let err = presentation.reorder_slide(random_id, 1).unwrap_err();
-        assert_eq!(err, PresentationError::SlideNotFound(random_id));
     }
 }

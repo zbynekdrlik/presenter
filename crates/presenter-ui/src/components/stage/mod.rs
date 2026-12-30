@@ -97,22 +97,22 @@ pub fn should_show_neutral_cover(ndi_active: bool, status: &str, frames_live: bo
 /// produced by `presenter-cameras` (`Picture`):
 /// - `""` / `"connected"` → no NDI activity / a stream is flowing (no text)
 /// - `"no-signal"` → source configured but broadcaster silent/not producing;
-///   show a calm "Waiting for video source…" placeholder (#448 — NOT an error)
-/// - `"connecting"` → pipeline starting; show "Connecting…"
-/// - `"disconnected"` → pipeline lost frames; show "Signal Lost — Reconnecting…"
+///   show a calm "Čaká sa na obraz…" placeholder (#448 — NOT an error)
+/// - `"connecting"` → pipeline starting; show "Pripája sa…"
+/// - `"disconnected"` → pipeline lost frames; show "Obraz vypadol, pripája sa znova…"
 /// - `"failed: <reason>"` → pipeline.start() returned Err; show the reason so
 ///   the operator can actually see what's wrong.
 pub fn ndi_status_text(status: &str) -> String {
     if status == "no-signal" {
-        "Waiting for video source…".to_string()
+        "Čaká sa na obraz…".to_string()
     } else if status == "disconnected" {
-        "Signal Lost — Reconnecting...".to_string()
+        "Obraz vypadol, pripája sa znova…".to_string()
     } else if status == "connecting" {
-        "Connecting...".to_string()
+        "Pripája sa…".to_string()
     } else if let Some(reason) = status.strip_prefix("failed: ") {
-        format!("NDI pipeline failed: {reason}")
+        format!("Obraz zlyhal: {reason}")
     } else if status == "failed" {
-        "NDI pipeline failed".to_string()
+        "Obraz zlyhal".to_string()
     } else {
         String::new()
     }
@@ -152,8 +152,8 @@ mod tests {
 
     #[test]
     fn neutral_cover_requires_active_ndi() {
-        // No active source ⇒ never the neutral cover (the "No video source
-        // configured" placeholder covers that case instead).
+        // No active source ⇒ never the neutral cover (`ndi_fullscreen.rs` says that
+        // none is chosen).
         assert!(!should_show_neutral_cover(false, "connecting", false));
         assert!(!should_show_neutral_cover(false, "no-signal", true));
     }
@@ -189,7 +189,7 @@ mod tests {
 
     #[test]
     fn no_signal_status_text_is_waiting_placeholder() {
-        assert_eq!(ndi_status_text("no-signal"), "Waiting for video source…");
+        assert_eq!(ndi_status_text("no-signal"), "Čaká sa na obraz…");
     }
 
     #[test]
@@ -253,14 +253,14 @@ mod tests {
 
     #[test]
     fn connecting_status_produces_connecting_overlay_text() {
-        assert_eq!(ndi_status_text("connecting"), "Connecting...");
+        assert_eq!(ndi_status_text("connecting"), "Pripája sa…");
     }
 
     #[test]
     fn disconnected_status_produces_signal_lost_overlay_text() {
         assert_eq!(
             ndi_status_text("disconnected"),
-            "Signal Lost — Reconnecting...",
+            "Obraz vypadol, pripája sa znova…",
         );
     }
 
@@ -270,7 +270,7 @@ mod tests {
         // The reason must surface to the operator verbatim so they see WHY.
         assert_eq!(
             ndi_status_text("failed: no hardware H264 encoder registered"),
-            "NDI pipeline failed: no hardware H264 encoder registered",
+            "Obraz zlyhal: no hardware H264 encoder registered",
         );
     }
 
@@ -279,7 +279,7 @@ mod tests {
         // Defensive: if the server publishes `status="failed"` without a
         // reason (e.g. truncated message), the overlay still surfaces SOME
         // signal instead of falling back to "" (silent failure).
-        assert_eq!(ndi_status_text("failed"), "NDI pipeline failed");
+        assert_eq!(ndi_status_text("failed"), "Obraz zlyhal");
     }
 
     #[test]

@@ -632,8 +632,7 @@ async fn upsert_library_prefers_domain_sync_id_and_derives_the_rest() {
     let library = presenter_core::Library::new(
         "Songs".to_string(),
         vec![with_uuid.clone(), without_uuid.clone()],
-    )
-    .unwrap();
+    );
     repo.upsert_library(&library).await.unwrap();
 
     let imported = row(&repo, with_uuid.id).await;
@@ -667,8 +666,7 @@ async fn upsert_library_deduplicates_repeated_pro_uuids_deterministically() {
         .unwrap()
         .with_sync_id("DUP-UUID");
     let library =
-        presenter_core::Library::new("Songs".to_string(), vec![first.clone(), second.clone()])
-            .unwrap();
+        presenter_core::Library::new("Songs".to_string(), vec![first.clone(), second.clone()]);
     repo.upsert_library(&library)
         .await
         .expect("duplicate .pro UUIDs within one import must not violate the unique index");
@@ -702,8 +700,7 @@ async fn upsert_library_deduplicates_repeated_pro_uuids_deterministically() {
     let elsewhere = presenter_core::Presentation::new("Original", vec![slide(0, "c")])
         .unwrap()
         .with_sync_id("DUP-UUID");
-    let other_lib =
-        presenter_core::Library::new("Other".to_string(), vec![elsewhere.clone()]).unwrap();
+    let other_lib = presenter_core::Library::new("Other".to_string(), vec![elsewhere.clone()]);
     repo.upsert_library(&other_lib)
         .await
         .expect("cross-library duplicate must not violate the unique index");
@@ -743,7 +740,7 @@ async fn upsert_library_dedup_is_independent_of_presentation_list_order() {
         ]
         .into();
         let ordered: Vec<_> = order.iter().map(|name| by_name[name].clone()).collect();
-        let library = presenter_core::Library::new("Songs".to_string(), ordered).unwrap();
+        let library = presenter_core::Library::new("Songs".to_string(), ordered);
         repo.upsert_library(&library).await.unwrap();
         (repo, original.id, copy.id)
     }

@@ -449,6 +449,19 @@ async fn what_a_plain_presentation_does_not_do_is_said() {
     assert_eq!(mains(&site.slides(id).await), [(0, "a")]);
 }
 
+#[tokio::test]
+async fn nothing_is_divided_to_a_limit_no_slide_can_have() {
+    let site = Site::hebrews().await;
+    let id = plain(&site, &["a b"]).await.id;
+    let presentations = &site.preparation.presentations;
+
+    let refused = presentations.divide_again(0, preacher()).await;
+
+    let refused = refused.expect_err("no such slide");
+    assert_eq!(refusal(&refused).why, Why::Unfit);
+    assert_eq!(mains(&site.slides(id).await), [(0, "a b")]);
+}
+
 /// The pages read again and the journal names who it was, once for each write.
 #[tokio::test]
 async fn a_change_is_told_and_logged_with_its_writer() {

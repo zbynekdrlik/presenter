@@ -168,7 +168,7 @@ unchanged; the v1 Leaflet map, confidence chip and facts list are gone (see "Pla
   GET while `running` / `updating` (`follow` in `place_sheet.rs`, `poll_delay_ms`, `MAX_POLLS`).
 - **Table `place_stories`** (one row per key `article:<id>` / `scene:<BOOK>.<n>`: the latest attempt's
   status + the last READY body, kept while an update runs and after it fails) and `place_ai_calls`
-  (every paid call, the daily cap counts it, a failed one too). `StoryView.state`: missing / running /
+  (every paid call, the daily cap counts it, a failed one too). `Story.state`: missing / running /
   ready (+ `updating`) / failed / off; a `running` row no job of this server holds reads as cut off.
 - **The article is ONE call** (live finding 17.12.2026: `google/gemini-3.8-flash` returns OpenRouter's
   `openrouter:web_search` tool AND the strict `response_format` together; ~30 s, ~$0.03): news cite by

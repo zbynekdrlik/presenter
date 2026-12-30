@@ -134,7 +134,7 @@ the first note already named the new song, so AbleSet is not late. `STEADY` (1.5
 **Arrow keys** (`state/arrow_step.rs`, host-tested): opening a song and pressing → starts it, also
 over another song. From an EMPTY stage (cleared, swept) → starts only a song the operator opened,
 that the stage has not shown since and Follow has not replaced (`SongToStart`); ← starts nothing.
-While a start is undecided both do nothing. Never a songplayer push as the stage (`arrow_stage`).
+While a start is undecided both do nothing. Never a songplayer push as the stage.
 
 ## What cannot hold (do not promise it)
 

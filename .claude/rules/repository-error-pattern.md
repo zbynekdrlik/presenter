@@ -47,7 +47,7 @@ pair always needs BOTH entries, never just the directory glob.
    the right status for free. `downcast_ref` walks the WHOLE `.context(...)` chain (not just the
    outermost layer, see the anyhow-internals section below), so this stays correct no matter how much
    context gets added between the repository and the router.
-3. **There is no per-file `map_repository_not_found`/`map_repository_error` helper anymore** (#633
+3. **There is no per-file mapping helper anymore** (#633
    deleted all 10): every call site is a bare `?`, or `.map_err(AppError::from)` where the call is the
    function's own return value. **Never reintroduce a per-file downcast-and-map helper for
    `RepositoryError`** — the centralized mapping is the only path, so a new call site can't silently
@@ -109,10 +109,9 @@ user-visible bug fixed — check every caller before including a site in the bat
 ## Historical note — the per-file "forgot to wire it" failure class this centralization closed (#608)
 
 Before #633, a "sweep" batch (#586/#587) converting several sites across many files in one pass made
-it easy to add a `map_repository_not_found` helper to a file for site A while a DIFFERENT call in
-that same file (site B) still had a bare `?` — the helper existed and compiled fine, it just wasn't
-wired everywhere it could be. Both #608 misses (`router/integrations/resolume.rs`'s
-`test_resolume_host`, the playlists' `replace_playlist_entries`) were exactly this. #633
+it easy to add a mapping helper to a file for site A while a DIFFERENT call in that same file (site B)
+still had a bare `?` — the helper existed and compiled fine, it just wasn't wired everywhere it could
+be. #633
 removed the opt-in step entirely — a bare `?` now gets the correct status by construction, so this
 whole failure class (four more incidents after #608: #610, #611, #615, #630, #636) cannot recur for
 `RepositoryError`. Kept here as the reason the per-file-helper pattern was abandoned, not as
@@ -173,7 +172,7 @@ multi-file deletion/rename sweep, before considering the sweep done.
 
 A router handler that returns `Result<Json<T>, AppError>` makes `Json<T>` `#[must_use]` through
 axum. A test that calls the handler directly ONLY to seed state (drop the actual response) —
-`set_stage_layout(State(state.clone()), Json(payload)).await.unwrap();` with no assignment — fails
+`handler(State(state.clone()), Json(payload)).await.unwrap();` with no assignment — fails
 `cargo clippy -- -D warnings` on `unused_must_use`, because `.unwrap()`'s returned `Json<T>` is a
 bare statement. Bind it: `let _ = handler(...).await.unwrap();`.
 

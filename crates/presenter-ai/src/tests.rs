@@ -321,7 +321,7 @@ async fn a_server_that_is_not_there_is_logged_and_told_with_its_cause() {
     let AiError::Failed(err) = err.unwrap_err() else {
         panic!("not a refusal");
     };
-    assert_eq!(err.to_string(), "failed to reach AI API");
+    assert_eq!(err.to_string(), "AI neodpovedá");
     assert!(format!("{err:#}").contains("127.0.0.1:1"), "{err:#}");
     let lines = capture.events("presenter::ai");
     let line = lines[0].field("message").unwrap();
@@ -351,7 +351,7 @@ async fn nothing_leaves_for_a_remote_provider_without_a_key() {
     let err = err.unwrap_err().to_string();
     assert!(err.contains("chýba API kľúč"), "{err}");
     let status = ai.status().await;
-    assert_eq!(status.error, Some(format!("AI backend unreachable: {err}")));
+    assert_eq!(status.error, Some(err));
     assert_eq!(ai.key_month_usd().await, None);
 }
 
@@ -364,7 +364,7 @@ async fn a_chat_that_failed_is_told_until_one_is_answered() {
         served.replies(status, refusal(message)).await;
         served.chat().await.unwrap_err();
         let told = served.error().await.unwrap();
-        assert!(told.starts_with("posledné AI volanie zlyhalo: AI API returned"));
+        assert!(told.starts_with("posledné AI volanie zlyhalo: AI odpovedala chybou"));
         assert!(told.contains(message), "{told}");
         served.replies(200, reply("ok")).await;
         served.chat().await.unwrap();
@@ -471,14 +471,17 @@ async fn the_status_reads_the_providers_list() {
     served.serves("another/model").await;
     let status = served.ai.status().await;
     assert!(!status.connected && !status.model_valid);
-    assert!(status.error.unwrap().contains("'test/model'"));
+    assert_eq!(
+        status.error.unwrap(),
+        "poskytovateľ AI nemá model „test/model“ z nastavení"
+    );
     let request = &served.requests().await[0];
     assert_eq!(header(request, "authorization"), "Bearer sk-or-test");
 
     served.answers("GET", "/models", 401, json!({})).await;
     let health = served.ai.health().await;
     assert_eq!(health.model, "test/model");
-    let error = "AI backend unreachable: AI API returned status 401 Unauthorized";
+    let error = "AI odpovedala chybou 401 Unauthorized";
     assert_eq!(health.error.as_deref(), Some(error));
 
     served
@@ -487,7 +490,7 @@ async fn the_status_reads_the_providers_list() {
     let status = served.ai.status().await;
     assert!(!status.connected && status.model_valid);
     let error = status.error.unwrap();
-    assert!(error.contains("failed to parse AI /models"), "{error}");
+    assert!(error.starts_with("odpoveď AI sa nedá prečítať"), "{error}");
 }
 
 #[tokio::test]

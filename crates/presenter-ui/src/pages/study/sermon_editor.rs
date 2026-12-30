@@ -5,6 +5,7 @@
 
 use leptos::html::{Main, Textarea};
 use leptos::prelude::*;
+use presenter_core::words::short_date;
 use presenter_core::BiblePresentationId;
 use wasm_bindgen::JsCast;
 use web_sys::{Element, HtmlElement};
@@ -22,7 +23,7 @@ use super::sermon_text::{SermonText, WritingBar};
 use super::{ensure_structure, nav, Study};
 use crate::components::icon::{self, icon};
 use crate::state::sermon_edit::SaveState;
-use crate::state::sermon_list::{count_text, short_date};
+use crate::state::sermon_list::count_text;
 use crate::state::study::{StudyRoute, StudySheet};
 
 /// A place whose name stands this far under the top is the one being read: the

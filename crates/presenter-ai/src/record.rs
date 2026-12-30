@@ -114,7 +114,7 @@ impl CallRecord {
 mod tests {
     use super::*;
 
-    const REFUSED: &str = "AI API returned 403 Forbidden: Workspace daily budget exceeded";
+    const REFUSED: &str = "AI odpovedala chybou 403 Forbidden: Workspace daily budget exceeded";
 
     #[test]
     fn the_last_failure_counts_until_an_answer_or_its_time() {

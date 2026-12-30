@@ -7,14 +7,12 @@
 //!
 //! The repository refuses a name in use and another reader's folder.
 
-use presenter_api::study::bookmarks::{Folder, Folders, FOLDER_NAME_MAX};
+use presenter_api::study::bookmarks::{Folder, Folders, DEFAULT_FOLDER_NAME, FOLDER_NAME_MAX};
 use presenter_kit::Refusal;
 use presenter_persistence::StudyBookmarkFolderRecord;
 
 use super::{Bookmarks, LOG_TARGET};
 
-/// The default folder's name, reserved: no own folder may take it.
-const DEFAULT_FOLDER_NAME: &str = "Kde som skončil";
 /// The most folders one reader keeps.
 const MAX_FOLDERS: usize = 30;
 
@@ -102,21 +100,6 @@ impl Bookmarks {
             .await?;
         log_folder("delete", owner, &row);
         Ok(read_row(row))
-    }
-
-    /// The folders in a new order, the whole list (a stale set is 409).
-    pub async fn order_folders(&self, owner: Option<&str>, ids: &[i64]) -> anyhow::Result<()> {
-        self.repository
-            .reorder_study_bookmark_folders(owner, ids)
-            .await?;
-        tracing::info!(
-            target: LOG_TARGET,
-            op = "folder-reorder",
-            owner = ?owner.unwrap_or("-"),
-            ids = ?ids,
-            "study bookmark folder write"
-        );
-        Ok(())
     }
 }
 

@@ -1,13 +1,12 @@
 == GET /bible/translations
 < 200
 [
-  {"code":"eng-kjv","language":"en","name":"King James Version","showInDashboard":true},
-  {"code":"slk-seb","language":"sk","name":"Slovenský ekumenický preklad","showInDashboard":true},
+  {"code":"eng-kjv","language":"en","name":"King James Version"},
+  {"code":"slk-seb","language":"sk","name":"Slovenský ekumenický preklad"},
   {
     "code": "eng-nlt",
     "language": "en",
     "name": "New Living Translation",
-    "showInDashboard": true,
     "source": "Tyndale NLT API (api.nlt.to), fetched on demand"
   }
 ]
@@ -50,7 +49,7 @@
   {
     "reference": {"book":"1 Kings","bookCode":"1KI","bookNumber":11,"chapter":7,"verseEnd":13,"verseStart":13},
     "text": "And king Solomon sent and fetched Hiram out of Tyre.",
-    "translation": {"code":"eng-kjv","language":"en","name":"King James Version","showInDashboard":true}
+    "translation": {"code":"eng-kjv","language":"en","name":"King James Version"}
   }
 ]
 
@@ -60,7 +59,7 @@
   {
     "reference": {"book":"1. Kráľov","bookCode":"1KI","bookNumber":11,"chapter":7,"verseEnd":14,"verseStart":14},
     "text": "Robil s bronzom a s cédrom, sto lakťov.",
-    "translation": {"code":"slk-seb","language":"sk","name":"Slovenský ekumenický preklad","showInDashboard":true}
+    "translation": {"code":"slk-seb","language":"sk","name":"Slovenský ekumenický preklad"}
   }
 ]
 
@@ -70,7 +69,7 @@
   {
     "reference": {"book":"1 Kings","bookCode":"1KI","bookNumber":11,"chapter":7,"verseEnd":14,"verseStart":14},
     "text": "He worked in brass and cedar, an hundred cubits long.",
-    "translation": {"code":"eng-kjv","language":"en","name":"King James Version","showInDashboard":true}
+    "translation": {"code":"eng-kjv","language":"en","name":"King James Version"}
   }
 ]
 
@@ -113,8 +112,8 @@
 {"book":"1. Kráľov","bookCode":"1KI","chapter":7,"characterLimit":200,"device":"touch","mainTranslation":"slk-seb","query":"1kr 7 13-14","secondaryTranslation":"eng-kjv","verseEnd":14,"verseStart":13}
 < 200
 {
-  "mainTranslation": {"code":"slk-seb","language":"sk","name":"Slovenský ekumenický preklad","showInDashboard":true},
-  "secondaryTranslation": {"code":"eng-kjv","language":"en","name":"King James Version","showInDashboard":true},
+  "mainTranslation": {"code":"slk-seb","language":"sk","name":"Slovenský ekumenický preklad"},
+  "secondaryTranslation": {"code":"eng-kjv","language":"en","name":"King James Version"},
   "slides": [
     {
       "bibleMain": "13. Šalamún poslal po Chírama do Týru. 14. Robil s bronzom a s cédrom, sto lakťov.",
@@ -144,7 +143,7 @@
 {"book":"1 Kings","chapter":7,"mainTranslation":"eng-kjv","verseStart":12}
 < 200
 {
-  "mainTranslation": {"code":"eng-kjv","language":"en","name":"King James Version","showInDashboard":true},
+  "mainTranslation": {"code":"eng-kjv","language":"en","name":"King James Version"},
   "slides": [
     {
       "bibleMain": "12a. And the gr",
@@ -211,7 +210,7 @@
 {"book":"1 Kings","chapter":7,"mainTranslation":"eng-kjv","verseByVerse":true,"verseStart":12}
 < 200
 {
-  "mainTranslation": {"code":"eng-kjv","language":"en","name":"King James Version","showInDashboard":true},
+  "mainTranslation": {"code":"eng-kjv","language":"en","name":"King James Version"},
   "slides": [
     {
       "bibleMain": "12a. And the gr",
@@ -282,18 +281,12 @@
 == POST /bible/resolve
 {"book":"No Book","chapter":7,"mainTranslation":"eng-kjv","verseStart":13}
 < 200
-{
-  "mainTranslation": {"code":"eng-kjv","language":"en","name":"King James Version","showInDashboard":true},
-  "slides": []
-}
+{"mainTranslation":{"code":"eng-kjv","language":"en","name":"King James Version"},"slides":[]}
 
 == POST /bible/resolve
 {"book":"1 Kings","chapter":7,"mainTranslation":"eng-kjv","verseStart":99}
 < 200
-{
-  "mainTranslation": {"code":"eng-kjv","language":"en","name":"King James Version","showInDashboard":true},
-  "slides": []
-}
+{"mainTranslation":{"code":"eng-kjv","language":"en","name":"King James Version"},"slides":[]}
 
 == POST /bible/resolve
 {"book":"1 Kings","chapter":7,"mainTranslation":" ","verseStart":13}

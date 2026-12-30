@@ -3,16 +3,6 @@
 < 200
 {
   "libraryId": "<library Hymns>",
-  "librarySummary": {
-    "id": "<library Hymns>",
-    "name": "Hymns",
-    "presentationCount": 3,
-    "presentations": [
-      {"id":"<001 Amazing Grace>","name":"001 Amazing Grace"},
-      {"id":"<002 Silent Night>","name":"002 Silent Night"},
-      {"id":"<id 1>","name":"003 New Song"}
-    ]
-  },
   "presentation": {
     "id": "<id 1>",
     "name": "003 New Song",
@@ -42,17 +32,6 @@
 < 200
 {
   "libraryId": "<library Hymns>",
-  "librarySummary": {
-    "id": "<library Hymns>",
-    "name": "Hymns",
-    "presentationCount": 4,
-    "presentations": [
-      {"id":"<001 Amazing Grace>","name":"001 Amazing Grace"},
-      {"id":"<002 Silent Night>","name":"002 Silent Night"},
-      {"id":"<id 1>","name":"003 New Song"},
-      {"id":"<id 4>","name":"004 Empty"}
-    ]
-  },
   "presentation": {
     "id": "<id 4>",
     "name": "004 Empty",
@@ -89,18 +68,6 @@
 < 200
 {
   "libraryId": "<library Hymns>",
-  "librarySummary": {
-    "id": "<library Hymns>",
-    "name": "Hymns",
-    "presentationCount": 5,
-    "presentations": [
-      {"id":"<001 Amazing Grace>","name":"001 Amazing Grace"},
-      {"id":"<002 Silent Night>","name":"002 Silent Night"},
-      {"id":"<id 1>","name":"003 New Song"},
-      {"id":"<id 4>","name":"004 Empty"},
-      {"id":"<id 7>","name":"088 Alive with you"}
-    ]
-  },
   "presentation": {
     "id": "<id 7>",
     "name": "088 Alive with you",

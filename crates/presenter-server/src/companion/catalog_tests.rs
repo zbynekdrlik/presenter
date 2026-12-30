@@ -45,11 +45,11 @@ async fn seed_output(state: &AppState, slug: &str) -> (i64, i64) {
     let repo = state.repository();
     repo.create_stream_output(slug, "Test 814").await.unwrap();
     let base = repo
-        .create_stream_scene(slug, "Chvaly", SceneKind::Base)
+        .create_stream_scene_in(slug, "Chvaly", SceneKind::Base, None)
         .await
         .unwrap();
     let overlay = repo
-        .create_stream_scene(slug, "Verse", SceneKind::Overlay)
+        .create_stream_scene_in(slug, "Verse", SceneKind::Overlay, None)
         .await
         .unwrap();
     (base.id, overlay.id)
@@ -193,7 +193,7 @@ async fn refresh_catalog_resends_only_when_outputs_or_scenes_change() {
     // A new overlay scene → re-send, and the stored catalog carries it.
     state
         .repository()
-        .create_stream_scene("t814-refresh", "Logo", SceneKind::Overlay)
+        .create_stream_scene_in("t814-refresh", "Logo", SceneKind::Overlay, None)
         .await
         .unwrap();
     assert!(refresh_catalog(&state, &mut variables).await);
@@ -369,7 +369,7 @@ async fn companion_socket_sends_catalog_on_connect_and_resends_on_config_change(
     // A new overlay scene → the catalog is re-sent, carrying it.
     state
         .repository()
-        .create_stream_scene("t814-ws", "Logo", SceneKind::Overlay)
+        .create_stream_scene_in("t814-ws", "Logo", SceneKind::Overlay, None)
         .await
         .unwrap();
     state.stream_config_write_notify("t814-ws").await.unwrap();

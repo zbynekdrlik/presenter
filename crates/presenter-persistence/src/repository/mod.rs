@@ -87,7 +87,7 @@ pub use android_stage::{AndroidStageAnnounce, ANNOUNCE_STALE};
 pub use bible::{
     BookmarkPlace, DeletedStudyBookmark, NeighbourVerse, NewSermon, SermonRecord, SermonSummary,
     SermonWrite, StrongsVerse, StudyBookmarkFolderRecord, StudyBookmarkRecord, BOOKMARK_NOT_FOUND,
-    FOLDER_NAME_TAKEN, FOLDER_NOT_FOUND, FOLDER_ORDER_STALE, SERMON_CONFLICT, SERMON_NOT_FOUND,
+    FOLDER_NAME_TAKEN, FOLDER_NOT_FOUND, SERMON_CONFLICT, SERMON_NOT_FOUND,
 };
 pub use interpreter_tips::NewInterpreterTip;
 pub use library::TrashedLibrary;

@@ -4,7 +4,7 @@
 //!
 //! [`ListCard`] owns everything the cards used to copy between them, so its
 //! guards live in one place:
-//! - the list fetch, numbered by `list_sync::ResponseOrder` (a poll sent before a
+//! - the list fetch, numbered by `state::newest::Newest` (a poll sent before a
 //!   save and answered after it is dropped) and followed by `forget_missing` (an
 //!   editor on a row deleted elsewhere closes, with a toast);
 //! - the 5 s status poll;
@@ -25,10 +25,10 @@ use super::host_editor::{
     focus_on_close, render_editor, EditTarget, EditorForm, EditorSpec, ListEditor, RowId,
     TriggerLock,
 };
-use super::list_sync::ResponseOrder;
 use super::STATUS_REFRESH_MS;
 use crate::api::ApiError;
 use crate::components::talk::Talk;
+use crate::state::newest::Newest;
 
 /// One item of a list card, plus the API calls that list, save and delete it.
 // `async fn` in a crate-private trait: the futures run on `spawn_local` and never
@@ -132,7 +132,7 @@ pub(super) struct ListCard<T: CardItem> {
     /// [`Self::items`].
     items: RwSignal<Vec<T>>,
     editor: ListEditor<T::Form, T::Id>,
-    order: ResponseOrder,
+    answers: StoredValue<Newest>,
     talk: Talk,
     text: &'static CardText<T::Form>,
 }
@@ -151,7 +151,7 @@ impl<T: CardItem> ListCard<T> {
         let card = Self {
             items: RwSignal::new(Vec::new()),
             editor: ListEditor::new(text.form),
-            order: ResponseOrder::default(),
+            answers: StoredValue::new(Newest::default()),
             talk,
             text,
         };
@@ -165,7 +165,7 @@ impl<T: CardItem> ListCard<T> {
     }
 
     /// The list as last applied, read-only (the card header counts it): only
-    /// [`Self::fetch`] writes it, so no card can bypass the response order.
+    /// [`Self::fetch`] writes it, so no card shows an older list over a newer one.
     pub(super) fn items(self) -> ReadSignal<Vec<T>> {
         self.items.read_only()
     }
@@ -174,11 +174,16 @@ impl<T: CardItem> ListCard<T> {
     /// numbered, so a slow older response never overwrites a newer one, and an editor
     /// left open on an item deleted elsewhere closes, saying so.
     pub(super) async fn fetch(self) {
-        let seq = self.order.begin();
+        let Some(number) = self.answers.try_update_value(Newest::ask) else {
+            return;
+        };
         let Ok(list) = T::list().await else {
             return;
         };
-        if !self.order.accept(seq) {
+        let is_newest = self
+            .answers
+            .try_update_value(|answers| answers.is_newest(number));
+        if is_newest != Some(true) {
             return;
         }
         if self.editor.forget_missing(list.iter().map(T::id)) {

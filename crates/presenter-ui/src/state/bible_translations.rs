@@ -243,7 +243,6 @@ mod tests {
             code: code.to_string(),
             name: code.to_string(),
             language: language.to_string(),
-            show_in_dashboard: true,
             source: None,
         }
     }

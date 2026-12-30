@@ -56,6 +56,7 @@ pub(super) fn resolume_warning(status: Option<&ResolumeConnectionSnapshot>) -> O
 /// the wire's word (`data-state`, the CSS modifier); only the text is translated.
 pub(super) fn state_label(state: &str) -> &'static str {
     match state {
+        "checking" => "Zisťujem…",
         "connected" => "Pripojené",
         "connecting" => "Pripája sa",
         "launching" => "Spúšťa sa",

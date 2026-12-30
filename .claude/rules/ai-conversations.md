@@ -4,8 +4,7 @@ paths:
   - "crates/presenter-server/src/router/ai.rs"
   - "crates/presenter-server/src/router/ai_tests.rs"
   - "crates/presenter-server/src/router/ai_conversation_tests.rs"
-  - "crates/presenter-ui/src/api/ai.rs"
-  - "crates/presenter-ui/src/pages/ai.rs"
+  - "crates/presenter-ui/src/pages/ai/**"
   - "tests/e2e/wasm-ai-chat.spec.ts"
   - "tests/e2e/ai-conversation-per-browser.spec.ts"
 ---

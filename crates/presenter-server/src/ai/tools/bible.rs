@@ -199,8 +199,9 @@ pub(super) async fn resolve_bible_slides(
     let (book, chapter, (verse_start, verse_end)) = asked_verses(args)?;
     let char_limit = args["character_limit"]
         .as_u64()
-        .map(|v| v as u32)
-        .unwrap_or(default_char_limit);
+        .map_or(default_char_limit, |asked| {
+            u32::try_from(asked).unwrap_or(u32::MAX)
+        });
 
     let ask = PassageAsk {
         main_translation: translation,

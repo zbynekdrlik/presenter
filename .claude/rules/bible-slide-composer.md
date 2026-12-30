@@ -92,7 +92,7 @@ the validator TOGETHER, or the composer emits a slide the validator rejects and
 the agent loops (#784). The system prompt (rule 8) tells the model the server
 splits a long verse itself.
 
-The operator card shows the same count: `slide_body_view` renders a
+The operator card shows the same count: `count` in `pages/bible_card.rs` draws a
 `data-role="slide-char-count"` badge per text (`data-field="main|translation"`,
 `data-over="true"` above `BibleState.character_limit`), computed by the
 host-tested `state::bible::slide_char_count` — the same `chars()` rule as the
@@ -111,8 +111,7 @@ a split part `4:3a` via `SlideDraft::part`). An explicit range is `Passage`: the
 every slide (#292); a sermon brings its own labels (`As`). The bug it fixes:
 SNV showed verse 14 of a chapter preview as "Nehemiáš 4:1-23 (ROH)" — since the #850 console
 (4bafbba3) a chapter loads with verse 1 and no end, while the old inputs mirrored the start verse
-into the end (#702), so a lone verse never carried a chapter label. The grid title
-(`state::bible_grid::passage_title`) spans the slides' metadata when their references differ.
+into the end (#702), so a lone verse never carried a chapter label.
 `verseByVerse` (`compose_each_verse`) puts no two verses on one slide and composes each one as if it
 were asked for alone, so a card of the Bible page's chapter and the ready slide of the same verse are
 equal to the letter. Pinned by `router/bible/resolve_reference_tests.rs` and the last two tests of
@@ -121,7 +120,7 @@ equal to the letter. Pinned by `router/bible/resolve_reference_tests.rs` and the
 ## The secondary reference names the SECONDARY book (#824)
 
 - Live path: the composer takes the secondary label's book name from the
-  secondary passages (`secondary_book_name`); no secondary passage → no label.
+  secondary passages; no secondary passage → no label.
 - Legacy `/bible/trigger` path (Companion, the AI `trigger_bible_verse` tool):
   `trigger_secondary_text` returns `TriggerSecondary { text, translation_code,
   book }`; `state/bible_labels.rs::legacy_slide_output` builds the ONE
@@ -131,13 +130,11 @@ equal to the letter. Pinned by `router/bible/resolve_reference_tests.rs` and the
   with a stored secondary translation used to still send "… (KJV)").
 - **One shape of output for every path (#850 A2b, spec §5.10).**
   `trigger_bible_passage` and `trigger_bible_slide_output` both end in
-  `AppState::show_bible_on_wall` (show log, `slide_output` + `broadcast`,
-  `Bible` + `BibleSlide`, `BibleUpdate::from_slide_output`). There is no
-  legacy Resolume branch any more: `BibleUpdate` carries only `slide_output`
-  (`None` = clear). The legacy trigger still returns and publishes its passage
-  broadcast (translation name, code, number) — the `/bible/trigger` and
-  Companion `apply_bible` contract — while the slide path publishes the
-  metadata broadcast (`slide_broadcast`). Each caller passes a
+  `AppState::show_verse` (`state/bible.rs`: the show log, then the program).
+  `BibleUpdate` carries only `slide_output` (`None` = clear). The passage's
+  trigger still returns and publishes its broadcast (translation name, code,
+  number), which `/bible/trigger` and Companion count on, while the slide path
+  publishes the metadata broadcast (`slide_broadcast`). Each caller passes a
   `BibleShowOrigin` (`trigger` with the client IP, `companion` / `ai` via
   `BibleShowOrigin::internal`, client IP `-`).
 - A legacy reference may carry ONLY the main-language name ("1 Ján", no or a
