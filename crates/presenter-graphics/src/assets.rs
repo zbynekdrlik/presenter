@@ -282,6 +282,7 @@ mod tests {
     use crate::fixture::Site;
     use presenter_core::stream::{Frame, ImageFit, SceneKind, StreamElementProps};
     use presenter_kit::Why;
+    use std::time::Duration;
 
     fn minimal_png(w: u32, h: u32) -> Vec<u8> {
         let mut v = vec![0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
@@ -395,6 +396,26 @@ mod tests {
         assert!(graphics.assets.read(picture.id).await.is_err());
         let left = std::fs::read_dir(graphics.assets.files.folder()).unwrap();
         assert_eq!(left.count(), 0);
+    }
+
+    /// The start goes on beside the first requests.
+    #[tokio::test]
+    async fn the_start_leaves_what_is_just_being_sent() {
+        let site = Site::new().await;
+        let assets = &site.graphics.assets;
+        let half = assets.files.folder().join(".upload-1234.tmp");
+        std::fs::create_dir_all(assets.files.folder()).unwrap();
+        std::fs::write(&half, b"pict").unwrap();
+
+        let being_sent = assets.turn.lock().await;
+        let start = assets.prepare();
+        let start = tokio::time::timeout(Duration::from_millis(200), start);
+        assert!(start.await.is_err());
+        assert!(half.exists());
+        drop(being_sent);
+
+        assets.prepare().await;
+        assert!(!half.exists());
     }
 
     /// The row would stay without its file.

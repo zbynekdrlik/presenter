@@ -22,9 +22,8 @@ use sea_orm::{
 use std::collections::BTreeSet;
 use tracing::instrument;
 
-/// Input for [`Repository::insert_or_get_stream_font`]. The upload handler
-/// (#778) fills this after hashing + parsing the font metadata; the repository
-/// only records the row.
+/// Input for [`Repository::insert_or_get_stream_font`]: what is known of a font
+/// whose bytes were looked at and are stored; here is only its row.
 #[derive(Debug, Clone)]
 pub struct NewStreamFont {
     pub sha256: String,
@@ -107,8 +106,8 @@ impl Repository {
 
     /// Set a face's `weight` + `italic` (#830 — re-derived from its bytes).
     /// Only those two columns change; the row's sha256, family and file stay.
-    /// `false` when no such row exists: a delete may race the re-derive, which
-    /// then skips that face instead of failing its whole pass.
+    /// `false` when no such row exists: whoever goes through a whole family skips
+    /// that face.
     #[instrument(skip_all)]
     pub async fn update_stream_font_face(
         &self,

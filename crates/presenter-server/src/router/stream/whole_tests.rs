@@ -1,9 +1,6 @@
 //! A change of the graphics is stored whole or not at all, and the pages hear
 //! of every one that was stored, also when the page that asked has left.
 
-use std::future::{poll_fn, Future};
-use std::pin::pin;
-use std::task::Poll;
 use std::time::Duration;
 
 use axum::http::StatusCode;
@@ -12,6 +9,7 @@ use presenter_api::stream::outputs::{
 };
 use presenter_api::stream::scenes::{AddScene, EditScene, NewScene, SceneEdit};
 use presenter_core::{LiveEvent, SceneKind, StreamOutputDef, STREAM_TRANSITION_MAX_MS};
+use presenter_kit::left_after;
 use tokio::sync::broadcast::Receiver;
 
 use crate::router::asked::asked;
@@ -75,20 +73,6 @@ async fn a_refused_field_leaves_an_output_and_a_scene_as_they_were() {
     let refused = asked(&state, EditScene, scene, edit).await;
     assert_eq!(refused.unwrap_err().0, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(output(&state).await, before);
-}
-
-/// `work` until it has waited `times` times, then the one who asked is gone.
-async fn left_after<T>(times: usize, work: impl Future<Output = T>) -> Option<T> {
-    let (mut work, mut waited) = (pin!(work), 0);
-    let until_then = poll_fn(|cx| match work.as_mut().poll(cx) {
-        Poll::Ready(answer) => Poll::Ready(Some(answer)),
-        Poll::Pending if waited == times => Poll::Ready(None),
-        Poll::Pending => {
-            waited += 1;
-            Poll::Pending
-        }
-    });
-    until_then.await
 }
 
 /// The last revision of the output that the pages were told.

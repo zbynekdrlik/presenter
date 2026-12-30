@@ -2,10 +2,8 @@
 //! told of one after another, also when the page that asked has left, and what
 //! they were told last is what the database has.
 
-use std::future::{poll_fn, Future};
-use std::pin::pin;
+use std::path::Path;
 use std::sync::Arc;
-use std::task::Poll;
 use std::time::Duration;
 
 use presenter_api::stream::nameplates::PlateText;
@@ -13,15 +11,54 @@ use presenter_api::stream::outputs::OutputEdit;
 use presenter_api::stream::presets::NewPreset;
 use presenter_api::stream::scenes::{SceneEdit, SceneOrder};
 use presenter_core::{SceneKind, STREAM_TRANSITION_MAX_MS};
+use presenter_kit::{left_after, sha256_hex};
 
 use crate::fixture::{in_words, Site};
-use crate::{Graphics, Plate};
+use crate::test_fonts::GRUPPO_TTF;
+use crate::{Graphics, Plate, StandIn};
 
 fn named(name: &str) -> OutputEdit {
     OutputEdit {
         name: Some(name.to_string()),
         ..OutputEdit::default()
     }
+}
+
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\nand the rest";
+
+/// Both halls have their files there: with another name of a folder every row stays
+/// without its file.
+async fn has_its_files_in(site: &Site, folder: &Path) {
+    let graphics = &site.graphics;
+    graphics.assets.add(None, PNG).await.unwrap();
+    graphics.fonts.add(None, GRUPPO_TTF).await.unwrap();
+    let photo = StandIn {
+        id: "photo",
+        name: "01.png",
+        mime: "image/png",
+        bytes: PNG,
+        copy: None,
+    };
+    graphics.playback.has("photographs", &[photo]).await;
+
+    for file in [
+        format!("{}.png", sha256_hex(PNG)),
+        format!("fonts/{}.ttf", sha256_hex(GRUPPO_TTF)),
+        "playback/photographs/photo.png".to_string(),
+    ] {
+        assert!(folder.join(&file).is_file(), "{file}");
+    }
+}
+
+#[tokio::test]
+async fn the_files_lie_beside_the_database_or_where_the_site_says() {
+    let site = Site::new().await;
+    has_its_files_in(&site, &site.folder.path().join("stream-assets")).await;
+
+    let elsewhere = tempfile::tempdir().unwrap();
+    let folder = elsewhere.path().to_str().unwrap();
+    let site = Site::with(&[("PRESENTER_STREAM_ASSETS_DIR", folder)]).await;
+    has_its_files_in(&site, elsewhere.path()).await;
 }
 
 #[tokio::test]
@@ -46,20 +83,6 @@ async fn a_refused_field_leaves_everything_as_it_was() {
 
     assert_eq!(outputs.read("wide", None).await.unwrap(), before);
     assert!(site.told().is_empty());
-}
-
-/// `work` until it has waited `times` times, then the one who asked is gone.
-async fn left_after<T>(times: usize, work: impl Future<Output = T>) -> Option<T> {
-    let (mut work, mut waited) = (pin!(work), 0);
-    let until_then = poll_fn(|cx| match work.as_mut().poll(cx) {
-        Poll::Ready(answer) => Poll::Ready(Some(answer)),
-        Poll::Pending if waited == times => Poll::Ready(None),
-        Poll::Pending => {
-            waited += 1;
-            Poll::Pending
-        }
-    });
-    until_then.await
 }
 
 #[tokio::test]

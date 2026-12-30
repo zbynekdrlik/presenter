@@ -9,7 +9,8 @@ use super::stream_fonts::NewStreamFont;
 use super::{Repository, RepositoryError};
 use crate::entities::stream_element;
 use presenter_core::stream::{
-    ContentTransition, Frame, ImageFit, SceneKind, StreamElementProps, TextAlign, TextStyle,
+    ContentTransition, Frame, ImageFit, SceneKind, StreamElementProps, StreamOutputSummary,
+    TextAlign, TextStyle,
 };
 use presenter_migration::{Migrator, MigratorTrait};
 use sea_orm::{ActiveModelTrait, ConnectOptions, ConnectionTrait, Database, NotSet, Set};
@@ -423,11 +424,13 @@ async fn config_revision_bumps_on_config_writes_not_activation() {
     assert_eq!(rev(&repo).await, 2);
 }
 
+pub(super) async fn output(repo: &Repository, slug: &str) -> StreamOutputSummary {
+    let outputs = repo.list_stream_outputs().await.unwrap();
+    outputs.into_iter().find(|one| one.slug == slug).unwrap()
+}
+
 async fn rev(repo: &Repository) -> u64 {
-    repo.get_stream_output("stream")
-        .await
-        .unwrap()
-        .config_revision
+    output(repo, "stream").await.config_revision
 }
 
 #[tokio::test]
@@ -533,7 +536,7 @@ async fn asset_delete_refused_while_referenced() {
 #[tokio::test]
 async fn not_found_for_missing_resources() {
     let repo = repo().await;
-    let e1 = repo.get_stream_output("nope").await.unwrap_err();
+    let e1 = repo.load_output_def("nope").await.unwrap_err();
     assert!(matches!(as_repo_error(&e1), RepositoryError::NotFound(_)));
     let e2 = repo
         .edit_stream_scene(9999, Some("X"), None)
@@ -575,7 +578,7 @@ async fn transition_bounds_enforced() {
 async fn kind_transitions_set_clear_and_bump() {
     let repo = repo().await;
     // Fresh output: kind columns start unset (inherit default).
-    let seeded = repo.get_stream_output("stream").await.unwrap();
+    let seeded = output(&repo, "stream").await;
     assert_eq!(seeded.base_transition_ms, None);
     assert_eq!(seeded.overlay_transition_ms, None);
     let rev0 = seeded.config_revision;
@@ -657,20 +660,11 @@ async fn reorder_bumps_config_revision() {
         .create_stream_scene_in("stream", "B", SceneKind::Base, None)
         .await
         .unwrap();
-    let before = repo
-        .get_stream_output("stream")
-        .await
-        .unwrap()
-        .config_revision;
+    let before = rev(&repo).await;
     repo.set_scene_order_in("stream", None, vec![b.id, a.id])
         .await
         .unwrap();
-    let after = repo
-        .get_stream_output("stream")
-        .await
-        .unwrap()
-        .config_revision;
-    assert_eq!(after, before + 1);
+    assert_eq!(rev(&repo).await, before + 1);
 }
 
 #[tokio::test]

@@ -2,10 +2,11 @@
 //! stored (#1142): the pages are told that and nothing is read once more.
 
 use super::stream_on_air::StreamOutputNow;
-use super::stream_tests::{as_repo_error, color, repo};
+use super::stream_tests::{as_repo_error, color, output, repo};
 use super::util::RepositoryError;
 use super::Repository;
 use presenter_core::stream::SceneKind;
+use sea_orm::ConnectionTrait;
 
 const OUTPUT: &str = "writes-1142";
 
@@ -53,7 +54,7 @@ async fn an_edit_of_an_output_is_one_change_or_none() {
             as_repo_error(&refusal),
             RepositoryError::Invalid(_)
         ));
-        assert_eq!(repo.get_stream_output(OUTPUT).await.unwrap(), edited);
+        assert_eq!(output(&repo, OUTPUT).await, edited);
     }
 }
 
@@ -99,6 +100,23 @@ async fn an_edit_of_a_scene_is_one_change_or_none() {
         (cleared.name.as_str(), cleared.transition_ms),
         ("Other", None)
     );
+}
+
+/// Its answer cannot be made, so nothing of the edit is stored either.
+#[tokio::test]
+async fn an_edit_of_a_scene_of_an_unknown_kind_is_not_stored() {
+    let repo = repo().await;
+    repo.create_stream_output(OUTPUT, "Output").await.unwrap();
+    let made = repo.create_stream_scene_in(OUTPUT, "Scene", SceneKind::Base, None);
+    let scene = made.await.unwrap().0.id;
+    let of_tomorrow = format!("UPDATE stream_scenes SET kind = 'later' WHERE id = {scene}");
+    repo.db.execute_unprepared(&of_tomorrow).await.unwrap();
+    let before = revision(&repo).await;
+
+    let edit = repo.edit_stream_scene(scene, Some("Other"), None).await;
+
+    assert!(edit.is_err());
+    assert_eq!(revision(&repo).await, before);
 }
 
 #[tokio::test]

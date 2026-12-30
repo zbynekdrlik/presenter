@@ -88,12 +88,6 @@ impl Repository {
         Ok(models.into_iter().map(output_summary_from_model).collect())
     }
 
-    pub async fn get_stream_output(&self, slug: &str) -> anyhow::Result<StreamOutputSummary> {
-        Ok(output_summary_from_model(
-            Self::output_by_slug(&self.db, slug).await?,
-        ))
-    }
-
     /// Change what is given of an output, the rest stays. The transition of a
     /// kind of scenes (#752) has one step more: `Some(None)` = as the output's
     /// default. All of it is stored or, when one part is refused, nothing.

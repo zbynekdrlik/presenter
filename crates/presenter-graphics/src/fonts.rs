@@ -258,6 +258,10 @@ mod tests {
     use super::test_fonts::{mislabelled, with_names, with_os2_version, GRUPPO_TTF, TYPO_FAMILY};
     use super::*;
     use crate::fixture::Site;
+    use presenter_core::stream::{
+        ContentTransition, Frame, SceneKind, StreamElementProps, TextAlign, TextStyle,
+    };
+    use std::time::Duration;
 
     /// The shape of SNV's font 71: a defect that browsers refuse.
     fn broken() -> Vec<u8> {
@@ -340,6 +344,65 @@ mod tests {
         let refused = fonts.add(None, named).await.unwrap_err();
         assert!(refusal(&refused).words.contains("V názve písma"));
         assert!(listed(fonts).await.is_empty());
+        assert!(!fonts.files.folder().exists(), "nor is its file kept");
+    }
+
+    #[tokio::test]
+    async fn the_start_leaves_the_font_that_is_just_being_sent() {
+        let site = Site::new().await;
+        let fonts = &site.graphics.fonts;
+        let half = fonts.files.folder().join(".upload-1234.tmp");
+        std::fs::create_dir_all(fonts.files.folder()).unwrap();
+        std::fs::write(&half, b"font").unwrap();
+
+        let being_sent = fonts.turn.lock().await;
+        let start = fonts.prepare();
+        let start = tokio::time::timeout(Duration::from_millis(200), start);
+        assert!(start.await.is_err());
+        assert!(half.exists());
+        drop(being_sent);
+
+        fonts.prepare().await;
+        assert!(!half.exists());
+    }
+
+    #[tokio::test]
+    async fn a_font_that_a_text_is_written_in_stays_with_its_file() {
+        let site = Site::new().await;
+        let graphics = &site.graphics;
+        let font = graphics.fonts.add(None, GRUPPO_TTF).await.unwrap();
+        let scene = site.scene("wide", "Clock", SceneKind::Overlay).await;
+        let clock = StreamElementProps::Countdown {
+            timer_id: 1,
+            style: TextStyle {
+                font_family: font.family.clone(),
+                size_pct: 8.0,
+                color: "#ffffff".to_string(),
+                weight: 400,
+                align: TextAlign::Center,
+                line_height: 1.2,
+                shadow: None,
+                letter_spacing_em: None,
+                uppercase: None,
+                italic: None,
+            },
+            frame: Frame {
+                x_pct: 0.0,
+                y_pct: 0.0,
+                w_pct: 100.0,
+                h_pct: 100.0,
+            },
+            content_transition: ContentTransition::default(),
+            r#box: None,
+        };
+        let element = site.element(scene, clock).await;
+
+        assert!(graphics.fonts.delete(font.id).await.is_err());
+        assert_eq!(graphics.fonts.read(font.id).await.unwrap().1, GRUPPO_TTF);
+
+        graphics.scenes.delete_element(element).await.unwrap();
+        graphics.fonts.delete(font.id).await.unwrap();
+        assert!(graphics.fonts.read(font.id).await.is_err());
     }
 
     #[tokio::test]
