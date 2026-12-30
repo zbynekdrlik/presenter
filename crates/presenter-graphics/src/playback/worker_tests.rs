@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use chrono::{TimeDelta, Utc};
 use presenter_core::{
-    parse_drive_folder_url, ContentTransition, Frame, ImageFit, PlainCopy, PlaybackMusic,
-    PlaybackPlaylist, SceneKind, StreamElementProps,
+    parse_drive_folder_url, ContentTransition, Frame, ImageFit, PlainCopy, PlaybackFiles,
+    PlaybackMusic, PlaybackPlaylist, PlaybackSource, SceneKind, StreamElementProps,
 };
 use serde_json::json;
 use wiremock::matchers::{method, path};
@@ -14,7 +14,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use super::manifest::{read_manifest, write_manifest, ItemCopy};
 use super::plain::Converter;
 use super::tests::{folder, mount_file, mount_listing, CLIP, DAY_1, DAY_2, FOLDER_ID, PHOTO};
-use super::{Playback, SyncTrigger};
+use super::{Playback, SyncTrigger, Version};
 use crate::fixture::Site;
 
 const SONG: &str = "1SynthSongDDDDDDDDDDDDDDDDDDDDDD4";
@@ -23,9 +23,21 @@ fn link() -> String {
     format!("https://drive.google.com/drive/folders/{FOLDER_ID}?usp=sharing")
 }
 
+fn from_drive(link: &str) -> PlaybackFiles {
+    PlaybackFiles {
+        source_url: link.to_string(),
+        ..PlaybackFiles::default()
+    }
+}
+
 fn element(films: &str, music: &str) -> StreamElementProps {
+    playback(from_drive(films), from_drive(music))
+}
+
+/// An element that plays these.
+pub(super) fn playback(files: PlaybackFiles, songs: PlaybackFiles) -> StreamElementProps {
     StreamElementProps::Playback {
-        source_url: films.to_string(),
+        files,
         fit: ImageFit::Contain,
         frame: Frame {
             x_pct: 0.0,
@@ -38,7 +50,7 @@ fn element(films: &str, music: &str) -> StreamElementProps {
         muted: true,
         content_transition: ContentTransition::default(),
         music: PlaybackMusic {
-            source_url: music.to_string(),
+            files: songs,
             ..PlaybackMusic::default()
         },
     }
@@ -110,6 +122,7 @@ impl Mirror {
 
     /// With its type.
     async fn bytes(&self, file: &str, copy: bool) -> Option<(String, Vec<u8>)> {
+        let copy = if copy { Version::Copy } else { Version::Itself };
         let file = self.playback.file(FOLDER_ID, file, copy).await?;
         Some((file.mime, std::fs::read(file.path).unwrap()))
     }
@@ -165,6 +178,23 @@ async fn a_folder_of_music_is_mirrored() {
     assert_eq!(mirror.list().await.songs.len(), 1);
 }
 
+/// #1202: the link stays with the element when uploaded files play instead, and
+/// nobody looks into its folder.
+#[tokio::test]
+async fn a_folder_that_does_not_play_is_not_mirrored() {
+    let mirror = Mirror::with(b"film").await;
+    let rests = PlaybackFiles {
+        source: PlaybackSource::Uploaded,
+        ..from_drive(&link())
+    };
+    let scene = mirror.site.scene("wide", "Base", SceneKind::Base).await;
+    let element = playback(rests.clone(), rests);
+    mirror.site.element(scene, element).await;
+    mirror.pass().await;
+    let asked = mirror.drive.received_requests().await;
+    assert_eq!(asked.map(|asked| asked.len()), Some(0));
+}
+
 #[tokio::test]
 async fn only_a_file_of_the_list_is_given_out() {
     let mirror = Mirror::playing(b"film").await;
@@ -177,7 +207,7 @@ async fn only_a_file_of_the_list_is_given_out() {
         ("short", CLIP),
         ("..", CLIP),
     ] {
-        let given = mirror.playback.file(folder, file, false).await;
+        let given = mirror.playback.file(folder, file, Version::Itself).await;
         assert!(given.is_none(), "{folder}/{file}");
     }
 }

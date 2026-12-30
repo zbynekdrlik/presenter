@@ -13,7 +13,7 @@ mod list_head;
 pub mod modal;
 pub mod more_sheet;
 pub mod nameplates;
-mod new_version;
+pub mod new_version;
 pub mod phone_column;
 pub mod phone_tab_bar;
 pub mod playlist_list;

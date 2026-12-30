@@ -766,17 +766,297 @@ button.scene:disabled {
   object-fit: contain;
 }
 
+/* A long sentence takes the whole row and its key goes under it. */
 .folder-state {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px 10px;
   margin-top: 10px;
   color: var(--soft);
 }
 
 .folder-state .ws-button {
   flex: none;
-  margin-left: 10px;
+  margin-left: auto;
+}
+
+.folder-state > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ── Uploaded files ── */
+
+.uploaded {
+  border-radius: var(--round-key);
+}
+
+.uploaded[data-over="true"] {
+  background: var(--chosen);
+  outline: 2px dashed var(--accent);
+  outline-offset: 6px;
+}
+
+/* What is under the pointer does not take the files from the list. */
+.uploaded[data-over="true"] > * {
+  pointer-events: none;
+}
+
+.uploaded > * + * {
+  margin-top: 10px;
+}
+
+.sending {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 10px;
+  align-items: center;
+  color: var(--soft);
+}
+
+.sending progress {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 4px;
+  border: 0;
+  border-radius: var(--round-mark);
+  background: var(--hi);
+  appearance: none;
+  overflow: hidden;
+}
+
+.sending progress::-webkit-progress-bar {
+  background: var(--hi);
+}
+
+.sending progress::-webkit-progress-value {
+  background: var(--accent);
+}
+
+.sending progress::-moz-progress-bar {
+  background: var(--accent);
+}
+
+.not-taken > ul,
+.tiles,
+.songs-to-play {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.not-taken {
+  display: flex;
+  align-items: flex-start;
+}
+
+.not-taken > ul {
+  flex: 1 1 0;
+  overflow-wrap: anywhere;
+}
+
+.not-taken > .ws-button {
+  flex: none;
+  margin-top: 2px;
+}
+
+.not-taken li + li {
+  margin-top: 6px;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: 6px;
+}
+
+.tiles button,
+.songs-to-play button {
+  position: relative;
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--round-mark);
+  background: var(--hi);
+  color: var(--soft);
+  font: 500 var(--text-base)/1 var(--ui);
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.tiles button {
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+}
+
+/* Room for the line with the name of the chosen one, which stands 20px (the padding of
+   `.inside`) above the lower edge. */
+.tiles li,
+.tiles button,
+.songs-to-play li,
+.songs-to-play button {
+  scroll-margin: 8px 0 68px;
+}
+
+.tiles img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+/* Around it is the focus of the keyboard, inside it that it is chosen. */
+.tiles button:focus-visible,
+.songs-to-play button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.tiles button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 3px solid var(--accent);
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--wall);
+}
+
+/* A finger drags the chosen one; over the others it scrolls the page. */
+.tiles button[aria-pressed="true"],
+.songs-to-play button[aria-pressed="true"] {
+  touch-action: none;
+}
+
+[data-dragging="true"] button {
+  cursor: grabbing;
+}
+
+[data-dragging="true"] button[aria-pressed="true"] {
+  opacity: 0.7;
+}
+
+.is-film {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  display: flex;
+  padding: 3px;
+  border-radius: var(--round-mark);
+  background: var(--wall-veil);
+  color: var(--wall-text);
+}
+
+.is-film .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.no-picture {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 3px;
+  box-sizing: border-box;
+}
+
+.no-picture small {
+  max-width: 100%;
+  margin-top: 3px;
+  overflow: hidden;
+  font-size: var(--text-tiny);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.songs-to-play button {
+  display: flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 10px;
+  background: none;
+}
+
+.songs-to-play button:hover {
+  background: var(--hi);
+  color: var(--text);
+}
+
+.songs-to-play button[aria-pressed="true"] {
+  background: var(--chosen);
+  color: var(--text);
+}
+
+.songs-to-play i {
+  flex: none;
+  width: 24px;
+  color: var(--muted);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.songs-to-play span {
+  min-width: 0;
+  overflow: hidden;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tiles button[data-state="gone"],
+.songs-to-play button[data-state="gone"] {
+  color: var(--red);
+}
+
+/* It stays in sight under a long list. */
+.chosen-file {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  padding: 4px 4px 4px 10px;
+  border-radius: var(--round-key);
+  background: var(--panel);
+}
+
+.chosen-file > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chosen-file > .ws-button:disabled {
+  opacity: 0.35;
+}
+
+@media (pointer: coarse) {
+  .with-mouse {
+    display: none;
+  }
+  .tiles {
+    grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  }
+  .tiles li,
+  .tiles button,
+  .songs-to-play li,
+  .songs-to-play button {
+    scroll-margin-bottom: 80px;
+  }
+  .songs-to-play button {
+    height: 48px;
+    font-size: var(--text-read);
+  }
 }
 
 .props-foot {

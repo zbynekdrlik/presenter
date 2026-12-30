@@ -19,15 +19,18 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+mod nameplate;
 mod playback;
 mod preset;
 mod slug;
 mod song_plate;
+pub use nameplate::{ActiveNameplate, Nameplate, NameplateKind, NameplateSource};
 pub use playback::{
-    is_valid_drive_file_id, is_valid_drive_folder_id, parse_drive_folder_url, DriveFolder,
-    DriveLinkError, PlainCopy, PlaybackItem, PlaybackItemKind, PlaybackMusic, PlaybackPlaylist,
-    PlaybackSong, STREAM_PLAYBACK_DEFAULT_IMAGE_SECONDS, STREAM_PLAYBACK_IMAGE_SECONDS_MAX,
-    STREAM_PLAYBACK_IMAGE_SECONDS_MIN,
+    is_valid_drive_file_id, is_valid_drive_folder_id, is_valid_upload_id, parse_drive_folder_url,
+    DriveFolder, DriveLinkError, PlainCopy, PlaybackFiles, PlaybackItem, PlaybackItemKind,
+    PlaybackMusic, PlaybackPart, PlaybackPlaylist, PlaybackSong, PlaybackSource,
+    PLAYBACK_UPLOADED_MAX, STREAM_PLAYBACK_DEFAULT_IMAGE_SECONDS,
+    STREAM_PLAYBACK_IMAGE_SECONDS_MAX, STREAM_PLAYBACK_IMAGE_SECONDS_MIN, UPLOAD_ID_LEN,
 };
 pub use preset::{preset_name, StreamPresetRef, StreamPresetSummary, STREAM_PRESET_NAME_MAX};
 pub use slug::slug_from_name;
@@ -126,6 +129,13 @@ pub enum StreamValidationError {
     InvalidRef { ref_kind: &'static str, value: i64 },
     #[error("{reason}")]
     InvalidDriveLink { reason: DriveLinkError },
+    #[error(
+        "Naraz môže hrať najviac {} súborov, je ich {count}",
+        PLAYBACK_UPLOADED_MAX
+    )]
+    TooManyUploads { count: usize },
+    #[error("Jeden z nahratých súborov tu nie je, nahraj ho znova")]
+    NoUpload { id: String },
     #[error("Fotka má svietiť 1 až 600 s, je {value}")]
     ImageSecondsOutOfRange { value: u32 },
     #[error("Hlasitosť má byť 0 až 100 %")]
@@ -212,37 +222,6 @@ pub enum AnimationPreset {
     SlideLeft,
     SlideUp,
     Wipe,
-}
-
-/// A lower-third **nameplate** (#779) — one of the short texts in the plate
-/// list, one of which is on air at a time. A `Person` plate is a persisted row
-/// (`primary` = name, `secondary` = role, e.g. "pastor"); the `Song` plate is
-/// VIRTUAL (id-less, always available) — its texts are resolved server-side from
-/// the live stage snapshot (current song title + library) at show time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum NameplateKind {
-    Person,
-    Song,
-}
-
-impl NameplateKind {
-    /// The stored `stream_nameplates.kind` column value.
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            NameplateKind::Person => "person",
-            NameplateKind::Song => "song",
-        }
-    }
-
-    /// Parse a stored `stream_nameplates.kind` value; `None` for a corrupt row.
-    pub fn from_db(value: &str) -> Option<NameplateKind> {
-        match value {
-            "person" => Some(NameplateKind::Person),
-            "song" => Some(NameplateKind::Song),
-            _ => None,
-        }
-    }
 }
 
 /// A rectangle expressed as percentages of the fixed 16:9 output canvas
@@ -424,14 +403,14 @@ pub enum StreamElementProps {
         out_ms: u32,
         auto_hide_s: u32,
     },
-    /// A Google Drive folder of photos and videos played in a loop (#843).
-    /// `source_url` is the pasted folder link (empty = plays nothing yet; see
-    /// [`parse_drive_folder_url`]). Photos stay `image_seconds`, videos play
-    /// to their end (`muted` by default); `content_transition` animates the
-    /// change between items. `music` plays under them (#1185). The server
-    /// mirrors both folders (`playback` sync).
+    /// Photos and videos played in a loop (#843): those of a Google Drive folder,
+    /// or uploaded ones (#1202, [`PlaybackFiles`]). Photos stay `image_seconds`,
+    /// videos play to their end (`muted` by default); `content_transition`
+    /// animates the change between items. `music` plays under them (#1185). The
+    /// server mirrors the folders (`playback` sync).
     Playback {
-        source_url: String,
+        #[serde(flatten)]
+        files: PlaybackFiles,
         fit: ImageFit,
         frame: Frame,
         opacity: f32,
@@ -659,47 +638,6 @@ pub struct StreamFont {
     /// each face with it. `None` when the font names no style.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style_name: Option<String>,
-}
-
-/// One lower-third **nameplate** (#779) in an output's plate list. A `Person`
-/// plate is a `stream_nameplates` row (`primary_text` = name, `secondary_text` =
-/// role); the virtual `Song` plate is never a row and never appears here — it is
-/// offered separately by the editor / Companion. Ordered by `sort_order`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Nameplate {
-    pub id: i64,
-    pub kind: NameplateKind,
-    pub primary_text: String,
-    pub secondary_text: String,
-    pub sort_order: i32,
-}
-
-/// Where an on-air plate's text comes from — a persisted `Person` row (by id) or
-/// the virtual `Song` plate (resolved from the live stage snapshot at show time).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum NameplateSource {
-    Person,
-    Song,
-}
-
-/// The runtime "which plate is on air" snapshot for one output (#779). Held
-/// in-memory (NOT persisted — a restart must never pop a plate back on air) and
-/// broadcast as the payload of [`crate::live::LiveEvent::StreamNameplate`]'s
-/// `active` field. `primary`/`secondary` are RESOLVED at show time (a person row,
-/// or the current song title + library). `seq` is a monotonic generation so a
-/// newer show cancels an older auto-hide and the output keys its enter/leave
-/// layers without colliding on a re-show of the same plate.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ActiveNameplate {
-    pub source: NameplateSource,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub nameplate_id: Option<i64>,
-    pub primary: String,
-    pub secondary: String,
-    pub seq: u64,
 }
 
 // ---------------------------------------------------------------------------

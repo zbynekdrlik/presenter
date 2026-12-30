@@ -66,7 +66,7 @@ fn start_keepalive(
 
 /// A JavaScript failure of a fetch we started ourselves (a refused fetch is
 /// a `TypeError: Failed to fetch`) as a network error.
-fn js_error(value: JsValue) -> ApiError {
+pub(crate) fn js_error(value: JsValue) -> ApiError {
     let text = value
         .dyn_ref::<js_sys::Error>()
         .map(|error| String::from(error.message()))

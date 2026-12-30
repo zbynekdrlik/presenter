@@ -7,6 +7,7 @@
 use leptos::prelude::*;
 use presenter_core::{LiveEvent, StreamShowState};
 
+use crate::components::new_version::NewVersion;
 use crate::components::stream_editor::areas::{Area, AreaKeys, AreaPanel};
 use crate::components::stream_editor::bar::EditorBar;
 use crate::components::stream_editor::element_list::ElementPanel;
@@ -23,6 +24,7 @@ use crate::live;
 use crate::state::on_now::OnNow;
 use crate::state::phone_shell::install_phone_shell;
 use crate::state::saves::run::again;
+use crate::utils::file_drop::brings_files;
 
 #[component]
 pub fn StreamEditorPage() -> impl IntoView {
@@ -39,7 +41,9 @@ pub fn StreamEditorPage() -> impl IntoView {
     follow_the_line(ctx, on_now);
     lies_over::install(ctx);
     ask_before_values_go(ctx);
+    keep_the_page_from_files();
 
+    let version = RwSignal::new(String::new());
     let is_scene_open = move || ctx.area.get() == Area::Scenes && ctx.scene_is_over();
     // The preset whose scenes are shown: the page is settled when it is the
     // chosen one.
@@ -50,12 +54,13 @@ pub fn StreamEditorPage() -> impl IntoView {
         })
     };
     view! {
+        <NewVersion label=version />
         <div
             class="editor"
             data-role="stream-editor-page"
             data-open=move || is_scene_open().then_some("scene")
         >
-            <EditorBar ctx=ctx />
+            <EditorBar ctx=ctx version=version />
             <AreaPanel ctx=ctx area=Area::Scenes class="area-scenes">
                 <div class="side" data-role="stream-editor" data-preset-id=shown_preset>
                     <div class="lists"><SceneLists ctx=ctx /></div>
@@ -84,11 +89,32 @@ pub fn StreamEditorPage() -> impl IntoView {
 /// not seen: the browser asks before that.
 fn ask_before_values_go(ctx: StreamEditorCtx) {
     let asks = window_event_listener(leptos::ev::beforeunload, move |event| {
-        if untrack(|| ctx.draft_is_dirty()) {
+        if untrack(|| ctx.draft_has_work()) {
             event.prevent_default();
         }
     });
     on_cleanup(move || asks.remove());
+}
+
+/// A file that is let go beside the place for files would open in the page's stead.
+fn keep_the_page_from_files() {
+    let over = window_event_listener(leptos::ev::dragover, |ev| {
+        if brings_files(&ev) && !ev.default_prevented() {
+            ev.prevent_default();
+            if let Some(brought) = ev.data_transfer() {
+                brought.set_drop_effect("none");
+            }
+        }
+    });
+    let dropped = window_event_listener(leptos::ev::drop, |ev| {
+        if brings_files(&ev) {
+            ev.prevent_default();
+        }
+    });
+    on_cleanup(move || {
+        over.remove();
+        dropped.remove();
+    });
 }
 
 fn follow_the_line(ctx: StreamEditorCtx, on_now: OnNow) {

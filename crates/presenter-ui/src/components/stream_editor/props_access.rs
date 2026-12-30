@@ -9,9 +9,30 @@
 //! shared `TextStyleForm` component works for every kind.
 
 use presenter_core::{
-    AnimationPreset, ContentTransition, Frame, ImageFit, PlaybackMusic, Shadow, StreamElementProps,
-    TextAlign, TextBox, TextStyle, STREAM_PLAYBACK_DEFAULT_IMAGE_SECONDS,
+    AnimationPreset, ContentTransition, Frame, ImageFit, PlaybackFiles, PlaybackMusic,
+    PlaybackPart, PlaybackSource, Shadow, StreamElementProps, TextAlign, TextBox, TextStyle,
+    STREAM_PLAYBACK_DEFAULT_IMAGE_SECONDS,
 };
+
+/// The files that a Playback element shows, or those that are heard under them.
+pub fn playback_files(props: &StreamElementProps, part: PlaybackPart) -> Option<&PlaybackFiles> {
+    match (props, part) {
+        (StreamElementProps::Playback { files, .. }, PlaybackPart::Pictures) => Some(files),
+        (StreamElementProps::Playback { music, .. }, PlaybackPart::Songs) => Some(&music.files),
+        _ => None,
+    }
+}
+
+pub fn playback_files_mut(
+    props: &mut StreamElementProps,
+    part: PlaybackPart,
+) -> Option<&mut PlaybackFiles> {
+    match (props, part) {
+        (StreamElementProps::Playback { files, .. }, PlaybackPart::Pictures) => Some(files),
+        (StreamElementProps::Playback { music, .. }, PlaybackPart::Songs) => Some(&mut music.files),
+        _ => None,
+    }
+}
 
 /// Which of an element's `TextStyle` fields a `TextStyleForm` edits. Copy so it
 /// can be threaded into several input closures.
@@ -345,11 +366,11 @@ pub fn default_element_props(kind: &str) -> StreamElementProps {
             out_ms: 400,
             auto_hide_s: 0,
         },
-        // A Drive photo/video loop (#843): a centred 16:9 box (50 % × 50 % of
-        // the 16:9 canvas), whole photos (contain), muted, crossfading. No link
-        // yet — it plays nothing until the operator pastes one.
+        // Photographs and videos in a loop (#843): a centred 16:9 box (50 % × 50 %
+        // of the 16:9 canvas), whole photos (contain), muted, crossfading. It plays
+        // nothing until files are uploaded or a folder of Drive is named.
         "playback" => StreamElementProps::Playback {
-            source_url: String::new(),
+            files: no_files(),
             fit: ImageFit::Contain,
             frame: Frame {
                 x_pct: 25.0,
@@ -361,7 +382,10 @@ pub fn default_element_props(kind: &str) -> StreamElementProps {
             image_seconds: STREAM_PLAYBACK_DEFAULT_IMAGE_SECONDS,
             muted: true,
             content_transition: ContentTransition::default(),
-            music: PlaybackMusic::default(),
+            music: PlaybackMusic {
+                files: no_files(),
+                ..PlaybackMusic::default()
+            },
         },
         // "verse" (the only remaining valid kind) + a defensive default — the
         // panel's add-buttons only ever pass the seven valid kind strings.
@@ -376,6 +400,15 @@ pub fn default_element_props(kind: &str) -> StreamElementProps {
     }
 }
 
+/// What is stored without a source is a folder of Drive (#1202); a new element
+/// begins with uploading.
+fn no_files() -> PlaybackFiles {
+    PlaybackFiles {
+        source: PlaybackSource::Uploaded,
+        ..PlaybackFiles::default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -387,12 +420,14 @@ mod tests {
         assert_eq!(props.kind_str(), "playback");
         match &props {
             StreamElementProps::Playback {
-                source_url,
+                files,
                 image_seconds,
                 muted,
+                music,
                 ..
             } => {
-                assert!(source_url.is_empty(), "no link yet");
+                assert_eq!(*files, no_files());
+                assert_eq!(music.files, no_files());
                 assert_eq!(*image_seconds, STREAM_PLAYBACK_DEFAULT_IMAGE_SECONDS);
                 assert!(*muted);
             }

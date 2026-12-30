@@ -307,10 +307,13 @@ test("#843 editor: a playback element takes a Drive folder link and shows its sy
   const sceneId = await addScene(page, "SC_843_Playback", "base");
   const elementId = await addPlayback(page, sceneId);
 
-  // The row is labelled and the new element has no link yet: no status line.
+  // The row is labelled. A new element begins with uploading (#1202); the folder
+  // is the other choice, and it has no link yet: no status line.
   await expect(
     page.locator(`[data-role="stream-element"][data-element-id="${elementId}"]`),
   ).toHaveAttribute("data-kind", "playback");
+  await expect(page.locator(sel.link)).toHaveCount(0);
+  await page.locator('[data-role="stream-playback-drive"]').click();
   await expect(page.locator(sel.link)).toHaveValue("");
   await expect(page.locator(sel.status)).toHaveCount(0);
 
@@ -388,6 +391,7 @@ test("#1185 editor: the folder of music has its own link, state and volume", asy
   const volume = page.locator('[data-role="stream-music-volume"]');
 
   // No music yet: nothing to be loud or copied.
+  await page.locator('[data-role="stream-music-drive"]').click();
   await expect(link).toHaveValue("");
   await expect(status).toHaveCount(0);
   await expect(volume).toHaveCount(0);

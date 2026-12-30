@@ -83,19 +83,20 @@ pub use stage_readiness::{
 };
 pub use stage_text_mode::{StageTextMode, UnknownStageTextMode};
 pub use stream::{
-    is_valid_drive_file_id, is_valid_drive_folder_id, parse_drive_folder_url, preset_name,
-    slug_from_name, song_plate_title, validate_props, validate_scene_name, validate_slug,
-    ActiveNameplate, AnimationPreset, ContentTransition, DriveFolder, DriveLinkError, Frame,
-    ImageFit, Nameplate, NameplateKind, NameplateSource, PlainCopy, PlaybackItem, PlaybackItemKind,
-    PlaybackMusic, PlaybackPlaylist, PlaybackSong, SceneKind, Shadow, StreamAsset,
-    StreamElementDef, StreamElementProps, StreamFont, StreamOutputDef, StreamOutputSummary,
-    StreamPresetRef, StreamPresetSummary, StreamSceneDef, StreamShowState, StreamValidationError,
-    TextAlign, TextBox, TextStyle, RESERVED_STREAM_SLUGS, STREAM_DEFAULT_FADE_MS,
+    is_valid_drive_file_id, is_valid_drive_folder_id, is_valid_upload_id, parse_drive_folder_url,
+    preset_name, slug_from_name, song_plate_title, validate_props, validate_scene_name,
+    validate_slug, ActiveNameplate, AnimationPreset, ContentTransition, DriveFolder,
+    DriveLinkError, Frame, ImageFit, Nameplate, NameplateKind, NameplateSource, PlainCopy,
+    PlaybackFiles, PlaybackItem, PlaybackItemKind, PlaybackMusic, PlaybackPart, PlaybackPlaylist,
+    PlaybackSong, PlaybackSource, SceneKind, Shadow, StreamAsset, StreamElementDef,
+    StreamElementProps, StreamFont, StreamOutputDef, StreamOutputSummary, StreamPresetRef,
+    StreamPresetSummary, StreamSceneDef, StreamShowState, StreamValidationError, TextAlign,
+    TextBox, TextStyle, PLAYBACK_UPLOADED_MAX, RESERVED_STREAM_SLUGS, STREAM_DEFAULT_FADE_MS,
     STREAM_FONT_FAMILIES, STREAM_FRAME_POS_MAX_PCT, STREAM_FRAME_POS_MIN_PCT,
     STREAM_FRAME_SIZE_MAX_PCT, STREAM_LETTER_SPACING_MAX_EM, STREAM_LETTER_SPACING_MIN_EM,
     STREAM_NAMEPLATE_AUTO_HIDE_MAX_S, STREAM_PLAYBACK_DEFAULT_IMAGE_SECONDS,
     STREAM_PLAYBACK_IMAGE_SECONDS_MAX, STREAM_PLAYBACK_IMAGE_SECONDS_MIN, STREAM_PRESET_NAME_MAX,
-    STREAM_SCENE_NAME_MAX, STREAM_SLUG_MAX, STREAM_TRANSITION_MAX_MS,
+    STREAM_SCENE_NAME_MAX, STREAM_SLUG_MAX, STREAM_TRANSITION_MAX_MS, UPLOAD_ID_LEN,
 };
 pub use sync::{sync_id_for_name, LibraryMark, SongCopy, SongMark, SYNC_ID_NAMESPACE};
 pub use timer::{

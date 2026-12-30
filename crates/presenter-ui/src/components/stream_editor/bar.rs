@@ -10,11 +10,10 @@ use super::choice::Choice;
 use super::outputs::address_for_obs;
 use super::StreamEditorCtx;
 use crate::components::icon::{icon, BACK};
-use crate::components::version_label::VersionLabel;
 use crate::utils::clipboard::copy_to_clipboard;
 
 #[component]
-pub fn EditorBar(ctx: StreamEditorCtx) -> impl IntoView {
+pub fn EditorBar(ctx: StreamEditorCtx, version: RwSignal<String>) -> impl IntoView {
     let other = Memo::new(move |_| ctx.other_live_preset());
     view! {
         <header class="bar" data-role="stream-editor-header">
@@ -53,7 +52,7 @@ pub fn EditorBar(ctx: StreamEditorCtx) -> impl IntoView {
             </Show>
             <div class="bar-menus">
                 <PresetMenu ctx=ctx />
-                <OutputMenu ctx=ctx />
+                <OutputMenu ctx=ctx version=version />
             </div>
         </header>
     }
@@ -122,7 +121,7 @@ fn PresetMenu(ctx: StreamEditorCtx) -> impl IntoView {
 }
 
 #[component]
-fn OutputMenu(ctx: StreamEditorCtx) -> impl IntoView {
+fn OutputMenu(ctx: StreamEditorCtx, version: RwSignal<String>) -> impl IntoView {
     // The slug stands there until the list came, and for an output that the list
     // does not have.
     let edited = move || {
@@ -184,7 +183,7 @@ fn OutputMenu(ctx: StreamEditorCtx) -> impl IntoView {
             >
                 <span>"Zmazať výstup…"</span>
             </button>
-            <span class="menu-version"><VersionLabel /></span>
+            <span class="menu-version" data-testid="version">{move || version.get()}</span>
         </Choice>
     }
 }

@@ -46,8 +46,9 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// for the headers and each body read), so a peer that never answers cannot
 /// wedge the single sync worker.
 const CHUNK_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
-/// Largest file the mirror stores (2 GiB) — a guard for the venue PC's disk.
-const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+/// Largest file the store of Playback takes (2 GiB) — a guard for the venue PC's
+/// disk.
+pub(crate) const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
 /// Where and how the client talks to Drive.
 #[derive(Clone)]

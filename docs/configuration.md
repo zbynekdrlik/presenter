@@ -160,10 +160,14 @@ arrived complete (its last line is `# end of tls.env`).
 `scripts/ci/check_deploy_workflows.py` (invariant 8) fails CI when the step differs
 from its canonical text or the secret appears anywhere else.
 
-### Stream playback — Google Drive folders (#843)
+### Stream playback — uploaded files and Google Drive folders (#843, #1202)
 
-A stream **playback** element plays a Google Drive folder's photos and videos
-in a loop. The operator shares the folder as "anyone with the link" and pastes
+A stream **playback** element plays photos and videos in a loop, with music under them. They are sent straight
+into Presenter from the stream editor, or they come from a Google Drive folder. Uploaded files need no setting:
+they lie beside the copies of the folders and count into the same budget; what no element uses is deleted after
+30 days, or after an hour when there is no room for a new one.
+
+For Drive the operator shares the folder as "anyone with the link" and pastes
 the link — no Google Cloud project or API key. The server mirrors every
 referenced folder with Drive's keyless endpoints (listing
 `/embeddedfolderview`, download `/download?…&confirm=t`): at startup, every
@@ -185,7 +189,7 @@ Needs internet only to sync.
 | ------------------------------ | -------------------------------------- | ------- |
 | `PRESENTER_DRIVE_URL`          | `https://drive.google.com`             | Folder-listing base URL. Tests point it at a mock; the E2E harness defaults it to a dead loopback. |
 | `PRESENTER_DRIVE_DOWNLOAD_URL` | `https://drive.usercontent.google.com` | File-download base URL (same test treatment). |
-| `PRESENTER_PLAYBACK_MAX_GB`    | `20`                                   | Byte budget of the whole playback mirror, in whole GiB. A download that would pass it is refused and the editor shows „úložisko prehrávania je plné". |
+| `PRESENTER_PLAYBACK_MAX_GB`    | `20`                                   | Byte budget of all files of playback, copied and uploaded, in whole GiB. A download or an upload that would pass it is refused and the editor shows „úložisko prehrávania je plné". |
 
 ### Sermon listening — the microphones (#852, #933)
 
@@ -425,11 +429,13 @@ these are authored content and **survive deploys**: no deploy step touches the f
 | Dev          | `/opt/presenter-dev/stream-assets` |
 | PP (release) | `/opt/presenter/stream-assets`     |
 
-The playback element's Drive mirror (#843) lives in the same directory, under
+The playback element's files live in the same directory. The Drive mirror (#843) is under
 `stream-assets/playback/<folder_id>/` (`manifest.json` + `<file_id>.<ext>`). It
 is a cache the sync owns: it survives deploys like the assets, a folder no
 element uses any more is removed a day after its last sync, and if the directory
 is lost the next sync downloads everything again.
+The uploaded files (#1202) are under `stream-assets/playback/uploaded/`. **They are not a cache:** what is lost there
+has to be uploaded again.
 
 #### Stream-graphics OBS browser source (#717)
 

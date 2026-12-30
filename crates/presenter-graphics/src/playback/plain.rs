@@ -1,4 +1,5 @@
-//! The copy of a film or a song that every Chromium plays (#1188).
+//! The copy of a film or a song that every Chromium plays (#1188), and the small
+//! picture of a photograph or a film for the editor's list (#1202).
 //!
 //! OBS builds its browser with the licensed codecs; the usual builds of
 //! Chromium, which vswitcher and streamer bring, have neither H.264 nor AAC.
@@ -57,6 +58,23 @@ const FILM: [&str; 22] = [
 /// The first sound track; an `m4a` often brings the picture of its album too.
 const SONG: [&str; 7] = ["-map", "0:a:0", "-vn", "-c:a", "libopus", "-b:a", "192k"];
 
+/// A few of them fill the row of a telephone. The likeliest of the first second,
+/// because films begin in the dark.
+const SMALL: [&str; 10] = [
+    "-map",
+    "0:v:0",
+    "-vf",
+    "thumbnail=30,scale=w='min(iw,240)':h=-2",
+    "-frames:v",
+    "1",
+    "-c:v",
+    "mjpeg",
+    "-q:v",
+    "5",
+];
+/// Somebody waits for it.
+const SMALL_LIMIT: Duration = Duration::from_secs(20);
+
 /// Why there is no copy, as the editor says it. The details are for the log.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub(super) enum NoCopy {
@@ -98,20 +116,38 @@ impl Converter {
         Self { limit, ..self }
     }
 
-    /// Make the copy of `from` at `to`, safe on the disk; answers its size. The
-    /// program ends when nobody waits for it any more.
+    /// Make the copy of `from` at `to`; answers its size.
     pub(super) async fn make(&self, from: &Path, to: &Path, kind: FileKind) -> Result<u64, NoCopy> {
-        let what: &[&str] = match kind {
+        let how: &[&str] = match kind {
             FileKind::Audio => &SONG,
             FileKind::Image | FileKind::Video => &FILM,
         };
+        self.run(from, how, "webm", to, self.limit).await
+    }
+
+    /// The same for the small picture.
+    pub(super) async fn make_small(&self, from: &Path, to: &Path) -> Result<u64, NoCopy> {
+        let limit = self.limit.min(SMALL_LIMIT);
+        self.run(from, &SMALL, "mjpeg", to, limit).await
+    }
+
+    /// What is made is safe on the disk. The program ends when nobody waits for it
+    /// any more.
+    async fn run(
+        &self,
+        from: &Path,
+        how: &[&str],
+        format: &str,
+        to: &Path,
+        limit: Duration,
+    ) -> Result<u64, NoCopy> {
         let program = Command::new("nice")
             .args(["-n", "19"])
             .arg(&self.program)
             .args(["-nostdin", "-v", "error", "-y", "-threads", "1", "-i"])
             .arg(from)
-            .args(what)
-            .args(["-map_metadata", "-1", "-threads", "1", "-f", "webm"])
+            .args(how)
+            .args(["-map_metadata", "-1", "-threads", "1", "-f", format])
             .arg(to)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -121,7 +157,7 @@ impl Converter {
             .map_err(|err| NoCopy::Refused(err.to_string()))?;
         first_to_go(&program).await;
         let work = program.wait_with_output();
-        let done = match tokio::time::timeout(self.limit, work).await {
+        let done = match tokio::time::timeout(limit, work).await {
             Err(_) => return Err(NoCopy::TooLong),
             Ok(Err(err)) => return Err(NoCopy::Refused(err.to_string())),
             Ok(Ok(done)) => done,
@@ -203,6 +239,27 @@ mod tests {
             let found: Vec<&str> = said.lines().map(str::trim).collect();
             assert_eq!(found, codecs, "{name}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_photograph_and_a_film_get_a_small_picture() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        for name in ["red.png", "clip.mp4", "iphone.mov"] {
+            let to = dir.path().join(format!("{name}.jpg"));
+            let made = Converter::default().make_small(&fixture(name), &to).await;
+            let size = made.unwrap_or_else(|why| panic!("{name}: {why}"));
+            let picture = std::fs::read(&to).expect("the picture");
+            assert_eq!(size, picture.len() as u64, "{name}");
+            assert_eq!(
+                crate::kinds::mime_of(&picture),
+                Some("image/jpeg"),
+                "{name}"
+            );
+        }
+        let song = fixture("low.mp3");
+        let none = dir.path().join("none.jpg");
+        let none = Converter::default().make_small(&song, &none).await;
+        assert!(matches!(none, Err(NoCopy::Refused(_))));
     }
 
     #[tokio::test]
