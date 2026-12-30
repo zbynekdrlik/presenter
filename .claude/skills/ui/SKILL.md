@@ -91,8 +91,8 @@ children=move |(idx, _entry)| {
 ```
 
 - Disambiguating WHICH occurrence is active needs server help: the stage snapshot
-  carries `active_entry_index` (per-occurrence), threaded from the trigger
-. The sidebar resolves it via
+  carries `active_entry_index` (per-occurrence), threaded from the trigger.
+  The sidebar resolves it via
   `worship_pp_helpers::active_sidebar_index(entries, snapshot_active_index)`
   (explicit index, fallback to first `is_active`). Don't re-derive by name/id.
 
@@ -442,7 +442,8 @@ prefix). Bible translation prefs (on the server) are a **single GLOBAL**
 `bible-preferences` row in `app_settings` — shared by ALL browsers, so relying on them for "remember
 my selection" lets concurrent operators clobber each other. For per-browser state, layer localStorage
 ON TOP: read it on mount AFTER the server-pref default (so it wins) and BEFORE any "default to first"
-fallback; write it where the change is made. Distinguish **explicitly-cleared** (store `""` sentinel → `None`) from
+fallback; an Effect that writes it must wait until the stored choice was read (`is_loaded`), or the
+first run stores the default over it. Distinguish **explicitly-cleared** (store `""` sentinel → `None`) from
 **never-chosen** (absent key → keep server/default) — a plain "restore last value" would re-default a
 deliberately-emptied field. Keep the server-pref write too: it still seeds a brand-new browser and
 drives non-live composition paths (companion / prepared).

@@ -174,12 +174,21 @@ fn focused(op: OperatorState, slide: SlideId) {
     crate::state::session::set("focusedSlideId", &slide.to_string());
 }
 
+/// The look of a text, the same where it is read and where it is written.
+fn look_of(field: &str) -> &'static str {
+    match field {
+        "main" => "slide-main",
+        "translation" => "slide-translation",
+        _ => "slide-stage",
+    }
+}
+
 /// A text as the wall shows it; an empty one takes no place.
 fn shown(field: &'static str, text: String, line_limit: u32) -> impl IntoView {
     (!text.is_empty() || field == "main").then(|| {
         view! {
             <p
-                class=format!("slide-{field}")
+                class=look_of(field)
                 data-field-display=field
                 data-warning=bool_attr(field_has_warning(&text, line_limit))
                 inner_html=format_multiline(&text, line_limit)
@@ -258,7 +267,7 @@ impl Fields {
         let rows = rows_of(&text);
         view! {
             <textarea
-                class=format!("slide-{field}")
+                class=look_of(field)
                 data-field=field
                 data-warning=move || bool_attr(is_long())
                 aria-label=label

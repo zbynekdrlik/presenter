@@ -15,7 +15,7 @@ use presenter_api::devices::walls::{
     ReadWalls, ResolumeConnectionState, ResolumeErrorKind, WallStatus,
 };
 
-use crate::api::call::call;
+use crate::state::poll::Poll;
 
 const RESOLUME_STATUS_REFRESH_MS: u32 = 5_000;
 /// #564 design: "red = failing >2 min" — below this, an erroring host still
@@ -103,7 +103,8 @@ pub(crate) fn chip_tooltip(wall: &WallStatus) -> String {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostLink {
     pub label: String,
-    pub state: ResolumeConnectionState,
+    /// `None` = not known now.
+    pub state: Option<ResolumeConnectionState>,
 }
 
 /// `report`: when given, kept equal to the hosts this copy polls (the header
@@ -112,41 +113,32 @@ pub struct HostLink {
 pub fn ResolumeStatusChips(
     #[prop(optional)] report: Option<RwSignal<Vec<HostLink>>>,
 ) -> impl IntoView {
+    // The chips move between the desktop header and the phone's "Viac" sheet when
+    // a window or tablet crosses the phone width (#850 U8): these stop asking when
+    // they go.
+    let poll = Poll::of(ReadWalls);
+    poll.every(RESOLUME_STATUS_REFRESH_MS);
+    // When nobody answers the walls stay in their place, only not how they are.
     let hosts = RwSignal::new(Vec::<WallStatus>::new());
+    let is_known = Memo::new(move |_| poll.known.with(Option::is_some));
+    Effect::new(move |_| {
+        if let Some(walls) = poll.known.get() {
+            hosts.set(walls.into_iter().filter(|wall| wall.is_enabled).collect());
+        }
+    });
     if let Some(report) = report {
         Effect::new(move |_| {
             let links = hosts.with(|list| {
                 list.iter()
                     .map(|h| HostLink {
                         label: h.label.clone(),
-                        state: h.state,
+                        state: is_known.get().then_some(h.state),
                     })
                     .collect::<Vec<_>>()
             });
             report.set(links);
         });
     }
-
-    let poll = move || {
-        leptos::task::spawn_local(async move {
-            // A failed poll leaves the last-known chips in place rather than
-            // flickering to empty — same "don't blank on a blip" discipline
-            // as the settings-page status cards (#546).
-            if let Ok(list) = call(ReadWalls, (), ()).await {
-                hosts.set(list.into_iter().filter(|h| h.is_enabled).collect());
-            }
-        });
-    };
-    poll();
-
-    // The chips move between the desktop header and the phone's "Viac" sheet
-    // when a window or tablet crosses the phone width (#850 U8), so unmounting
-    // must stop the timer: a forgotten one doubles the polls and reads this
-    // component's disposed signals. Dropped with the owner, which cancels it.
-    let interval = gloo_timers::callback::Interval::new(RESOLUME_STATUS_REFRESH_MS, move || {
-        poll();
-    });
-    StoredValue::new_local(interval);
 
     view! {
         <div data-role="resolume-status-chips">
@@ -161,11 +153,18 @@ pub fn ResolumeStatusChips(
                     let dot_state = move || {
                         status
                             .get()
+                            .filter(|_| is_known.get())
                             .map(|h| chip_dot_state(h.state, h.failing_for_secs))
                             .unwrap_or("yellow")
                     };
                     let label = move || status.get().map(|h| h.label).unwrap_or_default();
-                    let tooltip = move || status.get().map(|h| chip_tooltip(&h)).unwrap_or_default();
+                    let tooltip = move || {
+                        let of_wall = |wall: WallStatus| match is_known.get() {
+                            true => chip_tooltip(&wall),
+                            false => format!("{}\nZisťujem stav…", wall.label),
+                        };
+                        status.get().map(of_wall).unwrap_or_default()
+                    };
                     view! {
                         <span
                             class="status"

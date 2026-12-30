@@ -26,7 +26,7 @@ pub(super) fn routes() -> Router<AppState> {
         .serve(DeleteBookmarks, delete)
         .serve(ListFolders, folders)
         .serve(AddFolder, add_folder)
-        // The static `/order` and `/delete` win over `/{id}`.
+        // The static `/delete` wins over `/{id}`.
         .serve(DeleteFolder, delete_folder)
         .serve(RenameFolder, rename_folder)
 }

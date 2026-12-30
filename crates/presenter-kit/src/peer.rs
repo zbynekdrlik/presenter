@@ -11,7 +11,6 @@ const LOG: &str = "presenter::peer";
 /// They stand on one private network: a slow connection is a dead one.
 const CONNECT: Duration = Duration::from_secs(4);
 
-/// Why another server gave no usable answer.
 /// Why a request failed. Its own words are only "error sending request": why is in
 /// the causes. Without the address, which may carry a key.
 pub fn why_not_sent(err: reqwest::Error) -> String {
@@ -20,6 +19,7 @@ pub fn why_not_sent(err: reqwest::Error) -> String {
     words.join(": ")
 }
 
+/// Why another server gave no usable answer.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{words}")]
 pub struct NoAnswer {

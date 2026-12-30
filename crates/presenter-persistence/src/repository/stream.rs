@@ -301,8 +301,7 @@ impl Repository {
         Ok(())
     }
 
-    /// [`Self::set_scene_order`] within one preset (`None` = active, #1022):
-    /// `ids` is the full set of scenes that preset shows on the output; the
+    /// The order of the scenes within one preset (`None` = active, #1022): `ids` is the full set of scenes that preset shows on the output; the
     /// order is the preset's own (its references), shared scenes included.
     #[instrument(skip_all)]
     pub async fn set_scene_order_in(
@@ -428,7 +427,7 @@ impl Repository {
 
     /// Reorder a scene's elements by list order — the client sends the FULL set
     /// of the scene's element ids (no dupes, none missing) and z_order is
-    /// reassigned 0..n by that order. Mirrors [`Self::set_scene_order`] (the
+    /// reassigned 0..n by that order. Mirrors [`Self::set_scene_order_in`] (the
     /// per-output scene reorder); a partial/duplicate set is `Invalid` (422).
     /// Bumps `config_revision` (a CONFIG write).
     #[instrument(skip_all)]

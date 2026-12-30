@@ -121,7 +121,8 @@ def problems(program: str, wasm: bytes, listed: list, sheets: dict) -> list:
 def leftovers(sheets: dict, source: str) -> list:
     """What the sheets carry and nothing names: not the source, and for a variable no sheet either."""
     words = set(WORD.findall(source)) | set(re.findall(r"--[\w-]+", source))
-    beginnings = {word for word in re.findall(r"([A-Za-z_][\w-]*)\{", source) if len(word) > 5}
+    # Only a state may be put together: `block__part--{state}`. Any other class is written whole.
+    beginnings = set(re.findall(r"\b([a-z][\w-]*__[\w-]*--)\{", source))
     used = set().union(*(sheet.uses for sheet in sheets.values()))
 
     def named(name: str) -> bool:
@@ -144,7 +145,8 @@ def sheets_of(ui: pathlib.Path) -> dict:
 def sources_of(ui: pathlib.Path) -> str:
     """The pages, and the server, which writes some of them itself."""
     rust = [*(ui / "src").rglob("*.rs"), *(ui.parent / "presenter-server" / "src").rglob("*.rs")]
-    return "\n".join(path.read_text(encoding="utf-8") for path in [ui / "page.html", *sorted(rust)])
+    pages = [path for path in sorted(rust) if not path.name.endswith("tests.rs") and "tests" not in path.parts]
+    return "\n".join(path.read_text(encoding="utf-8") for path in [ui / "page.html", *pages])
 
 
 def main(argv: list) -> int:

@@ -138,6 +138,17 @@ test("an enabled host tracks the mock's connection state: green while up, yellow
   await expect(chip).toHaveAttribute("data-state", "green", { timeout: 30_000 });
   await expect(menu.toggle).toHaveAttribute("data-state", "ok");
 
+  // Nobody says how the walls are (a malformed 200: a 500 would write into the
+  // console itself): the wall stays named, but not as connected.
+  const status = "**/integrations/resolume/status";
+  await page.route(status, (route) => route.fulfill({ contentType: "application/json", body: "no list" }));
+  await expect(chip).toHaveAttribute("data-state", "yellow", { timeout: 30_000 });
+  await expect(chip).toHaveText(label);
+  await expect(chip).toHaveAttribute("title", `${label}\nZisťujem stav…`);
+  await expect(menu.toggle).toHaveAttribute("data-state", "checking");
+  await page.unroute(status);
+  await expect(chip).toHaveAttribute("data-state", "green", { timeout: 30_000 });
+
   await request.delete(
     new URL(`/integrations/resolume/hosts/${created.id}`, baseURL).toString(),
   );

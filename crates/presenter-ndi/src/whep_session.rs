@@ -58,7 +58,7 @@ impl From<gstreamer_webrtc::WebRTCPeerConnectionState> for WhepConnectionState {
             // gstreamer-webrtc 0.25 enums are `#[non_exhaustive]` so future
             // GStreamer additions (or the `__Unknown(i32)` variant) must be
             // handled. Treat unknown as `New` and warn so the production log
-            // surfaces if it ever fires — same pattern as from_gst_value.
+            // surfaces if it ever fires.
             other => {
                 tracing::warn!(
                     state = ?other,

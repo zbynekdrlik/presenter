@@ -260,7 +260,7 @@ fn listed(what: &str, lines: Told, between: &str) -> String {
 /// Detailed formatting rules are NOT included here — the model can call
 /// the `get_style_guide` tool if it needs them. See
 /// `crates/presenter-server/src/ai/style_guide.md`.
-pub async fn build_system_prompt(state: &AppState, extra: Option<&str>) -> (String, u32) {
+pub async fn build_system_prompt(state: &AppState) -> (String, u32) {
     let libraries = state.songbook().libraries.list(None).await;
     let songs: Told = libraries.map(|all| {
         // A library named "Bible" is no worship library.
@@ -291,19 +291,12 @@ pub async fn build_system_prompt(state: &AppState, extra: Option<&str>) -> (Stri
     let prefs = prefs.inspect_err(|err| not_read("the preferences", err));
     let char_limit = prefs.unwrap_or_default().character_limit;
 
-    let mut prompt = format_system_prompt(
+    let prompt = format_system_prompt(
         &listed("the libraries", songs, "\n"),
         &listed("the Bible presentations", prepared, "\n"),
         &listed("the translations", translations, ", "),
         char_limit,
     );
-
-    if let Some(extra_prompt) = extra {
-        if !extra_prompt.is_empty() {
-            prompt.push_str("\n\n## Additional Instructions\n");
-            prompt.push_str(extra_prompt);
-        }
-    }
 
     (prompt, char_limit)
 }
@@ -715,14 +708,12 @@ fn last_slide_validation_rule(conversation: &[ChatMessage], from_len: usize) -> 
 /// Run the agentic loop: send to LLM, execute tools, repeat until text response.
 ///
 /// If `progress_tx` is provided, sends real-time progress events for each tool execution.
-/// `extra` is what the settings page adds to the prompt.
 /// See [`RunAgentResult`] for what the success value carries.
 pub async fn run_agent(
     user_message: &str,
     conversation: &mut Vec<ChatMessage>,
     state: &AppState,
     ai: &Ai,
-    extra: Option<&str>,
     progress_tx: Option<tokio::sync::mpsc::UnboundedSender<Step>>,
 ) -> RunAgentResult {
     // Tests inject a small budget / threshold via `run_agent_with_guard`.
@@ -731,7 +722,6 @@ pub async fn run_agent(
         conversation,
         state,
         ai,
-        extra,
         progress_tx,
         AgentGuard::new(state.ai_config().turn_budget, MAX_CONSECUTIVE_REJECTIONS),
     )
@@ -748,11 +738,10 @@ pub(crate) async fn run_agent_with_guard(
     conversation: &mut Vec<ChatMessage>,
     state: &AppState,
     ai: &Ai,
-    extra: Option<&str>,
     progress_tx: Option<tokio::sync::mpsc::UnboundedSender<Step>>,
     mut guard: AgentGuard,
 ) -> RunAgentResult {
-    let (system_prompt, char_limit) = build_system_prompt(state, extra).await;
+    let (system_prompt, char_limit) = build_system_prompt(state).await;
     let config = state.ai_config();
     let limits = Limits {
         max_tokens: config.max_tokens,
@@ -1179,7 +1168,7 @@ mod tests {
         // into one whole verse. It must NOT carry the pre-#394 "split that verse
         // into multiple items, emitted as separate slides" recovery — that
         // instruction now misleads the model.
-        let prompt = format_system_prompt("(none)", "(none yet)", "SEB", 320);
+        let prompt = format_system_prompt("(none)", "(none)", "SEB", 320);
 
         // Stale wording must be gone.
         assert!(
@@ -1216,7 +1205,7 @@ mod tests {
         // to correct one. The prompt names the edit tool for a correction,
         // forbids test presentations and explains that two passages of one
         // chapter get two references on their own.
-        let prompt = format_system_prompt("(none)", "(none yet)", "SEB", 320);
+        let prompt = format_system_prompt("(none)", "(none)", "SEB", 320);
         let flat = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
         assert!(flat.contains("call update_bible_presentation(presentation_id, items, name?)"));
         assert!(flat.contains("NEVER create test, trial or experiment presentations"));
@@ -1272,35 +1261,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn build_system_prompt_returns_real_prompt_and_appends_extra() {
+    async fn the_prompt_is_the_real_one_with_the_stored_limit() {
         let state = AppState::in_memory().await.unwrap();
 
-        // No extra: prompt is non-empty, contains the bible-slide guidance, and
-        // does NOT carry an Additional Instructions section. char_limit is the
-        // real configured value, not 0/1 (kills the (String::new(),0/1) and
-        // ("xyzzy",0/1) return-value mutants).
-        let (prompt, char_limit) = build_system_prompt(&state, None).await;
+        let (prompt, char_limit) = build_system_prompt(&state).await;
         assert!(prompt.contains("presentation assistant for a church worship app"));
         assert!(prompt.contains("## Creating Bible slides"));
-        assert!(!prompt.contains("## Additional Instructions"));
         assert!(char_limit > 1, "char_limit must be the real limit, not 0/1");
-
-        // An EMPTY extra must NOT append the section (the `!extra.is_empty()`
-        // guard — kills the `delete !` mutant at the guard).
-        let (prompt_empty_extra, _) = build_system_prompt(&state, Some("")).await;
-        assert!(!prompt_empty_extra.contains("## Additional Instructions"));
-
-        // A NON-empty extra MUST append it (kills the guard-removed mutant the
-        // other way and proves the append path runs).
-        let (prompt_with_extra, _) = build_system_prompt(&state, Some("CUSTOM RULE 42")).await;
-        assert!(prompt_with_extra.contains("## Additional Instructions"));
-        assert!(prompt_with_extra.contains("CUSTOM RULE 42"));
     }
 
     #[tokio::test]
     async fn a_list_that_cannot_be_read_is_not_told_as_an_empty_one() {
         let state = AppState::in_memory().await.unwrap();
-        let (prompt, _) = build_system_prompt(&state, None).await;
+        let (prompt, _) = build_system_prompt(&state).await;
         assert_eq!(prompt.matches("(cannot be read now)").count(), 0);
 
         let log = presenter_kit::capture::Capture::install();
@@ -1309,7 +1282,7 @@ mod tests {
             let away = format!("ALTER TABLE {table} RENAME TO {table}_away");
             database.execute_unprepared(&away).await.unwrap();
         }
-        let (prompt, _) = build_system_prompt(&state, None).await;
+        let (prompt, _) = build_system_prompt(&state).await;
         assert_eq!(prompt.matches("(cannot be read now)").count(), 3);
         assert_eq!(log.events("presenter::ai").len(), 3);
     }
@@ -1403,7 +1376,7 @@ mod tests {
         let ai = crate::ai::test_support::ai_at("http://127.0.0.1:1/v1".to_string());
         let mut conversation: Vec<ChatMessage> = Vec::new();
 
-        let result = run_agent("hello", &mut conversation, &state, &ai, None, None).await;
+        let result = run_agent("hello", &mut conversation, &state, &ai, None).await;
         assert!(
             result.is_err(),
             "run_agent must propagate the LLM error (Err), not return a canned Ok value"
