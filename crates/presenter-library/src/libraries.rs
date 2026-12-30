@@ -117,3 +117,58 @@ impl Libraries {
             .await
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use presenter_core::LibraryId;
+    use presenter_persistence::RepositoryError;
+
+    use crate::fixture::Site;
+
+    /// What the page is told, never a failure of the database.
+    fn refusal(err: &anyhow::Error) -> &RepositoryError {
+        err.downcast_ref()
+            .unwrap_or_else(|| panic!("no refusal: {err}"))
+    }
+
+    #[tokio::test]
+    async fn two_libraries_never_share_a_name() {
+        let libraries = Site::empty().await.songbook.libraries;
+        libraries.add("Songs").await.unwrap();
+        let other = libraries.add("Others").await.unwrap().id;
+        let added = libraries.add("Songs").await.unwrap_err();
+        let renamed = libraries.rename(other, "Songs").await.unwrap_err();
+        for refused in [added, renamed] {
+            assert!(
+                matches!(refusal(&refused), RepositoryError::Conflict(_)),
+                "{refused}"
+            );
+        }
+        let names = libraries.list(None).await.unwrap().into_iter();
+        let mut names: Vec<_> = names.map(|library| library.name).collect();
+        names.sort();
+        assert_eq!(names, ["Others", "Songs"]);
+    }
+
+    /// A song put into the bin's library would be in no list, and gone with it.
+    #[tokio::test]
+    async fn a_library_that_is_not_there_takes_no_song_and_no_mark() {
+        let site = Site::empty().await;
+        let (libraries, songs) = (&site.songbook.libraries, &site.songbook.songs);
+        let song = site.song("Song", &["A"]).await.id;
+        let in_the_bin = libraries.add("Old").await.unwrap().id;
+        libraries.delete(in_the_bin).await.unwrap();
+        for library in [LibraryId::new(), in_the_bin] {
+            let added = songs.add(library, "New", None).await.unwrap_err();
+            assert!(matches!(refusal(&added), RepositoryError::NotFound(_)));
+            let marked = libraries.set_favorite(library, true).await.unwrap_err();
+            assert!(matches!(refusal(&marked), RepositoryError::NotFound(_)));
+            let copied = songs.copy(song, library).await.unwrap_err();
+            assert!(matches!(
+                refusal(&copied),
+                RepositoryError::TargetNotFound(_)
+            ));
+        }
+        assert!(libraries.favorites().await.unwrap().is_empty());
+    }
+}
