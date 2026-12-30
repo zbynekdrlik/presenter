@@ -40,7 +40,7 @@ pub use self::speech::SpeechConfig;
 
 use self::source::talk_text;
 use self::summarize::summarize;
-use crate::jobs::{local_midnight, JobBoard};
+use crate::jobs::{local_midnight, JobBoard, Watch};
 use crate::Given;
 
 const LOG_TARGET: &str = "presenter::study::talk";
@@ -121,6 +121,17 @@ pub struct Talks {
     jobs: JobBoard,
 }
 
+/// A `running` row no job of this server holds ended without its end being
+/// stored: it reads as failed (and may be made again), never as a page that
+/// polls forever.
+fn present(mut row: TalkSummary, watch: &Watch<'_>) -> TalkSummary {
+    if row.status == SummaryStatus::Running && !watch.has_job(&row.video_id) {
+        row.status = SummaryStatus::Failed;
+        row.error = Some(ORPHANED.to_string());
+    }
+    row
+}
+
 impl Talks {
     pub(crate) fn new(
         config: TalksConfig,
@@ -139,29 +150,19 @@ impl Talks {
 
     /// The newest ones, without their texts.
     pub async fn list(&self) -> anyhow::Result<TalkSummaryList> {
+        let watch = self.jobs.watch();
         let rows = self.repository.list_talk_summaries(LIST_LIMIT).await?;
         Ok(TalkSummaryList {
             enabled: self.config.enabled,
-            summaries: rows.into_iter().map(|row| self.present(row)).collect(),
+            summaries: rows.into_iter().map(|row| present(row, &watch)).collect(),
         })
     }
 
     pub async fn read(&self, id: i64) -> anyhow::Result<TalkSummary> {
+        let watch = self.jobs.watch();
         let row = self.repository.talk_summary(id).await?;
         let row = row.ok_or_else(|| Refusal::not_there(missing::SUMMARY))?;
-        Ok(self.present(row))
-    }
-
-    /// A `running` row no job of this server holds ended without its end
-    /// being stored: it reads as failed (and may be made again), never as a
-    /// page that polls forever.
-    fn present(&self, mut row: TalkSummary) -> TalkSummary {
-        let live = self.jobs.is_live(&row.video_id);
-        if row.status == SummaryStatus::Running && !live {
-            row.status = SummaryStatus::Failed;
-            row.error = Some(ORPHANED.to_string());
-        }
-        row
+        Ok(present(row, &watch))
     }
 
     /// At start: what a restart cut off has failed.
@@ -230,11 +231,12 @@ impl Talks {
         again: bool,
     ) -> anyhow::Result<Option<TalkSummary>> {
         let store = &self.repository;
+        let watch = self.jobs.watch();
         let Some(stored) = store.latest_talk_summary_of_video(video).await? else {
             return Ok(None);
         };
         match stored.status {
-            SummaryStatus::Running if self.jobs.is_live(video) => Ok(Some(stored)),
+            SummaryStatus::Running if watch.has_job(video) => Ok(Some(stored)),
             SummaryStatus::Running => {
                 store.fail_talk_summary(stored.id, ORPHANED).await?;
                 Ok(None)
