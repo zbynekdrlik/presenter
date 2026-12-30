@@ -498,7 +498,7 @@ class RunnerImagePinTest(unittest.TestCase):
 LISTEN_STEP = r"""
       - name: Configure listening transcription
         env:
-          LISTEN_SONIOX_API_KEY: ${{ secrets.LISTEN_SONIOX_API_KEY }}
+          LISTEN_SONIOX_API_KEY: ${{ secrets.LISTEN_SONIOX_API_KEY_DEV }}
           LISTEN_SONIOX_MODEL: ${{ vars.LISTEN_SONIOX_MODEL }}
           LISTEN_GEMINI_API_KEY: ${{ secrets.LISTEN_GEMINI_API_KEY }}
           LISTEN_GEMINI_MODEL: ${{ vars.LISTEN_GEMINI_MODEL }}
@@ -586,13 +586,31 @@ class ListenEnvTest(unittest.TestCase):
 
     def test_extra_or_renamed_env_is_flagged(self) -> None:
         for label, (old, new) in {
-            "second alias": ("          LISTEN_SONIOX_MODEL:", "          KEY2: ${{ secrets.LISTEN_SONIOX_API_KEY }}\n          LISTEN_SONIOX_MODEL:"),
+            "second alias": ("          LISTEN_SONIOX_MODEL:", "          KEY2: ${{ secrets.LISTEN_SONIOX_API_KEY_DEV }}\n          LISTEN_SONIOX_MODEL:"),
             "renamed": ("LISTEN_SONIOX_API_KEY: ${{", "SONIOX_KEY: ${{"),
             "gemini renamed": ("LISTEN_GEMINI_API_KEY: ${{", "GEMINI_KEY: ${{"),
         }.items():
             with self.subTest(edit=label):
                 found = self._mutated(old, new)
                 self.assertTrue(any("`env` must be exactly" in message for message in found), found)
+
+    def test_each_deploy_takes_the_key_of_its_own_site(self) -> None:
+        development = "${{ secrets.LISTEN_SONIOX_API_KEY_DEV }}"
+        of_the_site = "${{ secrets[format('LISTEN_SONIOX_API_KEY_{0}', inputs.site)] }}"
+        hall = "${{ secrets.LISTEN_SONIOX_API_KEY_SNV }}"
+        common = "${{ secrets.LISTEN_SONIOX_API_KEY }}"
+        for workflow, right in (("deploy-site.yml", of_the_site), ("pipeline.yml", development)):
+            for key in (development, of_the_site, hall, common):
+                with self.subTest(workflow=workflow, key=key):
+                    step = LISTEN_STEP.replace(development, key)
+                    document = yaml.safe_load(_normalize(SAFE_SETUP + step + START_STEP))
+                    spec = document["jobs"]["deploy"]
+                    found = [v.message for v in cdw.check_listen_env(workflow, "deploy", spec, document)]
+                    if key == right:
+                        self.assertEqual(found, [])
+                    else:
+                        self.assertEqual(len(found), 1, found)
+                        self.assertIn("`env` must be exactly", found[0])
 
     def test_the_secret_in_another_step_is_flagged(self) -> None:
         other = """
@@ -616,8 +634,10 @@ class ListenEnvTest(unittest.TestCase):
 
     def test_every_spelling_of_the_secret_in_another_step_is_flagged(self) -> None:
         for spelling in (
-            "${{ secrets.listen_soniox_api_key }}",
-            "${{ secrets['LISTEN_SONIOX_API_KEY'] }}",
+            "${{ secrets.LISTEN_SONIOX_API_KEY }}",
+            "${{ secrets.listen_soniox_api_key_snv }}",
+            "${{ secrets['LISTEN_SONIOX_API_KEY_PP'] }}",
+            "${{ secrets[format('LISTEN_SONIOX_API_KEY_{0}', inputs.site)] }}",
             "${{ secrets.LISTEN_GEMINI_API_KEY }}",
             "${{ secrets['listen_gemini_api_key'] }}",
             "${{ toJSON(secrets) }}",
