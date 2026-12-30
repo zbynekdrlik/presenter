@@ -766,17 +766,19 @@ button.scene:disabled {
   object-fit: contain;
 }
 
+/* A long sentence takes the whole row and its key goes under it. */
 .folder-state {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px 10px;
   margin-top: 10px;
   color: var(--soft);
 }
 
 .folder-state .ws-button {
   flex: none;
-  margin-left: 10px;
+  margin-left: auto;
 }
 
 .folder-state > span {
@@ -836,15 +838,30 @@ button.scene:disabled {
   background: var(--accent);
 }
 
-.not-taken,
+.not-taken > ul,
 .tiles,
 .songs-to-play {
-  margin: 0;
+  margin: 10px 0 0;
   padding: 0;
   list-style: none;
 }
 
-.not-taken > li + li {
+.not-taken {
+  display: flex;
+  align-items: flex-start;
+}
+
+.not-taken > ul {
+  flex: 1 1 0;
+  overflow-wrap: anywhere;
+}
+
+.not-taken > .ws-button {
+  flex: none;
+  margin-top: 2px;
+}
+
+.not-taken li + li {
   margin-top: 6px;
 }
 

@@ -163,7 +163,7 @@ test("another list of songs does not begin the music anew", async ({ page }) => 
 
   // The list that was lost on the way is asked for again soon, not in a minute.
   let asked = 0;
-  await page.route(`**/stream/api/playback/uploaded?ids=${low}`, (route) => {
+  await page.route(`**/stream/api/playback/uploaded?ids=${low}*`, (route) => {
     asked += 1;
     return asked === 1
       ? route.fulfill({ status: 200, contentType: "application/json", body: "cut o" })

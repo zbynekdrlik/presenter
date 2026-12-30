@@ -213,6 +213,10 @@ test("what cannot be played is said by its name, and the others go on", async ({
   await send(page, [BLUE]);
   await expectNames(tiles(page), [RED.name, BLUE.name]);
   await expect(refused).toHaveCount(0);
+  await send(page, [text]);
+  await expect(refused).toHaveCount(1);
+  await role(page, "stream-playback-refused-close").click();
+  await expect(refused).toHaveCount(0);
   // The browser itself writes down each refusal (422).
   expect(errors.filter((error) => !error.includes("422"))).toEqual([]);
 });
@@ -337,8 +341,8 @@ test("on a phone a finger sends, chooses and drags the chosen one", async ({ bro
   await expect(tiles(page).nth(0)).toHaveAttribute("aria-pressed", "true");
   await drag(tiles(page).nth(0), tiles(page).nth(2));
   await expectNames(tiles(page), [BLUE.name, RED.name, CLIP.name]);
-  // Let go: Chromium takes no tap in the very moment in which a drag ends.
-  await expect(tiles(page).nth(2)).toBeFocused();
+  // Chromium takes no tap in the millisecond in which a finger let go; no hand is so quick.
+  await page.waitForTimeout(100);
   await role(page, "stream-playback-earlier").tap();
   await expectNames(tiles(page), [BLUE.name, CLIP.name, RED.name]);
 

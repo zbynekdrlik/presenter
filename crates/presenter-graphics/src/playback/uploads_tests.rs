@@ -12,8 +12,9 @@ use presenter_kit::{left_after, Refusal, Why};
 use sea_orm::ConnectionTrait;
 use uuid::Uuid;
 
-use super::manifest::{read_manifest, write_manifest, FileKind, Manifest, ManifestItem};
+use super::manifest::{read_manifest, write_manifest, FileKind, ItemCopy, Manifest, ManifestItem};
 use super::uploads::UPLOADED;
+use super::worker::mirror_bytes;
 use super::worker_tests::playback;
 use super::{SyncTrigger, Version};
 use crate::fixture::Site;
@@ -93,6 +94,18 @@ impl Site {
             .file(UPLOADED, id, Version::Itself)
             .await?;
         Some((file.mime, std::fs::read(file.path).unwrap()))
+    }
+
+    /// What became of the copy of this file.
+    async fn copy_of(&self, id: &String) -> PlainCopy {
+        for _ in 0..200 {
+            let copy = self.uploaded(&[id]).await.items.remove(0).copy;
+            if copy != PlainCopy::Making {
+                return copy;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        PlainCopy::Making
     }
 
     fn uploads(&self) -> PathBuf {
@@ -282,7 +295,14 @@ async fn only_as_much_comes_as_there_is_room_for() {
     assert_eq!(next.bytes, PNG.len() as u64);
     playback.stop_upload(first).await;
     assert_eq!(site.halves(), 0);
-    assert!(ask(GB).await.is_ok());
+    let whole = ask(GB).await.unwrap();
+    playback.stop_upload(whole).await;
+
+    // What is stored takes its room once.
+    site.photograph("photo").await;
+    let used = mirror_bytes(&playback.root).await;
+    assert!(used > 0);
+    assert_eq!(playback.room_for_uploads().await, GB - used);
 }
 
 #[tokio::test]
@@ -512,15 +532,9 @@ async fn a_film_from_an_iphone_plays_from_its_copy() {
     if before.copy == PlainCopy::Making {
         assert_eq!(before.copy.address(&before.url, true), None);
     }
-    for _ in 0..200 {
-        if item().await.copy != PlainCopy::Making {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    let after = item().await;
+    let after = site.copy_of(&file).await;
     for has_codecs in [true, false] {
-        let plays = after.copy.address(&after.url, has_codecs).expect("a copy");
+        let plays = after.address("", has_codecs).expect("a copy");
         assert!(plays.contains("/copy?v="), "{plays}");
     }
     let copy = site
@@ -529,6 +543,32 @@ async fn a_film_from_an_iphone_plays_from_its_copy() {
         .file(UPLOADED, &file, Version::Copy)
         .await;
     assert_eq!(copy.expect("a copy").mime, "video/webm");
+}
+
+/// Somebody sends it once more because it does not play everywhere.
+#[tokio::test]
+async fn a_file_that_comes_again_gets_another_try_of_its_copy() {
+    let site = Site::new().await;
+    let film = fixture("clip.mp4");
+    let sent = site.upload("film", &film, PlaybackPart::Pictures).await;
+    let file = sent.unwrap();
+    let is_ready = |copy: &PlainCopy| matches!(copy, PlainCopy::Ready { .. });
+    assert!(is_ready(&site.copy_of(&file).await));
+
+    let mut list = site.list_on_disk().await;
+    list.items[0].copy = Some(ItemCopy::Failed {
+        streak: 1,
+        retry_at: None,
+        reason: "too long".to_string(),
+    });
+    write_manifest(&site.uploads(), &list).await.unwrap();
+    site.pass().await;
+    let failed = site.copy_of(&file).await;
+    assert!(matches!(failed, PlainCopy::Failed { .. }), "{failed:?}");
+
+    let again = site.upload("film", &film, PlaybackPart::Pictures).await;
+    assert_eq!(again.unwrap(), file);
+    assert!(is_ready(&site.copy_of(&file).await));
 }
 
 #[tokio::test]

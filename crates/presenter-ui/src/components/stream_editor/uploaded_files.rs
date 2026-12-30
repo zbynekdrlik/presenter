@@ -17,6 +17,7 @@ use super::uploaded::Library;
 use super::uploaded_list::UploadedList;
 use super::uploads::Sending;
 use super::StreamEditorCtx;
+use crate::components::icon::{icon, CROSS};
 use crate::components::talk::{Talk, Undoable};
 use crate::utils::dom_attr::bool_attr;
 use crate::utils::file_drop::{brings_files, dropped_files, leaves};
@@ -189,9 +190,21 @@ pub fn Progress(uploads: Uploads) -> impl IntoView {
             </div>
         </Show>
         <Show when=move || refused.with(|refused| !refused.is_empty())>
-            <ul class="not-taken" role="alert" data-role=role_of(part, "refused")>
-                {move || refused.get().into_iter().map(|why| view! { <li class="refused">{why}</li> }).collect_view()}
-            </ul>
+            <div class="not-taken">
+                <ul role="alert" data-role=role_of(part, "refused")>
+                    {move || refused.get().into_iter().map(|why| view! { <li class="refused">{why}</li> }).collect_view()}
+                </ul>
+                <button
+                    type="button"
+                    class="ws-button ws-quiet ws-icon"
+                    data-role=role_of(part, "refused-close")
+                    aria-label="Zavrieť hlásenie"
+                    title="Zavrieť hlásenie"
+                    on:click=move |_| refused.set(Vec::new())
+                >
+                    {icon(CROSS)}
+                </button>
+            </div>
         </Show>
     }
 }
