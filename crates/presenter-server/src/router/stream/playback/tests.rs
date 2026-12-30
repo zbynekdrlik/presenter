@@ -145,12 +145,14 @@ async fn a_link_that_is_not_a_drive_folder_is_refused() {
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 async fn begin(state: &AppState, size: u64) -> Result<Uuid, (StatusCode, String)> {
+    let id = Uuid::new_v4();
     let new = NewUpload {
         name: "deti.png".to_string(),
         size,
         part: PlaybackPart::Pictures,
     };
-    asked(state, BeginUpload, (), new).await
+    asked(state, BeginUpload, id, new).await?;
+    Ok(id)
 }
 
 async fn piece(
@@ -190,6 +192,20 @@ async fn a_photograph_is_sent_in_pieces_and_played() {
     let sent = get(&state, &list.items[0].url).await;
     assert_eq!(sent.headers()[header::CONTENT_TYPE], "image/png");
     assert_eq!(bytes_of(sent).await, photo);
+}
+
+/// For the list of the editor.
+#[tokio::test]
+async fn a_photograph_has_a_small_picture() {
+    let (state, _dir) = server().await;
+    let photo = include_bytes!("../../../../../../tests/e2e/fixtures/playback/red.png");
+    let id = begin(&state, photo.len() as u64).await.unwrap();
+    let (_, arrived) = piece(&state, id, 0, photo).await;
+    let ids = Uploaded::of(&[arrived["fileId"].as_str().unwrap().to_string()]);
+    let list = asked(&state, ReadUploaded, (), ids).await.unwrap();
+    let small = get(&state, list.items[0].small.as_ref().unwrap()).await;
+    assert_eq!(small.status(), StatusCode::OK);
+    assert_eq!(small.headers()[header::CONTENT_TYPE], "image/jpeg");
 }
 
 #[tokio::test]
@@ -277,8 +293,10 @@ async fn an_element_is_written_as_the_pages_write_it() {
 
     // #1202: uploaded files, beside the link.
     element["source_url"] = json!(link());
+    let id = begin(&state, PNG.len() as u64).await.unwrap();
+    let (_, arrived) = piece(&state, id, 0, PNG).await;
     element["source"] = json!("uploaded");
-    element["uploaded"] = json!(["0123456789abcdef"]);
+    element["uploaded"] = json!([arrived["fileId"]]);
     element["music"] = json!({ "source": "uploaded", "uploaded": [], "volume": 0.5 });
     let (status, stored) = raw(&state, Method::PATCH, &address, Some(element.clone())).await;
     assert_eq!(status, StatusCode::OK, "{stored}");
@@ -287,7 +305,9 @@ async fn an_element_is_written_as_the_pages_write_it() {
     for field in ["source", "source_url", "uploaded"] {
         assert_eq!(props[field], element[field], "{field}");
     }
-    element["uploaded"] = json!(["../../presenter.db"]);
-    let (status, _) = raw(&state, Method::PATCH, &address, Some(element)).await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    for other in ["../../presenter.db", "0123456789abcdef"] {
+        element["uploaded"] = json!([other]);
+        let (status, _) = raw(&state, Method::PATCH, &address, Some(element.clone())).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{other}");
+    }
 }

@@ -16,8 +16,8 @@ use web_sys::{Element, HtmlElement, KeyboardEvent, Node, PointerEvent};
 use super::fields::Value;
 use super::playback_fields::role_of;
 use super::uploaded::{Known, Library};
+use super::uploaded_files::Uploads;
 use crate::components::icon::{icon, BACK, BIN, DOWN, FORWARD, PICTURE, PLAY, UP};
-use crate::components::talk::{Talk, Undoable};
 use crate::utils::dom_attr::bool_attr;
 
 /// A pointer that moves less only presses.
@@ -39,6 +39,10 @@ fn places(list: &[String]) -> Vec<Place> {
     list.iter().enumerate().map(place).collect()
 }
 
+fn at_of(list: &[String], what: &Place) -> Option<usize> {
+    places(list).iter().position(|place| place == what)
+}
+
 fn moved<T: Clone>(list: &[T], from: usize, to: usize) -> Vec<T> {
     let mut list = list.to_vec();
     if from < list.len() && to < list.len() {
@@ -48,27 +52,39 @@ fn moved<T: Clone>(list: &[T], from: usize, to: usize) -> Vec<T> {
     list
 }
 
-#[derive(Clone, Copy)]
+/// It is named by its place before the drag: the list can change meanwhile, when a
+/// file arrives or somebody else saves theirs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Drag {
+    what: Place,
+    to: usize,
+}
+
+impl Drag {
+    fn done(&self, list: &[String]) -> Option<Vec<String>> {
+        let last = list.len().checked_sub(1)?;
+        Some(moved(list, at_of(list, &self.what)?, self.to.min(last)))
+    }
+}
+
+#[derive(Clone)]
 struct Press {
     pointer: i32,
     x: f64,
     y: f64,
-    at: usize,
+    what: Place,
 }
 
 #[derive(Clone, Copy)]
 struct Files {
+    uploads: Uploads,
     list: Value<Vec<String>>,
+    library: Library,
     /// As it is seen, with the dragged one where the pointer is.
     places: Memo<Vec<Place>>,
-    /// From where to where one is being dragged.
-    drag: RwSignal<Option<(usize, usize)>>,
+    drag: RwSignal<Option<Drag>>,
     press: StoredValue<Option<Press>>,
     chosen: RwSignal<Option<Place>>,
-    library: Library,
-    talk: Talk,
-    /// What „Späť“ would put back into this list.
-    taken: StoredValue<Option<Undoable>>,
     element: NodeRef<Ul>,
 }
 
@@ -107,33 +123,28 @@ impl Files {
         let Some(at) = untrack(|| self.chosen_at()) else {
             return;
         };
-        let mut list = self.list.now.get_untracked();
-        let id = list.remove(at);
-        self.chosen.set(None);
-        self.list.set.run(list);
+        let Self { uploads, list, .. } = self;
+        let mut files = list.now.get_untracked();
+        let id = files.remove(at);
         let name = untrack(|| self.library.name(&id));
-        let undo = move || {
-            let mut list = self.list.now.get_untracked();
-            list.insert(at.min(list.len()), id.clone());
-            self.list.set.run(list);
-        };
-        self.said(format!("Odobraté zo zoznamu: {name}"), undo);
+        self.chosen.set(None);
+        list.set.run(files);
+        uploads.say_taken(format!("Odobraté zo zoznamu: {name}"), move || {
+            let mut files = list.now.get_untracked();
+            files.insert(at.min(files.len()), id.clone());
+            list.set.run(files);
+        });
     }
 
     fn take_all_away(self) {
-        let all = self.list.now.get_untracked();
+        let Self { uploads, list, .. } = self;
+        let all = list.now.get_untracked();
         self.chosen.set(None);
-        self.list.set.run(Vec::new());
-        let undo = move || {
-            let since = self.list.now.get_untracked();
-            self.list.set.run([all.clone(), since].concat());
-        };
-        self.said("Zoznam je prázdny.".to_string(), undo);
-    }
-
-    fn said(self, words: String, undo: impl Fn() + Send + Sync + 'static) {
-        let undoable = self.talk.undoable(words, undo);
-        self.taken.set_value(Some(undoable));
+        list.set.run(Vec::new());
+        uploads.say_taken("Zoznam je prázdny.".to_string(), move || {
+            let since = list.now.get_untracked();
+            list.set.run([all.clone(), since].concat());
+        });
     }
 
     // ---- The pointer ------------------------------------------------------
@@ -185,11 +196,12 @@ impl Files {
         };
         let is_chosen = untrack(|| self.chosen_at()) == Some(at);
         if ev.pointer_type() == "mouse" || is_chosen {
-            self.press.set_value(Some(Press {
+            let what = self.places.with_untracked(|places| places.get(at).cloned());
+            self.press.set_value(what.map(|what| Press {
                 pointer: ev.pointer_id(),
                 x: f64::from(ev.client_x()),
                 y: f64::from(ev.client_y()),
-                at,
+                what,
             }));
         }
     }
@@ -199,22 +211,38 @@ impl Files {
         let Some(press) = press.filter(|press| press.pointer == ev.pointer_id()) else {
             return;
         };
+        if ev.buttons() == 0 {
+            // It was let go where the page did not hear it.
+            self.give_up();
+            return;
+        }
         let (x, y) = (f64::from(ev.client_x()), f64::from(ev.client_y()));
         let now = self.drag.get_untracked();
         if now.is_none() {
             if (x - press.x).hypot(y - press.y) < DRAG_PX {
                 return;
             }
-            // The list keeps the pointer: the dragged row itself moves in the page.
+            // The list keeps the pointer and hears Escape: the dragged row itself
+            // moves in the page, and with that it loses both.
             if let Some(list) = self.element.get_untracked() {
                 let _ = list.set_pointer_capture(press.pointer);
+                let as_it_is = web_sys::FocusOptions::new();
+                as_it_is.set_prevent_scroll(true);
+                let _ = list.focus_with_options(&as_it_is);
             }
-            self.choose_at(press.at);
         }
-        let to = self.under(x, y);
-        let to = to.unwrap_or(now.map_or(press.at, |(_, to)| to));
-        if now != Some((press.at, to)) {
-            self.drag.set(Some((press.at, to)));
+        let was = now.as_ref().map(|drag| drag.to);
+        let from = || {
+            self.list
+                .now
+                .with_untracked(|list| at_of(list, &press.what))
+        };
+        let Some(to) = self.under(x, y).or(was).or_else(from) else {
+            return;
+        };
+        if was != Some(to) {
+            let what = press.what.clone();
+            self.drag.set(Some(Drag { what, to }));
             self.choose_at(to);
             if let Some(row) = self.rows().get(to) {
                 let near = web_sys::ScrollIntoViewOptions::new();
@@ -227,17 +255,21 @@ impl Files {
     /// Let go: the draft gets the order that is seen.
     fn on_up(self) {
         self.press.set_value(None);
-        if let Some((from, to)) = self.drag.get_untracked() {
-            self.put(from, to);
+        if let Some(drag) = self.drag.get_untracked() {
+            if let Some(list) = self.list.now.with_untracked(|list| drag.done(list)) {
+                self.list.set.run(list);
+            }
             self.drag.set(None);
+            self.focus_on(untrack(|| self.chosen_at()));
         }
     }
 
     fn give_up(self) {
         self.press.set_value(None);
-        if let Some((from, _)) = self.drag.get_untracked() {
+        if let Some(drag) = self.drag.get_untracked() {
             self.drag.set(None);
-            self.choose_at(from);
+            self.chosen.set(Some(drag.what));
+            self.focus_on(untrack(|| self.chosen_at()));
         }
     }
 
@@ -255,15 +287,24 @@ impl Files {
         in_first.count().max(1)
     }
 
-    /// True when the key was for the chosen file.
+    /// True when the key was for one of the files: the arrows move the chosen one,
+    /// the others go away where they stand.
     fn on_key(self, ev: &KeyboardEvent) -> bool {
         if ev.key() == "Escape" && self.drag.get_untracked().is_some() {
             self.give_up();
             return true;
         }
-        let at = untrack(|| self.chosen_at());
         let has_other = ev.ctrl_key() || ev.alt_key() || ev.meta_key() || ev.shift_key();
-        if at.is_none() || at != self.row_of(ev.target()) || has_other {
+        let Some(at) = self.row_of(ev.target()).filter(|_| !has_other) else {
+            return false;
+        };
+        if matches!(ev.key().as_str(), "Delete" | "Backspace") {
+            self.choose_at(at);
+            self.take_away();
+            self.focus_on(Some(at));
+            return true;
+        }
+        if untrack(|| self.chosen_at()) != Some(at) {
             return false;
         }
         let row = self.columns() as isize;
@@ -272,11 +313,6 @@ impl Files {
             "ArrowRight" => 1,
             "ArrowUp" => -row,
             "ArrowDown" => row,
-            "Delete" | "Backspace" => {
-                self.take_away();
-                self.focus_on(at);
-                return true;
-            }
             _ => return false,
         };
         self.focus_on(self.step(by));
@@ -303,36 +339,30 @@ impl Files {
 }
 
 #[component]
-pub fn UploadedList(
-    part: PlaybackPart,
-    list: Value<Vec<String>>,
-    library: Library,
-    talk: Talk,
-) -> impl IntoView {
-    let drag = RwSignal::new(None);
+pub fn UploadedList(uploads: Uploads) -> impl IntoView {
+    let Uploads {
+        part,
+        list,
+        library,
+        ..
+    } = uploads;
+    let drag = RwSignal::new(None::<Drag>);
     let places = Memo::new(move |_| {
-        list.now.with(|list| match drag.get() {
-            Some((from, to)) => places(&moved(list, from, to)),
-            None => places(list),
+        list.now.with(|list| {
+            let dragged = drag.with(|drag| drag.as_ref().and_then(|drag| drag.done(list)));
+            places(dragged.as_ref().unwrap_or(list))
         })
     });
     let files = Files {
+        uploads,
         list,
+        library,
         places,
         drag,
         press: StoredValue::new(None),
         chosen: RwSignal::new(None),
-        library,
-        talk,
-        taken: StoredValue::new(None),
         element: NodeRef::new(),
     };
-    // „Späť“ would put it into the list of another element.
-    on_cleanup(move || {
-        if let Some(taken) = files.taken.try_get_value().flatten() {
-            talk.withdraw(taken);
-        }
-    });
     let class = match part {
         PlaybackPart::Pictures => "tiles",
         PlaybackPart::Songs => "songs-to-play",
@@ -348,7 +378,8 @@ pub fn UploadedList(
         <ul
             class=class
             data-role=role_of(part, "files")
-            data-dragging=move || bool_attr(drag.get().is_some())
+            data-dragging=move || bool_attr(drag.with(Option::is_some))
+            tabindex="-1"
             node_ref=files.element
             on:pointerdown=move |ev| files.on_down(&ev)
             on:pointermove=move |ev| files.on_move(&ev)
@@ -518,5 +549,22 @@ mod tests {
         // The list became shorter meanwhile.
         assert_eq!(after(1, 4), "abcd");
         assert_eq!(after(4, 1), "abcd");
+    }
+
+    #[test]
+    fn a_dragged_file_is_found_also_when_the_list_changed_meanwhile() {
+        let what = places(&list("abca"))[3].clone();
+        let drag = Drag { what, to: 0 };
+        let seen = |ids| drag.done(&list(ids)).map(|list| list.concat());
+        assert_eq!(seen("abca").as_deref(), Some("aabc"));
+        assert_eq!(seen("abxca").as_deref(), Some("aabxc"));
+        assert_eq!(seen("baa").as_deref(), Some("aba"));
+        let last = Drag {
+            to: 3,
+            ..drag.clone()
+        };
+        let shorter = last.done(&list("aab")).map(|list| list.concat());
+        assert_eq!(shorter.as_deref(), Some("aba"));
+        assert_eq!(seen("abc"), None, "somebody took it away");
     }
 }

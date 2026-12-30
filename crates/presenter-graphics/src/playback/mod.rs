@@ -160,7 +160,7 @@ impl Budget {
     }
 
     /// A copy (#1188) may only use the first half: it must never be the reason
-    /// why an original is refused.
+    /// why an original is refused. (Not one without which nothing plays the film.)
     pub(super) fn has_room_for_a_copy(self, size: u64) -> bool {
         self.used.saturating_add(size) <= self.limit / 2
     }

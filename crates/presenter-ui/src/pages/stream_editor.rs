@@ -7,6 +7,7 @@
 use leptos::prelude::*;
 use presenter_core::{LiveEvent, StreamShowState};
 
+use crate::components::new_version::NewVersion;
 use crate::components::stream_editor::areas::{Area, AreaKeys, AreaPanel};
 use crate::components::stream_editor::bar::EditorBar;
 use crate::components::stream_editor::element_list::ElementPanel;
@@ -42,6 +43,7 @@ pub fn StreamEditorPage() -> impl IntoView {
     ask_before_values_go(ctx);
     keep_the_page_from_files();
 
+    let version = RwSignal::new(String::new());
     let is_scene_open = move || ctx.area.get() == Area::Scenes && ctx.scene_is_over();
     // The preset whose scenes are shown: the page is settled when it is the
     // chosen one.
@@ -52,12 +54,13 @@ pub fn StreamEditorPage() -> impl IntoView {
         })
     };
     view! {
+        <NewVersion label=version />
         <div
             class="editor"
             data-role="stream-editor-page"
             data-open=move || is_scene_open().then_some("scene")
         >
-            <EditorBar ctx=ctx />
+            <EditorBar ctx=ctx version=version />
             <AreaPanel ctx=ctx area=Area::Scenes class="area-scenes">
                 <div class="side" data-role="stream-editor" data-preset-id=shown_preset>
                     <div class="lists"><SceneLists ctx=ctx /></div>

@@ -9,6 +9,7 @@ use presenter_core::{
     PlainCopy, PlaybackFiles, PlaybackPart, PlaybackPlaylist, PlaybackSource, SceneKind,
 };
 use presenter_kit::{left_after, Refusal, Why};
+use sea_orm::ConnectionTrait;
 use uuid::Uuid;
 
 use super::manifest::{read_manifest, write_manifest, FileKind, Manifest, ManifestItem};
@@ -44,8 +45,13 @@ fn why<T: std::fmt::Debug>(answer: anyhow::Result<T>) -> (Why, String) {
 
 impl Site {
     async fn begins(&self, name: &str, size: usize, part: PlaybackPart) -> Uuid {
-        let new = new(name, size as u64, part);
-        self.graphics.playback.begin_upload(new).await.expect("yes")
+        self.asks(new(name, size as u64, part)).await.expect("yes")
+    }
+
+    async fn asks(&self, new: NewUpload) -> anyhow::Result<Uuid> {
+        let id = Uuid::new_v4();
+        self.graphics.playback.begin_upload(id, new).await?;
+        Ok(id)
     }
 
     async fn piece(&self, id: Uuid, from: usize, piece: &[u8]) -> anyhow::Result<Arrived> {
@@ -256,7 +262,7 @@ async fn a_file_that_grew_meanwhile_is_refused() {
 async fn only_as_much_comes_as_there_is_room_for() {
     let site = Site::with(&[("PRESENTER_PLAYBACK_MAX_GB", "1")]).await;
     let playback = &site.graphics.playback;
-    let ask = |size| playback.begin_upload(new("a", size, PlaybackPart::Pictures));
+    let ask = |size| site.asks(new("a", size, PlaybackPart::Pictures));
     assert_eq!(why(ask(0).await).1, "Súbor je prázdny");
     let too_large = "Súbor má 2,1 GB, najviac môže mať 2 GB";
     assert_eq!(why(ask(2 * GB + 1).await).1, too_large);
@@ -267,6 +273,13 @@ async fn only_as_much_comes_as_there_is_room_for() {
     let first = ask(GB).await.unwrap();
     let nothing = "Súbor má 1 MB a na serveri už nie je miesto";
     assert_eq!(why(ask(1).await).1, nothing);
+    // Asking again, because the answer was lost, is no other one.
+    let again = new("a", GB, PlaybackPart::Pictures);
+    playback.begin_upload(first, again.clone()).await.unwrap();
+    site.piece(first, 0, PNG).await.unwrap();
+    playback.begin_upload(first, again).await.unwrap();
+    let next = site.piece(first, 0, PNG).await.unwrap();
+    assert_eq!(next.bytes, PNG.len() as u64);
     playback.stop_upload(first).await;
     assert_eq!(site.halves(), 0);
     assert!(ask(GB).await.is_ok());
@@ -293,10 +306,15 @@ async fn a_stopped_upload_is_gone_and_a_finished_one_stays() {
 async fn halves_that_belong_to_nobody_are_swept_away() {
     let site = Site::new().await;
     let id = site.begins("a", 100, PlaybackPart::Pictures).await;
-    let left = site.uploads().join(format!(".upload-{}", Uuid::new_v4()));
-    std::fs::write(&left, b"half").unwrap();
+    let file = |id: Uuid, end: &str| site.uploads().join(format!(".upload-{id}{end}"));
+    let nobody = Uuid::new_v4();
+    // Of the other one the small picture is just being made.
+    for left in [file(nobody, ""), file(nobody, ".small"), file(id, ".small")] {
+        std::fs::write(left, b"half").unwrap();
+    }
     site.pass().await;
-    assert_eq!((site.halves(), left.exists()), (1, false));
+    assert_eq!(site.halves(), 2);
+    assert!(file(id, "").exists() && file(id, ".small").exists());
     assert!(site.piece(id, 0, PNG).await.is_ok());
 }
 
@@ -362,23 +380,82 @@ async fn what_nobody_uses_makes_room_for_a_new_file() {
         ..Manifest::default()
     };
     write_manifest(&site.uploads(), &list).await.unwrap();
-    let ask = |size| {
-        let new = new("a", size, PlaybackPart::Pictures);
-        site.graphics.playback.begin_upload(new)
-    };
+    let ask = |size| site.asks(new("a", size, PlaybackPart::Pictures));
     let left = async || {
         let items = site.list_on_disk().await.items;
         items.into_iter().map(|item| item.name).collect::<String>()
     };
-    let id = ask(GB / 4 + 1).await.expect("room");
-    assert_eq!(left().await, "ad", "the longest unused went");
-    site.graphics.playback.stop_upload(id).await;
     let no_room = why(ask(GB).await).1;
     assert_eq!(
         no_room,
         "Súbor má 1 GB a na serveri je miesto už len na 768 MB"
     );
-    assert_eq!(left().await, "d");
+    assert_eq!(left().await, "abcd", "it would not be enough");
+    ask(GB / 4 + 1).await.expect("room");
+    assert_eq!(left().await, "ad", "the longest unused went");
+}
+
+#[tokio::test]
+async fn an_element_can_name_only_files_that_are_here() {
+    let site = Site::new().await;
+    let (photo, song) = (site.photograph("a").await, fixture("low.mp3"));
+    let song = site.upload("s", &song, PlaybackPart::Songs).await.unwrap();
+    let of = |ids: &[&str]| PlaybackFiles {
+        uploaded: ids.iter().map(ToString::to_string).collect(),
+        ..PlaybackFiles::default()
+    };
+    let gone = "0123456789abcdef";
+    let scene = site.scene("wide", "Base", SceneKind::Base).await;
+    let scenes = &site.graphics.scenes;
+    for wrong in [
+        playback(of(&[&photo, gone]), of(&[&song])),
+        playback(of(&[&photo]), of(&[gone])),
+    ] {
+        let (why, words) = why(scenes.add_element(scene, wrong).await);
+        assert_eq!(why, Why::Unfit);
+        assert_eq!(
+            words,
+            "Jeden z nahratých súborov tu nie je, nahraj ho znova"
+        );
+    }
+    let element = playback(of(&[&photo]), of(&[&song]));
+    let element = site.element(scene, element).await;
+    let more = playback(of(&[&photo, gone]), of(&[&song]));
+    assert_eq!(why(scenes.edit_element(element, more).await).0, Why::Unfit);
+
+    // What it named already does not stand in the way of its other values.
+    std::fs::remove_file(site.uploads().join("manifest.json")).unwrap();
+    let twice = playback(of(&[&photo, &photo]), of(&[]));
+    assert!(scenes.edit_element(element, twice).await.is_ok());
+}
+
+/// It may name any of them, or a folder of Drive.
+#[tokio::test]
+async fn nothing_is_deleted_while_an_element_cannot_be_read() {
+    let site = Site::new().await;
+    let photo = site.photograph("photo").await;
+    let folder = site
+        .graphics
+        .playback
+        .root
+        .join("1SynthFolderBBBBBBBBBBBBBBBBBBBB2");
+    std::fs::create_dir_all(&folder).unwrap();
+    let scene = site.scene("wide", "Base", SceneKind::Base).await;
+    let none = || playback(PlaybackFiles::default(), PlaybackFiles::default());
+    let element = site.element(scene, none()).await;
+    let raw = "UPDATE stream_elements SET props = '{\"kind\":\"later\"}'";
+    let database = site.repository.connection();
+    database.execute_unprepared(raw).await.unwrap();
+    site.unused_for(&photo, TimeDelta::days(31)).await;
+    site.pass().await;
+    assert_eq!(site.names(&[&photo]).await, ["photo"]);
+    assert!(folder.exists());
+
+    let edited = site.graphics.scenes.edit_element(element, none()).await;
+    edited.unwrap();
+    site.pass().await;
+    assert_eq!(site.names(&[&photo]).await, Vec::<String>::new());
+    assert!(!folder.exists());
 }
 
 /// It is the only record of the names.
@@ -405,7 +482,27 @@ async fn a_list_that_cannot_be_read_is_not_written_over() {
 /// As an iPhone films: Chromium plays only its sound.
 #[tokio::test]
 async fn a_film_from_an_iphone_plays_from_its_copy() {
-    let site = Site::new().await;
+    let site = Site::with(&[("PRESENTER_PLAYBACK_MAX_GB", "1")]).await;
+    // More than the half that is there for copies without which a film plays too.
+    let large = ManifestItem {
+        file_id: "a".repeat(16),
+        name: "large".to_string(),
+        mime: "video/webm".to_string(),
+        kind: FileKind::Video,
+        ext: "webm".to_string(),
+        size: Some(GB / 4 * 3),
+        last_modified: None,
+        copy: None,
+        only_copy: false,
+        small: None,
+        unused_since: None,
+    };
+    let list = Manifest {
+        folder_id: UPLOADED.to_string(),
+        items: vec![large],
+        ..Manifest::default()
+    };
+    write_manifest(&site.uploads(), &list).await.unwrap();
     let film = fixture("iphone.mov");
     let file = site.upload("IMG_0001.MOV", &film, PlaybackPart::Pictures);
     let file = file.await.unwrap();

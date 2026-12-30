@@ -888,10 +888,20 @@ button.scene:disabled {
   pointer-events: none;
 }
 
-.tiles button[aria-pressed="true"],
-.songs-to-play button[aria-pressed="true"] {
+/* Around it is the focus of the keyboard, inside it that it is chosen. */
+.tiles button:focus-visible,
+.songs-to-play button:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline-offset: 2px;
+}
+
+.tiles button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 3px solid var(--accent);
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--wall);
 }
 
 /* A finger drags the chosen one; over the others it scrolls the page. */

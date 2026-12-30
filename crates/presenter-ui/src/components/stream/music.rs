@@ -306,12 +306,15 @@ fn read_songs(player: Player, songs: Playlist, list: u64) {
         if !player.plays_list(list) {
             return;
         }
+        let is_read = read.is_ok();
         match read {
             Ok(playlist) => take_songs(player, &songs, playlist.songs),
             Err(err) => leptos::logging::log!("stream music: the songs were not read: {err:?}"),
         }
+        // Until then the list before it plays, also a song that was taken away.
         let none = player.songs.try_with_untracked(Vec::is_empty);
-        Timeout::new(refetch_delay_ms(none.unwrap_or(true)), move || {
+        let is_awaited = !is_read || none.unwrap_or(true);
+        Timeout::new(refetch_delay_ms(is_awaited), move || {
             if player.plays_list(list) {
                 read_songs(player, songs, list);
             }

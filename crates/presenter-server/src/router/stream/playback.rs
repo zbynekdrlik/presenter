@@ -87,10 +87,9 @@ async fn read_uploaded(
 #[instrument(skip_all)]
 async fn begin_upload(
     State(state): State<AppState>,
-    Call { ask, .. }: Call<BeginUpload>,
-) -> Result<Reply<Uuid>, AppError> {
-    let id = state.graphics().playback.begin_upload(ask).await?;
-    Ok(Reply::created(id))
+    Call { at: id, ask }: Call<BeginUpload>,
+) -> Result<(), AppError> {
+    Ok(state.graphics().playback.begin_upload(id, ask).await?)
 }
 
 #[instrument(skip_all)]

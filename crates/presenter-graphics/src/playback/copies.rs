@@ -85,12 +85,18 @@ impl Playback {
     }
 
     async fn make_copy(&self, root: &Path, job: &Job, to: &Path) -> Result<u64, NoCopy> {
-        let budget = Budget {
-            limit: self.sync.budget_limit(),
-            used: mirror_bytes(root).await,
-        };
         // The copy is about as large as its original.
-        if !budget.has_room_for_a_copy(job.item.size.unwrap_or_default()) {
+        let size = job.item.size.unwrap_or_default();
+        let has_room = if job.item.only_copy {
+            size <= self.room_for_uploads().await
+        } else {
+            let budget = Budget {
+                limit: self.sync.budget_limit(),
+                used: mirror_bytes(root).await,
+            };
+            budget.has_room_for_a_copy(size)
+        };
+        if !has_room {
             return Err(NoCopy::NoRoom);
         }
         let from = job.dir.join(job.item.file_name());
@@ -160,8 +166,9 @@ fn failed(item: &ManifestItem, why: &NoCopy) -> ItemCopy {
     }
 }
 
-/// The smallest file that wants a copy and is on the disk: a song does not wait
-/// for a film of two hours.
+/// A file that wants a copy and is on the disk: first one that nothing plays
+/// without it, then the smallest, so that a song does not wait for a film of two
+/// hours.
 async fn next_job(root: &Path) -> Option<Job> {
     let now = Utc::now();
     let mut jobs = Vec::new();
@@ -184,7 +191,8 @@ async fn next_job(root: &Path) -> Option<Job> {
             }
         }
     }
-    jobs.into_iter().min_by_key(|job| job.item.size)
+    let turn = |job: &Job| (!job.item.only_copy, job.item.size);
+    jobs.into_iter().min_by_key(turn)
 }
 
 /// The mirrored folders and the uploads, in a fixed order.

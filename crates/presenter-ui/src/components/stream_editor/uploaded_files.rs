@@ -2,6 +2,10 @@
 //! (#1202): they are chosen from the device or dropped here, and make a list that
 //! is a value of the element as any other. „Uložiť“ puts it on the stream and
 //! „Vrátiť“ takes it back; the files themselves stay on the server meanwhile.
+//!
+//! What goes on with them ([`Uploads`]) belongs to the form and not to what is just
+//! seen of it: files that are on their way arrive also while the folder of Drive is
+//! shown, and „Späť“ is there also when the list is empty.
 
 use leptos::prelude::*;
 use presenter_core::{PlaybackPart, PLAYBACK_UPLOADED_MAX};
@@ -13,6 +17,7 @@ use super::uploaded::Library;
 use super::uploaded_list::UploadedList;
 use super::uploads::Sending;
 use super::StreamEditorCtx;
+use crate::components::talk::{Talk, Undoable};
 use crate::utils::dom_attr::bool_attr;
 use crate::utils::file_drop::{brings_files, dropped_files, leaves};
 
@@ -21,23 +26,81 @@ const PICTURES: &str = "image/jpeg,image/png,image/webp,image/gif,image/avif,ima
                         video/mp4,video/quicktime,video/webm,.mov,.mp4";
 const SONGS: &str = "audio/*,.mp3,.m4a,.ogg,.opus,.wav,.flac";
 
+/// The uploaded files of one part of the element whose form is open.
+#[derive(Clone, Copy)]
+pub struct Uploads {
+    pub part: PlaybackPart,
+    pub list: Value<Vec<String>>,
+    pub library: Library,
+    sending: Sending,
+    talk: Talk,
+    /// What „Späť“ would put back into the list.
+    taken: StoredValue<Option<Undoable>>,
+}
+
+impl Uploads {
+    pub fn new(ctx: StreamEditorCtx, part: PlaybackPart, list: Value<Vec<String>>) -> Self {
+        let library = Library::of(list.now);
+        let take = Callback::new(move |id: String| {
+            // It may be one that was lost.
+            library.read_again(std::slice::from_ref(&id));
+            let mut files = list.now.get_untracked();
+            files.push(id);
+            list.set.run(files);
+        });
+        let uploads = Self {
+            part,
+            list,
+            library,
+            sending: Sending::new(part, ctx.sending, take),
+            talk: ctx.talk,
+            taken: StoredValue::new(None),
+        };
+        // „Vrátiť“ puts the list back and ends what was going on with it.
+        Effect::watch(
+            move || ctx.restored.get(),
+            move |_, _, _| {
+                uploads.sending.stop();
+                uploads.withdraw_taken();
+            },
+            false,
+        );
+        Effect::watch(
+            move || ctx.prop_error.with(Option::is_some),
+            move |is_refused, _, _| {
+                if *is_refused {
+                    list.now.with_untracked(|list| library.read_again(list));
+                }
+            },
+            false,
+        );
+        // „Späť“ would put it into the list of another element.
+        on_cleanup(move || uploads.withdraw_taken());
+        uploads
+    }
+
+    fn add(self, files: Vec<web_sys::File>) {
+        let listed = self.list.now.with_untracked(Vec::len);
+        self.sending
+            .add(files, PLAYBACK_UPLOADED_MAX.saturating_sub(listed));
+    }
+
+    /// Something was taken out of the list; `undo` puts it back.
+    pub fn say_taken(self, words: String, undo: impl Fn() + Send + Sync + 'static) {
+        let undoable = self.talk.undoable(words, undo);
+        self.taken.set_value(Some(undoable));
+    }
+
+    fn withdraw_taken(self) {
+        if let Some(taken) = self.taken.try_update_value(Option::take).flatten() {
+            self.talk.withdraw(taken);
+        }
+    }
+}
+
 #[component]
-pub fn UploadedFiles(
-    ctx: StreamEditorCtx,
-    part: PlaybackPart,
-    list: Value<Vec<String>>,
-) -> impl IntoView {
-    let take = Callback::new(move |id: String| {
-        let mut files = list.now.get_untracked();
-        files.push(id);
-        list.set.run(files);
-    });
-    let sending = Sending::new(part, ctx.sending, take);
-    let add = move |files: Vec<web_sys::File>| {
-        let room = PLAYBACK_UPLOADED_MAX.saturating_sub(list.now.with_untracked(Vec::len));
-        sending.add(files, room);
-    };
-    let library = Library::of(list.now);
+pub fn UploadedFiles(uploads: Uploads) -> impl IntoView {
+    let Uploads { part, list, .. } = uploads;
     let is_empty = Memo::new(move |_| list.now.with(Vec::is_empty));
     let is_over = RwSignal::new(false);
     let (label, accept, about) = match part {
@@ -72,7 +135,7 @@ pub fn UploadedFiles(
                 if brings_files(&ev) {
                     ev.prevent_default();
                     is_over.set(false);
-                    add(dropped_files(&ev));
+                    uploads.add(dropped_files(&ev));
                 }
             }
         >
@@ -81,14 +144,14 @@ pub fn UploadedFiles(
                 role=role_of(part, "upload")
                 accept=accept
                 multiple=true
-                take=Callback::new(add)
+                take=Callback::new(move |files| uploads.add(files))
             />
-            <Progress part=part sending=sending />
+            <Progress uploads=uploads />
             <Show when=move || is_empty.get()>
                 <p class="hint">{about} <span class="with-mouse">" Súbory sem môžeš aj pretiahnuť."</span></p>
             </Show>
             <Show when=move || !is_empty.get()>
-                <UploadedList part=part list=list library=library talk=ctx.talk />
+                <UploadedList uploads=uploads />
             </Show>
         </div>
     }
@@ -96,7 +159,8 @@ pub fn UploadedFiles(
 
 /// How far the sending is, and what was not taken.
 #[component]
-fn Progress(part: PlaybackPart, sending: Sending) -> impl IntoView {
+pub fn Progress(uploads: Uploads) -> impl IntoView {
+    let Uploads { part, sending, .. } = uploads;
     let how_far = sending.how_far;
     let is_sending = Memo::new(move |_| how_far.with(Option::is_some));
     let words = move || {

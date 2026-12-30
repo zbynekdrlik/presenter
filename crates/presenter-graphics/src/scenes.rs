@@ -7,18 +7,21 @@ use presenter_core::{StreamElementDef, StreamElementProps, StreamSceneDef};
 use presenter_persistence::{Repository, StreamOutputNow};
 
 use crate::changes::Changes;
+use crate::playback::Playback;
 
 #[derive(Clone)]
 pub struct Scenes {
     repository: Repository,
     changes: Changes,
+    playback: Playback,
 }
 
 impl Scenes {
-    pub(crate) fn new(repository: Repository, changes: Changes) -> Self {
+    pub(crate) fn new(repository: Repository, changes: Changes, playback: Playback) -> Self {
         Self {
             repository,
             changes,
+            playback,
         }
     }
 
@@ -62,8 +65,11 @@ impl Scenes {
         scene: i64,
         props: StreamElementProps,
     ) -> anyhow::Result<StreamElementDef> {
-        let repository = self.repository.clone();
-        let store = async move { repository.create_stream_element(scene, props).await };
+        let (repository, playback) = (self.repository.clone(), self.playback.clone());
+        let store = async move {
+            let _kept = playback.keep_for(&props, None).await?;
+            repository.create_stream_element(scene, props).await
+        };
         self.changes.of_scenes(store).await
     }
 
@@ -79,8 +85,11 @@ impl Scenes {
         element: i64,
         props: StreamElementProps,
     ) -> anyhow::Result<StreamElementDef> {
-        let repository = self.repository.clone();
-        let store = async move { repository.update_stream_element(element, props).await };
+        let (repository, playback) = (self.repository.clone(), self.playback.clone());
+        let store = async move {
+            let _kept = playback.keep_for(&props, Some(element)).await?;
+            repository.update_stream_element(element, props).await
+        };
         self.changes.of_scenes(store).await
     }
 

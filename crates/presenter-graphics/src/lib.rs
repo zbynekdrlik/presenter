@@ -91,15 +91,20 @@ impl Graphics {
         let changes = changes::Changes::new(tell);
         let nameplates = Nameplates::new(repository.clone(), program, changes.clone());
         let folder = &config.folder;
+        let playback = Playback::new(
+            repository.clone(),
+            folder.join("playback"),
+            &config.playback,
+        );
         Self {
             outputs: Outputs::new(repository.clone(), changes.clone(), nameplates.clone()),
-            scenes: Scenes::new(repository.clone(), changes.clone()),
+            scenes: Scenes::new(repository.clone(), changes.clone(), playback.clone()),
             presets: Presets::new(repository.clone(), changes.clone()),
             on_air: OnAir::new(repository.clone(), changes.clone()),
             nameplates,
             assets: Assets::new(repository.clone(), folder.clone()),
-            fonts: Fonts::new(repository.clone(), folder.join("fonts")),
-            playback: Playback::new(repository, folder.join("playback"), &config.playback),
+            fonts: Fonts::new(repository, folder.join("fonts")),
+            playback,
             changes,
         }
     }

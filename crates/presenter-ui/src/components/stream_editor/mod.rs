@@ -130,6 +130,8 @@ pub struct StreamEditorCtx {
     /// The working copy of the chosen element (#777); without one it means
     /// nothing.
     pub draft: RwSignal<StreamElementProps>,
+    /// How many times „Vrátiť“ took the draft back: what goes on with it ends too.
+    pub restored: RwSignal<u32>,
     /// So many lists of the draft wait for files that are being sent (#1202).
     pub sending: RwSignal<usize>,
     /// #787: every choice counts, so an answer that comes late chooses nothing
@@ -165,6 +167,7 @@ impl StreamEditorCtx {
             selected_element: RwSignal::new(None),
             prop_error: RwSignal::new(None),
             draft: RwSignal::new(default_element_props("image")),
+            restored: RwSignal::new(0),
             sending: RwSignal::new(0),
             selection: StoredValue::new(SelectionIntent::default()),
             fonts: RwSignal::new(Vec::new()),
@@ -352,6 +355,7 @@ impl StreamEditorCtx {
         if let Some(stored) = untrack(|| self.stored_props(id)) {
             self.draft.set(stored);
             self.clear_prop_error_of(id);
+            self.restored.update(|times| *times += 1);
         }
     }
 }

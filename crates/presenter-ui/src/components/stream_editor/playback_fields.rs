@@ -15,7 +15,7 @@ use super::fields::{
     from_percent, held, to_percent, value, Number, One, OneOf, Part, Range, Tick, PERCENT,
 };
 use super::props_access::{playback_files, playback_files_mut};
-use super::uploaded_files::UploadedFiles;
+use super::uploaded_files::{Progress, UploadedFiles, Uploads};
 use super::StreamEditorCtx;
 
 /// How a control of this part is called in the page.
@@ -169,15 +169,17 @@ fn Files(ctx: StreamEditorCtx, part: PlaybackPart) -> impl IntoView {
             "Skladby (MP3, M4A, OGG, WAV, FLAC) hrajú dookola a výmena fotky ich nepreruší. V ukážke ich nepočuť, len na výstupe."
         }
     };
+    let uploads = Uploads::new(ctx, part, uploaded);
     view! {
         <OneOf label="Odkiaľ sú súbory" value=source options=sources />
         <Show
             when=move || source.now.get() == 0
             fallback=move || view! {
+                <Progress uploads=uploads />
                 <FolderLink ctx=ctx link=link part=part>{about_the_folder}</FolderLink>
             }
         >
-            <UploadedFiles ctx=ctx part=part list=uploaded />
+            <UploadedFiles uploads=uploads />
         </Show>
     }
 }

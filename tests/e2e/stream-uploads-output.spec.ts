@@ -7,6 +7,7 @@
  * - `@video-codec` (real Chrome): a film as an iPhone makes it (HEVC in MOV).
  *   Chrome plays only its sound and says no error, so it gets the copy too.
  */
+import { randomUUID } from "crypto";
 import { readFileSync } from "fs";
 import path from "path";
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
@@ -21,11 +22,10 @@ type Listed = { fileId: string; copy?: { state: string; reason?: string } };
 
 async function upload(request: APIRequestContext, name: string, part: Part): Promise<string> {
   const buffer = readFileSync(path.join(REPO_ROOT, "tests", "e2e", "fixtures", "playback", name));
-  const uploads = `${app.baseURL}/stream/api/playback/uploads`;
-  const begun = await request.post(uploads, { data: { name, size: buffer.length, part } });
+  const address = `${app.baseURL}/stream/api/playback/uploads/${randomUUID()}`;
+  const begun = await request.put(address, { data: { name, size: buffer.length, part } });
   expect(begun.ok(), `begin ${name}: ${begun.status()}`).toBeTruthy();
-  const id = (await begun.json()) as string;
-  const sent = await request.post(`${uploads}/${id}/0`, {
+  const sent = await request.post(`${address}/0`, {
     multipart: { file: { name, mimeType: "application/octet-stream", buffer } },
   });
   expect(sent.ok(), `send ${name}: ${sent.status()}`).toBeTruthy();
@@ -145,9 +145,11 @@ test("another list of songs does not begin the music anew", async ({ page }) => 
   // `low` begins its second round: long enough for the change to arrive in it.
   await expect(player).toHaveAttribute("data-song", low, { timeout: 15_000 });
   const before = await now();
-  await change([high, low, low]);
   const canvas = page.locator('[data-role="stream-canvas"]');
-  await expect(canvas).toHaveAttribute("data-config-revision", /./);
+  const revision = async () => Number(await canvas.getAttribute("data-config-revision"));
+  const was = await revision();
+  await change([high, low, low]);
+  await expect.poll(revision, { timeout: 5_000 }).toBeGreaterThan(was);
   await expect.poll(async () => (await now()).at, { timeout: 5_000 }).toBeGreaterThan(before.at + 0.3);
   expect(await now()).toMatchObject({ song: low, mine: true });
 
@@ -158,6 +160,18 @@ test("another list of songs does not begin the music anew", async ({ page }) => 
   await expect(player).toHaveCount(1);
   await page.waitForTimeout(3_000);
   expect(await now()).toMatchObject({ song: high, mine: true });
+
+  // The list that was lost on the way is asked for again soon, not in a minute.
+  let lost = 0;
+  await page.route("**/stream/api/playback/uploaded?**", (route) => {
+    lost += 1;
+    return lost === 1
+      ? route.fulfill({ status: 200, contentType: "application/json", body: "cut o" })
+      : route.continue();
+  });
+  await change([low]);
+  await expect.poll(() => lost).toBe(1);
+  await expect(player).toHaveAttribute("data-song", low, { timeout: 15_000 });
 
   await change([]);
   await expect(player).toHaveCount(0);

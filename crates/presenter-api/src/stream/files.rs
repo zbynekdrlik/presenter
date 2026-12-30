@@ -23,8 +23,9 @@ crate::endpoints! {
     RefreshPlayback = Post "/stream/api/playback/refresh" (ask: AnyFolder);
     /// Those of the named files that are there, in the order of their names.
     ReadUploaded = Get "/stream/api/playback/uploaded" (ask: Uploaded) => PlaybackPlaylist;
-    /// A file for Playback will come. The answer is what its pieces name.
-    BeginUpload = Post "/stream/api/playback/uploads" (ask: NewUpload) => Uuid;
+    /// A file for Playback will come. The page says what its pieces will name, so
+    /// asking again when the answer was lost begins no other upload.
+    BeginUpload = Put "/stream/api/playback/uploads/{id}" (at: Uuid, ask: NewUpload);
     /// The piece that begins at this byte. A film may be larger than one request
     /// through the tunnel. The same piece again changes nothing: a page that did
     /// not hear the answer simply sends it once more.

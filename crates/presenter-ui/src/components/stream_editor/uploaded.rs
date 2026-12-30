@@ -1,6 +1,6 @@
 //! What the server has of the uploaded files that an element names (#1202). What
-//! an id stands for never changes, so each is asked for once, and again only while
-//! its copy is being made.
+//! an id stands for never changes, so each is asked for once; again while its copy
+//! is being made, and when it was lost and is sent anew.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -80,6 +80,15 @@ impl Library {
             }
         });
         library
+    }
+
+    /// Ask for these once more: one of them was just sent, or the server says that
+    /// it does not have them.
+    pub fn read_again(self, ids: &[String]) {
+        let ids: BTreeSet<String> = ids.iter().cloned().collect();
+        if !ids.is_empty() {
+            self.read(ids.into_iter().collect(), 0);
+        }
     }
 
     /// Tracked.

@@ -177,11 +177,11 @@ impl Playback {
     /// The Drive folders named by playback elements of every scene, in every
     /// preset (#1022: a preset that is not on air keeps its mirror, so a
     /// switch plays at once). One per id; a `resourcekey` from any element
-    /// naming it is kept. `complete` is `false` when the elements could not be
-    /// read — the pass then prunes nothing, so a DB hiccup never deletes a
-    /// mirror.
+    /// naming it is kept. `complete` is `false` when the elements, or one of
+    /// them, could not be read — the pass then prunes nothing, so a DB hiccup
+    /// never deletes a mirror.
     async fn referenced_playback_folders(&self) -> (Vec<DriveFolder>, bool) {
-        let elements = match self.repository.all_stream_element_props().await {
+        let elements = match self.repository.playback_elements().await {
             Ok(elements) => elements,
             Err(err) => {
                 tracing::warn!(error = %err, "playback: cannot read the stream elements");
@@ -189,13 +189,13 @@ impl Playback {
             }
         };
         let mut folders: Vec<DriveFolder> = Vec::new();
-        for props in &elements {
+        for props in elements.iter().flatten() {
             if let StreamElementProps::Playback { files, music, .. } = props {
                 add_folder(&mut folders, files);
                 add_folder(&mut folders, &music.files);
             }
         }
-        (folders, true)
+        (folders, elements.iter().all(Option::is_some))
     }
 
     /// The playlist of `folder` as cached right now (files missing on disk are

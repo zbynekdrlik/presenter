@@ -17,7 +17,8 @@
 //!   with the save may have come before the answer, and then the next change of
 //!   another editor would be taken for an old one (#1142).
 //! - What nobody changed here follows what is stored ([`follow`], #1142): two
-//!   people can work on one element, and a save sends all its values.
+//!   people can work on one element, and a save sends all its values. Of a list
+//!   (the files of Playback, #1202) both changes are kept.
 
 use presenter_core::{StreamElementDef, StreamElementProps, StreamOutputDef};
 use serde_json::Value;
@@ -81,6 +82,11 @@ fn follow_value(draft: Option<&Value>, was: Option<&Value>, now: Option<&Value>)
     if draft == was {
         return now.cloned();
     }
+    if let (Some(Value::Array(ours)), Some(Value::Array(old)), Some(Value::Array(theirs))) =
+        (draft, was, now)
+    {
+        return Some(Value::Array(both_changes(ours, old, theirs)));
+    }
     let (Some(Value::Object(ours)), Some(Value::Object(old)), Some(Value::Object(theirs))) =
         (draft, was, now)
     else {
@@ -92,6 +98,44 @@ fn follow_value(draft: Option<&Value>, was: Option<&Value>, now: Option<&Value>)
         Some((name.clone(), value))
     });
     Some(Value::Object(values.collect()))
+}
+
+/// What was added or taken away by one of the two is so for both; the order is
+/// that of who changed it, and ours when both did. A value can be there more times.
+fn both_changes(ours: &[Value], old: &[Value], theirs: &[Value]) -> Vec<Value> {
+    let times = |list: &[Value], one: &Value| list.iter().filter(|it| *it == one).count();
+    let wanted = |one: &Value| {
+        let [ours, old, theirs] = [ours, old, theirs].map(|list| times(list, one));
+        match (ours >= old, theirs >= old) {
+            // The same was done by both, or a save of ours came back.
+            (true, true) => ours.max(theirs),
+            (false, false) => ours.min(theirs),
+            _ => (ours + theirs).saturating_sub(old),
+        }
+    };
+    let is_in_their_order = only_adds_and_takes(ours, old);
+    let (first, second) = if is_in_their_order {
+        (theirs, ours)
+    } else {
+        (ours, theirs)
+    };
+    let mut both: Vec<Value> = Vec::new();
+    for one in first.iter().chain(second) {
+        if times(&both, one) < wanted(one) {
+            both.push(one.clone());
+        }
+    }
+    both
+}
+
+/// `list` is `old` without some, and with others at the end.
+fn only_adds_and_takes(list: &[Value], old: &[Value]) -> bool {
+    let mut left = old.iter();
+    let kept = list.iter().take_while(|one| left.any(|it| it == *one));
+    let added = &list[kept.count()..];
+    let times = |list: &[Value], one: &Value| list.iter().filter(|it| *it == one).count();
+    let is_new = |one: &Value| times(list, one) >= times(old, one) + times(added, one);
+    added.iter().all(is_new)
 }
 
 #[cfg(test)]
@@ -244,5 +288,35 @@ mod tests {
         assert_eq!(follow(&draft, &was, &now), colour("#222222", 30.0, 9.0));
         // What was stored is what is written here: nothing is unsaved any more.
         assert_eq!(follow(&draft, &was, &draft), draft);
+    }
+
+    #[test]
+    fn of_a_list_both_changes_are_kept() {
+        let files = |ids: &str| {
+            let mut props = default_element_props("playback");
+            if let StreamElementProps::Playback { files, .. } = &mut props {
+                files.uploaded = ids.chars().map(String::from).collect();
+            }
+            props
+        };
+        for (ours, old, theirs, both) in [
+            ("abx", "ab", "aby", "abyx"),
+            ("abx", "ab", "ab", "abx"),
+            ("a", "ab", "aby", "ay"),
+            ("ba", "ab", "aby", "bay"),
+            ("abx", "abc", "cba", "bax"),
+            // Both took it away, both put it there, both have it twice.
+            ("a", "ab", "a", "a"),
+            ("abx", "ab", "abx", "abx"),
+            ("aa", "a", "aa", "aa"),
+            ("a", "aa", "aab", "ab"),
+            ("", "ab", "abx", "x"),
+            // Ours was saved, and then something came to it.
+            ("abxy", "ab", "abx", "abxy"),
+            ("xab", "ab", "aby", "xaby"),
+        ] {
+            let merged = follow(&files(ours), &files(old), &files(theirs));
+            assert_eq!(merged, files(both), "{ours} {old} {theirs}");
+        }
     }
 }

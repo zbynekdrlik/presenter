@@ -14,6 +14,7 @@
 //! database that was put back, still find it. The list of this folder is the only
 //! record of the names; one that cannot be read is never written over.
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::io::{ErrorKind, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -23,7 +24,9 @@ use std::time::{Duration, Instant};
 use anyhow::Context;
 use chrono::{TimeDelta, Utc};
 use presenter_api::stream::files::{Arrived, NewUpload};
-use presenter_core::{PlaybackPart, PlaybackPlaylist, StreamElementProps, UPLOAD_ID_LEN};
+use presenter_core::{
+    PlaybackPart, PlaybackPlaylist, StreamElementProps, StreamValidationError, UPLOAD_ID_LEN,
+};
 use presenter_kit::{to_the_end, Refusal, Sha256InPieces};
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 use uuid::Uuid;
@@ -101,7 +104,7 @@ impl Uploads {
         folder == self.folder
     }
 
-    /// Hold while writing the list.
+    /// Hold while writing the list, and while storing an element that names files of it.
     pub(super) async fn lock_list(&self) -> tokio::sync::MutexGuard<'_, ()> {
         self.list.lock().await
     }
@@ -148,7 +151,9 @@ impl Uploads {
         };
         while let Ok(Some(entry)) = entries.next_entry().await {
             let name = entry.file_name().to_string_lossy().into_owned();
-            let Some(id) = name.strip_prefix(HALF).and_then(|id| id.parse().ok()) else {
+            let id = name.strip_prefix(HALF);
+            let id = id.map(|id| id.strip_suffix(SMALL).unwrap_or(id));
+            let Some(id) = id.and_then(|id| id.parse().ok()) else {
                 continue;
             };
             if !self.under_way().contains_key(&id) {
@@ -159,6 +164,8 @@ impl Uploads {
 }
 
 const HALF: &str = ".upload-";
+/// After the name of a half: its small picture while it is being made.
+const SMALL: &str = ".small";
 
 impl Upload {
     async fn take(&mut self, piece: &[u8]) -> anyhow::Result<()> {
@@ -264,11 +271,21 @@ fn size_in_words(bytes: u64) -> String {
 }
 
 impl Playback {
-    /// A file will come; its pieces name what this gives.
+    /// A file will come; its pieces name `id`. Asked for once more, the upload is
+    /// still the same.
     ///
     /// # Errors
     /// [`Refusal`]: an empty file, one that is too large, no room for it.
-    pub async fn begin_upload(&self, new: NewUpload) -> anyhow::Result<Uuid> {
+    pub async fn begin_upload(&self, id: Uuid, new: NewUpload) -> anyhow::Result<()> {
+        // Others may be deleted for it, and the list must learn of that.
+        let playback = self.clone();
+        to_the_end(async move { playback.begin(id, new).await }).await
+    }
+
+    async fn begin(&self, id: Uuid, new: NewUpload) -> anyhow::Result<()> {
+        if self.uploads.under_way().contains_key(&id) {
+            return Ok(());
+        }
         if new.size == 0 {
             return Err(Refusal::unfit("Súbor je prázdny").into());
         }
@@ -279,8 +296,10 @@ impl Playback {
         }
         let mut room = self.room_for_uploads().await;
         if new.size > room {
-            self.sort_out_uploads(new.size - room).await?;
-            room = self.room_for_uploads().await;
+            match self.sort_out_uploads(new.size - room).await {
+                Ok(made) => room += made,
+                Err(err) => tracing::warn!(%err, "playback: no room was made for an upload"),
+            }
         }
         if new.size > room {
             let size = size_in_words(new.size);
@@ -293,7 +312,6 @@ impl Playback {
             };
             return Err(Refusal::unfit(words).into());
         }
-        let id = Uuid::new_v4();
         let half = self.uploads.half_of(id);
         tracing::info!(%id, name = %new.name, size = new.size, part = ?new.part, "playback: an upload begins");
         let upload = Upload {
@@ -307,17 +325,26 @@ impl Playback {
             file_id: None,
             touched: Instant::now(),
         };
-        let one = UnderWay {
-            size: new.size,
-            upload: Arc::new(tokio::sync::Mutex::new(upload)),
+        let upload = Arc::new(tokio::sync::Mutex::new(upload));
+        // A piece waits until there is a file for it.
+        let _held = Arc::clone(&upload).lock_owned().await;
+        match self.uploads.under_way().entry(id) {
+            Entry::Occupied(_) => return Ok(()),
+            // Before its file: a half that belongs to nobody is swept away.
+            Entry::Vacant(place) => place.insert(UnderWay {
+                size: new.size,
+                upload,
+            }),
         };
-        // Before its file: a half that belongs to nobody is swept away.
-        self.uploads.under_way().insert(id, one);
-        let folder = tokio::fs::create_dir_all(&self.uploads.folder).await;
-        folder.context("the folder of the uploads")?;
-        let made = tokio::fs::File::create(&half).await;
-        made.context("a file for an upload")?;
-        Ok(id)
+        let made = async {
+            tokio::fs::create_dir_all(&self.uploads.folder).await?;
+            tokio::fs::File::create(&half).await
+        };
+        if let Err(err) = made.await {
+            self.uploads.under_way().remove(&id);
+            return Err(err).context("a file for an upload");
+        }
+        Ok(())
     }
 
     /// The piece that begins at the byte `from`. One that is not the next is left
@@ -409,8 +436,7 @@ impl Playback {
 
     /// Its size. Without one the editor shows only the name.
     async fn small_picture(&self, of: &Path, file_id: &str) -> Option<u64> {
-        // As a half of an upload that nobody knows it is swept away if it is left.
-        let half = self.uploads.half_of(Uuid::new_v4());
+        let half = of.with_extension(&SMALL[1..]);
         let to = self.uploads.folder.join(small_name(file_id));
         let made = self.sync.converter().make_small(of, &half).await;
         let kept = match made {
@@ -462,7 +488,7 @@ impl Playback {
         }))
     }
 
-    async fn room_for_uploads(&self) -> u64 {
+    pub(super) async fn room_for_uploads(&self) -> u64 {
         let used = mirror_bytes(&self.root).await;
         let limit = self.sync.budget_limit();
         limit.saturating_sub(used.saturating_add(self.uploads.promised()))
@@ -478,12 +504,13 @@ impl Playback {
 
     /// Write down which files no element names, and delete those that nobody named
     /// for long; when `missing` bytes are needed, also others, the longest unused
-    /// first.
-    async fn sort_out_uploads(&self, missing: u64) -> anyhow::Result<()> {
+    /// first, but none when all of them would not be enough. Gives how much room
+    /// can be made in this way.
+    async fn sort_out_uploads(&self, missing: u64) -> anyhow::Result<u64> {
         let _list = self.uploads.lock_list().await;
         let mut manifest = self.list_of_uploads().await?;
         if manifest.items.is_empty() {
-            return Ok(());
+            return Ok(0);
         }
         let named = self.uploads_in_use().await?;
         let before = manifest.items.clone();
@@ -499,6 +526,14 @@ impl Playback {
         let unused = unused.filter_map(|item| Some((item.unused_since?, item)));
         let mut unused: Vec<_> = unused.collect();
         unused.sort_by_key(|(since, _)| *since);
+        let may_go = unused.iter();
+        let may_go = may_go.filter(|(since, _)| now - *since >= KEPT_WITHOUT_ROOM);
+        let could_be_freed: u64 = may_go.map(|(_, item)| item.bytes()).sum();
+        let missing = if missing <= could_be_freed {
+            missing
+        } else {
+            0
+        };
         let mut freed = 0_u64;
         let mut gone = HashSet::new();
         for (since, item) in unused {
@@ -522,19 +557,58 @@ impl Playback {
         if manifest.items != before {
             write_manifest(&self.uploads.folder, &manifest).await?;
         }
-        Ok(())
+        Ok(could_be_freed)
     }
 
-    /// In every scene of every preset, also where Drive plays now.
+    /// In every scene of every preset, also where Drive plays now. An element that
+    /// cannot be read may name any of them.
     async fn uploads_in_use(&self) -> anyhow::Result<HashSet<String>> {
-        let elements = self.repository.all_stream_element_props().await?;
+        let elements = self.repository.playback_elements().await?;
         let mut named = HashSet::new();
         for props in elements {
-            if let StreamElementProps::Playback { files, music, .. } = props {
-                named.extend(files.uploaded);
-                named.extend(music.files.uploaded);
-            }
+            let props = props.context("an element of Playback cannot be read")?;
+            named.extend(uploads_of(&props).cloned());
         }
         Ok(named)
     }
+
+    /// An element is about to be stored: what it names anew must be here. Hold the
+    /// answer until it is stored, so that none of it is deleted in between.
+    ///
+    /// # Errors
+    /// [`Refusal`]: one of the files is not here.
+    pub(crate) async fn keep_for(
+        &self,
+        props: &StreamElementProps,
+        element: Option<i64>,
+    ) -> anyhow::Result<Option<tokio::sync::OwnedMutexGuard<()>>> {
+        if uploads_of(props).next().is_none() {
+            return Ok(None);
+        }
+        let stored = match element {
+            Some(element) => self.repository.stream_element_props(element).await?,
+            None => None,
+        };
+        let before: HashSet<&String> = stored.iter().flat_map(uploads_of).collect();
+        let mut new = uploads_of(props).filter(|id| !before.contains(id));
+        let list = Arc::clone(&self.uploads.list).lock_owned().await;
+        let manifest = self.list_of_uploads().await?;
+        let is_here = |id: &String| manifest.items.iter().any(|item| item.file_id == *id);
+        match new.find(|id| !is_here(id)) {
+            Some(id) => {
+                let words = StreamValidationError::NoUpload { id: id.clone() }.to_string();
+                Err(Refusal::unfit(words).because(id).into())
+            }
+            None => Ok(Some(list)),
+        }
+    }
+}
+
+/// Of the photographs and of the music, whichever source plays now.
+fn uploads_of(props: &StreamElementProps) -> impl Iterator<Item = &String> {
+    let files = match props {
+        StreamElementProps::Playback { files, music, .. } => vec![files, &music.files],
+        _ => Vec::new(),
+    };
+    files.into_iter().flat_map(|files| &files.uploaded)
 }

@@ -371,16 +371,28 @@ impl Repository {
         Ok(on)
     }
 
-    /// The props of EVERY stream element, whatever preset its scene is in
-    /// (the playback mirror keeps the folders of presets not on air). An
-    /// unreadable row is skipped like in a def.
-    pub async fn all_stream_element_props(&self) -> anyhow::Result<Vec<StreamElementProps>> {
-        Ok(stream_element::Entity::find()
+    /// The props of EVERY playback element, whatever preset its scene is in: the
+    /// files of a preset that is not on air are kept too. `None` for a row that
+    /// cannot be read; who deletes files by this must not take it for no element.
+    pub async fn playback_elements(&self) -> anyhow::Result<Vec<Option<StreamElementProps>>> {
+        let elements = stream_element::Entity::find()
+            .filter(stream_element::Column::Kind.eq("playback"))
             .all(&self.db)
-            .await?
-            .into_iter()
-            .filter_map(|e| serde_json::from_str::<StreamElementProps>(&e.props).ok())
-            .collect())
+            .await?;
+        let read = |element: stream_element::Model| serde_json::from_str(&element.props).ok();
+        Ok(elements.into_iter().map(read).collect())
+    }
+
+    /// What is stored of one element; `None` also when it cannot be read.
+    pub async fn stream_element_props(
+        &self,
+        element: i64,
+    ) -> anyhow::Result<Option<StreamElementProps>> {
+        let Ok(id) = i32::try_from(element) else {
+            return Ok(None);
+        };
+        let stored = stream_element::Entity::find_by_id(id).one(&self.db).await?;
+        Ok(stored.and_then(|element| serde_json::from_str(&element.props).ok()))
     }
 
     // ---- Helpers shared with `stream.rs` ----------------------------------
