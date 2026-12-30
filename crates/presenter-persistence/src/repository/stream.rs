@@ -1,6 +1,8 @@
-//! Stream-graphics repository — config CRUD (outputs / scenes / elements),
-//! activation persistence, and full output-def assembly, so the router/state
-//! layers never touch SeaORM for the stream tables (#705, epic #718 §5/§9).
+//! Stream-graphics repository — config CRUD (outputs / scenes / elements) and
+//! full output-def assembly (#705, epic #718 §5/§9). What is on air is
+//! `stream_on_air.rs`. Only `presenter-graphics` writes here: every write
+//! answers also with what its output shows after it ([`StreamOutputNow`]), read
+//! in the same transaction, and the pages are told that.
 //!
 //! Self-contained `impl Repository` block in its own file, the same
 //! one-file-per-domain pattern as `video_source.rs`/`resolume.rs`. Refusals are
@@ -14,6 +16,7 @@
 //! create/rename/patch/delete + reorder) — NOT on activation, which is
 //! show-state broadcast by the separate `StreamState` event (arch §6/§8).
 
+use super::stream_on_air::StreamOutputNow;
 use super::util::RepositoryError;
 use super::Repository;
 use crate::entities::{stream_element, stream_output, stream_preset_scene, stream_scene};
@@ -21,13 +24,13 @@ use chrono::Utc;
 use presenter_core::missing;
 use presenter_core::stream::{
     validate_props, validate_scene_name, validate_slug, SceneKind, StreamElementDef,
-    StreamElementProps, StreamOutputDef, StreamOutputSummary, StreamSceneDef, StreamShowState,
+    StreamElementProps, StreamOutputDef, StreamOutputSummary, StreamSceneDef,
     STREAM_SCENE_NAME_MAX, STREAM_TRANSITION_MAX_MS,
 };
 use presenter_core::words::LIST_CHANGED;
 use sea_orm::{
-    sea_query::Expr, ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel,
-    NotSet, QueryFilter, QueryOrder, Set, TransactionTrait,
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, NotSet,
+    QueryFilter, QueryOrder, Set, TransactionTrait,
 };
 use std::collections::{HashMap, HashSet};
 use tracing::instrument;
@@ -44,12 +47,13 @@ impl Repository {
         &self,
         slug: &str,
         name: &str,
-    ) -> anyhow::Result<StreamOutputSummary> {
+    ) -> anyhow::Result<(StreamOutputSummary, StreamOutputNow)> {
         validate_slug(slug).map_err(|e| RepositoryError::Invalid(e.to_string()))?;
         let trimmed = output_name(name)?;
+        let txn = self.db.begin().await?;
         if stream_output::Entity::find()
             .filter(stream_output::Column::Slug.eq(slug))
-            .one(&self.db)
+            .one(&txn)
             .await?
             .is_some()
         {
@@ -69,9 +73,11 @@ impl Repository {
             created_at: Set(now.into()),
             updated_at: Set(now.into()),
         }
-        .insert(&self.db)
+        .insert(&txn)
         .await?;
-        Ok(output_summary_from_model(inserted))
+        let on = Self::output_now(&txn, inserted.id).await?;
+        txn.commit().await?;
+        Ok((output_summary_from_model(inserted), on))
     }
 
     pub async fn list_stream_outputs(&self) -> anyhow::Result<Vec<StreamOutputSummary>> {
@@ -82,92 +88,45 @@ impl Repository {
         Ok(models.into_iter().map(output_summary_from_model).collect())
     }
 
-    pub async fn get_stream_output(&self, slug: &str) -> anyhow::Result<StreamOutputSummary> {
-        Ok(output_summary_from_model(
-            Self::output_by_slug(&self.db, slug).await?,
-        ))
-    }
-
+    /// Change what is given of an output, the rest stays. The transition of a
+    /// kind of scenes (#752) has one step more: `Some(None)` = as the output's
+    /// default. All of it is stored or, when one part is refused, nothing.
     #[instrument(skip_all)]
-    pub async fn rename_stream_output(
+    pub async fn edit_stream_output(
         &self,
         slug: &str,
-        name: &str,
-    ) -> anyhow::Result<StreamOutputSummary> {
-        let trimmed = output_name(name)?;
-        let txn = self.db.begin().await?;
-        let output = Self::output_by_slug(&txn, slug).await?;
-        let next_revision = output.config_revision + 1;
-        let mut active = output.into_active_model();
-        active.name = Set(trimmed);
-        active.config_revision = Set(next_revision);
-        active.updated_at = Set(Utc::now().into());
-        let updated = active.update(&txn).await?;
-        txn.commit().await?;
-        Ok(output_summary_from_model(updated))
-    }
-
-    #[instrument(skip_all)]
-    pub async fn set_stream_output_transition(
-        &self,
-        slug: &str,
-        default_transition_ms: u32,
-    ) -> anyhow::Result<StreamOutputSummary> {
-        check_transition_ms(default_transition_ms)?;
-        let txn = self.db.begin().await?;
-        let output = Self::output_by_slug(&txn, slug).await?;
-        let next_revision = output.config_revision + 1;
-        let mut active = output.into_active_model();
-        active.default_transition_ms = Set(default_transition_ms as i32);
-        active.config_revision = Set(next_revision);
-        active.updated_at = Set(Utc::now().into());
-        let updated = active.update(&txn).await?;
-        txn.commit().await?;
-        Ok(output_summary_from_model(updated))
-    }
-
-    /// Set the LAYER-level (kind-level) scene-transition overrides (#752). Each
-    /// argument is a double-`Option`: `None` leaves that column unchanged,
-    /// `Some(None)` clears it back to inherit `default_transition_ms`, and
-    /// `Some(Some(ms))` sets it (`0` = cut). At least one must be `Some` (the
-    /// router only calls this when a kind field is present). One transaction,
-    /// one `config_revision` bump — mirrors `set_stream_output_transition`.
-    #[instrument(skip_all)]
-    pub async fn set_stream_output_kind_transitions(
-        &self,
-        slug: &str,
-        base_transition_ms: Option<Option<u32>>,
-        overlay_transition_ms: Option<Option<u32>>,
-    ) -> anyhow::Result<StreamOutputSummary> {
-        for value in [base_transition_ms, overlay_transition_ms]
-            .into_iter()
-            .flatten()
-            .flatten()
-        {
-            check_transition_ms(value)?;
-        }
-        // Defensive no-op guard (#752 review 🔵): with nothing to change, skip
-        // the txn + config_revision bump entirely. The router only calls this
-        // when a field is present, so this hardens the pub method for any
-        // future caller rather than fixing a live path.
-        if base_transition_ms.is_none() && overlay_transition_ms.is_none() {
-            return self.get_stream_output(slug).await;
+        name: Option<&str>,
+        default_ms: Option<u32>,
+        base_ms: Option<Option<u32>>,
+        overlay_ms: Option<Option<u32>>,
+    ) -> anyhow::Result<(StreamOutputSummary, StreamOutputNow)> {
+        let name = name.map(output_name).transpose()?;
+        let of_the_kinds = [base_ms, overlay_ms].into_iter().flatten().flatten();
+        for ms in default_ms.into_iter().chain(of_the_kinds) {
+            check_transition_ms(ms)?;
         }
         let txn = self.db.begin().await?;
         let output = Self::output_by_slug(&txn, slug).await?;
         let next_revision = output.config_revision + 1;
         let mut active = output.into_active_model();
-        if let Some(base) = base_transition_ms {
-            active.base_transition_ms = Set(base.map(|v| v as i32));
+        if let Some(name) = name {
+            active.name = Set(name);
         }
-        if let Some(overlay) = overlay_transition_ms {
-            active.overlay_transition_ms = Set(overlay.map(|v| v as i32));
+        if let Some(ms) = default_ms {
+            active.default_transition_ms = Set(ms as i32);
+        }
+        if let Some(ms) = base_ms {
+            active.base_transition_ms = Set(ms.map(|ms| ms as i32));
+        }
+        if let Some(ms) = overlay_ms {
+            active.overlay_transition_ms = Set(ms.map(|ms| ms as i32));
         }
         active.config_revision = Set(next_revision);
         active.updated_at = Set(Utc::now().into());
         let updated = active.update(&txn).await?;
+        let on = Self::output_now(&txn, updated.id).await?;
         txn.commit().await?;
-        Ok(output_summary_from_model(updated))
+        Ok((output_summary_from_model(updated), on))
     }
 
     #[instrument(skip_all)]
@@ -191,7 +150,7 @@ impl Repository {
         name: &str,
         kind: SceneKind,
         preset: Option<i64>,
-    ) -> anyhow::Result<StreamSceneDef> {
+    ) -> anyhow::Result<(StreamSceneDef, StreamOutputNow)> {
         validate_scene_name(name).map_err(|e| RepositoryError::Invalid(e.to_string()))?;
         let trimmed = name.trim().to_string();
         let txn = self.db.begin().await?;
@@ -227,58 +186,54 @@ impl Repository {
         if preset.is_active != 0 {
             Self::bump_config_revision(&txn, output.id).await?;
         }
+        let on = Self::output_now(&txn, output.id).await?;
+        let scene = scene_def_from_model(inserted, Vec::new())?;
         txn.commit().await?;
-        scene_def_from_model(inserted, Vec::new())
+        Ok((scene, on))
     }
 
+    /// Change what is given of a scene, the rest stays; `Some(None)` = the
+    /// transition its output has. All of it is stored or nothing.
     #[instrument(skip_all)]
-    pub async fn rename_stream_scene(
+    pub async fn edit_stream_scene(
         &self,
         scene_id: i64,
-        name: &str,
-    ) -> anyhow::Result<StreamSceneDef> {
-        validate_scene_name(name).map_err(|e| RepositoryError::Invalid(e.to_string()))?;
-        let trimmed = name.trim().to_string();
-        let txn = self.db.begin().await?;
-        let scene = Self::scene_by_id(&txn, scene_id).await?;
-        let presets = Self::presets_showing(&txn, scene.id).await?;
-        Self::ensure_scene_name_free(&txn, &presets, scene.output_id, &trimmed, Some(scene.id))
-            .await?;
-        let output_id = scene.output_id;
-        let mut active = scene.into_active_model();
-        active.name = Set(trimmed);
-        active.updated_at = Set(Utc::now().into());
-        let updated = active.update(&txn).await?;
-        Self::bump_if_shown(&txn, output_id, updated.id).await?;
-        let elements = Self::elements_for_scene(&txn, updated.id).await?;
-        txn.commit().await?;
-        scene_def_from_model(updated, elements)
-    }
-
-    #[instrument(skip_all)]
-    pub async fn set_stream_scene_transition(
-        &self,
-        scene_id: i64,
-        transition_ms: Option<u32>,
-    ) -> anyhow::Result<StreamSceneDef> {
-        if let Some(ms) = transition_ms {
+        name: Option<&str>,
+        transition_ms: Option<Option<u32>>,
+    ) -> anyhow::Result<(StreamSceneDef, StreamOutputNow)> {
+        if let Some(name) = name {
+            validate_scene_name(name).map_err(|e| RepositoryError::Invalid(e.to_string()))?;
+        }
+        if let Some(ms) = transition_ms.flatten() {
             check_transition_ms(ms)?;
         }
+        let name = name.map(|name| name.trim().to_string());
         let txn = self.db.begin().await?;
         let scene = Self::scene_by_id(&txn, scene_id).await?;
         let output_id = scene.output_id;
+        if let Some(name) = &name {
+            let presets = Self::presets_showing(&txn, scene.id).await?;
+            Self::ensure_scene_name_free(&txn, &presets, output_id, name, Some(scene.id)).await?;
+        }
         let mut active = scene.into_active_model();
-        active.transition_ms = Set(transition_ms.map(|v| v as i32));
+        if let Some(name) = name {
+            active.name = Set(name);
+        }
+        if let Some(ms) = transition_ms {
+            active.transition_ms = Set(ms.map(|ms| ms as i32));
+        }
         active.updated_at = Set(Utc::now().into());
         let updated = active.update(&txn).await?;
         Self::bump_if_shown(&txn, output_id, updated.id).await?;
         let elements = Self::elements_for_scene(&txn, updated.id).await?;
+        let on = Self::output_now(&txn, output_id).await?;
+        let scene = scene_def_from_model(updated, elements)?;
         txn.commit().await?;
-        scene_def_from_model(updated, elements)
+        Ok((scene, on))
     }
 
     #[instrument(skip_all)]
-    pub async fn delete_stream_scene(&self, scene_id: i64) -> anyhow::Result<()> {
+    pub async fn delete_stream_scene(&self, scene_id: i64) -> anyhow::Result<StreamOutputNow> {
         let txn = self.db.begin().await?;
         let scene = Self::scene_by_id(&txn, scene_id).await?;
         let output_id = scene.output_id;
@@ -299,19 +254,21 @@ impl Repository {
         if shown {
             Self::bump_config_revision(&txn, output_id).await?;
         }
+        let on = Self::output_now(&txn, output_id).await?;
         txn.commit().await?;
-        Ok(())
+        Ok(on)
     }
 
-    /// The order of the scenes within one preset (`None` = active, #1022): `ids` is the full set of scenes that preset shows on the output; the
-    /// order is the preset's own (its references), shared scenes included.
+    /// The order of the scenes within one preset (`None` = active, #1022): `ids`
+    /// is the full set of scenes that preset shows on the output; the order is
+    /// the preset's own (its references), shared scenes included.
     #[instrument(skip_all)]
     pub async fn set_scene_order_in(
         &self,
         slug: &str,
         preset: Option<i64>,
         ids: Vec<i64>,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<StreamOutputNow> {
         let txn = self.db.begin().await?;
         let output = Self::output_by_slug(&txn, slug).await?;
         let preset = Self::resolve_preset(&txn, preset).await?;
@@ -337,8 +294,9 @@ impl Repository {
         if preset.is_active != 0 {
             Self::bump_config_revision(&txn, output.id).await?;
         }
+        let on = Self::output_now(&txn, output.id).await?;
         txn.commit().await?;
-        Ok(())
+        Ok(on)
     }
 
     // ---- Element CRUD -----------------------------------------------------
@@ -348,13 +306,10 @@ impl Repository {
         &self,
         scene_id: i64,
         props: StreamElementProps,
-    ) -> anyhow::Result<StreamElementDef> {
-        // Allowed families = built-in whitelist ∪ uploaded font families (#778).
-        let extra_families = self.distinct_font_families().await?;
-        validate_props(&props, &extra_families)
-            .map_err(|e| RepositoryError::Invalid(e.to_string()))?;
-        let props_json = serde_json::to_string(&props)?;
+    ) -> anyhow::Result<(StreamElementDef, StreamOutputNow)> {
         let txn = self.db.begin().await?;
+        Self::check_props(&txn, &props).await?;
+        let props_json = serde_json::to_string(&props)?;
         let scene = Self::scene_by_id(&txn, scene_id).await?;
         let output_id = scene.output_id;
         let z_order = Self::next_element_z_order(&txn, scene.id).await?;
@@ -371,12 +326,14 @@ impl Repository {
         .insert(&txn)
         .await?;
         Self::bump_if_shown(&txn, output_id, scene.id).await?;
+        let on = Self::output_now(&txn, output_id).await?;
         txn.commit().await?;
-        Ok(StreamElementDef {
+        let made = StreamElementDef {
             id: inserted.id as i64,
             z_order: inserted.z_order,
             props,
-        })
+        };
+        Ok((made, on))
     }
 
     #[instrument(skip_all)]
@@ -384,11 +341,9 @@ impl Repository {
         &self,
         element_id: i64,
         props: StreamElementProps,
-    ) -> anyhow::Result<StreamElementDef> {
-        let extra_families = self.distinct_font_families().await?;
-        validate_props(&props, &extra_families)
-            .map_err(|e| RepositoryError::Invalid(e.to_string()))?;
+    ) -> anyhow::Result<(StreamElementDef, StreamOutputNow)> {
         let txn = self.db.begin().await?;
+        Self::check_props(&txn, &props).await?;
         let element = Self::element_by_id(&txn, element_id).await?;
         if element.kind.as_str() != props.kind_str() {
             let words = "Nastavenia patria inému druhu prvku";
@@ -402,16 +357,18 @@ impl Repository {
         active.update(&txn).await?;
         let output_id = Self::scene_output_id(&txn, scene_id).await?;
         Self::bump_if_shown(&txn, output_id, scene_id).await?;
+        let on = Self::output_now(&txn, output_id).await?;
         txn.commit().await?;
-        Ok(StreamElementDef {
+        let edited = StreamElementDef {
             id: element_id_i32 as i64,
             z_order,
             props,
-        })
+        };
+        Ok((edited, on))
     }
 
     #[instrument(skip_all)]
-    pub async fn delete_stream_element(&self, element_id: i64) -> anyhow::Result<()> {
+    pub async fn delete_stream_element(&self, element_id: i64) -> anyhow::Result<StreamOutputNow> {
         let txn = self.db.begin().await?;
         let element = Self::element_by_id(&txn, element_id).await?;
         let output_id = Self::scene_output_id(&txn, element.scene_id).await?;
@@ -419,8 +376,9 @@ impl Repository {
             .exec(&txn)
             .await?;
         Self::bump_if_shown(&txn, output_id, element.scene_id).await?;
+        let on = Self::output_now(&txn, output_id).await?;
         txn.commit().await?;
-        Ok(())
+        Ok(on)
     }
 
     /// Reorder a scene's elements by list order — the client sends the FULL set
@@ -429,7 +387,11 @@ impl Repository {
     /// per-output scene reorder); a partial/duplicate set is `Invalid` (422).
     /// Bumps `config_revision` (a CONFIG write).
     #[instrument(skip_all)]
-    pub async fn set_element_order(&self, scene_id: i64, ids: Vec<i64>) -> anyhow::Result<()> {
+    pub async fn set_element_order(
+        &self,
+        scene_id: i64,
+        ids: Vec<i64>,
+    ) -> anyhow::Result<StreamOutputNow> {
         let txn = self.db.begin().await?;
         let scene = Self::scene_by_id(&txn, scene_id).await?;
         let elements = stream_element::Entity::find()
@@ -451,95 +413,9 @@ impl Repository {
             active.update(&txn).await?;
         }
         Self::bump_if_shown(&txn, scene.output_id, scene.id).await?;
+        let on = Self::output_now(&txn, scene.output_id).await?;
         txn.commit().await?;
-        Ok(())
-    }
-
-    // ---- Activation (show-state; NO config_revision bump) -----------------
-
-    #[instrument(skip_all)]
-    pub async fn set_active_scene(&self, slug: &str, scene_id: Option<i64>) -> anyhow::Result<()> {
-        let txn = self.db.begin().await?;
-        let output = Self::output_by_slug(&txn, slug).await?;
-        if let Some(sid) = scene_id {
-            let scene = Self::scene_in_output(&txn, output.id, sid).await?;
-            if SceneKind::from_db(&scene.kind) != Some(SceneKind::Base) {
-                return Err(
-                    RepositoryError::Invalid("Toto nie je základná scéna".to_string()).into(),
-                );
-            }
-        }
-        let mut active = output.into_active_model();
-        active.active_scene_id = Set(scene_id.map(|v| v as i32));
-        active.updated_at = Set(Utc::now().into());
-        active.update(&txn).await?;
-        txn.commit().await?;
-        Ok(())
-    }
-
-    #[instrument(skip_all)]
-    pub async fn set_overlay_active(
-        &self,
-        slug: &str,
-        scene_id: i64,
-        active: bool,
-    ) -> anyhow::Result<()> {
-        let txn = self.db.begin().await?;
-        let output = Self::output_by_slug(&txn, slug).await?;
-        let scene = Self::scene_in_output(&txn, output.id, scene_id).await?;
-        if SceneKind::from_db(&scene.kind) != Some(SceneKind::Overlay) {
-            return Err(RepositoryError::Invalid("Toto nie je prekryvná scéna".to_string()).into());
-        }
-        let mut model = scene.into_active_model();
-        model.is_active = Set(i32::from(active));
-        model.updated_at = Set(Utc::now().into());
-        model.update(&txn).await?;
-        txn.commit().await?;
-        Ok(())
-    }
-
-    #[instrument(skip_all)]
-    pub async fn clear_stream_output(&self, slug: &str) -> anyhow::Result<()> {
-        let txn = self.db.begin().await?;
-        let output = Self::output_by_slug(&txn, slug).await?;
-        let output_id = output.id;
-        let mut active = output.into_active_model();
-        active.active_scene_id = Set(None);
-        active.updated_at = Set(Utc::now().into());
-        active.update(&txn).await?;
-        stream_scene::Entity::update_many()
-            .col_expr(stream_scene::Column::IsActive, Expr::value(0))
-            .col_expr(
-                stream_scene::Column::UpdatedAt,
-                Expr::value(Into::<sea_orm::prelude::DateTimeWithTimeZone>::into(
-                    Utc::now(),
-                )),
-            )
-            .filter(stream_scene::Column::OutputId.eq(output_id))
-            .exec(&txn)
-            .await?;
-        txn.commit().await?;
-        Ok(())
-    }
-
-    /// The persisted activation snapshot for cold OBS load / server restart.
-    pub async fn get_stream_show_state(&self, slug: &str) -> anyhow::Result<StreamShowState> {
-        let output = Self::output_by_slug(&self.db, slug).await?;
-        let shown = Self::active_scene_ids(&self.db, output.id).await?;
-        let overlays = stream_scene::Entity::find()
-            .filter(stream_scene::Column::Id.is_in(shown))
-            .filter(stream_scene::Column::OutputId.eq(output.id))
-            .filter(stream_scene::Column::Kind.eq(SceneKind::Overlay.as_str()))
-            .filter(stream_scene::Column::IsActive.eq(1))
-            .order_by_asc(stream_scene::Column::Position)
-            .order_by_asc(stream_scene::Column::Id)
-            .all(&self.db)
-            .await?;
-        Ok(StreamShowState {
-            active_scene_id: output.active_scene_id.map(|v| v as i64),
-            active_overlay_ids: overlays.iter().map(|s| s.id as i64).collect(),
-            config_revision: output.config_revision.max(0) as u64,
-        })
+        Ok(on)
     }
 
     // ---- Full definition assembly ----------------------------------------
@@ -626,29 +502,18 @@ impl Repository {
         })
     }
 
-    // ---- Owning-output resolution (router notify targeting, #707) ---------
-
-    /// The owning output's slug for a scene id. The #707 scene-patch/delete
-    /// handlers are addressed by scene id but must broadcast the CONFIG change
-    /// on the owning output — this resolves that slug. A missing scene id
-    /// surfaces `NotFound` (404), reusing the same `scene_by_id` lookup as the
-    /// mutating paths (so an out-of-`i32`-range id refuses rather than
-    /// wrap-truncates).
-    pub async fn stream_scene_output_slug(&self, scene_id: i64) -> anyhow::Result<String> {
-        let scene = Self::scene_by_id(&self.db, scene_id).await?;
-        Ok(Self::output_by_id(&self.db, scene.output_id).await?.slug)
-    }
-
-    /// The owning output's slug for an element id — the element-handler
-    /// counterpart of [`Self::stream_scene_output_slug`] (#707). A missing
-    /// element id surfaces `NotFound` (404).
-    pub async fn stream_element_output_slug(&self, element_id: i64) -> anyhow::Result<String> {
-        let element = Self::element_by_id(&self.db, element_id).await?;
-        let scene = Self::scene_by_id(&self.db, element.scene_id as i64).await?;
-        Ok(Self::output_by_id(&self.db, scene.output_id).await?.slug)
-    }
-
     // ---- Private helpers --------------------------------------------------
+
+    /// The fonts of the texts may be the built-in ones and the uploaded ones
+    /// (#778).
+    async fn check_props<C: ConnectionTrait>(
+        conn: &C,
+        props: &StreamElementProps,
+    ) -> anyhow::Result<()> {
+        let uploaded = Self::font_families(conn).await?;
+        validate_props(props, &uploaded).map_err(|e| RepositoryError::Invalid(e.to_string()))?;
+        Ok(())
+    }
 
     pub(super) async fn output_by_slug<C: ConnectionTrait>(
         conn: &C,
@@ -685,37 +550,6 @@ impl Repository {
             .await?
             .ok_or(RepositoryError::NotFound(missing::SCENE))?;
         Ok(model)
-    }
-
-    /// Fetch a scene that MUST belong to `output_id` — used by the activation
-    /// paths. A missing body-referenced scene is `TargetNotFound` (422, the
-    /// documented taxonomy for a missing body target); a wrong-output scene is
-    /// `Invalid` (422, the target exists but is not valid for this request).
-    async fn scene_in_output<C: ConnectionTrait>(
-        conn: &C,
-        output_id: i32,
-        scene_id: i64,
-    ) -> anyhow::Result<stream_scene::Model> {
-        let id =
-            i32::try_from(scene_id).map_err(|_| RepositoryError::TargetNotFound(missing::SCENE))?;
-        let scene = stream_scene::Entity::find_by_id(id)
-            .one(conn)
-            .await?
-            .ok_or(RepositoryError::TargetNotFound(missing::SCENE))?;
-        if scene.output_id != output_id {
-            return Err(RepositoryError::Invalid("Scéna patrí inému výstupu".to_string()).into());
-        }
-        // #1022: only the active preset's scenes can go on air.
-        if !Self::active_scene_ids(conn, output_id)
-            .await?
-            .contains(&scene.id)
-        {
-            return Err(RepositoryError::Invalid(
-                "Scéna nie je v predvoľbe, ktorá je naživo".to_string(),
-            )
-            .into());
-        }
-        Ok(scene)
     }
 
     async fn element_by_id<C: ConnectionTrait>(

@@ -374,7 +374,7 @@ stream stream, nameplate
     active.nameplateId = 1
     active.primary = "Ján Hostiteľ"
     active.secondary = "guest"
-    active.seq = 3
+    active.seq = 2
     active.source = "person"
 
 == the name that is on is deleted

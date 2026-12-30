@@ -15,36 +15,29 @@
 //! | `stream_clear` | `{ output? }` — base clear + ALL overlays off |
 //! | `stream_nameplate_slot` | `{ slot, mode?, expect_id?, expect_empty?, output? }` — #870 grid slot, `stream` only |
 //!
-//! Execution goes through the [`AppState`] show-state methods (never the
-//! repository directly) so every activation publishes [`LiveEvent::StreamState`]
-//! (`state/stream.rs`). Kind validation (base-as-overlay / overlay-as-base),
-//! unknown scene and unknown output all surface as the non-fatal
-//! `{type:"error"}` reply the plugin logs — never a panic (arch §7).
+//! A command is done by `presenter_graphics`, as the same change of a page is.
+//! What it refuses is the non-fatal `{type:"error"}` reply the plugin logs.
 //!
-//! Variables (`stream_scene` / `stream_overlays`) are resolved from scene ids to
-//! NAMES via `repository().load_output_def`, from `protocol::handle_live_event`
-//! — see [`resolve_stream_variables`].
+//! Variables (`stream_scene` / `stream_overlays`) are the names of the scenes
+//! on air, looked up from `protocol::handle_live_event` — see
+//! [`resolve_stream_variables`].
 
 use super::protocol::CompanionCommand;
 use super::variables::VariableBuilder;
 use crate::live::LiveEvent;
 use crate::state::AppState;
+use presenter_graphics::{Plate, COMPANIONS_OUTPUT};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::HashMap;
 use tracing::warn;
-
-/// Output slug used when a command omits `output` (matches the plugin default
-/// and the migration-seeded default output). Also the output whose live show
-/// state seeds the stream variables at connect (#780).
-pub(super) const DEFAULT_OUTPUT: &str = "stream";
 
 /// Placeholder shown in `stream_scene` / `stream_overlays` when there is no
 /// active base scene / no active overlays.
 const PLACEHOLDER: &str = "-";
 
 /// A parsed stream-graphics command (arch #718 §7). `scene` is a NAME, `output`
-/// a resolved slug (never empty — defaulted to [`DEFAULT_OUTPUT`]).
+/// a resolved slug (never empty — defaulted to [`COMPANIONS_OUTPUT`]).
 pub(super) enum StreamCommand {
     SceneSet {
         output: String,
@@ -139,7 +132,7 @@ struct NameplatePayload {
 pub(super) fn resolve_output(output: Option<String>) -> String {
     match output {
         Some(slug) if !slug.trim().is_empty() => slug.trim().to_string(),
-        _ => DEFAULT_OUTPUT.to_string(),
+        _ => COMPANIONS_OUTPUT.to_string(),
     }
 }
 
@@ -253,11 +246,12 @@ fn nameplate_fields(name: &str, payload: Value) -> Result<NameplateFields, Strin
 }
 
 /// A preset NAME → its id (case-insensitive, `to_lowercase`: Slovak names).
-async fn resolve_preset_id(state: &AppState, name: &str) -> Result<i64, String> {
+async fn resolve_preset(state: &AppState, name: &str) -> Result<i64, String> {
     let target = name.to_lowercase();
     state
-        .repository()
-        .list_stream_presets()
+        .graphics()
+        .presets
+        .list()
         .await
         .map_err(activation_error)?
         .into_iter()
@@ -270,74 +264,45 @@ pub(super) fn activation_error(err: anyhow::Error) -> String {
     format!("stream command failed: {err}")
 }
 
-/// Execute a parsed stream command against [`AppState`]. Resolves scene NAME →
-/// id where needed, then calls the show-state methods (which validate kind and
-/// publish [`LiveEvent::StreamState`]). Returns `Ok(())` on success (→ `Ack`) or
-/// `Err(message)` on any refusal (→ non-fatal error reply).
+/// A name of a scene, of a preset or of a guest is looked up here; whether it can
+/// be done, the graphics say. A refusal is the error that the plugin writes in
+/// its log.
 pub(super) async fn execute_stream_command(
     state: &AppState,
     command: StreamCommand,
 ) -> Result<(), String> {
-    match command {
+    let graphics = state.graphics();
+    let on_air = &graphics.on_air;
+    let done = match command {
         StreamCommand::SceneSet { output, scene } => {
-            let scene_id = resolve_scene_id(state, &output, &scene).await?;
-            state
-                .stream_activate_scene(&output, Some(scene_id))
-                .await
-                .map_err(activation_error)?;
+            let scene = resolve_scene(state, &output, &scene).await?;
+            on_air.show(&output, Some(scene)).await.map(drop)
         }
-        StreamCommand::SceneClear { output } => {
-            state
-                .stream_activate_scene(&output, None)
-                .await
-                .map_err(activation_error)?;
-        }
+        StreamCommand::SceneClear { output } => on_air.show(&output, None).await.map(drop),
         StreamCommand::OverlayOn { output, scene } => {
-            let scene_id = resolve_scene_id(state, &output, &scene).await?;
-            state
-                .stream_set_overlay(&output, scene_id, true)
-                .await
-                .map_err(activation_error)?;
+            let scene = resolve_scene(state, &output, &scene).await?;
+            on_air.overlay(&output, scene, true).await.map(drop)
         }
         StreamCommand::OverlayOff { output, scene } => {
-            let scene_id = resolve_scene_id(state, &output, &scene).await?;
-            state
-                .stream_set_overlay(&output, scene_id, false)
-                .await
-                .map_err(activation_error)?;
+            let scene = resolve_scene(state, &output, &scene).await?;
+            on_air.overlay(&output, scene, false).await.map(drop)
         }
         StreamCommand::OverlayToggle { output, scene } => {
-            let (scene_id, is_active) = resolve_scene(state, &output, &scene).await?;
-            state
-                .stream_set_overlay(&output, scene_id, !is_active)
-                .await
-                .map_err(activation_error)?;
+            let scene = resolve_scene(state, &output, &scene).await?;
+            on_air.toggle_overlay(&output, scene).await.map(drop)
         }
-        StreamCommand::Clear { output } => {
-            state
-                .stream_clear(&output)
-                .await
-                .map_err(activation_error)?;
-        }
+        StreamCommand::Clear { output } => on_air.clear(&output).await.map(drop),
         StreamCommand::PresetSwitch { preset } => {
-            let preset_id = resolve_preset_id(state, &preset).await?;
-            state
-                .stream_switch_preset(preset_id)
-                .await
-                .map_err(activation_error)?;
+            let preset = resolve_preset(state, &preset).await?;
+            graphics.presets.switch(preset).await.map(drop)
         }
         StreamCommand::NameplateShow { output, id, name } => {
-            let plate_id = resolve_nameplate_id(state, &output, id, name).await?;
-            state
-                .stream_nameplate_show_person(&output, plate_id)
-                .await
-                .map_err(activation_error)?;
+            let plate = Plate::Person(resolve_nameplate_id(state, &output, id, name).await?);
+            graphics.nameplates.show(&output, plate).await.map(drop)
         }
         StreamCommand::NameplateSong { output } => {
-            state
-                .stream_nameplate_show_song(&output)
-                .await
-                .map_err(activation_error)?;
+            let shown = graphics.nameplates.show(&output, Plate::Song);
+            shown.await.map(drop)
         }
         StreamCommand::NameplateToggle {
             output,
@@ -345,30 +310,19 @@ pub(super) async fn execute_stream_command(
             name,
             song,
         } => {
-            if song {
-                state
-                    .stream_nameplate_toggle_song(&output)
-                    .await
-                    .map_err(activation_error)?;
+            let plate = if song {
+                Plate::Song
             } else {
-                let plate_id = resolve_nameplate_id(state, &output, id, name).await?;
-                state
-                    .stream_nameplate_toggle_person(&output, plate_id)
-                    .await
-                    .map_err(activation_error)?;
-            }
+                Plate::Person(resolve_nameplate_id(state, &output, id, name).await?)
+            };
+            graphics.nameplates.toggle(&output, plate).await.map(drop)
         }
-        StreamCommand::NameplateHide { output } => {
-            state
-                .stream_nameplate_hide(&output)
-                .await
-                .map_err(activation_error)?;
-        }
+        StreamCommand::NameplateHide { output } => graphics.nameplates.hide(&output).await,
         StreamCommand::NameplateSlot(press) => {
-            super::nameplate_slot::fire_slot_press(state, press).await?;
+            return super::nameplate_slot::fire_slot_press(state, press).await;
         }
-    }
-    Ok(())
+    };
+    done.map_err(activation_error)
 }
 
 /// Resolve a person plate to its id from an explicit `id` or a case-insensitive
@@ -387,8 +341,9 @@ async fn resolve_nameplate_id(
         return Err("stream_nameplate: id or name is required".to_string());
     };
     let plates = state
-        .repository()
-        .list_stream_nameplates(output)
+        .graphics()
+        .nameplates
+        .list(output)
         .await
         .map_err(|err| format!("unknown stream output {output:?}: {err}"))?;
     let target = name.to_lowercase();
@@ -399,26 +354,18 @@ async fn resolve_nameplate_id(
         .ok_or_else(|| format!("unknown nameplate {name:?} in output {output:?}"))
 }
 
-/// Resolve a scene NAME to `(id, is_active)` within an output, case-insensitively
-/// (scene names are unique per output). An unknown output surfaces as an error
-/// (from `load_output_def`); an unknown name is a distinct error. The caller's
-/// state method then validates the scene KIND.
-async fn resolve_scene(state: &AppState, output: &str, scene: &str) -> Result<(i64, bool), String> {
-    let def = state
-        .repository()
-        .load_output_def(output)
-        .await
-        .map_err(|err| format!("unknown stream output {output:?}: {err}"))?;
+/// A scene of the output by its name, whatever its letters are, small or large.
+async fn resolve_scene(state: &AppState, output: &str, scene: &str) -> Result<i64, String> {
+    let def = state.graphics().outputs.read(output, None).await;
+    let def = def.map_err(|err| format!("unknown stream output {output:?}: {err}"))?;
     let target = scene.to_lowercase();
-    def.scenes
+    let found = def
+        .scenes
         .iter()
-        .find(|candidate| candidate.name.to_lowercase() == target)
-        .map(|candidate| (candidate.id, candidate.is_active))
+        .find(|it| it.name.to_lowercase() == target);
+    found
+        .map(|scene| scene.id)
         .ok_or_else(|| format!("unknown stream scene {scene:?} in output {output:?}"))
-}
-
-async fn resolve_scene_id(state: &AppState, output: &str, scene: &str) -> Result<i64, String> {
-    Ok(resolve_scene(state, output, scene).await?.0)
 }
 
 /// The resolved Companion stream variables: the active base scene NAME and the
@@ -448,7 +395,7 @@ pub(super) async fn resolve_stream_variables(
     active_scene_id: Option<i64>,
     active_overlay_ids: &[i64],
 ) -> StreamVariables {
-    let def = match state.repository().load_output_def(output).await {
+    let def = match state.graphics().outputs.read(output, None).await {
         Ok(def) => def,
         Err(error) => {
             warn!(%error, output, "failed to resolve stream companion variable names");
@@ -479,15 +426,14 @@ pub(super) async fn resolve_stream_variables(
 /// Seed the stream variables from an output's CURRENT show state — used at
 /// connect (and lag recovery), BEFORE any `StreamState` event arrives, so a
 /// freshly-connected module immediately reports the live scene/overlays instead
-/// of `-` until the first toggle (#780). Reads the read-through show-state cache
-/// and resolves ids → names via the SAME [`resolve_stream_variables`] the live
-/// loop uses. A failed read (e.g. the output was deleted) degrades to the
+/// of `-` until the first toggle (#780). The names come from the SAME
+/// [`resolve_stream_variables`] the live loop uses. A failed read (e.g. the output was deleted) degrades to the
 /// cleared placeholders rather than failing the connect.
 pub(super) async fn resolve_current_stream_variables(
     state: &AppState,
     output: &str,
 ) -> StreamVariables {
-    match state.stream_show_state(output).await {
+    match state.graphics().on_air.now(output).await {
         Ok(show) => {
             resolve_stream_variables(
                 state,

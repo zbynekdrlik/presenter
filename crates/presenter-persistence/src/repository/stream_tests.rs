@@ -9,7 +9,8 @@ use super::stream_fonts::NewStreamFont;
 use super::{Repository, RepositoryError};
 use crate::entities::stream_element;
 use presenter_core::stream::{
-    ContentTransition, Frame, ImageFit, SceneKind, StreamElementProps, TextAlign, TextStyle,
+    ContentTransition, Frame, ImageFit, SceneKind, StreamElementProps, StreamOutputSummary,
+    TextAlign, TextStyle,
 };
 use presenter_migration::{Migrator, MigratorTrait};
 use sea_orm::{ActiveModelTrait, ConnectOptions, ConnectionTrait, Database, NotSet, Set};
@@ -68,7 +69,7 @@ fn countdown(timer_id: i64) -> StreamElementProps {
     }
 }
 
-fn color(hex: &str, opacity: f32) -> StreamElementProps {
+pub(super) fn color(hex: &str, opacity: f32) -> StreamElementProps {
     StreamElementProps::Color {
         color: hex.to_string(),
         opacity,
@@ -101,20 +102,20 @@ async fn output_crud_happy_path() {
     slugs.sort_unstable();
     assert_eq!(slugs, ["stream", "timer"]);
 
-    let created = repo.create_stream_output("event", "Event").await.unwrap();
+    let (created, _) = repo.create_stream_output("event", "Event").await.unwrap();
     assert_eq!(created.slug, "event");
     assert_eq!(created.default_transition_ms, 400);
     assert_eq!(created.config_revision, 0);
 
-    let renamed = repo
-        .rename_stream_output("event", "Main Event")
+    let (renamed, _) = repo
+        .edit_stream_output("event", Some("Main Event"), None, None, None)
         .await
         .unwrap();
     assert_eq!(renamed.name, "Main Event");
     assert_eq!(renamed.config_revision, 1);
 
-    let patched = repo
-        .set_stream_output_transition("event", 250)
+    let (patched, _) = repo
+        .edit_stream_output("event", None, Some(250), None, None)
         .await
         .unwrap();
     assert_eq!(patched.default_transition_ms, 250);
@@ -153,15 +154,15 @@ async fn invalid_and_reserved_slugs_unprocessable() {
 #[tokio::test]
 async fn scene_positions_are_per_kind() {
     let repo = repo().await;
-    let a = repo
+    let (a, _) = repo
         .create_stream_scene_in("stream", "Base A", SceneKind::Base, None)
         .await
         .unwrap();
-    let b = repo
+    let (b, _) = repo
         .create_stream_scene_in("stream", "Base B", SceneKind::Base, None)
         .await
         .unwrap();
-    let o = repo
+    let (o, _) = repo
         .create_stream_scene_in("stream", "Overlay A", SceneKind::Overlay, None)
         .await
         .unwrap();
@@ -187,11 +188,11 @@ async fn duplicate_scene_name_case_insensitive_conflicts() {
 #[tokio::test]
 async fn element_crud_and_kind_mismatch() {
     let repo = repo().await;
-    let scene = repo
+    let (scene, _) = repo
         .create_stream_scene_in("stream", "Base", SceneKind::Base, None)
         .await
         .unwrap();
-    let el = repo
+    let (el, _) = repo
         .create_stream_element(scene.id, image(1))
         .await
         .unwrap();
@@ -209,11 +210,11 @@ async fn element_crud_and_kind_mismatch() {
 #[tokio::test]
 async fn color_element_round_trips_through_def() {
     let repo = repo().await;
-    let scene = repo
+    let (scene, _) = repo
         .create_stream_scene_in("stream", "Base", SceneKind::Base, None)
         .await
         .unwrap();
-    let el = repo
+    let (el, _) = repo
         .create_stream_element(scene.id, color("#112233", 0.5))
         .await
         .unwrap();
@@ -239,7 +240,7 @@ async fn color_element_round_trips_through_def() {
 #[tokio::test]
 async fn invalid_props_rejected_on_create() {
     let repo = repo().await;
-    let scene = repo
+    let (scene, _) = repo
         .create_stream_scene_in("stream", "Base", SceneKind::Base, None)
         .await
         .unwrap();
@@ -254,11 +255,11 @@ async fn invalid_props_rejected_on_create() {
 #[tokio::test]
 async fn activation_wrong_kind_unprocessable() {
     let repo = repo().await;
-    let base = repo
+    let (base, _) = repo
         .create_stream_scene_in("stream", "Base", SceneKind::Base, None)
         .await
         .unwrap();
-    let overlay = repo
+    let (overlay, _) = repo
         .create_stream_scene_in("stream", "Overlay", SceneKind::Overlay, None)
         .await
         .unwrap();
@@ -288,11 +289,11 @@ async fn activation_wrong_kind_unprocessable() {
 #[tokio::test]
 async fn activation_persists_and_reads_back() {
     let repo = repo().await;
-    let base = repo
+    let (base, _) = repo
         .create_stream_scene_in("stream", "Base", SceneKind::Base, None)
         .await
         .unwrap();
-    let overlay = repo
+    let (overlay, _) = repo
         .create_stream_scene_in("stream", "Overlay", SceneKind::Overlay, None)
         .await
         .unwrap();
@@ -316,7 +317,7 @@ async fn activation_persists_and_reads_back() {
 #[tokio::test]
 async fn delete_active_base_clears_activation() {
     let repo = repo().await;
-    let base = repo
+    let (base, _) = repo
         .create_stream_scene_in("stream", "Base", SceneKind::Base, None)
         .await
         .unwrap();
@@ -331,11 +332,11 @@ async fn delete_active_base_clears_activation() {
 #[tokio::test]
 async fn scene_reorder_validates_and_rewrites() {
     let repo = repo().await;
-    let a = repo
+    let (a, _) = repo
         .create_stream_scene_in("stream", "A", SceneKind::Base, None)
         .await
         .unwrap();
-    let b = repo
+    let (b, _) = repo
         .create_stream_scene_in("stream", "B", SceneKind::Base, None)
         .await
         .unwrap();
@@ -363,20 +364,20 @@ async fn scene_reorder_validates_and_rewrites() {
 #[tokio::test]
 async fn element_reorder_validates_and_rewrites() {
     let repo = repo().await;
-    let scene = repo
+    let (scene, _) = repo
         .create_stream_scene_in("stream", "Base", SceneKind::Base, None)
         .await
         .unwrap();
     // Created in order → z_order 0,1,2.
-    let a = repo
+    let (a, _) = repo
         .create_stream_element(scene.id, image(1))
         .await
         .unwrap();
-    let b = repo
+    let (b, _) = repo
         .create_stream_element(scene.id, countdown(2))
         .await
         .unwrap();
-    let c = repo
+    let (c, _) = repo
         .create_stream_element(scene.id, image(3))
         .await
         .unwrap();
@@ -407,7 +408,7 @@ async fn element_reorder_validates_and_rewrites() {
 async fn config_revision_bumps_on_config_writes_not_activation() {
     let repo = repo().await;
     assert_eq!(rev(&repo).await, 0);
-    let scene = repo
+    let (scene, _) = repo
         .create_stream_scene_in("stream", "Base", SceneKind::Base, None)
         .await
         .unwrap();
@@ -423,11 +424,13 @@ async fn config_revision_bumps_on_config_writes_not_activation() {
     assert_eq!(rev(&repo).await, 2);
 }
 
+pub(super) async fn output(repo: &Repository, slug: &str) -> StreamOutputSummary {
+    let outputs = repo.list_stream_outputs().await.unwrap();
+    outputs.into_iter().find(|one| one.slug == slug).unwrap()
+}
+
 async fn rev(repo: &Repository) -> u64 {
-    repo.get_stream_output("stream")
-        .await
-        .unwrap()
-        .config_revision
+    output(repo, "stream").await.config_revision
 }
 
 #[tokio::test]
@@ -437,7 +440,7 @@ async fn load_output_def_orders_scenes_and_elements() {
     repo.create_stream_scene_in("stream", "Overlay", SceneKind::Overlay, None)
         .await
         .unwrap();
-    let base = repo
+    let (base, _) = repo
         .create_stream_scene_in("stream", "Base", SceneKind::Base, None)
         .await
         .unwrap();
@@ -456,11 +459,11 @@ async fn load_output_def_orders_scenes_and_elements() {
 #[tokio::test]
 async fn load_output_def_skips_unparseable_element() {
     let repo = repo().await;
-    let scene = repo
+    let (scene, _) = repo
         .create_stream_scene_in("stream", "Base", SceneKind::Base, None)
         .await
         .unwrap();
-    let good = repo
+    let (good, _) = repo
         .create_stream_element(scene.id, image(1))
         .await
         .unwrap();
@@ -508,7 +511,7 @@ async fn asset_delete_refused_while_referenced() {
         .insert_or_get_stream_asset(sample_asset("abc123"))
         .await
         .unwrap();
-    let scene = repo
+    let (scene, _) = repo
         .create_stream_scene_in("stream", "Logo Scene", SceneKind::Base, None)
         .await
         .unwrap();
@@ -533,9 +536,12 @@ async fn asset_delete_refused_while_referenced() {
 #[tokio::test]
 async fn not_found_for_missing_resources() {
     let repo = repo().await;
-    let e1 = repo.get_stream_output("nope").await.unwrap_err();
+    let e1 = repo.load_output_def("nope").await.unwrap_err();
     assert!(matches!(as_repo_error(&e1), RepositoryError::NotFound(_)));
-    let e2 = repo.rename_stream_scene(9999, "X").await.unwrap_err();
+    let e2 = repo
+        .edit_stream_scene(9999, Some("X"), None)
+        .await
+        .unwrap_err();
     assert!(matches!(as_repo_error(&e2), RepositoryError::NotFound(_)));
     let e3 = repo.delete_stream_element(9999).await.unwrap_err();
     assert!(matches!(as_repo_error(&e3), RepositoryError::NotFound(_)));
@@ -547,22 +553,22 @@ async fn not_found_for_missing_resources() {
 async fn transition_bounds_enforced() {
     let repo = repo().await;
     let err = repo
-        .set_stream_output_transition("stream", 20_000)
+        .edit_stream_output("stream", None, Some(20_000), None, None)
         .await
         .unwrap_err();
     assert!(matches!(as_repo_error(&err), RepositoryError::Invalid(_)));
-    let scene = repo
+    let (scene, _) = repo
         .create_stream_scene_in("stream", "Base", SceneKind::Base, None)
         .await
         .unwrap();
     let err = repo
-        .set_stream_scene_transition(scene.id, Some(20_000))
+        .edit_stream_scene(scene.id, None, Some(Some(20_000)))
         .await
         .unwrap_err();
     assert!(matches!(as_repo_error(&err), RepositoryError::Invalid(_)));
     // A valid transition is accepted and persisted.
-    let updated = repo
-        .set_stream_scene_transition(scene.id, Some(500))
+    let (updated, _) = repo
+        .edit_stream_scene(scene.id, None, Some(Some(500)))
         .await
         .unwrap();
     assert_eq!(updated.transition_ms, Some(500));
@@ -572,14 +578,14 @@ async fn transition_bounds_enforced() {
 async fn kind_transitions_set_clear_and_bump() {
     let repo = repo().await;
     // Fresh output: kind columns start unset (inherit default).
-    let seeded = repo.get_stream_output("stream").await.unwrap();
+    let seeded = output(&repo, "stream").await;
     assert_eq!(seeded.base_transition_ms, None);
     assert_eq!(seeded.overlay_transition_ms, None);
     let rev0 = seeded.config_revision;
 
     // Set base = 0 (cut) + overlay = 800 in one call → both persist, ONE bump.
-    let patched = repo
-        .set_stream_output_kind_transitions("stream", Some(Some(0)), Some(Some(800)))
+    let (patched, _) = repo
+        .edit_stream_output("stream", None, None, Some(Some(0)), Some(Some(800)))
         .await
         .unwrap();
     assert_eq!(patched.base_transition_ms, Some(0));
@@ -587,8 +593,8 @@ async fn kind_transitions_set_clear_and_bump() {
     assert_eq!(patched.config_revision, rev0 + 1, "one config bump");
 
     // Absent field (None) leaves overlay unchanged; base updated to 250.
-    let patched = repo
-        .set_stream_output_kind_transitions("stream", Some(Some(250)), None)
+    let (patched, _) = repo
+        .edit_stream_output("stream", None, None, Some(Some(250)), None)
         .await
         .unwrap();
     assert_eq!(patched.base_transition_ms, Some(250));
@@ -599,8 +605,8 @@ async fn kind_transitions_set_clear_and_bump() {
     );
 
     // Explicit null clears base back to inherit (None); overlay still untouched.
-    let patched = repo
-        .set_stream_output_kind_transitions("stream", Some(None), None)
+    let (patched, _) = repo
+        .edit_stream_output("stream", None, None, Some(None), None)
         .await
         .unwrap();
     assert_eq!(patched.base_transition_ms, None, "cleared to inherit");
@@ -613,7 +619,7 @@ async fn kind_transitions_set_clear_and_bump() {
 
     // Out-of-range value is rejected (>10000).
     let err = repo
-        .set_stream_output_kind_transitions("stream", Some(Some(20_000)), None)
+        .edit_stream_output("stream", None, None, Some(Some(20_000)), None)
         .await
         .unwrap_err();
     assert!(matches!(as_repo_error(&err), RepositoryError::Invalid(_)));
@@ -625,63 +631,60 @@ async fn rename_scene_clash_against_sibling_conflicts() {
     repo.create_stream_scene_in("stream", "Alpha", SceneKind::Base, None)
         .await
         .unwrap();
-    let beta = repo
+    let (beta, _) = repo
         .create_stream_scene_in("stream", "Beta", SceneKind::Base, None)
         .await
         .unwrap();
     // Renaming Beta to a DIFFERENT existing scene's name clashes (409).
     let err = repo
-        .rename_stream_scene(beta.id, "alpha")
+        .edit_stream_scene(beta.id, Some("alpha"), None)
         .await
         .unwrap_err();
     assert!(matches!(as_repo_error(&err), RepositoryError::Conflict(_)));
     // Renaming Beta to its own name (excluded from the check) is fine.
-    let renamed = repo.rename_stream_scene(beta.id, "Beta").await.unwrap();
+    let (renamed, _) = repo
+        .edit_stream_scene(beta.id, Some("Beta"), None)
+        .await
+        .unwrap();
     assert_eq!(renamed.name, "Beta");
 }
 
 #[tokio::test]
 async fn reorder_bumps_config_revision() {
     let repo = repo().await;
-    let a = repo
+    let (a, _) = repo
         .create_stream_scene_in("stream", "A", SceneKind::Base, None)
         .await
         .unwrap();
-    let b = repo
+    let (b, _) = repo
         .create_stream_scene_in("stream", "B", SceneKind::Base, None)
         .await
         .unwrap();
-    let before = repo
-        .get_stream_output("stream")
-        .await
-        .unwrap()
-        .config_revision;
+    let before = rev(&repo).await;
     repo.set_scene_order_in("stream", None, vec![b.id, a.id])
         .await
         .unwrap();
-    let after = repo
-        .get_stream_output("stream")
-        .await
-        .unwrap()
-        .config_revision;
-    assert_eq!(after, before + 1);
+    assert_eq!(rev(&repo).await, before + 1);
 }
 
 #[tokio::test]
 async fn delete_output_cascades_scenes_and_elements() {
     let repo = repo().await;
     repo.create_stream_output("event", "Event").await.unwrap();
-    let scene = repo
+    let (scene, _) = repo
         .create_stream_scene_in("event", "Base", SceneKind::Base, None)
         .await
         .unwrap();
-    let el = repo
+    let (el, _) = repo
         .create_stream_element(scene.id, image(1))
         .await
         .unwrap();
     repo.delete_stream_output("event").await.unwrap();
     // FK CASCADE removed the scene + element rows, not just the output.
-    let scene_err = repo.rename_stream_scene(scene.id, "X").await.unwrap_err();
+    let scene_err = repo
+        .edit_stream_scene(scene.id, Some("X"), None)
+        .await
+        .unwrap_err();
     assert!(matches!(
         as_repo_error(&scene_err),
         RepositoryError::NotFound(_)
@@ -759,7 +762,7 @@ async fn distinct_font_families_unions_uploaded_faces() {
 #[tokio::test]
 async fn element_with_uploaded_family_rejected_until_font_uploaded() {
     let repo = repo().await;
-    let scene = repo
+    let (scene, _) = repo
         .create_stream_scene_in("stream", "Base F1", SceneKind::Base, None)
         .await
         .unwrap();
@@ -773,7 +776,7 @@ async fn element_with_uploaded_family_rejected_until_font_uploaded() {
     repo.insert_or_get_stream_font(new_font("s-brandon", "Brandon", 400, false))
         .await
         .unwrap();
-    let el = repo
+    let (el, _) = repo
         .create_stream_element(scene.id, countdown_with_family(1, "Brandon"))
         .await
         .unwrap();
@@ -787,7 +790,7 @@ async fn delete_last_in_use_font_face_is_409_naming_scene() {
         .insert_or_get_stream_font(new_font("s-brandon", "Brandon", 400, false))
         .await
         .unwrap();
-    let scene = repo
+    let (scene, _) = repo
         .create_stream_scene_in("stream", "Uses Brandon 778", SceneKind::Base, None)
         .await
         .unwrap();
@@ -818,7 +821,7 @@ async fn delete_non_last_face_of_in_use_family_is_allowed() {
     repo.insert_or_get_stream_font(new_font("s-bold", "Brandon", 700, false))
         .await
         .unwrap();
-    let scene = repo
+    let (scene, _) = repo
         .create_stream_scene_in("stream", "Base F2", SceneKind::Base, None)
         .await
         .unwrap();
@@ -873,7 +876,7 @@ async fn nameplate_crud_and_order() {
     assert_eq!(list[1].id, b.id);
 
     // Update texts.
-    let updated = repo
+    let (updated, _) = repo
         .update_stream_nameplate(a.id, "Ján Nový", "kazateľ")
         .await
         .unwrap();

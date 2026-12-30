@@ -74,6 +74,16 @@ pub(crate) fn with(mut request: Request<Body>, headers: &[(&'static str, &str)])
     request
 }
 
+/// A file, as a form of a page sends it.
+pub(crate) fn upload(uri: &str, name: &str, bytes: &[u8]) -> Request<Body> {
+    let head = format!(
+        "--EDGE\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n\r\n"
+    );
+    let form = [head.as_bytes(), bytes, b"\r\n--EDGE--\r\n"].concat();
+    let kind = "multipart/form-data; boundary=EDGE";
+    with(request(Method::POST, uri, None), &[("content-type", kind)]).map(|_| Body::from(form))
+}
+
 /// For a test that reads the headers of the answer, or its [`bytes_of`].
 pub(crate) async fn respond(state: &AppState, request: Request<Body>) -> Response {
     let router = build_router(state.clone());

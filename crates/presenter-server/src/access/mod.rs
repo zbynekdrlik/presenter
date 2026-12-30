@@ -65,7 +65,8 @@ impl AccessConfig {
                 env.text(AUD_ENV).as_deref(),
                 env.text(CERTS_URL_ENV).as_deref(),
             ),
-            device_key_file: device_key_file.or_else(|| device_key_next_to(&shared.database_url)),
+            device_key_file: device_key_file
+                .or_else(|| Some(shared.folder()?.join(DEVICE_KEY_FILE_NAME))),
         }
     }
 }
@@ -284,16 +285,4 @@ impl AccessIdentity {
 pub(crate) fn normalize_email(raw: &str) -> Option<String> {
     let email = raw.trim().to_lowercase();
     (email.contains('@') && email.chars().count() <= MAX_EMAIL_LEN).then_some(email)
-}
-
-/// `access-device.key` next to the sqlite file of `db_url`; `None` for an
-/// in-memory or empty url.
-fn device_key_next_to(db_url: &str) -> Option<PathBuf> {
-    let db_file = crate::state::stream_assets::sqlite_file_path(db_url)?;
-    let parent = db_file
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
-    Some(parent.join(DEVICE_KEY_FILE_NAME))
 }

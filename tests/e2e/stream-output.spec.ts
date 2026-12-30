@@ -7,10 +7,7 @@
  * the body/html are transparent; and a WS drop triggers a reconnect + def
  * refetch. Zero console errors AND warnings asserted last.
  *
- * ── WIRE CONTRACT (verified against the merged #706/#707/#708 handlers) ───────
- * The REST seeding + activation + asset upload below drive endpoints owned by
- * the (now merged) lanes #706 (StreamManager + stream_state/timers LiveEvents),
- * #707 (`/stream/api/*` REST) and #708 (`/stream/assets` upload).
+ * ── WIRE CONTRACT ─────────────────────────────────────────────────────────────
  * `POST /stream/api/scenes/{scene_id}/elements` deserializes its body directly
  * as `StreamElementProps` (`crates/presenter-core/src/stream.rs`) — there is NO
  * `{kind, z_order, props}` wrapper: `z_order` is always server-assigned

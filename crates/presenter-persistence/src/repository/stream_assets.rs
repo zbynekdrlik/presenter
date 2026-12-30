@@ -17,9 +17,8 @@ use sea_orm::{
 };
 use tracing::instrument;
 
-/// Input for [`Repository::insert_or_get_stream_asset`]. The upload handler
-/// (#706+) fills this after hashing + validating the bytes; the repository only
-/// records the metadata.
+/// Input for [`Repository::insert_or_get_stream_asset`]: what is known of a picture
+/// whose bytes were looked at and are stored; here is only its row.
 #[derive(Debug, Clone)]
 pub struct NewStreamAsset {
     pub sha256: String,

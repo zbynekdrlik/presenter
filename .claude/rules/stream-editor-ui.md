@@ -11,7 +11,7 @@ paths:
 # The editor of the stream's graphics (`/ui/stream`, #713, redrawn in #1142)
 
 A page of its own. What it draws is `pages/stream_editor.rs` and `components/stream_editor/`; the page
-that OBS shows (`/stream/{slug}`) is `components/stream/` (`stream-graphics.md`). The approved picture:
+that OBS shows (`/stream/{slug}`) is `components/stream/` (`stream-output-page.md`). The approved picture:
 `docs/mockups/look-stream-v1.html` (owner, 29.12.2026). Each file says at its top what it holds.
 
 ## What the owner decided

@@ -55,7 +55,7 @@ the Gospel named above every passage, MIL, read aloud.
   - **Server cut, cache only:** `GET /bible/study/audio/file/<key>.mp3?from=A&to=B` = exactly the
     frames from verse A's start to the next verse's start after B (the file's end for the chapter's
     last verse), led by its own Xing header (`mp3::slice`, times from `cache::range_times`, the
-    nearer frame boundary), Range-aware (`stream_playback::bytes_response`), never a synthesis;
+    nearer frame boundary), Range-aware (`router/ranges.rs::bytes_response`), never a synthesis;
     404 for a range with no recorded verse, 422 for only one of `from` / `to`. Every verse start is
     a frame boundary (each verse is its own synthesis, joined frame by frame).
   - **Client:** a range = `play_range` (`slice_url`), played from 0: no seek, and its `ended` IS

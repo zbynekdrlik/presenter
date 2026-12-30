@@ -10,11 +10,8 @@
 //! 2. **Scoped guards**: Lock guards are always held within explicit scope blocks `{ ... }`
 //!    and dropped before performing other async operations or acquiring other locks.
 //!
-//! 3. **Lock inventory**:
-//!    - `stream`: StreamManager show-state cache (own lock; never held across a repository await)
-//!
-//! What the screens show is not here: `presenter_program::Program` keeps it and
-//! orders its changes itself.
+//! What the screens show is not here: `presenter_program::Program` and
+//! `presenter_graphics::Graphics` keep it and order its changes themselves.
 //!
 //! If future changes require holding multiple locks, establish and document a consistent
 //! acquisition order (e.g., alphabetical by field name) to prevent deadlocks.
@@ -52,13 +49,6 @@ mod stage_announce;
 // crate (gates the post-bind Android launch) and by `ServerConfig`, so a
 // `pub fn startup_mode()` must return a `pub` type — see startup_mode.rs (#771).
 pub mod startup_mode;
-mod stream;
-pub(crate) mod stream_assets;
-mod stream_copies;
-pub(crate) mod stream_fonts;
-pub(crate) mod stream_nameplates;
-mod stream_playback;
-mod stream_presets;
 #[cfg(test)]
 mod sync_integration_tests;
 #[cfg(test)]
@@ -85,6 +75,7 @@ use crate::{
 };
 use presenter_cameras::Cameras;
 use presenter_core::{StageClientSnapshot, Tell};
+use presenter_graphics::Graphics;
 use presenter_library::Songbook;
 use presenter_persistence::{DatabaseSettings, Repository};
 use presenter_program::Program;
@@ -146,21 +137,8 @@ pub struct AppState {
     /// #915: who a request is (verified Access token / remembered device).
     access_identity: Arc<AccessIdentity>,
     transcript_readers: Arc<ProgramKeys>,
-    stream: stream::StreamManager,
-    /// #779: in-memory "which lower-third plate is on air" per output, plus the
-    /// server-side auto-hide task. NOT persisted — a restart never pops a plate
-    /// back on air. Its own lock; never held across a repository await.
-    nameplates: stream_nameplates::NameplateManager,
-    /// Directory holding content-addressed stream-graphics asset files (next to
-    /// `presenter.db`; #708) — see `state::stream_assets::dir`.
-    stream_assets_dir: std::path::PathBuf,
-    /// #778: cached browser-loadability verdicts of stored fonts (by sha256),
-    /// `Arc`-shared by every clone — see `stream_fonts::FontVerdictCache`.
-    stream_font_verdicts: Arc<stream_fonts::FontVerdictCache>,
-    /// #830: serialises the font-face re-derive passes (startup + per upload).
-    stream_font_rederive_lock: Arc<tokio::sync::Mutex<()>>,
-    /// #843: the playback element's Drive mirror (client, queue, sync state).
-    playback: crate::playback::PlaybackSync,
+    /// What the stream's outputs show over the picture (#1142).
+    graphics: Graphics,
     /// #852: šepkár tips — clock, rate limiter, last published list.
     interpreter_tips: interpreter_tips::InterpreterTipsState,
     /// #1042: the Bible places the guest named, for the interpreter.
@@ -197,13 +175,14 @@ impl AppState {
         let live_hub = LiveHub::new();
         let tell = tell(&live_hub);
         let preparation = Preparation::new(repository.clone(), scripture.clone(), tell.clone());
-        let songbook = Songbook::new(repository.clone(), tell);
+        let songbook = Songbook::new(repository.clone(), tell.clone());
         let ableset_bridge = AbleSetBridge::new();
         let program = Program::new(
             repository.clone(),
             songbook.clone(),
             ableset_bridge.follow_now_playing(),
         );
+        let graphics = Graphics::new(repository.clone(), tell, program.clone(), &config.graphics);
         let state = Self {
             cameras: Cameras::new(repository.clone()),
             repository,
@@ -230,12 +209,7 @@ impl AppState {
             turn: TurnService::new(config.turn.clone()),
             access_identity: Arc::new(AccessIdentity::unconfigured()),
             transcript_readers: Arc::new(config.transcript_readers.clone()),
-            stream: stream::StreamManager::new(),
-            nameplates: stream_nameplates::NameplateManager::new(),
-            stream_assets_dir: config.stream_assets_dir.clone(),
-            stream_font_verdicts: Arc::new(stream_fonts::FontVerdictCache::default()),
-            stream_font_rederive_lock: Arc::new(tokio::sync::Mutex::new(())),
-            playback: crate::playback::PlaybackSync::new(&config.playback),
+            graphics,
             interpreter_tips: interpreter_tips::InterpreterTipsState::new(),
             interpreter_places: interpreter_places::SharedPlaces::default(),
             listen: presenter_listen::ListenService::new(&config.listen),
@@ -347,6 +321,15 @@ impl AppState {
     #[cfg(test)]
     pub(crate) async fn in_memory_with_mics() -> anyhow::Result<Self> {
         Self::in_memory_with(&ServerConfig::for_tests("sqlite::memory:").with_mics()).await
+    }
+
+    /// The pictures, the fonts and the films of the stream in this folder.
+    #[cfg(test)]
+    pub(crate) async fn in_memory_with_files(folder: &std::path::Path) -> anyhow::Result<Self> {
+        let folder = folder.to_str().expect("a folder of a test");
+        let config = ServerConfig::for_tests("sqlite::memory:");
+        Self::in_memory_with(&config.with_graphics(&[("PRESENTER_STREAM_ASSETS_DIR", folder)]))
+            .await
     }
 
     // OSC methods are in osc.rs
@@ -488,6 +471,12 @@ impl AppState {
         let stand_in = Some(Arc::clone(&receiver));
         state.cameras = Cameras::on_a_test(state.repository.clone(), stand_in);
         (state, receiver)
+    }
+
+    /// The graphics over the picture of the stream.
+    #[must_use]
+    pub fn graphics(&self) -> &Graphics {
+        &self.graphics
     }
 
     pub fn stage_connections_handle(&self) -> StageConnections {

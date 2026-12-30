@@ -1,16 +1,16 @@
 //! #870 Companion nameplate GRID: a slot is a 1-based position in the default
 //! output's person-plate list. The slot LABEL variables (`nameplate_slot_<n>_*`)
 //! and the `stream_nameplate_slot` PRESS both resolve the slot against the same
-//! list (`list_stream_nameplates`: position, then id), so a button fires the
+//! list, so a button fires the
 //! plate its label shows — also after a reorder. A press carrying the label's
 //! plate id (`expect_id`) is refused when the slot changed in between, and
 //! only the `stream` output (the one with slot variables) accepts presses.
 
-use super::catalog_tests::{isolated_state, next_frame, ClientWs};
+use super::catalog_tests::{next_frame, with_companion, ClientWs};
 use super::nameplate_slot::{SlotMode, SlotPress};
 use super::nameplates::{resolve_nameplates, NameplatePlate, NAMEPLATE_MIN_SLOTS};
 use super::stream::StreamCommand;
-use super::tests::{expect_ack, expect_error};
+use super::tests::{expect_ack, expect_error, seed_output, seed_plate};
 use super::variables::CompanionVariableState;
 use super::*;
 use crate::live::LiveEvent;
@@ -60,12 +60,7 @@ fn owned(name: &str, role: &str, id: &str) -> Option<(String, String, String)> {
 async fn add_plates(state: &AppState, slug: &str, names: &[&str]) -> Vec<i64> {
     let mut ids = Vec::new();
     for name in names {
-        let created = state
-            .repository()
-            .create_stream_nameplate(slug, name, &format!("r-{name}"))
-            .await
-            .unwrap();
-        ids.push(created.id);
+        ids.push(seed_plate(state, slug, name, &format!("r-{name}")).await);
     }
     ids
 }
@@ -80,8 +75,9 @@ async fn stream_with_plates(names: &[&str]) -> (AppState, Vec<i64>) {
 /// The id of the PERSON plate on air in `slug`, if any.
 async fn on_air_id(state: &AppState, slug: &str) -> Option<i64> {
     state
-        .stream_nameplate_active(slug)
-        .await
+        .graphics()
+        .nameplates
+        .on_air(slug)
         .and_then(|active| active.nameplate_id)
 }
 
@@ -244,13 +240,13 @@ async fn slot_press_toggles_the_plate_at_that_position() {
 
     expect_ack(&state, "stream_nameplate_slot", press.clone()).await;
     assert_eq!(on_air_id(&state, STREAM).await, Some(ids[1]));
-    let active = state.stream_nameplate_active(STREAM).await.unwrap();
+    let active = state.graphics().nameplates.on_air(STREAM).unwrap();
     assert_eq!(active.primary, "Boris");
     assert_eq!(active.secondary, "r-Boris");
 
     // Toggle: the same slot again takes it off air.
     expect_ack(&state, "stream_nameplate_slot", press).await;
-    assert!(state.stream_nameplate_active(STREAM).await.is_none());
+    assert!(state.graphics().nameplates.on_air(STREAM).is_none());
 }
 
 #[tokio::test]
@@ -310,18 +306,15 @@ async fn slot_press_whose_plate_moved_since_the_label_is_refused() {
         message.contains("nameplate slot 2 changed — press again"),
         "unexpected: {message}"
     );
-    assert!(state.stream_nameplate_active(STREAM).await.is_none());
+    assert!(state.graphics().nameplates.on_air(STREAM).is_none());
 }
 
 #[tokio::test]
 async fn slot_press_whose_labelled_plate_left_the_slot_is_refused() {
     let (state, ids) = stream_with_plates(&["Anna", "Boris"]).await;
     // The button still shows Boris in slot 2, but Boris was deleted.
-    state
-        .repository()
-        .delete_stream_nameplate(ids[1])
-        .await
-        .unwrap();
+    let plates = &state.graphics().nameplates;
+    plates.delete(ids[1]).await.unwrap();
 
     let message = expect_error(
         &state,
@@ -330,7 +323,7 @@ async fn slot_press_whose_labelled_plate_left_the_slot_is_refused() {
     )
     .await;
     assert!(message.contains("slot 2 changed"), "unexpected: {message}");
-    assert!(state.stream_nameplate_active(STREAM).await.is_none());
+    assert!(state.graphics().nameplates.on_air(STREAM).is_none());
 }
 
 #[tokio::test]
@@ -349,7 +342,7 @@ async fn slot_press_whose_empty_label_was_filled_is_refused() {
         message.contains("nameplate slot 3 changed — press again"),
         "unexpected: {message}"
     );
-    assert!(state.stream_nameplate_active(STREAM).await.is_none());
+    assert!(state.graphics().nameplates.on_air(STREAM).is_none());
     // A slot that is still empty keeps the plain "empty slot" refusal.
     let message = expect_error(
         &state,
@@ -377,17 +370,13 @@ async fn empty_slot_press_is_refused_and_puts_nothing_on_air() {
         message.contains("slot 3 is empty in output stream"),
         "unexpected: {message}"
     );
-    assert!(state.stream_nameplate_active(STREAM).await.is_none());
+    assert!(state.graphics().nameplates.on_air(STREAM).is_none());
 }
 
 #[tokio::test]
 async fn slot_press_for_another_output_is_refused() {
     let (state, _stream_ids) = stream_with_plates(&["Anna"]).await;
-    state
-        .repository()
-        .create_stream_output("t870-other", "Other")
-        .await
-        .unwrap();
+    seed_output(&state, "t870-other", "Other").await;
     add_plates(&state, "t870-other", &["Zuzana"]).await;
 
     // Only `stream` has slot labels: another output's slot 1 must never fire
@@ -402,18 +391,14 @@ async fn slot_press_for_another_output_is_refused() {
         message.contains(r#"only for output "stream", not "t870-other""#),
         "unexpected: {message}"
     );
-    assert!(state.stream_nameplate_active("t870-other").await.is_none());
-    assert!(state.stream_nameplate_active(STREAM).await.is_none());
+    assert!(state.graphics().nameplates.on_air("t870-other").is_none());
+    assert!(state.graphics().nameplates.on_air(STREAM).is_none());
 }
 
 #[tokio::test]
 async fn slot_press_after_the_stream_output_is_deleted_is_refused() {
     let state = AppState::in_memory().await.unwrap();
-    state
-        .repository()
-        .delete_stream_output(STREAM)
-        .await
-        .unwrap();
+    state.graphics().outputs.delete(STREAM).await.unwrap();
     let message = expect_error(&state, "stream_nameplate_slot", json!({ "slot": 1 })).await;
     assert!(
         message.contains(r#"unknown stream output "stream""#),
@@ -426,11 +411,7 @@ async fn slot_press_after_the_stream_output_is_deleted_is_refused() {
 #[tokio::test]
 async fn deleting_the_stream_output_announces_its_plate_list_change() {
     let state = AppState::in_memory().await.unwrap();
-    state
-        .repository()
-        .create_stream_output("t870-gone", "Gone")
-        .await
-        .unwrap();
+    seed_output(&state, "t870-gone", "Gone").await;
     let mut rx = state.live_hub().subscribe();
 
     let gone = "/stream/api/outputs/t870-gone";
@@ -473,7 +454,7 @@ async fn deleting_the_stream_output_with_a_plate_on_air_announces_it_hidden() {
         }
     }
     assert!(hidden, "the on-air plate must be announced hidden");
-    assert!(state.stream_nameplate_active(STREAM).await.is_none());
+    assert!(state.graphics().nameplates.on_air(STREAM).is_none());
 }
 
 // ---- The real `/companion/ws` session --------------------------------------
@@ -532,7 +513,7 @@ fn last_plate_list(frames: &[Value]) -> Vec<String> {
 // Multi-thread runtime: a real axum server + a real WS client run concurrently.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn companion_socket_sends_the_plate_list_first_and_live_slot_labels() {
-    let (state, _dir) = isolated_state(true).await;
+    let state = with_companion(true).await;
     let ids = add_plates(&state, STREAM, &["Anna", "Boris"]).await;
     let (anna, boris) = (ids[0], ids[1]);
 
@@ -572,12 +553,8 @@ async fn companion_socket_sends_the_plate_list_first_and_live_slot_labels() {
     assert_eq!(frame_value(&vars, "nameplate_slot_11_id"), Some(""));
 
     // Reorder in Presenter → the new list, then slot 1 = Boris.
-    state
-        .repository()
-        .set_nameplate_order(STREAM, vec![boris, anna])
-        .await
-        .unwrap();
-    state.stream_nameplates_changed(STREAM);
+    let plates = &state.graphics().nameplates;
+    plates.order(STREAM, vec![boris, anna]).await.unwrap();
     let (before, vars) = until_slot_one(&mut ws, "Boris").await;
     assert_eq!(last_plate_list(&before), vec!["Boris", "Anna"]);
     let boris_id = boris.to_string();

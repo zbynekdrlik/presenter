@@ -1,123 +1,71 @@
-//! `AppState` glue of the PLAYBACK Drive mirror (#843): which folders the
-//! stream elements reference, the background sync worker, and the reads the
-//! `/stream/api/playback` + `/stream/playback/*` routes serve.
-//!
-//! The worker is spawned from `spawn_background_tasks`, so a validate-mode
-//! (schema probe, #771) boot never starts it. It owns all writes into
-//! `<stream-assets>/playback/`; the routes only read.
+//! The background worker of the Drive mirror (#843): which folders the elements
+//! name, when they are read, and what the pages are given of them. The worker owns
+//! every write into the mirror; the routes only read.
 
-use presenter_kit::worth_a_line;
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Instant;
 
 use chrono::Utc;
 use presenter_core::{
-    is_valid_drive_folder_id, parse_drive_folder_url, DriveFolder, PlaybackPlaylist,
-    StreamElementProps,
+    is_valid_drive_file_id, is_valid_drive_folder_id, parse_drive_folder_url, DriveFolder,
+    PlaybackPlaylist, StreamElementProps,
 };
-use tokio::sync::broadcast::error::RecvError;
+use presenter_kit::{ticker, worth_a_line};
+use tokio::sync::watch;
 
-use super::AppState;
-#[cfg(test)]
-use crate::drive::DriveClient;
-use crate::live::LiveEvent;
-use crate::playback::manifest::{
+use super::manifest::{
     read_manifest, to_playlist, write_manifest, ItemCopy, Manifest, ManifestItem, COPY_EXT,
 };
-use crate::playback::sync::sync_folder;
-#[cfg(test)]
-use crate::playback::PlaybackSync;
-use crate::playback::{
-    should_prune_unreferenced, should_sync, Budget, SyncTrigger, PLAYBACK_DIR, SYNC_INTERVAL,
+use super::sync::sync_folder;
+use super::{
+    should_prune_unreferenced, should_sync, Budget, Mirrored, Playback, SyncTrigger, SYNC_INTERVAL,
     TRIGGER_DEBOUNCE,
 };
-use presenter_kit::ticker;
 
-impl AppState {
-    /// `<stream-assets>/playback` — follows `set_stream_assets_dir` in tests.
-    pub(crate) fn playback_dir(&self) -> PathBuf {
-        self.stream_assets_dir.join(PLAYBACK_DIR)
-    }
-
-    /// Point the playback sync at a mock Drive (test isolation only).
-    #[cfg(test)]
-    pub(crate) fn set_playback_drive_client(&mut self, client: DriveClient) {
-        self.playback = PlaybackSync::with_client(client);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn playback_converter(&self, converter: crate::playback::plain::Converter) {
-        self.playback.convert_with(converter);
-    }
-
-    /// Spawn the sync worker: a pass at startup, then every 5 min, after a
-    /// `StreamConfigChanged` and on a refresh nudge (bursts debounced).
-    ///
-    /// A tiny forwarder task reads the live hub and only bumps the sync's
-    /// config-change counter (a `watch`), so the hub receiver is always drained
-    /// in microseconds and never lags — even while the worker spends minutes in
-    /// a download pass. (Reading the hub in the worker itself made every long
-    /// pass lag and start another pass at once.)
-    pub(super) fn spawn_playback_sync_task(&self) {
-        let forwarder = self.playback.clone();
-        let mut events = self.live_hub.subscribe();
-        tokio::spawn(async move {
-            loop {
-                match events.recv().await {
-                    // A lag here means the runtime was starved; a lost event
-                    // may have been a config change.
-                    Ok(LiveEvent::StreamConfigChanged { .. }) | Err(RecvError::Lagged(_)) => {
-                        forwarder.note_config_change();
-                    }
-                    Ok(_) => {}
-                    Err(RecvError::Closed) => break,
-                }
+impl Playback {
+    /// A pass at once, then every 5 min, after a change of the scenes and on a
+    /// refresh (bursts debounced). `changes` is only a number, so nothing is
+    /// queued while a pass spends minutes with a download.
+    pub(crate) async fn keep_mirroring(self, mut changes: watch::Receiver<u64>) {
+        let mut ticker = ticker(SYNC_INTERVAL);
+        loop {
+            let trigger = tokio::select! {
+                _ = ticker.tick() => SyncTrigger::Periodic,
+                () = self.sync.nudged() => SyncTrigger::Forced,
+                changed = changes.changed() => match changed {
+                    Ok(()) => SyncTrigger::ConfigChanged,
+                    Err(_) => break,
+                },
+            };
+            if trigger != SyncTrigger::Periodic {
+                tokio::time::sleep(TRIGGER_DEBOUNCE).await;
+                // The pass below covers the changes of the debounce window.
+                changes.mark_unchanged();
             }
-        });
-        let app = self.clone();
-        let mut config_changes = self.playback.config_changes();
-        tokio::spawn(async move {
-            let mut ticker = ticker(SYNC_INTERVAL);
-            loop {
-                let trigger = tokio::select! {
-                    _ = ticker.tick() => SyncTrigger::Periodic,
-                    () = app.playback.nudged() => SyncTrigger::Forced,
-                    changed = config_changes.changed() => match changed {
-                        Ok(()) => SyncTrigger::ConfigChanged,
-                        Err(_) => break,
-                    },
-                };
-                if trigger != SyncTrigger::Periodic {
-                    tokio::time::sleep(TRIGGER_DEBOUNCE).await;
-                    // The pass below covers the changes of the debounce window.
-                    config_changes.mark_unchanged();
-                }
-                app.run_playback_pass(trigger).await;
-                // Minutes of work: beside the next passes, not before them.
-                let copies = app.clone();
-                tokio::spawn(async move { copies.make_playback_copies().await });
-            }
-            tracing::warn!("playback: config-change channel closed — sync worker stopped");
-        });
+            self.look_into_drive(trigger).await;
+            // Minutes of work: beside the next passes, not before them.
+            let copies = self.clone();
+            tokio::spawn(async move { copies.make_copies().await });
+        }
     }
 
     /// One sync pass: every referenced folder (plus folders a refresh asked
     /// for), one at a time; then the mirrors no element uses any more are
     /// pruned (after a grace period).
-    pub(crate) async fn run_playback_pass(&self, trigger: SyncTrigger) {
-        let _pass = self.playback.lock_pass().await;
+    pub(super) async fn look_into_drive(&self, trigger: SyncTrigger) {
+        let _pass = self.sync.lock_pass().await;
         let started = Instant::now();
         // Marks set BEFORE this pass (a refresh); one set while it runs belongs
         // to the next pass, which the refresh's nudge queues.
-        let marked_before = self.playback.pending_snapshot();
+        let marked_before = self.sync.pending_snapshot();
         let (mut folders, complete) = self.referenced_playback_folders().await;
-        for extra in self.playback.take_extras() {
+        for extra in self.sync.take_extras() {
             if !folders.iter().any(|f| f.id == extra.id) {
                 folders.push(extra);
             }
         }
-        let root = self.playback_dir();
+        let root = &self.root;
         let now = Utc::now();
         let mut due = Vec::new();
         for folder in &folders {
@@ -126,10 +74,10 @@ impl AppState {
                 due.push(folder.clone());
             }
         }
-        self.playback.mark_pending(due.iter().map(|f| f.id.clone()));
+        self.sync.mark_pending(due.iter().map(|f| f.id.clone()));
         let mut budget = Budget {
-            limit: self.playback.budget_limit(),
-            used: mirror_bytes(&root).await,
+            limit: self.sync.budget_limit(),
+            used: mirror_bytes(root).await,
         };
         if !due.is_empty() {
             tracing::info!(
@@ -143,9 +91,9 @@ impl AppState {
         }
         let force = trigger == SyncTrigger::Forced;
         for folder in &due {
-            self.sync_playback_folder(&root, folder, force, &mut budget)
+            self.sync_playback_folder(root, folder, force, &mut budget)
                 .await;
-            self.playback.clear_pending(&folder.id);
+            self.sync.clear_pending(&folder.id);
         }
         if trigger == SyncTrigger::Forced {
             // A refresh mark this pass could not serve (its element was deleted
@@ -154,14 +102,14 @@ impl AppState {
                 .iter()
                 .filter(|id| !due.iter().any(|f| &f.id == *id))
             {
-                self.playback.clear_pending(id);
+                self.sync.clear_pending(id);
             }
         }
         if complete {
             let keep: HashSet<String> = folders.iter().map(|f| f.id.clone()).collect();
-            prune_unreferenced(&root, &keep).await;
+            prune_unreferenced(root, &keep).await;
         }
-        self.playback.tell_pass();
+        self.sync.tell_pass();
         let elapsed_ms = started.elapsed().as_millis() as u64;
         if due.is_empty() {
             tracing::debug!(
@@ -190,9 +138,9 @@ impl AppState {
     ) {
         let dir = root.join(&folder.id);
         let started = Instant::now();
-        match sync_folder(self.playback.client(), &dir, folder, force, budget).await {
+        match sync_folder(self.sync.client(), &dir, folder, force, budget).await {
             Ok((_, report)) => {
-                let ended = self.playback.record_success(&folder.id);
+                let ended = self.sync.record_success(&folder.id);
                 if ended > 0 {
                     tracing::info!(folder = %folder.id, failures = ended, "playback: folder sync recovered");
                 }
@@ -212,7 +160,7 @@ impl AppState {
                 );
             }
             Err(err) => {
-                let streak = self.playback.record_failure(&folder.id);
+                let streak = self.sync.record_failure(&folder.id);
                 if worth_a_line(streak) {
                     tracing::warn!(folder = %folder.id, streak, error = %err, "playback: folder sync failed — the last good playlist keeps playing");
                 } else {
@@ -252,33 +200,36 @@ impl AppState {
 
     /// The playlist of `folder` as cached right now (files missing on disk are
     /// left out, so the output never requests a 404).
-    pub(crate) async fn playback_playlist(&self, folder: &DriveFolder) -> PlaybackPlaylist {
-        let dir = self.playback_dir().join(&folder.id);
+    pub async fn playlist(&self, folder: &DriveFolder) -> PlaybackPlaylist {
+        let dir = self.root.join(&folder.id);
         let manifest = read_manifest(&dir).await;
         let items = match manifest.as_ref() {
             Some(manifest) => present_items(&dir, &manifest.items).await,
             None => Vec::new(),
         };
-        let syncing = self.playback.is_pending(&folder.id);
+        let syncing = self.sync.is_pending(&folder.id);
         to_playlist(&folder.id, manifest.as_ref(), &items, syncing)
     }
 
     /// The cached file + its MIME type for `/stream/playback/{folder}/{file}`,
     /// or its copy for a browser without the licensed codecs (`…/copy`, #1188).
-    /// Both ids must already be validated by the caller.
-    pub(crate) async fn playback_file(
-        &self,
-        folder_id: &str,
-        file_id: &str,
-        copy: bool,
-    ) -> Option<(PathBuf, String)> {
-        let dir = self.playback_dir().join(folder_id);
+    /// `None` also for what is no id of Drive: no text of a client becomes a part of
+    /// a path.
+    pub async fn file(&self, folder_id: &str, file_id: &str, copy: bool) -> Option<Mirrored> {
+        if !is_valid_drive_folder_id(folder_id) || !is_valid_drive_file_id(file_id) {
+            return None;
+        }
+        let dir = self.root.join(folder_id);
         let manifest = read_manifest(&dir).await?;
+        let mirrored = |name: String, mime: &str| Mirrored {
+            path: dir.join(name),
+            mime: mime.to_string(),
+        };
         if let Some(item) = manifest.items.iter().find(|item| item.file_id == file_id) {
             match item.copy {
-                _ if !copy => return Some((dir.join(item.file_name()), item.mime.clone())),
+                _ if !copy => return Some(mirrored(item.file_name(), &item.mime)),
                 Some(ItemCopy::Ready { .. }) => {
-                    return Some((dir.join(item.copy_name()), item.copy_mime().to_string()));
+                    return Some(mirrored(item.copy_name(), item.copy_mime()));
                 }
                 // The copy of the version before is among the retired files.
                 _ => {}
@@ -290,23 +241,23 @@ impl AppState {
             .retired
             .iter()
             .find(|retired| retired.file_id == file_id && (retired.ext == COPY_EXT) == copy)?;
-        Some((dir.join(retired.file_name()), retired.mime.clone()))
+        Some(mirrored(retired.file_name(), &retired.mime))
     }
 
     /// „Obnoviť": queue a full pass now. `extra` (the editor's link) is synced
     /// even before a saved element names it. The folders show `syncing` at
     /// once.
-    pub(crate) async fn request_playback_refresh(&self, extra: Option<DriveFolder>) {
+    pub async fn refresh(&self, extra: Option<DriveFolder>) {
         let mut ids = Vec::new();
         if let Some(folder) = extra {
             ids.push(folder.id.clone());
-            self.playback.add_extra(folder);
+            self.sync.add_extra(folder);
         }
         let (folders, _) = self.referenced_playback_folders().await;
         ids.extend(folders.into_iter().map(|f| f.id));
         tracing::info!(folders = ids.len(), "playback: refresh requested");
-        self.playback.mark_pending(ids);
-        self.playback.nudge();
+        self.sync.mark_pending(ids);
+        self.sync.nudge();
     }
 }
 

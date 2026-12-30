@@ -3,6 +3,7 @@ use super::variables::*;
 use super::*;
 use crate::state::bible_show_log::{BibleShowOrigin, BibleShowSource};
 use presenter_api::stage::SlideOnStage;
+use presenter_graphics::COMPANIONS_OUTPUT;
 
 #[derive(Debug, Clone)]
 pub(super) struct HelloAccepted {
@@ -180,19 +181,15 @@ pub(super) async fn initialise_variable_state(state: &AppState) -> CompanionVari
     // of the default output, so a freshly (re)connected module immediately
     // reports the live base/overlays instead of `-` until the first toggle.
     let stream_vars =
-        super::stream::resolve_current_stream_variables(state, super::stream::DEFAULT_OUTPUT).await;
+        super::stream::resolve_current_stream_variables(state, COMPANIONS_OUTPUT).await;
     variables.apply_stream_state(stream_vars);
 
     // #779: seed the lower-third plate list + the on-air plate for the default
     // output so the first `variables` + `nameplates` send is complete.
-    let plates =
-        super::nameplates::resolve_nameplates(state, super::nameplates::DEFAULT_OUTPUT).await;
+    let plates = super::nameplates::resolve_nameplates(state, COMPANIONS_OUTPUT).await;
     variables.apply_nameplates(plates);
-    variables.apply_nameplate_active(
-        state
-            .stream_nameplate_active(super::nameplates::DEFAULT_OUTPUT)
-            .await,
-    );
+    let on_air = state.graphics().nameplates.on_air(COMPANIONS_OUTPUT);
+    variables.apply_nameplate_active(on_air);
 
     // #814: seed the module catalog (stage layouts + stream outputs/scenes) so
     // the connect-time `catalog` send gives the plugin its dropdown choices.
@@ -407,7 +404,7 @@ pub(super) async fn send_nameplates(
     send_message(
         sender,
         OutgoingMessage::Nameplates {
-            output: super::nameplates::DEFAULT_OUTPUT.to_string(),
+            output: COMPANIONS_OUTPUT.to_string(),
             plates: state.nameplate_plates().to_vec(),
         },
     )
@@ -463,9 +460,7 @@ pub(super) async fn handle_live_event(
             }
         }
         LiveEvent::StreamNameplate { output, active } => {
-            if output == super::nameplates::DEFAULT_OUTPUT
-                && variables.apply_nameplate_active(active.clone())
-            {
+            if output == COMPANIONS_OUTPUT && variables.apply_nameplate_active(active.clone()) {
                 send_variables(sender, variables).await?;
             }
         }
@@ -477,9 +472,7 @@ pub(super) async fn handle_live_event(
                 send_catalog(sender, variables).await?;
             }
         }
-        LiveEvent::StreamNameplatesChanged { output }
-            if output == super::nameplates::DEFAULT_OUTPUT =>
-        {
+        LiveEvent::StreamNameplatesChanged { output } if output == COMPANIONS_OUTPUT => {
             let plates = super::nameplates::resolve_nameplates(state, output).await;
             variables.apply_nameplates(plates);
             send_nameplates(sender, variables).await?;

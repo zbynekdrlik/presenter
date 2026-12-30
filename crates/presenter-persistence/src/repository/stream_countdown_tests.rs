@@ -10,7 +10,7 @@ use presenter_core::stream::{ContentTransition, SceneKind, StreamElementProps};
 async fn countdown_box_and_letter_spacing_round_trip_and_validate() {
     use presenter_core::{TextBox, TextStyle};
     let repo = repo().await;
-    let scene = repo
+    let (scene, _) = repo
         .create_stream_scene_in("stream", "Base", SceneKind::Base, None)
         .await
         .unwrap();
@@ -31,7 +31,7 @@ async fn countdown_box_and_letter_spacing_round_trip_and_validate() {
             radius_pct: 1.5,
         }),
     };
-    let el = repo
+    let (el, _) = repo
         .create_stream_element(scene.id, props.clone())
         .await
         .unwrap();

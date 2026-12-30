@@ -19,17 +19,6 @@
  *
  * Timing is sampled via in-browser requestAnimationFrame recorders (robust vs
  * frame-exact Playwright polling) — see startRecorder/readRecorder.
- *
- * ── INTEGRATION NOTE (same as #709/#710's stream-output specs) ────────────────
- * The `/stream/api/*` scene/element seeding + activation below is owned by the
- * PARALLEL lanes #706 (StreamManager + stream_state LiveEvent) and #707 (REST).
- * Those land on other branches, so this spec PASSES only after #706/#707 are
- * integrated with #709+#710+#716. The worship-stage (POST /stage/state) endpoints
- * it triggers DO exist today. Every `/stream/api/*` shape below is the epic-#718
- * §5/§8 + #707 contract; the create-body field names (incl. the element
- * `content_transition` prop, serde tag `mode`) are CONTRACT ASSUMPTIONS centralized
- * in the helpers here for one-place reconcile. See the ticket hand-back's
- * CONTRACT-ASSUMPTIONS list.
  */
 
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";

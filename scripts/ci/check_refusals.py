@@ -39,7 +39,6 @@ PASSED_ON = {
     "AiError",
     "DriveError",
     "DriveLinkError",
-    "FontParseError",
     "NoCopy",
     "SlideValidationError",
     "StreamValidationError",

@@ -141,6 +141,7 @@ Stage, stream and video
 - stage layouts for external apps → `.claude/rules/api-stage-layouts.md`
 - Android app signing → `.claude/rules/android-stage-signing.md`
 - stream graphics server → `.claude/rules/stream-graphics.md`
+- the page that OBS shows → `.claude/rules/stream-output-page.md`
 - stream editor → `.claude/rules/stream-editor-ui.md`
 - where an NDI source is, and why it is silent → `.claude/rules/ndi-source-address.md`
 - NDI manager locking → `.claude/rules/ndi-manager-locking.md`

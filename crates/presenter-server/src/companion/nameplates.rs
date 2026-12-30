@@ -10,17 +10,13 @@
 //! `StreamState` — it runs in `protocol::handle_live_event`.
 //!
 //! #870 adds SLOT variables for the Stream Deck grid: slot `n` is the n-th plate
-//! of the SAME list (`list_stream_nameplates` order: position, then id) that the
+//! of the SAME list (in the order of the editor) that the
 //! `stream_nameplate_slot` command resolves at press time (`stream.rs`), so a
 //! grid button's label and what it fires come from one list.
 
 use super::variables::{CompanionVariableState, VariableBuilder};
 use crate::state::AppState;
 use serde::Serialize;
-
-/// Output whose nameplates this v1 module tracks (the seeded default output).
-/// Re-exported as `companion::NAMEPLATE_OUTPUT` for the output-delete handler.
-pub(crate) const DEFAULT_OUTPUT: &str = "stream";
 
 /// Placeholder for an idle `nameplate_active_*` variable.
 const PLACEHOLDER: &str = "-";
@@ -42,7 +38,7 @@ pub(super) struct NameplatePlate {
 /// Resolve an output's person plates into the wire shape. A failed read (e.g. a
 /// deleted output) degrades to an empty list rather than failing the loop.
 pub(super) async fn resolve_nameplates(state: &AppState, output: &str) -> Vec<NameplatePlate> {
-    match state.repository().list_stream_nameplates(output).await {
+    match state.graphics().nameplates.list(output).await {
         Ok(list) => list
             .into_iter()
             .map(|p| NameplatePlate {

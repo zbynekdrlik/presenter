@@ -1,7 +1,7 @@
 /**
  * In-memory sfnt surgery that derives TEST FACES of a font family from the
  * committed OFL fixture (#830). It is the TypeScript mirror of the Rust
- * `state/stream_fonts/test_fonts.rs` helpers (`with_names`, `with_os2_italic`).
+ * `presenter-graphics/src/fonts/test_fonts.rs` helpers (`with_names`, `with_os2_italic`).
  * A derived face only ever lives in memory; nothing here is written to disk or
  * committed (a modified OFL font must not carry the original name, and the
  * real mislabelled families on SNV/PP are commercial fonts).

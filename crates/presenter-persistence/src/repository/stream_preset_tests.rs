@@ -49,11 +49,11 @@ async fn new_preset_links_every_scene_and_activates_nothing() {
     let repo = repo().await;
     let snv = repo.active_stream_preset().await.unwrap();
     repo.create_stream_output("p-link", "Link").await.unwrap();
-    let base = repo
+    let (base, _) = repo
         .create_stream_scene_in("p-link", "pre", SceneKind::Base, None)
         .await
         .unwrap();
-    let overlay = repo
+    let (overlay, _) = repo
         .create_stream_scene_in("p-link", "logo", SceneKind::Overlay, None)
         .await
         .unwrap();
@@ -102,7 +102,7 @@ async fn fork_makes_an_independent_copy_and_reshare_links_back() {
     let repo = repo().await;
     let snv = repo.active_stream_preset().await.unwrap();
     repo.create_stream_output("p-fork", "Fork").await.unwrap();
-    let base = repo
+    let (base, _) = repo
         .create_stream_scene_in("p-fork", "účet", SceneKind::Base, None)
         .await
         .unwrap();
@@ -114,8 +114,8 @@ async fn fork_makes_an_independent_copy_and_reshare_links_back() {
         .await
         .unwrap();
 
-    let (copy, slug) = repo.fork_stream_scene(xmas.id, base.id).await.unwrap();
-    assert_eq!(slug, "p-fork");
+    let (copy, on) = repo.fork_stream_scene(xmas.id, base.id).await.unwrap();
+    assert_eq!(on.slug, "p-fork");
     assert_ne!(copy.id, base.id);
     assert_eq!(copy.name, "účet");
     assert_eq!(copy.forked_from_scene_id, Some(base.id));
@@ -135,8 +135,8 @@ async fn fork_makes_an_independent_copy_and_reshare_links_back() {
     // Forking an own scene is refused.
     assert!(repo.fork_stream_scene(xmas.id, copy.id).await.is_err());
 
-    let slug = repo.reshare_stream_scene(xmas.id, copy.id).await.unwrap();
-    assert_eq!(slug, "p-fork");
+    let on = repo.reshare_stream_scene(xmas.id, copy.id).await.unwrap();
+    assert_eq!(on.slug, "p-fork");
     let back = repo
         .load_output_def_for("p-fork", Some(xmas.id))
         .await
@@ -152,11 +152,11 @@ async fn switch_changes_every_output_and_remembers_each_presets_look() {
     let snv = repo.active_stream_preset().await.unwrap();
     repo.create_stream_output("p-sw-a", "A").await.unwrap();
     repo.create_stream_output("p-sw-b", "B").await.unwrap();
-    let a_snv = repo
+    let (a_snv, _) = repo
         .create_stream_scene_in("p-sw-a", "a-snv", SceneKind::Base, None)
         .await
         .unwrap();
-    let b_snv = repo
+    let (b_snv, _) = repo
         .create_stream_scene_in("p-sw-b", "b-snv", SceneKind::Base, None)
         .await
         .unwrap();
@@ -168,7 +168,9 @@ async fn switch_changes_every_output_and_remembers_each_presets_look() {
         .unwrap();
     let pp = repo.create_stream_preset("PP", Some(snv.id)).await.unwrap();
     let (a_pp, _) = repo.fork_stream_scene(pp.id, a_snv.id).await.unwrap();
-    repo.rename_stream_scene(a_pp.id, "a-pp").await.unwrap();
+    repo.edit_stream_scene(a_pp.id, Some("a-pp"), None)
+        .await
+        .unwrap();
     let rev_before = repo
         .get_stream_show_state("p-sw-b")
         .await
@@ -181,8 +183,15 @@ async fn switch_changes_every_output_and_remembers_each_presets_look() {
         .await
         .is_err());
 
-    let slugs = repo.switch_stream_preset(pp.id).await.unwrap();
-    assert!(slugs.contains(&"p-sw-a".to_string()) && slugs.contains(&"p-sw-b".to_string()));
+    let (switched, on) = repo.switch_stream_preset(pp.id).await.unwrap();
+    assert!(switched.id == pp.id && switched.is_active);
+    let slugs: Vec<&str> = on.iter().map(|on| on.slug.as_str()).collect();
+    assert!(slugs.contains(&"p-sw-a") && slugs.contains(&"p-sw-b"));
+    assert!(slugs.is_sorted());
+    for on in &on {
+        let stored = repo.get_stream_show_state(&on.slug).await.unwrap();
+        assert_eq!(on.shown, stored, "{}", on.slug);
+    }
     let a = repo.load_output_def("p-sw-a").await.unwrap();
     assert_eq!(a.active_scene_id, Some(a_pp.id));
     assert_eq!(names(&a), vec!["a-pp"]);
@@ -217,7 +226,8 @@ async fn switch_changes_every_output_and_remembers_each_presets_look() {
         .unwrap();
     assert_eq!(pp_b.active_scene_id, None);
     // Switching to the active preset changes nothing.
-    assert!(repo.switch_stream_preset(snv.id).await.unwrap().is_empty());
+    let (_, on) = repo.switch_stream_preset(snv.id).await.unwrap();
+    assert!(on.is_empty());
 }
 
 #[tokio::test]
@@ -225,12 +235,12 @@ async fn delete_and_unlink_rules() {
     let repo = repo().await;
     let snv = repo.active_stream_preset().await.unwrap();
     repo.create_stream_output("p-del", "Del").await.unwrap();
-    let shared = repo
+    let (shared, _) = repo
         .create_stream_scene_in("p-del", "pre", SceneKind::Base, None)
         .await
         .unwrap();
     let pp = repo.create_stream_preset("PP", Some(snv.id)).await.unwrap();
-    let own = repo
+    let (own, _) = repo
         .create_stream_scene_in("p-del", "pre-pp", SceneKind::Base, Some(pp.id))
         .await
         .unwrap();
@@ -351,11 +361,11 @@ async fn writes_in_a_preset_not_on_air_leave_the_live_revision_alone() {
     let repo = repo().await;
     let snv = repo.active_stream_preset().await.unwrap();
     repo.create_stream_output("p-rev", "Rev").await.unwrap();
-    let base = repo
+    let (base, _) = repo
         .create_stream_scene_in("p-rev", "pre", SceneKind::Base, None)
         .await
         .unwrap();
-    let overlay = repo
+    let (overlay, _) = repo
         .create_stream_scene_in("p-rev", "logo", SceneKind::Overlay, None)
         .await
         .unwrap();
@@ -370,7 +380,7 @@ async fn writes_in_a_preset_not_on_air_leave_the_live_revision_alone() {
     repo.create_stream_element(copy.id, color("#abcdef"))
         .await
         .unwrap();
-    let own = repo
+    let (own, _) = repo
         .create_stream_scene_in("p-rev", "pp-only", SceneKind::Base, Some(pp.id))
         .await
         .unwrap();
@@ -400,17 +410,17 @@ async fn shared_scenes_guard_names_reshare_and_report_who_links_them() {
     let repo = repo().await;
     let snv = repo.active_stream_preset().await.unwrap();
     repo.create_stream_output("p-guard", "Guard").await.unwrap();
-    let pre = repo
+    let (pre, _) = repo
         .create_stream_scene_in("p-guard", "pre", SceneKind::Base, None)
         .await
         .unwrap();
     let pp = repo.create_stream_preset("PP", Some(snv.id)).await.unwrap();
-    let own = repo
+    let (own, _) = repo
         .create_stream_scene_in("p-guard", "pp-intro", SceneKind::Base, Some(pp.id))
         .await
         .unwrap();
     // Renaming SNV's scene to a name PP already shows is refused.
-    assert!(conflict_of(repo.rename_stream_scene(pre.id, "PP-INTRO").await).await);
+    assert!(conflict_of(repo.edit_stream_scene(pre.id, Some("PP-INTRO"), None).await).await);
     // SNV's scene says which preset links it.
     let def = repo.load_output_def("p-guard").await.unwrap();
     assert_eq!(def.scenes[0].shared_with, vec!["PP".to_string()]);
@@ -446,11 +456,11 @@ async fn shared_scenes_guard_names_reshare_and_report_who_links_them() {
 async fn the_def_position_is_the_presets_order() {
     let repo = repo().await;
     repo.create_stream_output("p-pos", "Pos").await.unwrap();
-    let a = repo
+    let (a, _) = repo
         .create_stream_scene_in("p-pos", "a", SceneKind::Base, None)
         .await
         .unwrap();
-    let b = repo
+    let (b, _) = repo
         .create_stream_scene_in("p-pos", "b", SceneKind::Base, None)
         .await
         .unwrap();

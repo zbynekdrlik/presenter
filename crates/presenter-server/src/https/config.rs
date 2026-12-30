@@ -77,7 +77,7 @@ impl HttpsConfig {
             .map_err(|why| format!("{TOKEN_VAR}: {why}"))?;
         let base = env
             .path(DIR_VAR)
-            .or_else(|| dir_next_to(&shared.database_url))
+            .or_else(|| Some(shared.folder()?.join(DEFAULT_DIR_NAME)))
             .ok_or_else(|| format!("{DIR_VAR} is needed: the database is not a file"))?;
         Ok(Self {
             port,
@@ -107,11 +107,6 @@ fn read_front(env: &Env) -> Result<(Option<IpAddr>, ProxyProtocol), String> {
         Some(_) => return Err(format!("{PROXY_VAR} must be v2 or unset")),
     };
     Ok((bind, proxy))
-}
-
-fn dir_next_to(db_url: &str) -> Option<PathBuf> {
-    let db_file = crate::state::stream_assets::sqlite_file_path(db_url)?;
-    Some(db_file.parent()?.join(DEFAULT_DIR_NAME))
 }
 
 #[cfg(test)]

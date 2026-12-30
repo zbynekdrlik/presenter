@@ -17,14 +17,14 @@ async fn an_output_name_longer_than_the_cap_is_refused() {
     assert!(matches!(as_repo_error(&err), RepositoryError::Invalid(_)));
 
     let at_cap = "é".repeat(STREAM_SCENE_NAME_MAX);
-    let created = repo
+    let (created, _) = repo
         .create_stream_output("name-cap-842", &at_cap)
         .await
         .expect("100 characters (not bytes) are accepted");
     assert_eq!(created.name, at_cap);
 
     let err = repo
-        .rename_stream_output("name-cap-842", &too_long)
+        .edit_stream_output("name-cap-842", Some(&too_long), None, None, None)
         .await
         .expect_err("a rename to 101 characters is refused");
     assert!(matches!(as_repo_error(&err), RepositoryError::Invalid(_)));

@@ -5,17 +5,17 @@ use crate::access::{AccessConfig, ProgramKeys};
 use crate::ai::config::AiConfig;
 use crate::android_stage::AndroidStageConfig;
 use crate::https::HttpsConfig;
-use crate::playback::PlaybackConfig;
 use crate::router::study_site;
 use crate::stage_connections::StageHeartbeatConfig;
-use crate::state::{stream_assets, CompanionConfig, StartupMode};
+use crate::state::{CompanionConfig, StartupMode};
 use crate::turn::TurnKey;
 use anyhow::Context;
+use presenter_graphics::GraphicsConfig;
 use presenter_kit::{Account, ApiKey, Env, Peer};
 use presenter_listen::ListenConfig;
 use presenter_scripture::NltConfig;
 use presenter_study::StudyConfig;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub const DEFAULT_SERVER_PORT: u16 = 80;
 pub(crate) const GUEST_HOST_VAR: &str = "PRESENTER_GUEST_HOST";
@@ -46,8 +46,7 @@ pub struct ServerConfig {
     pub(crate) study: StudyConfig,
     pub(crate) listen: ListenConfig,
     pub(crate) android_stage: AndroidStageConfig,
-    pub(crate) playback: PlaybackConfig,
-    pub(crate) stream_assets_dir: PathBuf,
+    pub(crate) graphics: GraphicsConfig,
     pub(crate) ai: AiConfig,
 }
 
@@ -89,8 +88,7 @@ impl ServerConfig {
             study: StudyConfig::read(env, &shared.for_study()),
             listen: ListenConfig::read(env, &shared.for_listening()),
             android_stage: AndroidStageConfig::read(env),
-            playback: PlaybackConfig::read(env),
-            stream_assets_dir: stream_assets::dir(env, &shared),
+            graphics: GraphicsConfig::read(env, &shared.folder_or_here()),
             ai: AiConfig::read(env, &shared),
             shared,
         })
@@ -103,6 +101,13 @@ impl ServerConfig {
         let mut config = Self::read(&Env::of(&[database])).unwrap();
         config.listen = config.listen.for_tests();
         config
+    }
+
+    /// The same, with the settings of the stream's graphics.
+    #[cfg(test)]
+    pub(crate) fn with_graphics(mut self, variables: &[(&str, &str)]) -> Self {
+        self.graphics = GraphicsConfig::read(&Env::of(variables), Path::new("."));
+        self
     }
 
     /// The same, with the four microphones on the test device.
@@ -133,6 +138,25 @@ impl Shared {
         }
     }
 
+    /// The folder of the database's file: what a site keeps beside it lies there.
+    /// `None` for a database that is only in the memory.
+    pub(crate) fn folder(&self) -> Option<PathBuf> {
+        let url = &self.database_url;
+        let path = url.strip_prefix("sqlite://").unwrap_or(url);
+        let path = path.strip_prefix("sqlite:").unwrap_or(path);
+        let file = path.split('?').next().unwrap_or(path);
+        if file.is_empty() || file.contains(":memory:") {
+            return None;
+        }
+        let folder = Path::new(file).parent();
+        let folder = folder.filter(|it| !it.as_os_str().is_empty());
+        Some(folder.unwrap_or_else(|| Path::new(".")).to_path_buf())
+    }
+
+    fn folder_or_here(&self) -> PathBuf {
+        self.folder().unwrap_or_else(|| PathBuf::from("."))
+    }
+
     /// The other hall's server.
     pub(crate) fn peer(&self) -> Option<Peer> {
         self.sync_peer_url.as_deref().and_then(Peer::at)
@@ -140,7 +164,7 @@ impl Shared {
 
     fn for_listening(&self) -> presenter_listen::Given {
         presenter_listen::Given {
-            folder: stream_assets::dir_of_db(&self.database_url),
+            folder: self.folder_or_here(),
             guest_host: self.guest_host.clone(),
             soniox: self.soniox.clone(),
         }
@@ -148,7 +172,7 @@ impl Shared {
 
     fn for_study(&self) -> presenter_study::Given {
         presenter_study::Given {
-            folder: stream_assets::dir_of_db(&self.database_url),
+            folder: self.folder_or_here(),
             peer: self.peer(),
             soniox: self.soniox.clone(),
         }
@@ -270,7 +294,8 @@ mod tests {
         let folder = |url| given(&[("PRESENTER_DB_URL", url)]).folder;
         let dev = "sqlite:///opt/presenter-dev/presenter.db?mode=rwc";
         assert_eq!(folder(dev), PathBuf::from("/opt/presenter-dev"));
-        assert_eq!(folder("sqlite::memory:"), PathBuf::from("."));
+        assert_eq!(folder("sqlite::memory:?cache=shared"), PathBuf::from("."));
+        assert_eq!(folder("sqlite://presenter_dev.db"), PathBuf::from("."));
         assert_eq!(folder(""), PathBuf::from("."));
         let set = given(&[
             (GUEST_HOST_VAR, " Listen.Example.org:443 "),

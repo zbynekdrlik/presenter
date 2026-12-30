@@ -41,23 +41,6 @@ async fn main() -> anyhow::Result<()> {
         }
     };
 
-    // #708: ensure the content-addressed stream-graphics asset directory exists
-    // (next to presenter.db). Non-fatal: the upload handler also creates it on
-    // demand, so a startup failure here (e.g. a transient permission issue)
-    // must not stop the server from serving everything else.
-    if let Err(err) = state.ensure_stream_assets_dir().await {
-        tracing::warn!(?err, "failed to ensure stream-assets directory on startup");
-    }
-
-    // #778: ensure the uploaded-web-font directory (a `fonts/` subdir of the
-    // asset dir) exists. Non-fatal for the same reason as the asset dir above —
-    // the upload handler also creates it on demand.
-    if let Err(err) = state.ensure_stream_fonts_dir().await {
-        tracing::warn!(?err, "failed to ensure stream-fonts directory on startup");
-    }
-
-    // #830/#778: re-derive stored font weights, then warm verdicts (background).
-    state.spawn_stream_font_startup();
     // #1080, #1089: a summary or a story still `running` was cut off by this restart.
     if startup_mode.starts_integrations() {
         state.study().close_cut_off().await;

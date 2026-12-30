@@ -21,6 +21,7 @@ CRATES = ROOT / "crates"
 PARTS = (
     "presenter-ai",
     "presenter-cameras",
+    "presenter-graphics",
     "presenter-kit",
     "presenter-library",
     "presenter-listen",

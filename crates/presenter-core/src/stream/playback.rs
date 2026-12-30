@@ -10,8 +10,7 @@
 //! - [`PlaybackMusic`]: the music under the photos (#1185), a second folder.
 //! - the playback-specific validation, called from `validate_props`.
 //!
-//! The Drive access itself (listing, download, cache) is server-only
-//! (`presenter-server/src/drive`, `.../playback`).
+//! The Drive access itself (listing, download, copies) is in `presenter-graphics`.
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
