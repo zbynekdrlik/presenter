@@ -1151,7 +1151,6 @@
 
 [data-shell="phone"] .verse-pick span {
   top: 8px;
-  font-size: var(--text-note);
 }
 
 [data-shell="phone"] .verse-pick select {
@@ -1546,7 +1545,10 @@
   }
   /* The names of the prepared ones need less, their slides stand two in a row. */
   [data-shell="phone"][data-view="bible"][data-bible-tab="prepared"] .verses {
-    grid-template-columns: 250px minmax(0, 1fr);
+    grid-template-columns: 268px minmax(0, 1fr);
+  }
+  [data-shell="phone"] .verse-tabs button {
+    flex: 1 1 auto;
   }
   [data-shell="phone"][data-bible-tab] .verses > .lists {
     grid-row: 1 / -1;

@@ -51,8 +51,7 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
   computer nothing does, but `go_to` closes the dialog and the question there too, or they stay over the wrong
   section. Known: Forward to a song does nothing on a phone on its side.
 - **16 px fields** come from the rule for `(pointer: coarse)` in `base.css`: every page, every new field.
-  It stands in `@supports`, because Safari 12 has no `max()` and with a `var()` in it that browser takes the
-  size of what is around instead of skipping the line. The same goes for `min()` and `clamp()`.
+  `!important` because the fields' own classes are more specific.
 - **No sideways scroll.** The 2026-10-15 offenders were the absolutely positioned brand-nav and
   the unwrapped timers row. A new flex row gets `flex-wrap`, a long token `overflow-wrap:
   anywhere`; `phone-shell.spec.ts` checks every section at 360×740, 390×844 and 844×390.

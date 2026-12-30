@@ -632,6 +632,7 @@ button.scene:disabled {
 
 .props .ws-named > span {
   margin-bottom: 3px;
+  font-size: var(--text-tiny);
   white-space: nowrap;
 }
 

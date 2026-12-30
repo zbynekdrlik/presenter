@@ -88,7 +88,6 @@
 .timer-keys .ws-button {
   flex: 1;
   height: 48px;
-  font-size: var(--text-read);
 }
 
 .timer-keys .ws-button + .ws-button {

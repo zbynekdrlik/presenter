@@ -13,8 +13,10 @@ body.interpreter {
 /* `--place-scale`: a row of the list of places. `--around-scale`: what stands
    around his chapter. Both are the scale of the text; where the screen is small
    they stop growing sooner, because three places have to be seen whole and the
-   letters he took larger are those of the chapter. */
+   letters he took larger are those of the chapter. `--place-name`: the largest at
+   which the longest name of a book is not broken there. */
 .interpreter__root {
+  --place-name: 21px;
   --place-scale: var(--interpreter-scale, 1);
   --around-scale: var(--interpreter-scale, 1);
   display: grid;
@@ -282,7 +284,7 @@ body.interpreter {
 .interpreter-place__ref {
   grid-column: 1 / span 2;
   margin: 0;
-  font-size: calc(var(--text-big) * var(--place-scale));
+  font-size: calc(var(--place-name) * var(--place-scale));
   font-weight: 600;
   line-height: 1.2;
   overflow-wrap: anywhere;
