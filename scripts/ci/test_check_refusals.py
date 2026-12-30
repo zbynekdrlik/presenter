@@ -42,6 +42,38 @@ class CheckRefusals(unittest.TestCase):
         }
         self.assertEqual(self.found(files), [f"{ROUTE}:2: 'not' in 'song not found'"])
 
+    def test_two_files_may_give_two_sentences_the_same_name(self):
+        files = {
+            ROUTE: 'const GONE: &str = "Pieseň už neexistuje";\nfn a() {\n    AppError::not_found(GONE)\n}\n',
+            "presenter-study/src/places.rs": 'pub const GONE: &str = "the place is gone";\n',
+        }
+        self.assertEqual(self.found(files), [])
+        files[ROUTE] = "fn a() {\n    AppError::not_found(GONE)\n}\n"
+        self.assertEqual(self.found(files), [f"{ROUTE}:2: 'the' in 'the place is gone'"])
+
+    def test_a_sentence_put_together_before_the_call_is_read_there(self):
+        text = (
+            "fn a() {\n"
+            '    let words = format!("{name} is not there");\n'
+            "    Refusal::new(Why::NotThere, words)\n"
+            "}\n\n"
+            "fn b() {\n"
+            '    let words = match day {\n        Some(day) => format!("Do {day}"),\n        None => "only today".into(),\n    };\n'
+            "    AppError::conflict(words)\n"
+            "}\n"
+        )
+        self.assertEqual(
+            self.found({ROUTE: text}),
+            [f"{ROUTE}:2: 'is' in '{{name}} is not there'", f"{ROUTE}:9: 'only' in 'only today'"],
+        )
+
+    def test_a_sentence_without_one_slovak_word_is_found_too(self):
+        said = 'fn a() {\n    AppError::conflict("%s")\n}\n'
+        found = self.found({ROUTE: said % "android stage display changed meanwhile"})
+        self.assertEqual(len(found), 1, found)
+        for slovak in ("Kniha neexistuje", "Zadaj adresu OSC", "Tento hlas tu nie je", "AI odpovedala chybou {status}"):
+            self.assertEqual(self.found({ROUTE: said % slovak}), [])
+
     def test_a_rule_is_read_only_when_a_route_passes_its_words_on(self):
         rule = 'pub enum HostError {\n    #[error("host cannot be empty")]\n    Empty,\n}\n'
         core = {"presenter-core/src/host.rs": rule}

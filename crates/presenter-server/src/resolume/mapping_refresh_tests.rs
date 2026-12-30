@@ -931,8 +931,21 @@ async fn test_connection_rejects_a_server_that_is_not_resolume() {
         .expect("test result");
 
     assert!(!result.success);
-    let error = result.error.unwrap_or_default();
-    assert!(error.contains("not Resolume"), "{error}");
+    assert_eq!(result.error.as_deref(), Some("neodpovedá tam Resolume Arena"));
+}
+
+/// The settings show the reason as it is (#1142); the error itself is in the log.
+#[tokio::test]
+async fn test_connection_says_in_plain_words_why_nothing_answers() {
+    let closed = presenter_kit::ClosedPort::take().expect("a port");
+    let server = MockServer::start().await;
+    let mut host = host_at(&server);
+    host.port = closed.number().expect("its number");
+    host.active_port = None;
+
+    let result = super::test_connection(&host).await.expect("test result");
+
+    assert_eq!(result.error.as_deref(), Some("spojenie odmietnuté"));
 }
 
 /// An Arena older than `/product` answers it with 404; the test then falls

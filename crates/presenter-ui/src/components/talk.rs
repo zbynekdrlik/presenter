@@ -480,4 +480,32 @@ mod tests {
         talk.hush();
         assert_eq!(seen(), "");
     }
+
+    #[test]
+    fn nothing_that_failed_is_lost_behind_the_key_back() {
+        let owner = Owner::new();
+        owner.set();
+        let talk = Talk::default();
+        let seen = move || words(talk.said.get_untracked());
+
+        talk.undoable("Zmazané B", || ());
+        // The Späť of A fails while the one of B can still be pressed.
+        talk.undo_failed("A sa nevrátilo", || ());
+        talk.bad("Kázeň sa neuložila");
+        talk.good("Pridané do kázne");
+        assert_eq!(seen(), "Zmazané B");
+        talk.go_on();
+        assert_eq!(seen(), "A sa nevrátilo");
+        // It can be tried again, so what comes now waits too.
+        talk.good("Uložené");
+        assert_eq!(seen(), "A sa nevrátilo");
+        // Another deletion takes the place of the key, and the failure comes back.
+        talk.undoable("Zmazané C", || ());
+        assert_eq!(seen(), "Zmazané C");
+        for next in ["A sa nevrátilo", "Kázeň sa neuložila", "Uložené", ""] {
+            talk.said.set(None);
+            talk.go_on();
+            assert_eq!(seen(), next);
+        }
+    }
 }
