@@ -119,7 +119,7 @@ async fn play(happened: Vec<String>, recorded: String) -> String {
     let first = events[0].0;
     let mut began = Instant::now() + Duration::from_millis(200);
     let mut is_silent = false;
-    for (at, event) in &events {
+    for (index, (at, event)) in events.iter().enumerate() {
         tokio::time::sleep_until(began + Duration::from_secs_f64(at - first)).await;
         match event {
             Event::Plays(song) => {
@@ -128,8 +128,11 @@ async fn play(happened: Vec<String>, recorded: String) -> String {
                 // A busy machine lets the server read it later than the hall's
                 // does, and then a change stood too near to the note after it:
                 // what follows comes as much later. After a silence the server
-                // is late by itself.
-                if !std::mem::take(&mut is_silent) {
+                // is late by itself, and of a change in the moment AbleSet falls
+                // silent it learns nothing.
+                let unread =
+                    matches!(events.get(index + 1), Some((next, Event::Silent)) if next == at);
+                if !std::mem::take(&mut is_silent) && !unread {
                     began += service.learns(*song).await.saturating_sub(READ_WITHIN);
                 }
             }
