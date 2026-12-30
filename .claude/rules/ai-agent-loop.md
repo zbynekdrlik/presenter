@@ -51,14 +51,6 @@ The turn-budget / consecutive-rejection give-up returns a normal Slovak text res
 `conclude_turn` (Ok, not Err): the provider's calls themselves succeeded, so `presenter-ai` remembers
 no failure and the status stays green.
 
-## Header chip fold-vs-probe wording depends on a cross-crate string prefix
-
-`presenter-ai` `status.rs::verdict` prefixes the last call's
-failure with exactly `"posledné AI volanie zlyhalo"`. `presenter-ui/components/ai_status.rs`'s
-`LAST_CALL_FAILED_PREFIX` must match that literal byte-for-byte to render the softer
-"AI: posledné volanie zlyhalo" (yellow) state instead of "AI nedostupná" (red, a genuine probe
-outage). Change one, change both — they are in different crates with no shared constant.
-
 ## A correction edits the presentation the AI made — `update_bible_presentation` (#939)
 
 `create_bible_presentation` makes a NEW presentation; `update_bible_presentation(presentation_id,

@@ -31,8 +31,7 @@ re-activating the already-active source (operator "zapnúť NDI") stuck the stag
 **Rules when touching this state:**
 
 - **A same-value / same-source re-activation must NOT reset the gate.** The `NdiSourceActivated`
-  handler guards with `ndi_activation_resets_gate(incoming, current)` (== `sync_ndi_source_state`'s
-  `ndi_active_source_id != id` guard) — reset the neutral cover / frames gate ONLY when the source
+  handler guards with `ndi_activation_resets_gate(incoming, current)` (`pages/stage.rs`) — reset the neutral cover / frames gate ONLY when the source
   genuinely CHANGED (or was `None`). A fresh/changed source legitimately resets (no frames yet);
   a same-source re-activation leaves the live gate alone.
 - **Never write the shared `ndi_frames_live` signal directly `false` while frames may be flowing**
@@ -73,8 +72,8 @@ regression that the layer-2 ticker would otherwise heal before an end-state chec
 the session while the client still waits on it (up to the 61 s last-resort reload). Every POST then
 answers 404, and Chrome logs `Failed to load resource … 404` for EACH one, no matter that the code
 swallows the result (13 console errors seen on SNV `/ui/operator`). A beacon aimed at a
-server-owned resource must READ the status: `keep_reporting_after(Some(404)) == false` sets the
-reporter's `gone` flag, leaving at most one console error per dead session. 503 (no NDI SDK), other
+server-owned resource must READ the status: `is_gone` (`ndi_session_stats.rs`) ends the
+reporter on a 404, leaving at most one console error per dead session. 503 (no NDI SDK), other
 statuses and network errors keep reporting.
 
 A client that stops for good on 404 makes 404 a CONTRACT on the server: it may mean ONLY "this

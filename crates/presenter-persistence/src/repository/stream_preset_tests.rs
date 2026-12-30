@@ -35,7 +35,7 @@ async fn migration_seeds_one_active_default_preset() {
     assert!(presets[0].is_active);
     // A scene created without a preset lands in the active one.
     repo.create_stream_output("p-seed", "Seed").await.unwrap();
-    repo.create_stream_scene("p-seed", "Úvod", SceneKind::Base)
+    repo.create_stream_scene_in("p-seed", "Úvod", SceneKind::Base, None)
         .await
         .unwrap();
     let def = repo.load_output_def("p-seed").await.unwrap();
@@ -50,11 +50,11 @@ async fn new_preset_links_every_scene_and_activates_nothing() {
     let snv = repo.active_stream_preset().await.unwrap();
     repo.create_stream_output("p-link", "Link").await.unwrap();
     let base = repo
-        .create_stream_scene("p-link", "pre", SceneKind::Base)
+        .create_stream_scene_in("p-link", "pre", SceneKind::Base, None)
         .await
         .unwrap();
     let overlay = repo
-        .create_stream_scene("p-link", "logo", SceneKind::Overlay)
+        .create_stream_scene_in("p-link", "logo", SceneKind::Overlay, None)
         .await
         .unwrap();
     repo.set_active_scene("p-link", Some(base.id))
@@ -103,7 +103,7 @@ async fn fork_makes_an_independent_copy_and_reshare_links_back() {
     let snv = repo.active_stream_preset().await.unwrap();
     repo.create_stream_output("p-fork", "Fork").await.unwrap();
     let base = repo
-        .create_stream_scene("p-fork", "účet", SceneKind::Base)
+        .create_stream_scene_in("p-fork", "účet", SceneKind::Base, None)
         .await
         .unwrap();
     repo.create_stream_element(base.id, color("#112233"))
@@ -153,11 +153,11 @@ async fn switch_changes_every_output_and_remembers_each_presets_look() {
     repo.create_stream_output("p-sw-a", "A").await.unwrap();
     repo.create_stream_output("p-sw-b", "B").await.unwrap();
     let a_snv = repo
-        .create_stream_scene("p-sw-a", "a-snv", SceneKind::Base)
+        .create_stream_scene_in("p-sw-a", "a-snv", SceneKind::Base, None)
         .await
         .unwrap();
     let b_snv = repo
-        .create_stream_scene("p-sw-b", "b-snv", SceneKind::Base)
+        .create_stream_scene_in("p-sw-b", "b-snv", SceneKind::Base, None)
         .await
         .unwrap();
     repo.set_active_scene("p-sw-a", Some(a_snv.id))
@@ -226,7 +226,7 @@ async fn delete_and_unlink_rules() {
     let snv = repo.active_stream_preset().await.unwrap();
     repo.create_stream_output("p-del", "Del").await.unwrap();
     let shared = repo
-        .create_stream_scene("p-del", "pre", SceneKind::Base)
+        .create_stream_scene_in("p-del", "pre", SceneKind::Base, None)
         .await
         .unwrap();
     let pp = repo.create_stream_preset("PP", Some(snv.id)).await.unwrap();
@@ -235,7 +235,7 @@ async fn delete_and_unlink_rules() {
         .await
         .unwrap();
     // A name is free per preset: SNV may get "pre-pp" too.
-    repo.create_stream_scene("p-del", "pre-pp", SceneKind::Base)
+    repo.create_stream_scene_in("p-del", "pre-pp", SceneKind::Base, None)
         .await
         .unwrap();
     // …but not twice in one preset.
@@ -352,11 +352,11 @@ async fn writes_in_a_preset_not_on_air_leave_the_live_revision_alone() {
     let snv = repo.active_stream_preset().await.unwrap();
     repo.create_stream_output("p-rev", "Rev").await.unwrap();
     let base = repo
-        .create_stream_scene("p-rev", "pre", SceneKind::Base)
+        .create_stream_scene_in("p-rev", "pre", SceneKind::Base, None)
         .await
         .unwrap();
     let overlay = repo
-        .create_stream_scene("p-rev", "logo", SceneKind::Overlay)
+        .create_stream_scene_in("p-rev", "logo", SceneKind::Overlay, None)
         .await
         .unwrap();
     repo.set_overlay_active("p-rev", overlay.id, true)
@@ -401,7 +401,7 @@ async fn shared_scenes_guard_names_reshare_and_report_who_links_them() {
     let snv = repo.active_stream_preset().await.unwrap();
     repo.create_stream_output("p-guard", "Guard").await.unwrap();
     let pre = repo
-        .create_stream_scene("p-guard", "pre", SceneKind::Base)
+        .create_stream_scene_in("p-guard", "pre", SceneKind::Base, None)
         .await
         .unwrap();
     let pp = repo.create_stream_preset("PP", Some(snv.id)).await.unwrap();
@@ -447,14 +447,14 @@ async fn the_def_position_is_the_presets_order() {
     let repo = repo().await;
     repo.create_stream_output("p-pos", "Pos").await.unwrap();
     let a = repo
-        .create_stream_scene("p-pos", "a", SceneKind::Base)
+        .create_stream_scene_in("p-pos", "a", SceneKind::Base, None)
         .await
         .unwrap();
     let b = repo
-        .create_stream_scene("p-pos", "b", SceneKind::Base)
+        .create_stream_scene_in("p-pos", "b", SceneKind::Base, None)
         .await
         .unwrap();
-    repo.set_scene_order("p-pos", vec![b.id, a.id])
+    repo.set_scene_order_in("p-pos", None, vec![b.id, a.id])
         .await
         .unwrap();
     let def = repo.load_output_def("p-pos").await.unwrap();

@@ -128,6 +128,7 @@ test("clearing bible broadcast hides text on bible layout", async ({
   // Waiting text should appear
   const waiting = page.locator(".stage__bible-waiting");
   await expect(waiting).toBeVisible({ timeout: 10_000 });
+  await expect(waiting).toHaveText("Čaká sa na verš…");
 
   // body should reflect no active bible
   await expect(page.locator("body")).toHaveAttribute(
@@ -157,11 +158,7 @@ test("bible text does NOT show on worship-snv layout", async ({
     "worship-snv",
   );
 
-  // Bible overlay should NOT exist on this layout
-  const bibleOverlay = page.locator(".stage__bible-overlay");
-  await expect(bibleOverlay).toHaveCount(0);
-
-  // Bible content (from bible layout) should NOT exist either
+  // The verse of the bible layout is not here
   const bibleContent = page.locator(".stage__bible-content");
   await expect(bibleContent).toHaveCount(0);
 });
@@ -175,10 +172,6 @@ test("bible text does NOT show on preach layout", async ({ page, request }) => {
   });
 
   await openStage(page);
-
-  // Bible overlay should NOT exist
-  const bibleOverlay = page.locator(".stage__bible-overlay");
-  await expect(bibleOverlay).toHaveCount(0);
 
   const bibleContent = page.locator(".stage__bible-content");
   await expect(bibleContent).toHaveCount(0);

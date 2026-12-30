@@ -89,7 +89,9 @@ pub struct Repacked {
 pub struct RepackedPresentation {
     pub id: BiblePresentationId,
     pub name: String,
+    #[serde(default)]
     pub slides_before: usize,
+    #[serde(default)]
     pub slides_after: usize,
     pub changed: bool,
 }

@@ -164,7 +164,7 @@ async fn ai() {
     let mut on = Answers::start("ai").await;
     on.get("/ai/settings").await;
     let nobody_there = json!({ "apiUrl": "http://127.0.0.1:9/v1", "apiKey": "a key",
-        "model": "a model", "systemPromptExtra": "Be brief." });
+        "model": "a model" });
     on.put("/ai/settings", nobody_there).await;
     on.get("/ai/settings").await;
     on.put("/ai/settings", json!({ "apiKey": "" })).await;

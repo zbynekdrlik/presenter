@@ -25,7 +25,7 @@ import {
 // than its content.
 //
 // Round 2 (the editor state machine's guards): a poll answered after a save never
-// reverts the row (`list_sync::ResponseOrder`), a row deleted elsewhere closes its
+// reverts the row (`state::newest::Newest`), a row deleted elsewhere closes its
 // editor with a toast and focus on "+ Add", a save in flight locks every trigger and
 // ignores Escape / Cancel, and unsaved changes lock the other rows' Edit and "+ Add".
 
@@ -608,7 +608,7 @@ test('#819 a status poll sent before a save but answered after it never reverts 
 
     // Hold the card's next status poll: take its answer from the server NOW (the
     // pre-save list) and deliver it only after the save and the save's own reload
-    // are done. That is the "slow poll lands last" order `list_sync::ResponseOrder`
+    // are done. That is the "slow poll lands last" order `state::newest::Newest`
     // must drop.
     const pollHeld = deferred();
     const release = deferred();

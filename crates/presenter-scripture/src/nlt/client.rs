@@ -26,7 +26,7 @@ use super::cache::{ChunkCache, ChunkKey};
 use super::parse::{parse_verses, NltVerse};
 use super::{RemoteBibleError, LOG_TARGET};
 use presenter_core::BibleReference;
-use presenter_kit::Env;
+use presenter_kit::{why_not_sent, Env};
 
 /// Tyndale's NLT API.
 const DEFAULT_API_URL: &str = "https://api.nlt.to";
@@ -291,23 +291,10 @@ impl NltClient {
         } else {
             RemoteBibleError::Network {
                 reference: reference.to_string(),
-                detail: describe(err),
+                detail: why_not_sent(err),
             }
         }
     }
-}
-
-/// `err` WITHOUT its URL (the URL carries the API key), plus its causes.
-fn describe(err: reqwest::Error) -> String {
-    let err = err.without_url();
-    let mut text = err.to_string();
-    let mut source = std::error::Error::source(&err);
-    while let Some(cause) = source {
-        text.push_str(": ");
-        text.push_str(&cause.to_string());
-        source = std::error::Error::source(cause);
-    }
-    text
 }
 
 /// The page's verses that belong to `key`'s chapter and range.

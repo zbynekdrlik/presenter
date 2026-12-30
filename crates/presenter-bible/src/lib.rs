@@ -404,27 +404,6 @@ fn slovak_milost_spec() -> BibleTranslationSpec {
     }
 }
 
-#[allow(dead_code)]
-fn czech_b21_spec() -> BibleTranslationSpec {
-    BibleTranslationSpec {
-        translation: BibleTranslation::new("ces-b21", "Bible 21", "cs").with_source("manual"),
-        source: BibleSource::LocalFile {
-            env_var: "PRESENTER_BIBLE_CZECH_B21".to_string(),
-            hint: "Set PRESENTER_BIBLE_CZECH_B21 to the path of the Czech Bible USFM zip you are licensed to use.".to_string(),
-        },
-        format: BibleSourceFormat::UsfmZip {
-            book_name_overrides: HashMap::new(),
-            names_from_header: false,
-        },
-    }
-}
-
-pub const KING_JAMES_SOURCE: &str = "https://ebible.org/Scriptures/eng-kjv_usfm.zip";
-pub const SLOVAK_ECUMENICKY_SOURCE: &str =
-    "https://mysword-bible.info/download/getfile.php?file=SlovakEcumenicalTranslation.bbl.mybible.zip";
-pub const SLOVAK_ROHACEK_SOURCE: &str = "https://obohu.cz/attachments/article/112/ROH-AV.zip";
-pub const SLOVAK_EVANGELICKY_SOURCE: &str = "https://obohu.cz/attachments/article/112/SEVP.zip";
-
 const SLOVAK_ECUMENICKY_BOOKS: [&str; 66] = [
     "Genezis",
     "Exodus",

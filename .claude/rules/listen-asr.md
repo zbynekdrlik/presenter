@@ -74,7 +74,7 @@ Provider facts, measured figures and the
   `Block`), "> 20 connections in 10 min" only its own mic (`mic_blocks`: one flaky handheld never
   silences the others); an unexpected end retries only its own mic (`Retry` per mic); stops run
   together (one 5 s wait, `join_all`, pinned); the context is read once per reconcile that starts
-  sessions; a mic leaving the transcribed set forgets its spoken language (`keep_spoken_languages`). The Settings line shows the most active mic with every mic's
+  sessions; a mic leaving the transcribed set forgets its spoken language (`forget_spoken_languages`). The Settings line shows the most active mic with every mic's
   minutes and cost.
 - **Spoken language (#852 T2, core `listen/language.rs`):** each mic task feeds its FINAL tagged word
   tokens into a `LanguageWindow` (last 30 tokens ≈ 20 words; ≥ 6 needed; majority, a tie to the
@@ -130,10 +130,10 @@ Provider facts, measured figures and the
   `listen/testdata/soniox-assembly-fixture.jsonl` is hand-written (own text): never commit an eval log
   of a sermon.
 - **Transcription rules + context (#852 C3-2, core `listen/transcription.rs`, `listen/context.rs`, pure):**
-  ONE `start_decision` (switch → a mic to transcribe (`transcribed_mics`) → key → cap → today's
+  ONE `start_decision` (switch → a mic to transcribe → key → cap → today's
   `listen.session` choice; the Kázeň gate was removed by #852 T1) → `Ok(mics)`, used by the supervisor AND the status; the cap counts
   connected ms (`>=` = reached), a start after it adds 60 min to today's row only. Save a
-  `listen.transcription` row with `validate_transcription_change(new, stored, published)`: a mic the
+  `listen.transcription` row with `validate_transcription`: a mic the
   stored row names stays valid while missing (spec gap 7 — the switch must go off then). Context terms:
   books (generated `BOOK_LONG_EN` — run `gen_bible_book_names.py`, never hand-edit) → today's refs
   (`reference_term`, "Psalm 23:1") → tips → curated; dedup lowercase after collapsing whitespace; the
@@ -219,7 +219,7 @@ Provider facts, measured figures and the
   supervisor runs). Meter counters: `connections` = connection numbers that delivered words or ended,
   `reconnects` = entries into `reconnecting` (an outage, not each retry), lost frames summed. `listen.usage` = the meter's row, written every 60 s while
   it changed and at every session end (a failure keeps it dirty, WARN gated); `listen.transcription` /
-  `listen.session` are written only by the PUTs (`validate_transcription_change` → 422, one audit row each,
+  `listen.session` are written only by the PUTs (`validate_transcription` → 422, one audit row each,
   audit WARN under `presenter::listen::asr`). The status shows every transcribed mic (#852 T1); a mic no longer shown is sent to `/listen/ws` once as `off` with no reason.
   Context = today's sermon items (`reference_term(book_number − 1, …)`) + active tips' `source_term`, read
   ONCE per reconcile that starts sessions (a read error = fixed terms only + WARN). Tests: `transcription/tests.rs` (real `ListenService`, fake `StreamingAsr`

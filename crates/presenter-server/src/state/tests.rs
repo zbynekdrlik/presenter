@@ -668,9 +668,7 @@ async fn ableset_resolves_presentation_through_cache() {
     .unwrap()
     .with_id(PresentationId::new());
     let expected_id = pres.id;
-    let library = Library::new("Hymnal", vec![pres])
-        .unwrap()
-        .with_id(LibraryId::new());
+    let library = Library::new("Hymnal", vec![pres]).with_id(LibraryId::new());
     state.repository().upsert_library(&library).await.unwrap();
 
     // Enable AbleSet pointing at that library (start_tracker spawns async and

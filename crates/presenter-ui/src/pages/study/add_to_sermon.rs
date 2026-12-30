@@ -10,6 +10,7 @@ use leptos::prelude::*;
 use presenter_api::bible::sermons::{
     AddPassage, AddSermon, ListSermons, NewPassage, NewSermon, ReadSermon, Sermon, SermonPassage,
 };
+use presenter_core::words::short_date;
 use presenter_core::BiblePresentationId;
 
 use super::sermon_state::editor_for;
@@ -19,7 +20,7 @@ use crate::api::call::call;
 use crate::api::ApiError;
 use crate::components::icon::{self, icon};
 use crate::state::sermon_edit::TextChange;
-use crate::state::sermon_list::{add_choices, short_date};
+use crate::state::sermon_list::add_choices;
 use crate::state::session;
 use crate::state::study::{verse_reference, StudySheet, KEY_ACTIVE_SERMON};
 

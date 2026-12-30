@@ -10,7 +10,6 @@ use presenter_api::bible::prepared::{
     ListPrepared, OrderPrepared, OrderSlides, Prepared, PreparedRow, ReadPrepared, RenamePrepared,
     RepackPrepared, Repacked, RestorePrepared,
 };
-use presenter_core::bible::CHARACTER_LIMIT_RANGE;
 use tracing::instrument;
 
 use super::super::client::WhoWrites;
@@ -124,7 +123,6 @@ async fn restore(
     Ok(presentations.restore(call.at, &by).await?)
 }
 
-/// A limit outside the range, also a saved one, is refused.
 #[instrument(skip(state, by))]
 async fn repack(
     State(state): State<AppState>,
@@ -135,13 +133,6 @@ async fn repack(
         Some(limit) => limit,
         None => state.scripture().preferences().await?.character_limit,
     };
-    if !CHARACTER_LIMIT_RANGE.contains(&limit) {
-        return Err(AppError::unprocessable(format!(
-            "characterLimit must be between {} and {}",
-            CHARACTER_LIMIT_RANGE.start(),
-            CHARACTER_LIMIT_RANGE.end()
-        )));
-    }
     let presentations = &state.preparation().presentations;
     Ok(presentations.divide_again(limit, &by).await?)
 }

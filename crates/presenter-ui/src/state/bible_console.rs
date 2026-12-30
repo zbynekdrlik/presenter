@@ -5,16 +5,13 @@
 use presenter_api::bible::console::{BibleSlide, Book, PassageAsk};
 use presenter_api::bible::wall::SlideAsk;
 use presenter_core::bible::resolver::{
-    segment_label, BookRef, BookStructure, Passage, Resolution, Segment, Versification,
+    segment_label, BookRef, BookStructure, Passage, Resolution, Segment, Versification, MAX_CHAPTER,
 };
 use presenter_core::bible::sermon::translation_short_code;
 use presenter_core::slide::BibleSlideMetadata;
 use presenter_core::BibleSlideOutput;
 
 use crate::api::ApiError;
-
-/// Chapters beyond this in a `/bible/books` row are malformed and skipped.
-const MAX_CHAPTER: u16 = 200;
 
 /// One passage the console can preview: a book of the MAIN translation and
 /// one contiguous segment of it.

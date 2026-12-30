@@ -31,7 +31,6 @@ pub(crate) const AI_SETTINGS: StoredSetting<AiSettings> = StoredSetting::json("a
             "apiUrl": settings.api_url,
             "apiKeySet": settings.api_key.as_ref().is_some_and(|key| !key.is_empty()),
             "model": settings.model,
-            "systemPromptExtra": settings.system_prompt_extra,
         })
     });
 
@@ -44,8 +43,6 @@ pub struct AiSettings {
     #[serde(default)]
     pub api_key: Option<String>,
     pub model: String,
-    #[serde(default)]
-    pub system_prompt_extra: Option<String>,
 }
 
 impl From<Provider> for AiSettings {
@@ -54,7 +51,6 @@ impl From<Provider> for AiSettings {
             api_url: provider.address,
             api_key: provider.key.map(|key| key.0),
             model: provider.model,
-            system_prompt_extra: None,
         }
     }
 }

@@ -136,9 +136,6 @@ async fn study_bookmarks() {
     on.get(folders).await;
     let renamed = json!({ "name": "Remeslo" });
     on.ask(Method::PUT, &format!("{folders}/1"), renamed).await;
-    let order = json!({ "ids": [2, 1] });
-    on.ask(Method::PUT, &format!("{folders}/order"), order)
-        .await;
     on.post(&format!("{folders}/delete"), json!({ "id": 1 }))
         .await;
     on.get(folders).await;

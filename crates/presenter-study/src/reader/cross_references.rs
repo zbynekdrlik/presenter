@@ -12,7 +12,9 @@
 //! and KJV Joel 2:28 shows as SEB Joel 3:1. Only a verse with no exact
 //! counterpart falls back to the KJV.
 
-use presenter_api::study::reading::{CrossReference, CrossReferences, CrossReferencesAsk};
+use presenter_api::study::reading::{
+    CrossReference, CrossReferences, CrossReferencesAsk, MAX_CROSS_REFERENCES,
+};
 use presenter_core::bible::{self, canonical_book_by_number, BibleBookCanonical};
 use presenter_scripture::{structure_source, Numbering, KJV};
 
@@ -20,7 +22,6 @@ use super::structure::Structure;
 use super::Reader;
 
 const LOG_TARGET: &str = "presenter::study::references";
-const MAX_CROSS_REFERENCES: usize = 500;
 
 /// `Heb 11:1`, `Heb 11:1-3`, `Heb 11:39-12:2`, `2 Jn 1:13 - 3 Jn 1:2`.
 fn range_label(book: &str, end_book: Option<&str>, start: (u16, u16), end: (u16, u16)) -> String {

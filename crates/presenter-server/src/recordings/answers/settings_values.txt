@@ -205,7 +205,7 @@
 {
   "ai": {
     "connected": false,
-    "error": "AI backend unreachable: AI nie je nakonfigurované: chýba API kľúč (PRESENTER_AI_API_KEY alebo Nastavenia → AI)",
+    "error": "AI nie je nakonfigurované: chýba API kľúč (PRESENTER_AI_API_KEY alebo Nastavenia → AI)",
     "model": "google/gemini-3.8-flash"
   },
   "channel": "dev",

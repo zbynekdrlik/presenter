@@ -27,7 +27,6 @@ paths:
   - "tests/e2e/phone-shell.spec.ts"
   - "tests/e2e/worship-touch.spec.ts"
   - "tests/e2e/operator-labels-h3.spec.ts"
-  - "crates/presenter-ui/styles/operator.css"
 ---
 
 # The operator on a phone (#850 B1)
@@ -115,8 +114,8 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
   it is on the wall (`beside_red` in `utils/color.rs` moves a part's own colour away from it); the
   song's parts have colours and a map under the song's name. `operator-songs-look.spec.ts` pins it.
 - **Colours are wstack's** (`wstack-look`, themes `blue` and `turquoise`, chosen in Nastavenia →
-  "Farby", `state/theme.rs`). A sheet names a variable, never a number; `theme.css` points the old
-  names (`--accent-…`, used by sections not drawn anew yet) at them. wstack's classes (`ws-button`,
+  "Farby", `state/theme.rs`). A sheet names a variable, never a number; `theme.css` adds only what wstack
+  has no name for (`--wall…`, `--on-live`). wstack's classes (`ws-button`,
   `ws-row`, `ws-modes`, `ws-field`) come after the page's own sheets, so a rule of ours that changes
   one needs two classes. Safari 12 opens the desktop page: no `inset`, no `gap` in a flex box.
 - **The bar** (`components/header.rs`, `frame.css`) is one row of 56 px on a computer: Piesne, Biblia

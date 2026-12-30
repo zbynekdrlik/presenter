@@ -10,8 +10,8 @@ use uuid::Uuid;
 
 use crate::entities::{bible_presentation, bible_sermon, bible_slide};
 use presenter_core::{
-    search::fold_query, slide::BibleSlideMetadata, BiblePresentation, BiblePresentationId,
-    BiblePresentationSlide, BiblePresentationSummary, BibleSlideId, SlideText,
+    slide::BibleSlideMetadata, BiblePresentation, BiblePresentationId, BiblePresentationSlide,
+    BiblePresentationSummary, BibleSlideId, SlideText,
 };
 
 use super::presentation_order::move_to_top;
@@ -266,10 +266,8 @@ pub(super) fn bible_slide_to_active_model(
         presentation_id: Set(presentation_id.to_string()),
         slide_order: Set(slide.order as i32),
         main_text: Set(slide.main.value().to_owned()),
-        main_search: Set(fold_query(slide.main.value())),
         main_reference: Set(slide.main_reference.clone()),
         secondary_text: Set(slide.secondary.value().to_owned()),
-        secondary_search: Set(fold_query(slide.secondary.value())),
         secondary_reference: Set(slide.secondary_reference.clone()),
         metadata_json: Set(metadata_json),
     })

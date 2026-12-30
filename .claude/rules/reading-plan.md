@@ -125,7 +125,7 @@ the Gospel named above every passage, MIL, read aloud.
   sheet over that verse in the READER (`nav::go` + `nav::open_sheet`, `reader::long_press_opened`
   swallows the release click): every verse action works on the reader's chapter, Back closes the
   sheet, Back again returns to the day, the day's reading goes on. The plan's verses stay plain
-  `number + text` (`PlanVerse`), no word / place sheet in the plan view.
+  `number + text`, no word / place sheet in the plan view.
 - **E2E:** `study-plan.spec.ts` (fake Soniox like `study-audio.spec.ts`, `page.clock.setFixedTime`
   for "today"); the skipped verses are proven with a MutationObserver on `study-player-verse`, each
   range's own file with one on the `<audio>` element's `src` (`watchSources`); 390 / 360 px tests

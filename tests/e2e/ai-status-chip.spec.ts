@@ -30,13 +30,14 @@ const app = useTestServer();
 /** Mock the backend-agnostic `/ai/status` payload (well-formed 200). */
 async function mockAiStatus(
   page: Page,
-  status: { connected: boolean; error?: string | null },
+  status: { connected: boolean; error?: string | null; lastCallFailed?: boolean },
 ) {
   await page.route("**/ai/status", async (route) => {
     await route.fulfill({
       json: {
         connected: status.connected,
         error: status.error ?? null,
+        lastCallFailed: status.lastCallFailed ?? false,
         modelValid: true,
       },
     });
@@ -95,12 +96,12 @@ test("a failed last call (fold window) shows the yellow last-call-failed state w
   // #764: a metered backend that 200s /models but 403s completions (exhausted
   // budget) reports connected:false with the reason in `error`. A well-formed
   // 200 body, so the zero-console assertion still holds.
-  // #784: the `posledné AI volanie zlyhalo:` prefix marks a FOLD-WINDOW failure
-  // (one request failed in the last 15 min) — the chip must NOT claim the AI is
-  // down; that framing is reserved for a probe failure (next test).
+  // #784: only a call of the last 15 minutes failed, the AI itself answers: the
+  // chip must NOT claim that it is down, as in the next test.
   await mockAiStatus(page, {
     connected: false,
     error: "posledné AI volanie zlyhalo: Workspace daily budget exceeded",
+    lastCallFailed: true,
   });
 
   await page.goto(new URL("/ui/operator", app.baseURL).toString());
@@ -117,7 +118,7 @@ test("a failed last call (fold window) shows the yellow last-call-failed state w
 test("clicking the chip navigates straight to the AI panel", async ({ page }) => {
   const consoleMessages: string[] = [];
   attachConsoleErrorCollector(page, consoleMessages);
-  await mockAiStatus(page, { connected: false, error: "AI backend unreachable" });
+  await mockAiStatus(page, { connected: false, error: "AI neodpovedá" });
 
   await page.goto(new URL("/ui/operator", app.baseURL).toString());
   await page.waitForLoadState("networkidle");
@@ -147,8 +148,8 @@ test("a failed poll shows the neutral checking state, never a false failure clai
 
   // #622 post-merge review finding 4: prove an actual OK -> checking TRANSITION
   // caused by real poll failures — start connected (chip reaches "ok"), then
-  // break the route and wait for >=2 poll ticks (5s interval,
-  // STALE_AFTER_FAILURES=2) so the chip is FORCED to fall back to "checking".
+  // break the route and wait for >=2 poll ticks (5s interval, `state/poll.rs`'s
+  // LOST_AFTER=2) so the chip is FORCED to fall back to "checking".
   //
   // A non-2xx status here would make Chrome itself log a "Failed to load
   // resource" console error (browser-generated, unavoidable), so "mock a 500"
@@ -168,7 +169,7 @@ test("a failed poll shows the neutral checking state, never a false failure clai
     await route.fulfill({ status: 200, contentType: "application/json", body: "not-json" });
   });
 
-  // AI_STATUS_REFRESH_MS = 5_000, STALE_AFTER_FAILURES = 2 — two consecutive
+  // AI_STATUS_REFRESH_MS = 5_000, LOST_AFTER = 2 — two consecutive
   // failed ticks land at ~10s; wait well past that for the transition.
   await expect(chip).toHaveAttribute("data-state", "checking", { timeout: 20_000 });
   await expect(chip).toHaveText("AI: kontrolujem…");

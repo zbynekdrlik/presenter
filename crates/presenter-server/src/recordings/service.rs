@@ -7,7 +7,10 @@ use std::time::Duration;
 
 use tokio::net::TcpListener;
 use tokio::runtime::Runtime;
+use tokio::sync::watch;
+use tokio::time::Instant;
 
+use crate::ableset::SongObservation;
 use crate::config::ServerConfig;
 use crate::router::build_router;
 use crate::state::AppState;
@@ -18,6 +21,7 @@ pub(super) struct Service {
     runtime: Option<Runtime>,
     pub(super) pages: SocketAddr,
     pub(super) buttons: SocketAddr,
+    song: watch::Receiver<SongObservation>,
 }
 
 impl Service {
@@ -37,15 +41,30 @@ impl Service {
             let state = AppState::from_config(&config).await.unwrap();
             let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
             let address = listener.local_addr().unwrap();
+            let song = state.subscribe_song_observations();
             let app = build_router(state).into_make_service_with_connect_info::<SocketAddr>();
             tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-            address
+            (address, song)
         });
+        let (pages, song) = started.await.unwrap();
         Self {
-            pages: started.await.unwrap(),
+            pages,
+            song,
             buttons: SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
             runtime: Some(runtime),
         }
+    }
+
+    /// Waits until it has read that AbleSet plays `song`; how long that took.
+    pub(super) async fn learns(&self, song: Option<&str>) -> Duration {
+        let began = Instant::now();
+        let is_known = |read: &SongObservation| match song {
+            Some(name) => read.song_id.is_some() && name.starts_with(read.prefix()),
+            None => read.song_id.is_none(),
+        };
+        let mut read = self.song.clone();
+        read.wait_for(is_known).await.unwrap();
+        began.elapsed()
     }
 
     pub(super) async fn end(&mut self) {

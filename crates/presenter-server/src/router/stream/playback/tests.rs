@@ -105,7 +105,7 @@ async fn seed_with_music(state: &AppState, slug: &str, link: &str, music: &str) 
         .await
         .expect("output");
     let scene = repo
-        .create_stream_scene(slug, "Base", SceneKind::Base)
+        .create_stream_scene_in(slug, "Base", SceneKind::Base, None)
         .await
         .expect("scene");
     repo.create_stream_element(
@@ -520,7 +520,7 @@ async fn a_playback_element_is_created_and_patched_through_the_stream_api() {
         .await
         .expect("output");
     let scene = repo
-        .create_stream_scene("t843-api", "Base", SceneKind::Base)
+        .create_stream_scene_in("t843-api", "Base", SceneKind::Base, None)
         .await
         .expect("scene");
 

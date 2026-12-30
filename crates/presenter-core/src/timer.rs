@@ -67,16 +67,6 @@ impl CountdownTimer {
         self.state = TimerState::Idle;
     }
 
-    /// Sets a new target time for the countdown.
-    ///
-    /// # Errors
-    /// Returns `TimerError::TargetInPast` if the target is not in the future.
-    ///
-    /// Note: For deterministic testing, prefer `set_target_with_now()`.
-    pub fn set_target(&mut self, target: DateTime<Utc>) -> Result<(), TimerError> {
-        self.set_target_with_now(target, Utc::now())
-    }
-
     /// Sets a new target time with explicit current time for deterministic testing.
     ///
     /// # Errors

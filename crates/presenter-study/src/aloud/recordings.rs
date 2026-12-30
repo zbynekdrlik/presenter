@@ -19,18 +19,16 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use presenter_api::study::audio::{Audio, Voice};
+use presenter_api::study::audio::{Audio, Voice, NOT_CONFIGURED, NO_VOICE};
 use presenter_kit::{Refusal, Why};
 use sha2::{Digest, Sha256};
 
 use super::cache::{is_key, AudioCache, ChapterTiming};
 use super::client::TtsClient;
 use super::config::AloudConfig;
-use super::{peer, LOG_TARGET, NO_VOICE};
+use super::{peer, LOG_TARGET};
 use crate::jobs::JobBoard;
 
-/// What the page says while no key is set.
-const NOT_CONFIGURED: &str = "Čítanie nahlas nie je nastavené";
 /// A failed synthesis is told to EVERY ask within this long (two phones
 /// polling the same chapter both hear it; no ask restarts a failing synthesis
 /// at the poll rate); later the chapter is simply tried again.

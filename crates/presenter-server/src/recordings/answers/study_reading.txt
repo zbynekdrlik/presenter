@@ -1,13 +1,12 @@
 == GET /bible/translations
 < 200
 [
-  {"code":"eng-kjv","language":"en","name":"King James Version","showInDashboard":true},
-  {"code":"slk-seb","language":"sk","name":"Slovenský ekumenický preklad","showInDashboard":true},
+  {"code":"eng-kjv","language":"en","name":"King James Version"},
+  {"code":"slk-seb","language":"sk","name":"Slovenský ekumenický preklad"},
   {
     "code": "eng-nlt",
     "language": "en",
     "name": "New Living Translation",
-    "showInDashboard": true,
     "source": "Tyndale NLT API (api.nlt.to), fetched on demand"
   }
 ]

@@ -253,22 +253,7 @@ fn gather(s: Study, id: &str, article: Held<PlaceArticle>, scene: Held<PlaceScen
 }
 
 fn table_photos(detail: &Place) -> Vec<ArticlePhoto> {
-    detail
-        .photos
-        .iter()
-        .map(|photo| ArticlePhoto {
-            thumb: photo.url.clone(),
-            full: if photo.full.is_empty() {
-                photo.url.clone()
-            } else {
-                photo.full.clone()
-            },
-            page: photo.page.clone(),
-            credit: photo.credit.clone(),
-            licence: photo.licence.clone(),
-            caption: photo.caption.clone(),
-        })
-        .collect()
+    detail.photos.iter().map(ArticlePhoto::from).collect()
 }
 
 type SceneSignal = Held<PlaceScene>;

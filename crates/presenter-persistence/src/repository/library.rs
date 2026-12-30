@@ -168,7 +168,7 @@ impl Repository {
         library::Entity::insert(model).exec(&txn).await?;
         txn.commit().await?;
 
-        let library = Library::new(name.to_string(), Vec::new())?.with_id(id);
+        let library = Library::new(name.to_string(), Vec::new()).with_id(id);
         Ok(library)
     }
 
@@ -445,7 +445,7 @@ impl Repository {
                 presentation_models.push(presentation);
             }
 
-            let library_domain = Library::new(lib.name.clone(), presentation_models)?
+            let library_domain = Library::new(lib.name.clone(), presentation_models)
                 .with_id(LibraryId::from_uuid(parse_uuid(&lib.id)?));
             results.push(library_domain);
         }

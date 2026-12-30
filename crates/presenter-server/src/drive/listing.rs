@@ -20,6 +20,7 @@
 //! No HTML-parser crate: the blocks are split on their fixed opening tag and
 //! each field is read with a small regex (`regex` is already a dependency).
 
+use presenter_core::html::decode_entities;
 use regex::Regex;
 use std::sync::LazyLock;
 
@@ -98,49 +99,4 @@ fn parse_block(block: &str) -> Option<DriveEntry> {
 fn capture<'t>(re: &Option<Regex>, text: &'t str) -> Option<&'t str> {
     let re = re.as_ref()?;
     re.captures(text)?.get(1).map(|m| m.as_str())
-}
-
-/// Decode the entities Drive writes into titles (`&amp;`, `&#39;`, `&quot;`,
-/// `&lt;`, `&gt;`, numeric `&#NN;` / `&#xHH;`). An unknown entity stays as is.
-pub(crate) fn decode_entities(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(start) = rest.find('&') {
-        out.push_str(&rest[..start]);
-        let after = &rest[start..];
-        match after.find(';').filter(|end| *end <= 10) {
-            Some(end) => {
-                let entity = &after[1..end];
-                match decode_entity(entity) {
-                    Some(ch) => out.push(ch),
-                    None => out.push_str(&after[..=end]),
-                }
-                rest = &after[end + 1..];
-            }
-            None => {
-                out.push('&');
-                rest = &after[1..];
-            }
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
-fn decode_entity(entity: &str) -> Option<char> {
-    match entity {
-        "amp" => Some('&'),
-        "lt" => Some('<'),
-        "gt" => Some('>'),
-        "quot" => Some('"'),
-        "apos" => Some('\''),
-        _ => {
-            let number = entity.strip_prefix('#')?;
-            let code = match number.strip_prefix(['x', 'X']) {
-                Some(hex) => u32::from_str_radix(hex, 16).ok()?,
-                None => number.parse::<u32>().ok()?,
-            };
-            char::from_u32(code)
-        }
-    }
 }

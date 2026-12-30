@@ -29,5 +29,5 @@ The AI at SNV was dead for 14 days and nothing outside the PC said so. `/healthz
   `continue-on-error` violation (the else-branch is a bare `echo`, exit 0 under `set -e`).
 - **The deploys ask one real question before they read the status** (`POST /ai/chat` + `/ai/clear`, conversation
   `deploy-ai-check`, never an operator's one, #1076), so an empty account is found at the deploy.
-- The operator's chip (`presenter-ui/components/ai_status.rs`) reads `connected` and `error`; for its wording see
-  `ai-agent-loop.md`.
+- The operator's chip (`presenter-ui/src/components/ai_status.rs`) is yellow, not red, when the AI answers and only its last
+  call failed: `/ai/status` says so by `lastCallFailed` (#784). `error` is for people; nothing decides by its words.

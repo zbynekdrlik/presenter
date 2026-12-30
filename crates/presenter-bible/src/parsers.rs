@@ -1,6 +1,7 @@
 //! Bible archive parsing: USFM, MySword SQLite, and Obohu SQLite formats.
 
 use anyhow::{anyhow, Context, Result};
+use presenter_core::html::decode_entities;
 use presenter_core::{
     bible::{BibleIngestionBatch, MarkupSegment, VerseMarkup},
     BiblePassage, BibleReference, BibleTranslation,
@@ -468,14 +469,8 @@ pub(crate) fn sanitize_markup_text(input: &str) -> String {
         }
     }
 
-    let replaced = result
-        .replace("&nbsp;", " ")
-        .replace("&amp;", "&")
-        .replace("&quot;", "\"");
-
-    replaced
+    decode_entities(&result)
         .split_whitespace()
-        .filter(|segment| !segment.is_empty())
         .collect::<Vec<_>>()
         .join(" ")
 }

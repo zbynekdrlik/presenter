@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::bible::places::PlacePhoto;
+
 use super::{json_body, news_date_label, tidy, StoryParseError};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -57,6 +59,23 @@ pub struct ArticlePhoto {
     pub credit: String,
     pub licence: String,
     pub caption: String,
+}
+
+/// A photo of the table of places, which has no large one for each.
+impl From<&PlacePhoto> for ArticlePhoto {
+    fn from(photo: &PlacePhoto) -> Self {
+        let large = [&photo.full, &photo.url]
+            .into_iter()
+            .find(|url| !url.is_empty());
+        Self {
+            thumb: photo.url.clone(),
+            full: large.cloned().unwrap_or_default(),
+            page: photo.page.clone(),
+            credit: photo.credit.clone(),
+            licence: photo.licence.clone(),
+            caption: photo.caption.clone(),
+        }
+    }
 }
 
 /// A checked article answer before the media are gathered.

@@ -24,6 +24,8 @@ static FREE_READS: LazyLock<Client> = LazyLock::new(|| {
 pub struct Status {
     pub connected: bool,
     pub error: Option<String>,
+    /// The AI answers and has our model: `error` is of a call a while ago.
+    pub last_call_failed: bool,
     /// `false` only when the provider's list came and does not have our model.
     pub model_valid: bool,
 }
@@ -64,13 +66,13 @@ impl Ai {
     async fn models(&self) -> anyhow::Result<Vec<String>> {
         self.provider.check_key()?;
         let request = self.provider.request(&FREE_READS, Method::GET, "models");
-        let response = request.send().await.context("failed to reach AI API")?;
+        let response = request.send().await.context("AI neodpovedá")?;
         let status = response.status();
-        anyhow::ensure!(status.is_success(), "AI API returned status {status}");
+        anyhow::ensure!(status.is_success(), "AI odpovedala chybou {status}");
         let models: Models = response
             .json()
             .await
-            .context("failed to parse AI /models response")?;
+            .context("odpoveď AI sa nedá prečítať")?;
         Ok(models.data.into_iter().map(|model| model.id).collect())
     }
 
@@ -101,23 +103,30 @@ fn verdict(
     model: &str,
     last_failure: Option<String>,
 ) -> Status {
-    let (error, model_valid) = match served {
-        Err(err) => (Some(format!("AI backend unreachable: {err:#}")), true),
-        Ok(served) if !served.iter().any(|id| id == model) => (
-            Some(format!(
-                "Configured AI model '{model}' is not available in the backend's model catalog — check AI settings"
-            )),
-            false,
-        ),
-        Ok(_) => (
-            last_failure.map(|told| format!("posledné AI volanie zlyhalo: {told}")),
-            true,
-        ),
+    let works = Status {
+        connected: true,
+        error: None,
+        last_call_failed: false,
+        model_valid: true,
     };
-    Status {
-        connected: error.is_none(),
-        error,
-        model_valid,
+    let broken = |error| Status {
+        connected: false,
+        error: Some(error),
+        ..works.clone()
+    };
+    match served {
+        Err(err) => broken(format!("{err:#}")),
+        Ok(served) if !served.iter().any(|id| id == model) => Status {
+            model_valid: false,
+            ..broken(format!("poskytovateľ AI nemá model „{model}“ z nastavení"))
+        },
+        Ok(_) => match last_failure {
+            Some(told) => Status {
+                last_call_failed: true,
+                ..broken(format!("posledné AI volanie zlyhalo: {told}"))
+            },
+            None => works.clone(),
+        },
     }
 }
 
@@ -128,34 +137,43 @@ mod tests {
     fn told(
         served: anyhow::Result<Vec<String>>,
         last_failure: Option<&str>,
-    ) -> (bool, Option<String>, bool) {
-        let status = verdict(served, "m", last_failure.map(str::to_string));
-        (status.connected, status.error, status.model_valid)
+    ) -> (bool, Option<String>, bool, bool) {
+        let now = verdict(served, "m", last_failure.map(str::to_string));
+        let Status {
+            connected,
+            error,
+            last_call_failed,
+            model_valid,
+        } = now;
+        (connected, error, last_call_failed, model_valid)
     }
 
     #[test]
     fn it_works_when_our_model_is_served_and_the_last_call_was_answered() {
         let served = || Ok(vec!["a".to_string(), "m".to_string()]);
-        assert_eq!(told(served(), None), (true, None, true));
-        let refused = "AI API returned 403: budget exceeded";
+        assert_eq!(told(served(), None), (true, None, false, true));
+        let refused = "AI odpovedala chybou 403: budget exceeded";
         let error = format!("posledné AI volanie zlyhalo: {refused}");
-        assert_eq!(told(served(), Some(refused)), (false, Some(error), true));
+        assert_eq!(
+            told(served(), Some(refused)),
+            (false, Some(error), true, true)
+        );
     }
 
     #[test]
     fn what_is_wrong_now_is_told_before_an_old_failure() {
-        let error = "Configured AI model 'm' is not available in the backend's model catalog — check AI settings";
+        let error = "poskytovateľ AI nemá model „m“ z nastavení";
         let other = Ok(vec!["a".to_string()]);
         assert_eq!(
             told(other, Some("old")),
-            (false, Some(error.to_string()), false)
+            (false, Some(error.to_string()), false, false)
         );
-        // With its cause, not only "failed to reach".
-        let unreachable = anyhow::anyhow!("connection refused").context("failed to reach AI API");
-        let error = "AI backend unreachable: failed to reach AI API: connection refused";
+        // With its cause.
+        let unreachable = anyhow::anyhow!("connection refused").context("AI neodpovedá");
+        let error = "AI neodpovedá: connection refused";
         assert_eq!(
             told(Err(unreachable), Some("old")),
-            (false, Some(error.to_string()), true)
+            (false, Some(error.to_string()), false, true)
         );
     }
 }

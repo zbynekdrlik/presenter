@@ -219,7 +219,7 @@ A second smoke-run (same corpus, Qwen3-8B reasoning ENABLED) found 2 more defect
   return type widened to `(String, Vec<ToolAction>, Vec<TurnMetadata>)`
   (`presenter_server::ai::agent::TurnMetadata`) — `router/ai.rs`'s live SSE chat endpoint
   discards the 3rd element (byte-identical JSON sent to the browser; this never touches the
-  `ProgressEvent` SSE channel or the WASM frontend at all). `score-l1`'s report surfaces a
+  `Step` SSE channel or the WASM frontend at all). `score-l1`'s report surfaces a
   `finishReasonLength` count — how many LLM calls hit the provider's context/token ceiling
   (`finishReason == "length"`), previously diagnosable only by cross-referencing the candidate
   server's own private log against trace timestamps.

@@ -203,7 +203,7 @@ test("a Resolume host that is down is named by the closed Pripojenia button, wit
   attachConsoleErrorCollector(page, errors);
   // AI up: the button then speaks only about the Resolume host.
   await page.route("**/ai/status", (route) =>
-    route.fulfill({ json: { connected: true, error: null, modelValid: true } }),
+    route.fulfill({ json: { connected: true, error: null, lastCallFailed: false, modelValid: true } }),
   );
   const label = "E2E wall down";
   // Nothing listens on port 1: the host goes to `error` on its first attempt.

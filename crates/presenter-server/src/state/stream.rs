@@ -220,12 +220,12 @@ mod tests {
         seed_output(state, slug).await;
         let base = state
             .repository()
-            .create_stream_scene(slug, "Base", SceneKind::Base)
+            .create_stream_scene_in(slug, "Base", SceneKind::Base, None)
             .await
             .expect("create base scene");
         let overlay = state
             .repository()
-            .create_stream_scene(slug, "Overlay", SceneKind::Overlay)
+            .create_stream_scene_in(slug, "Overlay", SceneKind::Overlay, None)
             .await
             .expect("create overlay scene");
         (base.id, overlay.id)
@@ -237,12 +237,12 @@ mod tests {
         seed_output(&state, "s706-exclusive").await;
         let base_a = state
             .repository()
-            .create_stream_scene("s706-exclusive", "Base A", SceneKind::Base)
+            .create_stream_scene_in("s706-exclusive", "Base A", SceneKind::Base, None)
             .await
             .unwrap();
         let base_b = state
             .repository()
-            .create_stream_scene("s706-exclusive", "Base B", SceneKind::Base)
+            .create_stream_scene_in("s706-exclusive", "Base B", SceneKind::Base, None)
             .await
             .unwrap();
 
@@ -384,7 +384,7 @@ mod tests {
         // publishes StreamConfigChanged carrying the new revision.
         state
             .repository()
-            .create_stream_scene("s706-cfg", "Base", SceneKind::Base)
+            .create_stream_scene_in("s706-cfg", "Base", SceneKind::Base, None)
             .await
             .unwrap();
         state.stream_config_write_notify("s706-cfg").await.unwrap();
@@ -464,7 +464,7 @@ mod tests {
             .unwrap();
         let foreign = state
             .repository()
-            .create_stream_scene("s706-foreign-b", "Base", SceneKind::Base)
+            .create_stream_scene_in("s706-foreign-b", "Base", SceneKind::Base, None)
             .await
             .unwrap();
 

@@ -30,6 +30,7 @@ pub mod page_history;
 pub mod phone_over;
 pub mod phone_shell;
 pub mod playlist_edit;
+pub mod poll;
 pub mod prepared_saves;
 pub mod reading_plan;
 pub mod save_note;

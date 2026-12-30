@@ -192,9 +192,9 @@ test("ndi-fullscreen renders a neutral covering placeholder (no red error, no ba
     // no-signal status), well under the 30s server-tick window.
     const placeholder = page.locator(".stage-ndi__placeholder--cover");
     await expect(placeholder).toBeVisible({ timeout: 10_000 });
-    // Either neutral copy is acceptable: "Waiting for video source…" (no-signal)
-    // or "Connecting..." (connecting) — both are the calm neutral treatment.
-    await expect(placeholder).toHaveText(/Waiting for video source|Connecting/i);
+    // Either neutral copy is acceptable: "Čaká sa na obraz…" (no-signal)
+    // or "Pripája sa…" (connecting) — both are the calm neutral treatment.
+    await expect(placeholder).toHaveText(/Čaká sa na obraz|Pripája sa/);
 
     // No RED error overlay for a merely-not-producing source — core #448 assertion.
     await expect(page.locator(".stage-ndi__overlay")).toHaveCount(0);

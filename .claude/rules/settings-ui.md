@@ -96,7 +96,7 @@ Everything else is shared: put a new list behaviour or guard in `list_card.rs` /
   break.
 - Every list fetch goes through `ListCard::fetch`, the only writer of the private
   `items` signal; cards read it through `items()` (a `ReadSignal`).
-  - It is numbered by `list_sync::ResponseOrder`, so a poll sent before a save and
+  - It is numbered by `state::newest::Newest`, so a poll sent before a save and
     landing after the save's reload is dropped instead of reverting the row.
   - It calls `forget_missing`. When the open editor's row was deleted elsewhere,
     the editor closes, the toast `CardText.removed_elsewhere` („Toto pripojenie
@@ -118,15 +118,11 @@ and `listen_transcription.rs` (the paid transcript) share ONE `GET /listen/statu
 to add or edit: what feeds a channel is patched in Dante.
 
 The poll and the recorder:
-- One `GET /listen/status` poll every 2 s (`start_status_poll`), numbered by
-  `ResponseOrder`. `tick(visible, holds_status)` decides each tick (pure, unit-tested):
-  the card is on screen (`offsetParent`) → fetch; hidden → fetch NOTHING and drop the
-  status it held (the operator mounts Settings at its first opening, #850 S8, and then keeps
-  it under `display: none`, so an hours-old "prijíma" or a checked switch would greet whoever reopens Settings;
-  the badges read "—" until the first visible tick). Dropping also numbers a request
-  nobody sends, so an answer still in flight is discarded. After 2 failed polls in a
-  row the status is `None` too (`video_sources::is_stale`, one console warn when it
-  goes stale): every badge shows "—" and the lines are empty rather than old numbers.
+- One `GET /listen/status` poll every 2 s, by the poll every page shares (`state/poll.rs`: the AI and AbleSet in
+  the operator's header, the cameras and Ableton here). It drops an answer that a newer one overtook, and after two
+  failures in a row the state is `None`: every badge shows "—" and the lines are empty rather than old numbers.
+  `every_while` asks only while the card is on screen (`offsetParent`) and forgets the state when it is not: the
+  operator keeps Settings under `display: none`, and an hours-old "prijíma" would greet whoever comes back.
   The status never enters a row's key; a row reads its own mic through `Memo`s over
   the one signal.
 - The recorder switch "Nahrávať dnes" is a checkbox bound to a `Memo<bool>` of
@@ -150,9 +146,8 @@ The poll and the recorder:
 - Two more tests cover the poll. The failing poll serves a MALFORMED 200
   (`body: "not-json"`), never a mocked non-2xx — Chrome logs its own
   `Failed to load resource` line for those (ui skill #598) — and sees the badge,
-  lines and switch fall back to unknown / indeterminate, then recover; exactly ONE
-  console line may match the stale warn (`listen status poll failed 2x in a row`),
-  then `toEqual([])` on the rest. The operator test opens `/ui/operator/settings`,
+  lines and switch fall back to unknown / indeterminate, then recover; the log says it
+  once, as no error or warning. The operator test opens `/ui/operator/settings`,
   switches to Worship (the card is hidden, its badge becomes `unknown`, no
   `/listen/status` request over more than one 2 s tick), then back to Settings with
   the first answer held by `page.route`: the card still claims nothing until it

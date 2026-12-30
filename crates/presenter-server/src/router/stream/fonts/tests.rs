@@ -251,7 +251,7 @@ async fn delete_last_in_use_font_is_409_naming_scene() {
     // Now that "Gruppo" is an uploaded family, an element may use it.
     let scene = state
         .repository()
-        .create_stream_scene("stream", "Uses Gruppo 778", SceneKind::Base)
+        .create_stream_scene_in("stream", "Uses Gruppo 778", SceneKind::Base, None)
         .await
         .unwrap();
     state

@@ -318,7 +318,6 @@ impl HostDriver {
         if let Some(tx) = &self.port_drift_tx {
             let _ = tx.try_send(PortDriftEvent {
                 host_id: self.config.id,
-                old_port: old,
                 new_port: new_active,
             });
         }

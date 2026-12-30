@@ -80,8 +80,7 @@ Jonah, Job …) are skipped by the generator.
   carry that ORDINAL (`row.3 & 0x0F`), in canonical order — never the USFM code's digit:
   `1` → 1. Mojžišova (GEN) … 1 Ján, `4.` → 4. Mojžišova + Roháček's `Štvrtá kniha Kráľov` (2KI).
 - Single-chapter books (OBA PHM 2JN 3JN JUD): a lone `n > 1` and `n-m` are verses, `1` is the book.
-- `counted()` lives here (`hint.rs`); presenter-ui's `state/bible_range.rs` imports it, so the
-  Bible page hint and the resolver hints share one wording.
+- The hints count with `presenter_core::words::counted`, as the pages do.
 - The structure fixtures are `GET /bible/books` snapshots of dev (= prod = PP).
 
 ## On the server (A2a, spec §5.8)

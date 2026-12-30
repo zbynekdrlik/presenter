@@ -39,12 +39,7 @@ pub(crate) fn sample_library() -> Library {
     })
     .with_id(PresentationId::new());
 
-    Library::new("Sample Library", vec![presentation])
-        .unwrap_or_else(|_| {
-            Library::new("Sample", vec![])
-                .unwrap_or_else(|_| unreachable!("empty library should be valid"))
-        })
-        .with_id(LibraryId::new())
+    Library::new("Sample Library", vec![presentation]).with_id(LibraryId::new())
 }
 
 #[cfg(test)]

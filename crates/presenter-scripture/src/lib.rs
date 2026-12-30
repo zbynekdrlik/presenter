@@ -13,6 +13,7 @@ mod tests;
 
 pub use nlt::{is_remote, structure_source, NltConfig, RemoteBibleError, KJV, NLT};
 pub use numbering::Numbering;
+pub use preferences::slide_limit;
 
 use std::sync::Arc;
 

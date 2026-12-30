@@ -9,15 +9,13 @@ use crate::components::talk::Talk;
 use leptos::prelude::*;
 use presenter_api::listening::{ReadListening, SwitchRecorder};
 use presenter_core::listen::recorder::{RecorderStatus, RecorderToggle, RECORDING_RETENTION_DAYS};
-use presenter_core::listen::status::ListenStatus;
 
 use super::count_badge;
 use super::list_card::failure_text;
-use super::list_sync::ResponseOrder;
 use super::listen_mics::Mics;
 use super::listen_transcription::Transcription;
-use super::video_sources::is_stale;
 use crate::api::call::call;
+use crate::state::poll::Poll;
 
 /// The health poll: fast enough to watch a level move; a quiet GET (#850 O1).
 const LISTEN_STATUS_REFRESH_MS: u32 = 2_000;
@@ -47,98 +45,6 @@ fn recorder_state_line(recorder: Option<&RecorderStatus>) -> String {
         || "Stav nahrávania nie je známy.".to_string(),
         recorder_line,
     )
-}
-
-/// What the card shows after a status poll whose answer is `fresh`: the fresh
-/// status; the last one after a single failure (a blip — a page torn down
-/// mid-fetch); nothing after two in a row, so the badges read "—" rather than
-/// stale numbers (`video_sources::is_stale`). Also the failures in a row.
-fn after_poll(
-    shown: Option<ListenStatus>,
-    failures: u32,
-    fresh: Option<ListenStatus>,
-) -> (Option<ListenStatus>, u32) {
-    match fresh {
-        Some(fresh) => (Some(fresh), 0),
-        None => {
-            let failures = failures.saturating_add(1);
-            (if is_stale(failures) { None } else { shown }, failures)
-        }
-    }
-}
-
-/// What one tick of the poll does.
-#[derive(Debug, PartialEq, Eq)]
-enum Tick {
-    /// The card is on screen: fetch the status.
-    Fetch,
-    /// The card is hidden and still holds a status: drop it.
-    Forget,
-    /// The card is hidden and holds nothing.
-    Idle,
-}
-
-/// The operator keeps the Settings panel mounted under `display: none`: a hidden
-/// card fetches nothing and forgets its last status, so an hours-old "prijíma" or
-/// a checked switch never greets whoever opens Settings (the badges read "—"
-/// until the first visible tick).
-fn tick(visible: bool, holds_status: bool) -> Tick {
-    match (visible, holds_status) {
-        (true, _) => Tick::Fetch,
-        (false, true) => Tick::Forget,
-        (false, false) => Tick::Idle,
-    }
-}
-
-/// Ask what is heard now and every 2 s while `section` is on screen (see
-/// [`tick`]); returns the fetch for an immediate refresh. Numbered: an older
-/// answer never replaces a newer one, nor, once the card was hidden, one that
-/// was still in flight.
-fn start_status_poll(
-    status: RwSignal<Option<ListenStatus>>,
-    section: NodeRef<leptos::html::Section>,
-) -> impl Fn() + Copy + 'static {
-    let order = ResponseOrder::default();
-    let failures = StoredValue::new(0u32);
-    let fetch = move || {
-        leptos::task::spawn_local(async move {
-            let seq = order.begin();
-            let answer = call(ReadListening, (), ()).await;
-            if !order.accept(seq) {
-                return;
-            }
-            let fresh = answer.as_ref().ok().cloned();
-            let (shown, count) = after_poll(status.get_untracked(), failures.get_value(), fresh);
-            if let Err(err) = &answer {
-                if is_stale(count) && !is_stale(count - 1) {
-                    leptos::logging::warn!(
-                        "listen status poll failed {count}x in a row — showing it as unknown: {err}"
-                    );
-                }
-            }
-            failures.set_value(count);
-            status.set(shown);
-        });
-    };
-    fetch();
-    gloo_timers::callback::Interval::new(LISTEN_STATUS_REFRESH_MS, move || {
-        let visible = section
-            .get_untracked()
-            .is_some_and(|el| el.offset_parent().is_some());
-        match tick(visible, status.with_untracked(Option::is_some)) {
-            Tick::Fetch => fetch(),
-            Tick::Forget => {
-                // numbering a request nobody sends drops any answer still in flight
-                let seq = order.begin();
-                order.accept(seq);
-                failures.set_value(0);
-                status.set(None);
-            }
-            Tick::Idle => {}
-        }
-    })
-    .forget();
-    fetch
 }
 
 /// The switch's box shows `checked`.
@@ -188,9 +94,15 @@ where
 #[component]
 pub fn ListenCard() -> impl IntoView {
     let talk = use_ctx!(Talk);
-    let status = RwSignal::new(None::<ListenStatus>);
     let section = NodeRef::<leptos::html::Section>::new();
-    let refresh = start_status_poll(status, section);
+    let poll = Poll::of(ReadListening);
+    // The operator's page keeps the settings mounted under `display: none`.
+    poll.every_while(LISTEN_STATUS_REFRESH_MS, move || {
+        let shown = section.get_untracked().and_then(|el| el.offset_parent());
+        shown.is_some()
+    });
+    let status = poll.known;
+    let refresh = move || poll.ask();
     let recorder = Memo::new(move |_| status.with(|s| s.as_ref().map(|s| s.recorder.clone())));
     let recording_on = Memo::new(move |_| recorder.with(|r| r.as_ref().is_some_and(|r| r.enabled)));
     // no status: the box is neither on nor off (indeterminate, never "not recording")
@@ -237,15 +149,6 @@ mod tests {
     use super::*;
     use presenter_core::listen::recorder::MicRecording;
 
-    fn status() -> ListenStatus {
-        ListenStatus {
-            dante: Default::default(),
-            mics: Vec::new(),
-            recorder: RecorderStatus::default(),
-            transcription: Default::default(),
-        }
-    }
-
     #[test]
     fn the_recorder_line_follows_the_switch() {
         let on = RecorderStatus {
@@ -281,43 +184,5 @@ mod tests {
         );
         let known = RecorderStatus::default();
         assert_eq!(recorder_state_line(Some(&known)), recorder_line(&known));
-    }
-
-    #[test]
-    fn a_hidden_card_fetches_nothing_and_forgets_what_it_held() {
-        assert_eq!(tick(true, false), Tick::Fetch, "on screen: the first fetch");
-        assert_eq!(tick(true, true), Tick::Fetch);
-        assert_eq!(
-            tick(false, true),
-            Tick::Forget,
-            "hidden: an old status must not greet whoever opens Settings"
-        );
-        assert_eq!(
-            tick(false, false),
-            Tick::Idle,
-            "hidden, nothing held: nothing to do"
-        );
-    }
-
-    #[test]
-    fn one_failed_poll_keeps_the_last_status_and_two_show_nothing() {
-        let first = status();
-        assert_eq!(
-            after_poll(None, 3, Some(first.clone())),
-            (Some(first.clone()), 0)
-        );
-        let (kept, failures) = after_poll(Some(first.clone()), 0, None);
-        assert_eq!((kept, failures), (Some(first.clone()), 1), "a blip");
-        let (shown, failures) = after_poll(Some(first.clone()), 1, None);
-        assert_eq!(
-            (shown, failures),
-            (None, 2),
-            "two in a row: the badges read —"
-        );
-        assert_eq!(
-            after_poll(None, 2, Some(first.clone())),
-            (Some(first), 0),
-            "back"
-        );
     }
 }

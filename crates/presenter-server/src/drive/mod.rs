@@ -31,7 +31,7 @@ use presenter_core::DriveFolder;
 use reqwest::header::{CONTENT_LENGTH, CONTENT_TYPE, LAST_MODIFIED};
 use tokio::io::AsyncWriteExt;
 
-use presenter_kit::Env;
+use presenter_kit::{why_not_sent, Env};
 
 /// Drive's web host (the folder listing).
 const DEFAULT_LIST_URL: &str = "https://drive.google.com";
@@ -333,7 +333,7 @@ impl DriveClient {
             }
         } else {
             DriveError::Network {
-                detail: describe(err),
+                detail: why_not_sent(err),
             }
         }
     }
@@ -385,17 +385,4 @@ fn remote_file(headers: &reqwest::header::HeaderMap) -> RemoteFile {
         size: header(CONTENT_LENGTH).and_then(|value| value.parse::<u64>().ok()),
         last_modified: header(LAST_MODIFIED).filter(|value| !value.is_empty()),
     }
-}
-
-/// `err` without its URL, plus its causes.
-fn describe(err: reqwest::Error) -> String {
-    let err = err.without_url();
-    let mut text = err.to_string();
-    let mut source = std::error::Error::source(&err);
-    while let Some(cause) = source {
-        text.push_str(": ");
-        text.push_str(&cause.to_string());
-        source = std::error::Error::source(cause);
-    }
-    text
 }

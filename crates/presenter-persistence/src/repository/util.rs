@@ -28,8 +28,6 @@ pub enum RepositoryError {
     #[error(transparent)]
     Slide(#[from] presenter_core::slide::SlideValidationError),
     #[error(transparent)]
-    Library(#[from] presenter_core::library::LibraryError),
-    #[error(transparent)]
     Reference(#[from] presenter_core::bible::BibleReferenceError),
     #[error("unknown timer state '{0}' in persistence layer")]
     UnknownTimerState(String),
@@ -231,7 +229,6 @@ pub(super) fn parse_velocity_mode(value: &str) -> Result<VelocityMode, Repositor
 
 pub(super) fn to_domain_translation(model: bible_translation::Model) -> BibleTranslation {
     let mut translation = BibleTranslation::new(model.code, model.name, model.language);
-    translation = translation.with_show_in_dashboard(model.show_in_dashboard);
     if let Some(source) = model.source.clone() {
         translation = translation.with_source(source);
     }

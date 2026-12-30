@@ -232,12 +232,12 @@ test.describe("AI Chat Input Behavior", () => {
     // loopback endpoint (http://127.0.0.1:1/v1) with NO key — a deterministic,
     // third-party-free setup. A loopback host is asked without
     // a key too, so the request is actually attempted and fails to
-    // connect, surfacing the exact "failed to reach AI API" message. Assert it
+    // connect, surfacing the exact "AI neodpovedá" message. Assert it
     // precisely — the old broad regex also matched a live-backend 401, hiding a
     // real egress-to-openrouter.ai failure.
     const error = page.locator('[data-role="ai-error"]');
     await expect(error).toBeVisible({ timeout: 15_000 });
-    await expect(error).toContainText(/failed to reach AI API/);
+    await expect(error).toContainText(/AI neodpovedá/);
   });
 });
 
@@ -485,7 +485,7 @@ test.describe("AI Chat Connection Status", () => {
   });
 
   test("status endpoint returns the backend-agnostic shape", async ({ page }) => {
-    // Direct API test — since #762 the payload is `{connected, error, modelValid}`
+    // Direct API test — since #762 the payload is `{connected, error, lastCallFailed, modelValid}`
     // with no nested `proxy` object and no `requiresClaudeAuth` flag.
     const response = await page.request.get(`${baseURL}/ai/status`);
     expect(response.ok()).toBe(true);
@@ -493,6 +493,7 @@ test.describe("AI Chat Connection Status", () => {
     const data = await response.json();
     expect(data).toHaveProperty("connected");
     expect(data).toHaveProperty("error");
+    expect(data).toHaveProperty("lastCallFailed");
     expect(data).toHaveProperty("modelValid");
     expect(data).not.toHaveProperty("proxy");
     expect(data).not.toHaveProperty("requiresClaudeAuth");

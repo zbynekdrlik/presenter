@@ -80,6 +80,11 @@ fn commons_html_becomes_plain_text() {
         plain_text("&quot;Tell&quot; &#39;Hum&#39;&nbsp;"),
         "\"Tell\" 'Hum'"
     );
+    // The author's own sign stays, a dash is a dash.
+    assert_eq!(
+        plain_text("&amp;lt;1900 &#8217; 1967&ndash;70"),
+        "&lt;1900 ’ 1967–70"
+    );
 }
 
 fn commons_page(mime: &str, licence: &str, width: u64) -> serde_json::Value {

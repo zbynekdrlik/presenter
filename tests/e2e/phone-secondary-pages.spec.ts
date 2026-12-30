@@ -219,7 +219,7 @@ test("AI says that it is looking until it knows whether it is connected", async 
   const asked = new Promise<void>((resolve) => (answer = resolve));
   await page.route("**/ai/status", async (route) => {
     await asked;
-    await route.fulfill({ json: { connected: true, error: null, modelValid: true } });
+    await route.fulfill({ json: { connected: true, error: null, lastCallFailed: false, modelValid: true } });
   });
   await page.goto(new URL("/ui/operator/ai", baseURL).toString());
   await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached" });

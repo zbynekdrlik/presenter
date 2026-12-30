@@ -180,16 +180,6 @@ impl Repository {
 
     // ---- Scene CRUD -------------------------------------------------------
 
-    /// Create a scene in the ACTIVE preset (Companion / older clients).
-    pub async fn create_stream_scene(
-        &self,
-        slug: &str,
-        name: &str,
-        kind: SceneKind,
-    ) -> anyhow::Result<StreamSceneDef> {
-        self.create_stream_scene_in(slug, name, kind, None).await
-    }
-
     /// Create a scene owned by (and shown in) `preset` (`None` = the active
     /// preset, #1022).
     #[instrument(skip_all)]
@@ -311,15 +301,7 @@ impl Repository {
         Ok(())
     }
 
-    /// Rewrite scene L→R order. `ids` MUST be exactly the output's full scene
-    /// set (no dupes, no extras, none missing); positions are rewritten per
-    /// kind in the order the ids appear.
-    pub async fn set_scene_order(&self, slug: &str, ids: Vec<i64>) -> anyhow::Result<()> {
-        self.set_scene_order_in(slug, None, ids).await
-    }
-
-    /// [`Self::set_scene_order`] within one preset (`None` = active, #1022):
-    /// `ids` is the full set of scenes that preset shows on the output; the
+    /// The order of the scenes within one preset (`None` = active, #1022): `ids` is the full set of scenes that preset shows on the output; the
     /// order is the preset's own (its references), shared scenes included.
     #[instrument(skip_all)]
     pub async fn set_scene_order_in(
@@ -445,7 +427,7 @@ impl Repository {
 
     /// Reorder a scene's elements by list order — the client sends the FULL set
     /// of the scene's element ids (no dupes, none missing) and z_order is
-    /// reassigned 0..n by that order. Mirrors [`Self::set_scene_order`] (the
+    /// reassigned 0..n by that order. Mirrors [`Self::set_scene_order_in`] (the
     /// per-output scene reorder); a partial/duplicate set is `Invalid` (422).
     /// Bumps `config_revision` (a CONFIG write).
     #[instrument(skip_all)]

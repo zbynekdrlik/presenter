@@ -22,5 +22,5 @@ pub use closed_port::ClosedPort;
 pub use env::{parse_bool_flag, Account, ApiKey, Env};
 pub use failures::{retry_pause, worth_a_line, FailureStreak};
 pub use finish::to_the_end;
-pub use peer::{NoAnswer, Peer};
+pub use peer::{why_not_sent, NoAnswer, Peer};
 pub use refusal::{Refusal, Why};

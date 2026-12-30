@@ -11,7 +11,7 @@ async fn countdown_box_and_letter_spacing_round_trip_and_validate() {
     use presenter_core::{TextBox, TextStyle};
     let repo = repo().await;
     let scene = repo
-        .create_stream_scene("stream", "Base", SceneKind::Base)
+        .create_stream_scene_in("stream", "Base", SceneKind::Base, None)
         .await
         .unwrap();
     // A countdown with a letter-spacing style + a background box round-trips

@@ -76,8 +76,7 @@ QC_TARGETS="crates/presenter-server/src/ableset.rs" python3 scripts/dev/fn_lengt
 ```
 
 Fix by extracting the arm/loop body into a small helper (the same #687 fix pattern above) — e.g.
-`run_tracker` dropped back to 89 lines by extracting `log_ableset_recovery` +
-`update_active_song_status`.
+`run_tracker` dropped back to 89 lines by extracting two helpers.
 
 ## A new `pub` item in a `presenter-core` submodule needs an explicit `pub use` in `lib.rs` (E0432)
 
@@ -176,9 +175,7 @@ count (`"}"` ended a function early and hid a hard fail; `"{oops"` merged it int
 for a false >120), and every generic fn (`fn install<F: Fn()>(…)`) was invisible to both gates.
 Now it blanks literals and comments with the no-panic gate's lexer (`no_panic_check.mask_source`)
 before counting, and `fn_start` accepts `<` or `(` after the name. `test_fn_length_check.py` pins it
-(CI Quality step "Test fn-length gate"). The switch surfaced four generic fns as warnings (80–120:
-`remap_markers`, `resolve_slide_positions`, `start_health_ticker`, `ndi_watchdog::install`) and no new
-hard fails. A file the lexer cannot read falls back to the raw text.
+(CI Quality step "Test fn-length gate"). A file the lexer cannot read falls back to the raw text.
 
 ## `cargo fmt --all` at the workspace root does NOT format `crates/presenter-ui` (#768 lane 2)
 

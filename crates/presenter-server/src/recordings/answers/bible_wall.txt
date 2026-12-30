@@ -21,7 +21,7 @@ null
   "passage": {
     "reference": {"book":"1 Kings","bookCode":"1KI","bookNumber":11,"chapter":7,"verseEnd":13,"verseStart":13},
     "text": "13. And king Solomon sent and fetched Hiram out of Tyre.",
-    "translation": {"code":"eng-kjv","language":"en","name":"King James Version","showInDashboard":true}
+    "translation": {"code":"eng-kjv","language":"en","name":"King James Version"}
   },
   "triggeredAt": "<time>"
 }
@@ -58,7 +58,7 @@ null
   "passage": {
     "reference": {"book":"1. Kráľov","bookCode":"1KI","bookNumber":11,"chapter":7,"verseEnd":13,"verseStart":13},
     "text": "Šalamún poslal po Chírama.",
-    "translation": {"code":"slk-seb","language":"","name":"","showInDashboard":true}
+    "translation": {"code":"slk-seb","language":"","name":""}
   },
   "referenceLabel": "1. Kráľov 7:13 (SEB)",
   "triggeredAt": "<time>"

@@ -36,9 +36,9 @@ paths:
 - **The words on the wall are the preacher's.** The Bible's text beside it (`sermons/reading.rs`) only names the
   book, tells which verses are cut and whether "↺ Text z Biblie" is offered. So a re-import, or a translation
   that was removed, never changes a sermon. The NLT is never a sermon's text, only its second language.
-- **An empty slide clears the wall** (`WallChange::Clear`). It is a gap in the study page, the slide editor, the console
+- **An empty slide clears the wall**. It is a gap in the study page, the slide editor, the console
   and on the tablet, so topics are told apart at a glance.
-- Wording: operator page "prázdna snímka", study and tablet "prázdny slajd".
+- Wording: "prázdny slajd" on every page.
 
 ## Labels
 

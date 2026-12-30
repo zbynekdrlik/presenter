@@ -52,7 +52,7 @@ is really only for **`<For each=…>`** (and no mainline code inlines it). An in
 as **`<Show when=…>`** — confirmed against COMPILED mainline code:
 `pages/settings/ableton.rs` (`prop:checked=move || enabled.get()`,
 `on:change=move |ev| …`) and `components/header.rs`
-(`<Show when=move || new_version_available.get() …>`). So do NOT hoist every
+(`<Show when=move || … >`). So do NOT hoist every
 `data-x=move || …` / `prop:value=move || …` / `<Show when=move || …>` to a `let` —
 that is unnecessary churn; hoist only the `<For each>` closure. (When two derived
 readers must share a closure, a `let` is still handy because a `Copy` closure can be
@@ -91,8 +91,8 @@ children=move |(idx, _entry)| {
 ```
 
 - Disambiguating WHICH occurrence is active needs server help: the stage snapshot
-  carries `active_entry_index` (per-occurrence), threaded from the trigger
-  (`StageStateRequest.entry_index`). The sidebar resolves it via
+  carries `active_entry_index` (per-occurrence), threaded from the trigger.
+  The sidebar resolves it via
   `worship_pp_helpers::active_sidebar_index(entries, snapshot_active_index)`
   (explicit index, fallback to first `is_active`). Don't re-derive by name/id.
 
@@ -201,8 +201,8 @@ Assert the component's own state instead: `expect(locator).toHaveAttribute("data
 embedded in the operator page, so its 5 s poll runs there too — and the in-flight fetch a page
 teardown aborts fails with `TypeError: Failed to fetch`, warning once per closed page and failing
 those specs. Do not answer that by swallowing the error (stale data the operator trusts is worse
-than none): tolerate ONE failure silently, and on the second in a row fall back to a "Checking…"
-state and log once (`STALE_AFTER_FAILURES` in `video_sources.rs`).
+than none): ask through `state/poll.rs`, which tolerates ONE failure silently, and on the second in a
+row says "not known" and logs once.
 
 ## E2E test library names: NEVER a standalone single-char differentiator token (#558 X1)
 
@@ -385,7 +385,7 @@ When wrapping a field in a `<form>` to satisfy this, remember the button that al
 saves via `on:click` MUST stay `type="button"` (never `type="submit"`), and give the new
 `<form>` its own `on:submit=move |ev| ev.prevent_default()` — otherwise pressing Enter in
 any field newly implicitly-submits the form, which with no `action` GET-reloads the
-current URL and blows away all WASM app state. See `crates/presenter-ui/src/pages/ai.rs`'s
+current URL and blows away all WASM app state. See `crates/presenter-ui/src/pages/ai/settings.rs`'s
 `ai-settings-form` and `tests/e2e/wasm-ai-chat.spec.ts`'s Enter-key regression test.
 
 ## An unkeyed `collect_view()` in a reactive closure resets SCROLL on every live update (#693)
@@ -414,76 +414,36 @@ the marked one (isolates scroll-preservation from layout reflow), assert `scroll
 marked card's `boundingBox().y` are unchanged (±2px). Assert `scrollBefore > 50` so the test
 can't false-pass on non-scrolling content.
 
-## `screen.orientation` tracks PHYSICAL orientation, not the DISPLAYED viewport — never counter-rotate from an instantaneous read (#694)
+## `screen.orientation` says how the device is held, not what is displayed (#694, #699)
 
-> **REMOVED in #699 — `tablet_orientation.rs` no longer exists.** The whole /ui/tablet
-> landscape-lock + 180° flip machinery this section describes (`install_orientation_flip_watcher`,
-> `install_orientation_lock_gesture`, `body[data-tablet-flip]`, the portrait `@media` counter-
-> rotation, the `landscape-primary` PWA manifest) was DELETED when the owner reversed the
-> fixed-landscape requirement — the Bible Tablet now follows device orientation natively, so no
-> flip/lock code is needed at all. The W3C Screen-Orientation SPEC FACTS below stay valuable
-> reference if such a watcher is ever reintroduced, but do NOT go looking for `tablet_orientation.rs`
-> or `data-tablet-flip` in the tree — they are gone.
-
-`tablet_orientation.rs`'s `install_orientation_flip_watcher` counter-rotates the tablet UI
-180° when the device is landscape-secondary (`body[data-tablet-flip]` → CSS `rotate(180deg)`).
-Two spec facts (W3C Screen Orientation, verified — never guess this API) make an
-instantaneous read of `screen.orientation` a BUG source on a rotation-locked phone:
-
-1. **`screen.orientation.type`/`.angle` reflect the device's PHYSICAL orientation and
-   `change` fires on physical tilt** — an OS rotation lock keeps only the DISPLAYED
-   viewport fixed. So lifting / laying a locked phone flat makes the sensor transiently
-   report `landscape-secondary` while the viewport never rotates. A watcher that sets the
-   flip from that read MANUFACTURES the very 180° flip it was built to suppress (the #694
-   live-event report: "keď ho dvihnem a položím sa vyhodnotí že som dal telefón hore
-   nohami"). The distinguisher between this false trigger and a genuine turn is
-   **STABILITY**: a real turn settles at secondary and stays; a lift/put-down flap reverts.
-   Fix pattern: apply the flip only after the reading stays stable past a short settle
-   window (debounce SET ~300ms); CLEAR immediately (a stuck upside-down UI is worse).
-2. **The angle→type mapping is NATURAL-ORIENTATION-DEPENDENT.** Natural-portrait phone:
-   `0°=portrait-primary, 90°=landscape-primary, 180°=portrait-secondary, 270°=landscape-secondary`.
-   Natural-landscape tablet: `0°=landscape-primary, 180°=landscape-secondary`. So a
-   `.angle === 180` check means portrait-secondary on a PHONE, landscape-secondary on a
-   TABLET — a `.angle` fallback mis-fires across device classes. Trust ONLY
-   `screen.orientation.type` (broadly supported: Chrome/Firefox/Edge, Safari 16.4+); an
-   engine without `.type` simply never flips, which is the safe default.
-
-Also: the 90° portrait fallback (`@media (orientation: portrait)` in `tablet.css`) is PURE
-CSS and re-evaluates itself — the JS watcher needs NO `resize` listener for it, and a
-`resize`-triggered flip re-read is a false-trigger source (mobile browser-chrome show/hide
-on lift fires `resize`; a 180° landscape↔landscape turn never resizes).
-
-**E2E note:** the static `mockScreenOrientationType` fake can't exercise SEQUENCES. Use the
-mutable `installDynamicOrientation` + `window.__setOrientation(type, angle, fireChange)`
-helper (`tablet-orientation-lock.spec.ts`) to drive a transient flap (RED) vs a settled
-turn (AC3 guard). `test.use({ hasTouch: true })` is required for the `(pointer: coarse)`
-gate to match (see the `(pointer: coarse)` note above).
+The tablet follows the device by itself; nothing of ours locks or turns the page (the owner, #699). Should a page
+ever read `screen.orientation`: its `type` and `change` follow the sensor also under a rotation lock, so a phone
+lifted from a table reports `landscape-secondary` for a moment while the picture never turned. `angle` depends on
+how the device is built (180° is portrait on a phone, landscape on a tablet): only `type` says which side it is.
 
 ## `verse_end = None` means DIFFERENT things per Bible endpoint — never assume single-verse (#702)
 
 The two Bible request paths disagree on what an absent `verse_end` means, and it is a real trap:
 
-- **RESOLVE** (`presenter-sermons`'s `Passages::resolve`, used by the operator Bible page's `load_passage` →
-  `resolve_slides`): `verse_end = None` is expanded to the **chapter's LAST verse** (whole chapter
+- **RESOLVE** (`presenter-sermons`'s `Passages::resolve`, used by the console): `verse_end = None` is expanded to the **chapter's LAST verse** (whole chapter
   from `verse_start`). `Some(N)` → exactly `N.max(verse_start)`.
 - **BROADCAST / BROWSE** (`router/bible/{broadcast,browse}.rs`): `verse_end = None` →
   `unwrap_or(verse_start)`, i.e. a **single verse**.
 
 So to trigger a SINGLE verse through the resolve path you must send `verse_end = Some(verse_start)` —
 sending `None` loads the whole chapter. This is why the #702 verse-end autofill mirrors
-`verse_end = Some(start)` (not `None`) and why `load_passage`'s history label collapses
-`end <= start` to the single-verse form (`Book 3:5`) while the request still carries `Some(start)`.
+`verse_end = Some(start)` (not `None`).
 
 ## Per-browser client prefs: `session::{get,set}_persistent` (localStorage), NOT server prefs (#701)
 
 `crate::state::session` has TWO stores: `get`/`set` = **sessionStorage** (per-tab), and
 `get_persistent`/`set_persistent` = **localStorage** (per-browser, survives refresh; `presenter:`
-prefix). Bible translation prefs (`get/update_preferences` → server) are a **single GLOBAL**
+prefix). Bible translation prefs (on the server) are a **single GLOBAL**
 `bible-preferences` row in `app_settings` — shared by ALL browsers, so relying on them for "remember
 my selection" lets concurrent operators clobber each other. For per-browser state, layer localStorage
 ON TOP: read it on mount AFTER the server-pref default (so it wins) and BEFORE any "default to first"
-fallback; write it in the same auto-save effect (guarded by the `translations_loaded` flag so
-hydration sets don't fire it). Distinguish **explicitly-cleared** (store `""` sentinel → `None`) from
+fallback; an Effect that writes it must wait until the stored choice was read (`is_loaded`), or the
+first run stores the default over it. Distinguish **explicitly-cleared** (store `""` sentinel → `None`) from
 **never-chosen** (absent key → keep server/default) — a plain "restore last value" would re-default a
 deliberately-emptied field. Keep the server-pref write too: it still seeds a brand-new browser and
 drives non-live composition paths (companion / prepared).

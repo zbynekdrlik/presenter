@@ -2,11 +2,12 @@
 //! the day is read aloud in. No DOM. The plan itself is the server's
 //! `GET /bible/study/plans/{id}` (`presenter_core::bible::reading_plan`).
 
-use chrono::{Datelike, NaiveDate, Weekday};
+use chrono::NaiveDate;
 use presenter_api::study::audio::{PlaceAsk, VerseSpan};
 use presenter_core::bible::reading_plan::{
     BoundDay, BoundPassage, BoundPlan, PassageChapter, PlanWeek,
 };
+use presenter_core::words::short_date;
 
 /// The plan the study page offers (the owner's chronological Gospels).
 pub const PLAN_ID: &str = "evanjelia-chronologicky";
@@ -94,26 +95,9 @@ pub fn week_of(plan: &BoundPlan, day: u16) -> Option<&PlanWeek> {
         .find(|week| (week.first_day..=week.last_day).contains(&day))
 }
 
-fn weekday(date: NaiveDate) -> &'static str {
-    match date.weekday() {
-        Weekday::Mon => "po",
-        Weekday::Tue => "ut",
-        Weekday::Wed => "st",
-        Weekday::Thu => "št",
-        Weekday::Fri => "pi",
-        Weekday::Sat => "so",
-        Weekday::Sun => "ne",
-    }
-}
-
-/// `pi 1. 1.`
-pub fn date_label(date: NaiveDate) -> String {
-    format!("{} {}. {}.", weekday(date), date.day(), date.month())
-}
-
 /// `Deň 5 · ut 5. 1.`
 pub fn day_title(day: &BoundDay) -> String {
-    format!("Deň {} · {}", day.day, date_label(day.date))
+    format!("Deň {} · {}", day.day, short_date(day.date))
 }
 
 /// The passages of a day in one line, for the day list.
@@ -299,8 +283,6 @@ mod tests {
     #[test]
     fn labels_are_slovak() {
         let plan = plan();
-        assert_eq!(date_label(date(1)), "pi 1. 1.");
-        assert_eq!(date_label(date(3)), "ne 3. 1.");
         assert_eq!(day_title(&plan.days[1]), "Deň 2 · so 2. 1.");
         assert_eq!(
             day_summary(&plan.days[0]),

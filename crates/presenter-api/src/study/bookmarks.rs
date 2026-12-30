@@ -1,9 +1,12 @@
 //! The reader's bookmarks and their folders (#915, #952, #1110). Whose they are
 //! is the login of the request; nobody = the shared list. `folder: None` = the
-//! default folder „Kde som skončil“, which is no folder of its own.
+//! default folder, which is no folder of its own.
 
 pub use presenter_core::bible::running_text::Side;
 use serde::{Deserialize, Serialize};
+
+/// What the default folder is called; no folder of the reader's own may take it.
+pub const DEFAULT_FOLDER_NAME: &str = "Kde som skončil";
 
 crate::endpoints! {
     /// A folder's bookmarks, the newest first.
@@ -22,8 +25,6 @@ crate::endpoints! {
     RenameFolder = Put "/bible/study/bookmark-folders/{id}" (at: i64, ask: FolderName) => Folder;
     /// The folder and every bookmark in it; answers with the folder as it was.
     DeleteFolder = Post "/bible/study/bookmark-folders/delete" (ask: FolderId) => Folder;
-    /// The reader's folders in their new order, all of them.
-    OrderFolders = Put "/bible/study/bookmark-folders/order" (ask: FolderIds);
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,9 +160,4 @@ pub struct FolderName {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FolderId {
     pub id: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FolderIds {
-    pub ids: Vec<i64>,
 }

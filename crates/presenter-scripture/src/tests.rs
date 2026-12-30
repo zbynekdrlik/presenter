@@ -6,9 +6,12 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use presenter_core::bible::{BibleIngestionBatch, BookScope, SearchOrder};
-use presenter_core::{BiblePassage, BiblePreferencesDraft, BibleReference, BibleTranslation};
+use presenter_core::{
+    BiblePassage, BiblePreferences, BiblePreferencesDraft, BibleReference, BibleTranslation,
+};
 use presenter_kit::capture::{quoted, Capture, Captured};
-use presenter_persistence::{Repository, RepositoryError};
+use presenter_kit::Refusal;
+use presenter_persistence::{Repository, RepositoryError, StoredSetting};
 use wiremock::matchers::{path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -330,4 +333,47 @@ async fn two_changes_of_the_preferences_at_once_are_both_kept() {
     assert_eq!((before.character_limit, after.character_limit), (320, 200));
     assert_eq!(after.main_translation.as_deref(), Some(SEB));
     assert_eq!(scripture.preferences().await.unwrap(), after);
+}
+
+#[tokio::test]
+async fn a_limit_no_slide_can_have_is_not_stored() {
+    let repository = Repository::connect_in_memory().await.unwrap();
+    let scripture = Scripture::new(
+        repository,
+        NltConfig::for_test("http://127.0.0.1:9", Duration::from_secs(1)),
+    );
+    for limit in [0, 4001] {
+        let draft = BiblePreferencesDraft {
+            main_translation: Some(SEB.to_string()),
+            character_limit: Some(limit),
+            ..Default::default()
+        };
+        let refused = scripture.change_preferences(draft).await.unwrap_err();
+        let refused = refused.downcast::<Refusal>().unwrap();
+        let words = "Slajd môže mať 1 až 4000 znakov";
+        assert_eq!(refused, Refusal::unfit(words), "{limit}");
+    }
+    let kept = scripture.preferences().await.unwrap();
+    assert_eq!(kept, BiblePreferences::default());
+}
+
+/// Stored by an older version, or by hand, before there were bounds.
+#[tokio::test]
+async fn a_stored_limit_no_slide_can_have_is_read_as_the_nearest_one() {
+    const STORED: StoredSetting<BiblePreferences> = StoredSetting::json("bible-preferences");
+    let repository = Repository::connect_in_memory().await.unwrap();
+    let nlt = NltConfig::for_test("http://127.0.0.1:9", Duration::from_secs(1));
+    let scripture = Scripture::new(repository.clone(), nlt);
+    for (stored, read) in [(0, 1), (320, 320), (90_000, 4000)] {
+        let preferences = BiblePreferences {
+            character_limit: stored,
+            ..Default::default()
+        };
+        repository
+            .store_setting(&STORED, &preferences)
+            .await
+            .unwrap();
+        let limit = scripture.preferences().await.unwrap().character_limit;
+        assert_eq!(limit, read, "{stored}");
+    }
 }

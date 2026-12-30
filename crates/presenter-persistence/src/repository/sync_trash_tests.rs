@@ -386,8 +386,7 @@ async fn reimport_preserves_a_trashed_songs_tombstone() {
     // edit-time for an already-trashed song.
     let repo = repo().await;
     let presentation = presenter_core::Presentation::new("Doomed", vec![slide(0, "v1")]).unwrap();
-    let library =
-        presenter_core::Library::new("Songs".to_string(), vec![presentation.clone()]).unwrap();
+    let library = presenter_core::Library::new("Songs".to_string(), vec![presentation.clone()]);
     repo.upsert_library(&library).await.unwrap();
 
     repo.delete_presentation(presentation.id).await.unwrap();
@@ -435,8 +434,7 @@ async fn reimport_resurrects_a_trashed_song_when_a_same_name_twin_shifts_its_syn
     let repo = repo().await;
     let original =
         presenter_core::Presentation::new("Amazing Grace", vec![slide(0, "v1")]).unwrap();
-    let library =
-        presenter_core::Library::new("Songs".to_string(), vec![original.clone()]).unwrap();
+    let library = presenter_core::Library::new("Songs".to_string(), vec![original.clone()]);
     repo.upsert_library(&library).await.unwrap();
     repo.delete_presentation(original.id).await.unwrap();
 
@@ -457,8 +455,7 @@ async fn reimport_resurrects_a_trashed_song_when_a_same_name_twin_shifts_its_syn
     let twin =
         presenter_core::Presentation::new("Amazing Grace", vec![slide(0, "v1 (twin)")]).unwrap();
     let library2 =
-        presenter_core::Library::new("Songs".to_string(), vec![reimported.clone(), twin.clone()])
-            .unwrap();
+        presenter_core::Library::new("Songs".to_string(), vec![reimported.clone(), twin.clone()]);
     repo.upsert_library(&library2).await.unwrap();
 
     let reimported_row = row(&repo, reimported.id).await;

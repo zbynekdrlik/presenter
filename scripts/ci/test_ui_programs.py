@@ -10,7 +10,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 
 import check_ui_styles  # noqa: E402
 import ui_programs  # noqa: E402
-from check_ui_styles import Sheet, has_class, problems  # noqa: E402
+from check_ui_styles import Sheet, has_class, leftovers, problems  # noqa: E402
 
 UI = pathlib.Path(__file__).resolve().parents[2] / "crates" / "presenter-ui"
 TEMPLATE = "<head>\n    {{styles}}\n    <link data-bin=\"{{program}}\"/>\n</head>"
@@ -130,10 +130,42 @@ class StylesTests(unittest.TestCase):
     def test_a_brace_or_a_class_in_a_comment_is_no_class(self):
         self.assertEqual(Sheet("/* .old__name { */ .new__name{}").classes, {"new__name"})
 
+    def test_what_nobody_names_is_a_leftover(self):
+        source = 'view! { <p class="row" data-role="row-open" style:--wide=w></p> } format!("row__dot--{state} ")'
+        named = {"a": Sheet('.row{} [data-role="row-open"]{--wide:1px} .row__dot--on{color:var(--ink)} .ws-row{}')}
+        self.assertEqual(leftovers({**named, "b": Sheet(":root{--ink:#fff}")}, source), [])
+        old = {"a": Sheet('.rows{--ink:#fff} [data-role="row-shut"]{} .row__dots--on{}')}
+        self.assertEqual(
+            leftovers(old, source),
+            [
+                "a.css styles .row__dots--on, which nothing names",
+                "a.css styles .rows, which nothing names",
+                'a.css styles [data-role="row-shut"], which nothing names',
+                "a.css defines --ink, which nothing uses",
+            ],
+        )
+
+    def test_a_class_is_put_together_only_for_a_state(self):
+        # A name in a log or an address made of a word and a number names no class.
+        source = 'log!("slide-{id}"); format!("/stage-{n}"); format!("scene{n}"); format!("card__dot--{state}")'
+        sheets = {"a": Sheet(".slide-gone{} .stage-gone{} .scene-gone{} .card__line--gone{} .card__dot--on{}")}
+        self.assertEqual(
+            leftovers(sheets, source),
+            [
+                f"a.css styles .{name}, which nothing names"
+                for name in ("card__line--gone", "scene-gone", "slide-gone", "stage-gone")
+            ],
+        )
+
+    def test_the_repository_has_no_leftovers(self):
+        sheets = check_ui_styles.sheets_of(UI)
+        self.assertEqual(leftovers(sheets, check_ui_styles.sources_of(UI)), [])
+
     def test_main_reads_the_build(self):
         with tempfile.TemporaryDirectory() as tmp:
             sheets = {"base": ":root{}", "a": ".a__b{}"}
             ui = interface(tmp, {"tablet": ["base", "a"]}, ["tablet"], sheets)
+            (ui / "src" / "page.rs").write_text('class="a__b"', encoding="utf-8")
             dist = ui / "dist"
             dist.mkdir()
             wasm = dist / "tablet-0a1b_bg.wasm"

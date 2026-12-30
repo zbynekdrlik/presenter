@@ -19,7 +19,7 @@ pub use hint::{chapters_hint, segment_label, verses_hint, MISSING_BOOK_HINT, NO_
 pub use types::{
     BookCandidate, BookRef, MatchKind, ParsedQuery, Passage, RawSpec, Resolution, Segment, Tier,
 };
-pub use versification::{BookStructure, Step, Versification};
+pub use versification::{BookStructure, Step, Versification, MAX_CHAPTER};
 
 /// Pure text analysis: book candidates (best first), chapter/verse part, leftover words.
 pub fn parse(input: &str) -> ParsedQuery {
