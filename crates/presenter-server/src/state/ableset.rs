@@ -29,7 +29,8 @@ const ATTEMPTS_KEPT: usize = 20;
 const SETLIST_SETTLES: Duration = Duration::from_secs(2);
 
 /// Whether the operators' pages open the song that is on the stage. One switch for
-/// all of them, so it is stored: a restart in a service must not turn it.
+/// all of them, so it is stored: a restart in a service must not turn it. Who
+/// switches Ableton off switches it off as well.
 const PAGES_FOLLOW: StoredSetting<Switch> = StoredSetting::text("feature.ableset.follow");
 
 /// Which songs AbleSet's notes asked for, so that "it did not work half an hour
@@ -80,6 +81,9 @@ impl AppState {
             .osc_bridge
             .change(draft.enabled, draft.osc_port)
             .await?;
+        if !draft.enabled {
+            self.let_pages_follow(false, source, actor).await?;
+        }
         let settings = self
             .repository
             .upsert_ableset_settings(&draft, source, actor)
@@ -150,11 +154,21 @@ impl AppState {
         actor: &str,
     ) -> anyhow::Result<AbleSetStatusSnapshot> {
         let by = SettingsAuditSource::HttpSetter;
-        let in_force = || self.ableset_bridge.let_pages_follow(follow);
-        self.repository
-            .change_setting(&PAGES_FOLLOW, &Switch(follow), by, actor, in_force)
-            .await?;
+        self.let_pages_follow(follow, by, actor).await?;
         Ok(self.ableset_status_snapshot().await)
+    }
+
+    async fn let_pages_follow(
+        &self,
+        follow: bool,
+        source: SettingsAuditSource,
+        actor: &str,
+    ) -> anyhow::Result<()> {
+        let settings = &self.repository;
+        let in_force = || self.ableset_bridge.let_pages_follow(follow);
+        settings
+            .change_setting(&PAGES_FOLLOW, &Switch(follow), source, actor, in_force)
+            .await
     }
 
     async fn songs_of_ableset(

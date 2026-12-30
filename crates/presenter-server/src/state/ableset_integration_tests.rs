@@ -193,14 +193,12 @@ async fn the_state_says_that_the_notes_cannot_be_heard() {
 }
 
 /// Every operator's page goes by the server's answer (#1142), so what the server
-/// forgets is switched off on all of them in the middle of a service.
+/// forgets is switched off on all of them in the middle of a service. Who switches
+/// Ableton off switches the following off with it, as the key always did.
 #[tokio::test]
-async fn the_song_is_followed_also_after_ableton_was_off_and_after_a_restart() {
+async fn the_song_is_followed_after_a_restart_until_ableton_is_switched_off() {
     let state = AppState::in_memory().await.unwrap();
-    let now = state.set_ableset_follow(true, "test").await.unwrap();
-    assert!(now.follow_enabled);
-
-    for enabled in [true, false] {
+    let ableton = async |enabled| {
         let draft = AbleSetSettingsDraft {
             enabled,
             host: "127.0.0.1".to_string(),
@@ -210,17 +208,23 @@ async fn the_song_is_followed_also_after_ableton_was_off_and_after_a_restart() {
             song_prefix_length: 3,
         };
         let by = SettingsAuditSource::HttpSetter;
-        state
-            .update_ableset_settings(draft, by, "test")
-            .await
-            .unwrap();
-        let now = state.ableset_status_snapshot().await;
-        assert!(now.follow_enabled, "Ableton: {enabled}");
-    }
+        let changed = state.update_ableset_settings(draft, by, "test").await;
+        changed.unwrap();
+        state.ableset_status_snapshot().await.follow_enabled
+    };
+    let after_a_restart = async || {
+        let config = ServerConfig::for_tests("sqlite::memory:");
+        let restarted = AppState::new(state.repository.clone(), &config).unwrap();
+        restarted.start_ableton(None).await.unwrap();
+        restarted.ableset_status_snapshot().await.follow_enabled
+    };
+    ableton(true).await;
+    let now = state.set_ableset_follow(true, "test").await.unwrap();
+    assert!(now.follow_enabled);
+    assert!(ableton(true).await, "another setting of Ableton leaves it");
+    assert!(after_a_restart().await);
 
-    let config = ServerConfig::for_tests("sqlite::memory:");
-    let restarted = AppState::new(state.repository.clone(), &config).unwrap();
-    assert!(!restarted.ableset_status_snapshot().await.follow_enabled);
-    restarted.start_ableton(None).await.unwrap();
-    assert!(restarted.ableset_status_snapshot().await.follow_enabled);
+    assert!(!ableton(false).await);
+    assert!(!ableton(true).await, "it is switched on by its own key");
+    assert!(!after_a_restart().await);
 }

@@ -123,8 +123,8 @@ nothing could be shown before (the last known song is not in Presenter).
   key off and on, or a save, does.
 - **One switch, one state** (#1142): the keys, the form in the settings and the chip read the same answer of the
   server, asked every 2 s (`state/ableton.rs`). A field that somebody is changing in the form is not overwritten.
-  **Sledovať** is one switch for all the operators' pages too, stored (`feature.ableset.follow`): a restart or
-  Ableton off and on leaves it.
+  **Sledovať** is one switch for all the operators' pages too, stored (`feature.ableset.follow`): a restart
+  leaves it, Ableton switched off switches it off.
 
 **What the 0.4 s rests on:** in 24 of 24 song starts at SNV (16.–19.12) the read asked 4–16 ms after
 the first note already named the new song, so AbleSet is not late. `STEADY` (1.5 s, A → B → A) and
