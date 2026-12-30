@@ -263,7 +263,7 @@ fn scope_row(s: Study) -> impl IntoView {
                     view! {
                         <button
                             type="button"
-                            class="study-chip"
+                            class="ws-button study-chip"
                             data-role="search-scope"
                             data-scope=role_scope
                             aria-pressed=move || if pressed.get() { "true" } else { "false" }
@@ -293,7 +293,7 @@ fn more_view(s: Study, left: u64, more: More) -> impl IntoView {
         })}
         <button
             type="button"
-            class="study-button"
+            class="ws-button"
             data-role="strongs-more"
             disabled=more == More::Loading
             on:click=move |_| load_more(s)
@@ -361,7 +361,7 @@ pub(super) fn StrongsView(s: Study) -> impl IntoView {
         })
     };
     view! {
-        <main class="study-scroll study-scroll--results" data-role="study-scroll" node_ref=s.scroller>
+        <main class="study-scroll" data-role="study-scroll" node_ref=s.scroller>
             <section
                 class="study-results"
                 data-role="strongs-results"
@@ -389,7 +389,7 @@ pub(super) fn StrongsView(s: Study) -> impl IntoView {
                                     <p>{message}</p>
                                     <button
                                         type="button"
-                                        class="study-button"
+                                        class="ws-button"
                                         data-role="study-retry"
                                         on:click=move |_| s.retry.update(|n| *n = n.wrapping_add(1))
                                     >

@@ -93,7 +93,7 @@ fn book_view(
                 view! {
                     <button
                         type="button"
-                        class="study-place__verse"
+                        class="ws-button"
                         data-role=format!("{role}-verse")
                         on:click=move |_| open_verse(s, opened.left(), &book, at)
                     >
@@ -108,7 +108,7 @@ fn book_view(
             view! {
                 <button
                     type="button"
-                    class="study-place__verse"
+                    class="ws-button"
                     data-role=format!("{role}-verses-more")
                     on:click=move |_| opened.toggle(key.clone())
                 >

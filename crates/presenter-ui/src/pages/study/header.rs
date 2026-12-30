@@ -13,7 +13,21 @@ use wasm_bindgen::JsCast;
 use super::scroll::{saved_verse, ScrollPlan};
 use super::sermon_pane::reading_route;
 use super::{compare, nav, Chapter, Study};
+use crate::components::icon::{self, icon};
 use crate::state::study::{StudyRoute, StudySheet, StudyView};
+
+/// What the header names when no place is read.
+fn view_name(view: &StudyView) -> &'static str {
+    match view {
+        // Until the chapter is here.
+        StudyView::Reader { .. } | StudyView::Compare { .. } => "Biblia",
+        StudyView::Search { .. } | StudyView::Strongs { .. } => "Hľadanie",
+        StudyView::Sermons | StudyView::Sermon { .. } => "Kázne",
+        StudyView::Plan { .. } => "Čítací plán",
+        StudyView::Folder { .. } => "Záložky",
+        StudyView::Summary { .. } => "Zhrnutie",
+    }
+}
 
 /// The reader's field takes the cursor: another place is typed there.
 fn focus_field() {
@@ -117,9 +131,7 @@ pub(super) fn StudyHeader(s: Study) -> impl IntoView {
                                 }
                             >
                                 {place_text(shown)}
-                                <span class="study-head__caret" aria-hidden="true">
-                                    "\u{25BE}"
-                                </span>
+                                {icon(icon::CARET)}
                             </button>
                         }
                             .into_any()
@@ -128,7 +140,7 @@ pub(super) fn StudyHeader(s: Study) -> impl IntoView {
                     None => {
                         view! {
                             <span class="study-head__place" data-role="study-place">
-                                "Štúdium"
+                                {move || s.route.with(|route| view_name(&route.view))}
                             </span>
                         }
                             .into_any()
@@ -136,10 +148,9 @@ pub(super) fn StudyHeader(s: Study) -> impl IntoView {
                 }}
             </h1>
             <div class="study-head__actions">
-                <div class="study-seg" role="group" aria-label="Biblia alebo Kázne">
+                <div class="ws-modes" role="group" aria-label="Biblia alebo Kázne">
                     <button
                         type="button"
-                        class="study-seg__item"
                         data-role="study-bible"
                         aria-pressed=move || if in_sermons.get() { "false" } else { "true" }
                         on:click=on_bible
@@ -148,7 +159,6 @@ pub(super) fn StudyHeader(s: Study) -> impl IntoView {
                     </button>
                     <button
                         type="button"
-                        class="study-seg__item"
                         data-role="study-sermons"
                         aria-pressed=move || if in_sermons.get() { "true" } else { "false" }
                         on:click=on_sermons
@@ -158,7 +168,7 @@ pub(super) fn StudyHeader(s: Study) -> impl IntoView {
                 </div>
                 <button
                     type="button"
-                    class="study-icon study-icon--labelled"
+                    class="ws-button ws-quiet study-marks"
                     data-role="study-bookmarks"
                     aria-label="Záložky"
                     title="Záložky"
@@ -166,53 +176,19 @@ pub(super) fn StudyHeader(s: Study) -> impl IntoView {
                         nav::open_sheet(s, nav::sheet_route(s, super::bookmarks::sheet_to_open()))
                     }
                 >
-                    <svg
-                        class="study-icon__svg"
-                        viewBox="0 0 24 24"
-                        width="22"
-                        height="22"
-                        aria-hidden="true"
-                    >
-                        <path
-                            d="M6 3h12v18l-6-4.5L6 21z"
-                            fill="none"
-                            stroke="currentColor"
-                            stroke-width="2"
-                            stroke-linejoin="round"
-                        />
-                    </svg>
-                    <span class="study-icon__label">"Záložky"</span>
+                    {icon(icon::MARK)}
+                    <span class="study-head__word">"Záložky"</span>
                 </button>
                 <button
                     type="button"
-                    class="study-icon"
+                    class="ws-button ws-icon study-menu-key"
                     data-role="study-menu"
                     data-open=move || menu_open.get().to_string()
                     aria-label=move || if menu_open.get() { "Zavrieť menu" } else { "Menu" }
                     aria-expanded=move || menu_open.get().to_string()
                     on:click=on_menu
                 >
-                    <svg
-                        class="study-icon__svg"
-                        viewBox="0 0 24 24"
-                        width="22"
-                        height="22"
-                        aria-hidden="true"
-                    >
-                        <path
-                            d=move || {
-                                if menu_open.get() {
-                                    "M6 6l12 12M18 6L6 18"
-                                } else {
-                                    "M4 7h16M4 12h16M4 17h16"
-                                }
-                            }
-                            fill="none"
-                            stroke="currentColor"
-                            stroke-width="2"
-                            stroke-linecap="round"
-                        />
-                    </svg>
+                    {move || icon(if menu_open.get() { icon::CROSS } else { icon::MORE })}
                 </button>
             </div>
         </header>

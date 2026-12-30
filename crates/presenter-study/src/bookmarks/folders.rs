@@ -7,7 +7,7 @@
 //!
 //! The repository refuses a name in use and another reader's folder.
 
-use presenter_api::study::bookmarks::{Folder, Folders};
+use presenter_api::study::bookmarks::{Folder, Folders, FOLDER_NAME_MAX};
 use presenter_kit::Refusal;
 use presenter_persistence::StudyBookmarkFolderRecord;
 
@@ -15,8 +15,6 @@ use super::{Bookmarks, LOG_TARGET};
 
 /// The default folder's name, reserved: no own folder may take it.
 const DEFAULT_FOLDER_NAME: &str = "Kde som skončil";
-/// The longest folder name, in characters (a chip on a phone).
-const MAX_FOLDER_NAME_CHARS: usize = 40;
 /// The most folders one reader keeps.
 const MAX_FOLDERS: usize = 30;
 
@@ -35,9 +33,9 @@ fn check_folder_name(name: &str) -> Result<String, Refusal> {
     if name.is_empty() {
         return Err(Refusal::unfit("Priečinok potrebuje názov"));
     }
-    if name.chars().count() > MAX_FOLDER_NAME_CHARS {
+    if name.chars().count() > FOLDER_NAME_MAX {
         return Err(Refusal::unfit(format!(
-            "Názov priečinka môže mať najviac {MAX_FOLDER_NAME_CHARS} znakov"
+            "Názov priečinka môže mať najviac {FOLDER_NAME_MAX} znakov"
         )));
     }
     if name.to_lowercase() == DEFAULT_FOLDER_NAME.to_lowercase() {

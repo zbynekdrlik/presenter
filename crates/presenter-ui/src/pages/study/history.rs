@@ -24,11 +24,11 @@ pub(super) fn HistorySheet(s: Study) -> impl IntoView {
                         view! {
                             <button
                                 type="button"
-                                class="study-row"
+                                class="ws-row study-row"
                                 data-role="history-entry"
                                 on:click=move |_| nav::step_history(steps)
                             >
-                                <span class="study-row__label">{entry.label.clone()}</span>
+                                <span>{entry.label.clone()}</span>
                             </button>
                         }
                     }

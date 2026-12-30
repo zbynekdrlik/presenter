@@ -258,7 +258,7 @@ pub(super) fn PlanView(s: Study) -> impl IntoView {
                                 <p>{message}</p>
                                 <button
                                     type="button"
-                                    class="study-button"
+                                    class="ws-button"
                                     data-role="plan-retry"
                                     on:click=move |_| load(s)
                                 >
@@ -362,7 +362,7 @@ fn DayList(s: Study, plan: BoundPlan) -> impl IntoView {
                         <small>{week.speaker}</small>
                         {move || is_here.get().then(|| view! { <em class="study-plan__here">"Tu si"</em> })}
                     </h2>
-                    <p class="study-plan__week-topic">{week.topic}</p>
+                    <p class="study-plan__topic">{week.topic}</p>
                 }
             });
             view! {
@@ -385,7 +385,7 @@ fn DayList(s: Study, plan: BoundPlan) -> impl IntoView {
                     view! {
                         <button
                             type="button"
-                            class="study-button study-plan__today"
+                            class="ws-button ws-main study-plan__today"
                             data-role="plan-today"
                             on:click=move |_| open(s, Some(number))
                         >

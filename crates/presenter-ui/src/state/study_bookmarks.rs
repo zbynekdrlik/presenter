@@ -37,12 +37,12 @@ pub fn folder_to_open(stored: Option<&str>, now_ms: f64) -> Option<i64> {
     (age < FOLDER_KEPT_MS).then(|| id.parse().ok()).flatten()
 }
 
-/// The Záložky sheet's add button (#996): `+ Pridať Hebrejom 11:4`, or a plain
-/// "+ Pridať miesto" while there is no place to add.
+/// The Záložky sheet's add button (#996): `Pridať Hebrejom 11:4`, or a plain
+/// "Pridať miesto" while there is no place to add.
 pub fn add_label(place: Option<&str>) -> String {
     match place {
-        Some(place) => format!("+ Pridať {place}"),
-        None => "+ Pridať miesto".to_string(),
+        Some(place) => format!("Pridať {place}"),
+        None => "Pridať miesto".to_string(),
     }
 }
 
@@ -332,8 +332,8 @@ mod tests {
 
     #[test]
     fn the_add_button_names_the_place_or_waits() {
-        assert_eq!(add_label(Some("Hebrejom 11:4")), "+ Pridať Hebrejom 11:4");
-        assert_eq!(add_label(None), "+ Pridať miesto");
+        assert_eq!(add_label(Some("Hebrejom 11:4")), "Pridať Hebrejom 11:4");
+        assert_eq!(add_label(None), "Pridať miesto");
         assert_eq!(add_disabled_reason(true), "Kapitola sa ešte načítava…");
         assert_eq!(
             add_disabled_reason(false),

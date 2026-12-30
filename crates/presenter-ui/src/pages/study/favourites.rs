@@ -10,6 +10,7 @@ use super::reader::chapter_settled_untracked;
 use super::scroll::{self, ScrollPlan};
 use super::sheet::Sheet;
 use super::{nav, Study};
+use crate::components::icon::{self, icon};
 use crate::components::translation_list::TranslationList;
 use crate::state::bible_translations::{favourite_row, study_chip_cap, translation_groups};
 use crate::state::session;
@@ -70,14 +71,14 @@ pub(super) fn Favourites(s: Study) -> impl IntoView {
             />
             <button
                 type="button"
-                class="study-fav study-fav--menu"
+                class="ws-button study-fav study-fav--menu"
                 data-role="study-translations-open"
                 title="Všetky preklady"
                 aria-label="Všetky preklady"
                 aria-haspopup="dialog"
                 on:click=open_list
             >
-                "\u{25BE}"
+                {icon(icon::CARET)}
             </button>
         </nav>
     }
@@ -139,7 +140,7 @@ fn FavouriteChip(s: Study, index: usize, code: String) -> impl IntoView {
     view! {
         <button
             type="button"
-            class="study-fav"
+            class="ws-button study-fav"
             data-role="study-fav"
             data-translation=code
             aria-pressed=move || if pressed.get() { "true" } else { "false" }
@@ -190,7 +191,7 @@ pub(super) fn FavouriteSheet(s: Study, index: usize) -> impl IntoView {
                         view! {
                             <button
                                 type="button"
-                                class="study-row"
+                                class="ws-row study-row"
                                 data-role="study-fav-option"
                                 data-translation=code.clone()
                                 aria-pressed=move || {
@@ -202,10 +203,10 @@ pub(super) fn FavouriteSheet(s: Study, index: usize) -> impl IntoView {
                                 }
                                 on:click=on_pick
                             >
-                                <span class="study-row__label">
+                                <span>
                                     {translation_short_code(&code)}
                                 </span>
-                                <small class="study-row__detail">{translation.name.clone()}</small>
+                                <small>{translation.name.clone()}</small>
                             </button>
                         }
                     }

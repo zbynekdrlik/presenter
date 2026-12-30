@@ -7,6 +7,7 @@ use leptos::prelude::*;
 use presenter_api::study::sheets::Person;
 use presenter_core::bible::people::{Family, FatherIs, PersonRef, Sex, Union};
 
+use crate::components::icon::{self, icon};
 use crate::state::study_people::{fold_line, folded, partners_label, siblings_line};
 
 /// So many children of one group show before "+ N".
@@ -54,14 +55,14 @@ fn chip(person: &PersonRef, heir: bool, actions: TreeActions) -> AnyView {
     view! {
         <button
             type="button"
-            class="study-tree__chip"
+            class="ws-button"
             class:study-tree__chip--heir=heir
             data-role="person-relative"
             data-person=person.id.clone()
             on:click=move |_| actions.open.run(id.clone())
         >
-            {person.name.clone()}
-            {heir.then_some(" \u{2192}")}
+            <span>{person.name.clone()}</span>
+            {heir.then(|| icon(icon::FORWARD))}
         </button>
     }
     .into_any()
@@ -210,7 +211,7 @@ fn children_view(
             view! {
                 <button
                     type="button"
-                    class="study-tree__chip"
+                    class="ws-button"
                     data-role="person-children-more"
                     on:click=move |_| actions.toggle.run(key.clone())
                 >
@@ -299,7 +300,7 @@ pub(super) fn tree_view(person: &Person, actions: TreeActions) -> AnyView {
     view! {
         <section class="study-place__section">
             <h3 class="study-place__label">"Rodokmeň"</h3>
-            <div class="study-tree" data-role="person-tree">
+            <div data-role="person-tree">
                 {ancestors_view(&person.family, actions)}
                 {own_row(person, actions)}
                 {unions_view(person, actions)}

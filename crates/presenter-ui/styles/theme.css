@@ -54,3 +54,7 @@
 #question-more {
   white-space: pre-line;
 }
+
+#name-refused {
+  color: var(--red);
+}

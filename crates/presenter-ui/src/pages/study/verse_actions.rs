@@ -8,6 +8,7 @@ use leptos::prelude::*;
 
 use super::sheet::Sheet;
 use super::{add_to_sermon, audio, compare, crossrefs, nav, reader, Chapter, Study};
+use crate::components::icon::{self, icon};
 use crate::state::study::{copy_text, verse_reference};
 use crate::state::study_range::{
     counted_label, range_len, range_limit, step_range_end, verse_count_text,
@@ -28,11 +29,21 @@ enum VerseAction {
 impl VerseAction {
     fn label(self, s: Study) -> String {
         match self {
-            Self::Listen => "▶ Počúvať".to_string(),
+            Self::Listen => "Počúvať".to_string(),
             Self::AddToSermon => counted_label("Pridať do kázne", selected_len(s)),
             Self::Compare => "Porovnať".to_string(),
             Self::CrossRefs => crossrefs::button_label(s),
             Self::Copy => counted_label("Kopírovať", selected_len(s)),
+        }
+    }
+
+    fn picture(self) -> &'static str {
+        match self {
+            Self::Listen => icon::PLAY,
+            Self::AddToSermon => icon::PLUS,
+            Self::Compare => icon::BESIDE,
+            Self::CrossRefs => icon::LINKS,
+            Self::Copy => icon::TWO,
         }
     }
 
@@ -51,7 +62,7 @@ impl VerseAction {
 /// the same, 09.12.2026), the phone first — verse-copy 11, then
 /// verse-add-to-sermon / verse-compare / verse-crossrefs 5 each, the tie
 /// broken by the desktop (add to sermon 10, the others 0). Kopírovať first
-/// also as the owner asked (#996). "▶ Počúvať" (#1051) is new and LAST: owner
+/// also as the owner asked (#996). "Počúvať" (#1051) is new and LAST: owner
 /// 09.12.2026, "pocuvat sa dostalo na prve miesto v podrzat vers menu!!!".
 /// The bookmark is added in the Záložky sheet since #996, no longer here.
 const VERSE_ACTIONS: [VerseAction; 5] = [
@@ -135,7 +146,7 @@ fn RangeRow(s: Study) -> impl IntoView {
             <span class="study-range__count" data-role="verse-range-count">{count}</span>
             <button
                 type="button"
-                class="study-button"
+                class="ws-button"
                 data-role="verse-range-shrink"
                 aria-label="O verš menej"
                 disabled=at_start
@@ -145,7 +156,7 @@ fn RangeRow(s: Study) -> impl IntoView {
             </button>
             <button
                 type="button"
-                class="study-button"
+                class="ws-button"
                 data-role="verse-range-grow"
                 aria-label="O verš viac"
                 disabled=at_end
@@ -228,7 +239,7 @@ pub(super) fn VerseActionsSheet(s: Study) -> impl IntoView {
                         view! {
                             <button
                                 type="button"
-                                class="study-button study-button--primary"
+                                class="ws-row study-do"
                                 data-role=action.role()
                                 disabled=move || action == VerseAction::Listen && audio::listen_blocked(s).is_some()
                                 on:click=move |_| {
@@ -237,13 +248,14 @@ pub(super) fn VerseActionsSheet(s: Study) -> impl IntoView {
                                     }
                                 }
                             >
-                                {move || action.label(s)}
+                                {icon(action.picture())}
+                                <span>{move || action.label(s)}</span>
                             </button>
                         }
                     })
                     .collect_view()}
             </div>
-            // No dead button (#1051): a "▶ Počúvať" that cannot read says why.
+            // No dead button (#1051): a "Počúvať" that cannot read says why.
             {move || {
                 audio::listen_blocked(s)
                     .map(|why| {

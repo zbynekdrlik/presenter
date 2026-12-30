@@ -29,6 +29,7 @@ use super::sheet_story::{follow, stored_line, Ask, Held};
 use super::subject::Subject;
 use super::{nav, reader, study_error, Study};
 use crate::api::call::call;
+use crate::components::icon::{self, icon};
 use crate::state::study::{place_id, place_number, StudySheet};
 use crate::state::study_place_story::area_colour;
 use crate::state::study_places::{
@@ -186,7 +187,7 @@ fn verses_view(s: Study, detail: &Place, parts: SheetParts) -> impl IntoView {
                 view! {
                     <button
                         type="button"
-                        class="study-place__verse"
+                        class="ws-button"
                         data-role="place-verse"
                         on:click=move |_| open_verse(s, parts.left(), &book, at)
                     >
@@ -199,7 +200,7 @@ fn verses_view(s: Study, detail: &Place, parts: SheetParts) -> impl IntoView {
             view! {
                 <button
                     type="button"
-                    class="study-place__verse"
+                    class="ws-button"
                     data-role="place-verses-more"
                     on:click=move |_| everything.set(true)
                 >
@@ -351,22 +352,22 @@ fn map_block(s: Study, detail: &Place, scene: SceneSignal) -> impl IntoView {
             {era}
             <button
                 type="button"
-                class="study-era-map__button study-era-map__button--full"
+                class="ws-button ws-icon study-era-map__button study-era-map__button--full"
                 data-role="place-map-full"
                 aria-label="Mapa na celú obrazovku"
                 on:click=move |_| full.update(|f| *f = !*f)
             >
-                {move || if full.get() { "\u{2715}" } else { "\u{2922}" }}
+                {move || icon(if full.get() { icon::CROSS } else { icon::WHOLE })}
             </button>
             <Show when=move || stored.with(Option::is_some)>
                 <button
                     type="button"
-                    class="study-era-map__button study-era-map__button--legend"
+                    class="ws-button ws-icon study-era-map__button study-era-map__button--legend"
                     data-role="place-map-legend"
                     aria-label="Legenda"
                     on:click=move |_| legend.update(|l| *l = !*l)
                 >
-                    "\u{24d8}"
+                    {icon(icon::ABOUT)}
                 </button>
             </Show>
             <Show when=move || legend.get()>
@@ -479,12 +480,13 @@ fn detail_view(s: Study, id: String, detail: &Place) -> impl IntoView {
     let update_button = view! {
         <button
             type="button"
-            class="study-button study-place__update"
+            class="ws-button"
             data-role="place-update"
             disabled=move || busy() || off()
             on:click=update
         >
-            "\u{21bb} Aktualizovať"
+            {icon(icon::AGAIN)}
+            <span>"Aktualizovať"</span>
         </button>
     }
     .into_any();
@@ -574,7 +576,7 @@ pub(super) fn PlaceSheet(s: Study, number: u32) -> impl IntoView {
                             <p>{message}</p>
                             <button
                                 type="button"
-                                class="study-button"
+                                class="ws-button"
                                 data-role="study-retry"
                                 on:click=move |_| s.retry.update(|n| *n = n.wrapping_add(1))
                             >

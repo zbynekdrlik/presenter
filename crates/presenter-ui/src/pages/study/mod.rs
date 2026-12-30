@@ -77,6 +77,7 @@ use presenter_core::{BiblePassage, BiblePresentationId, BibleTranslation};
 
 use crate::api::call::call;
 use crate::api::chapter::load_chapter;
+use crate::components::talk::{Talk, TalkParts};
 use crate::state::bible_console::versification;
 use crate::state::saves::Saves;
 use crate::state::sermon_edit::TextChange;
@@ -211,6 +212,8 @@ struct Study {
     history: RwSignal<StudyHistory>,
     notice: RwSignal<Option<String>>,
     undo: RwSignal<Option<Undo>>,
+    /// What the page asks before it does something that cannot be taken back.
+    talk: Talk,
     /// A message waiting for the toast with Späť to end.
     later: StoredValue<Option<String>>,
     /// The sermon last chosen or opened (`study.activeSermon`): marked
@@ -221,7 +224,7 @@ struct Study {
     /// The sheet the add sheet replaced and returns to after the add (only the
     /// cross-references list).
     add_return: StoredValue<Option<StudySheet>>,
-    /// The bookmark whose "+ do kázne" opened the add sheet, and the row the
+    /// The bookmark whose "Do kázne" opened the add sheet, and the row the
     /// folder comes back to once it is added (#1111).
     bookmark_from: StoredValue<Option<i64>>,
     bookmark_back: StoredValue<Option<i64>>,
@@ -538,11 +541,11 @@ fn opening_route() -> (StudyRoute, Option<u16>) {
 /// zoomable: this is a page to read.
 fn install_pwa(own_address: bool) {
     let (title, app, manifest, worker) = if own_address {
-        ("Štúdium Biblie", "Biblia", "/manifest.json", "/sw.js")
+        ("Študovanie Biblie", "Biblia", "/manifest.json", "/sw.js")
     } else {
         (
-            "Štúdium · Presenter",
-            "Štúdium",
+            "Študovanie Biblie · Presenter",
+            "Biblia",
             "/ui/study/manifest.json",
             "/ui/study/sw.js",
         )
@@ -582,7 +585,7 @@ fn install_pwa(own_address: bool) {
             "meta",
             &[("name", "apple-mobile-web-app-title"), ("content", app)],
         ),
-        ("meta", &[("name", "theme-color"), ("content", "#0f172a")]),
+        ("meta", &[("name", "theme-color"), ("content", "#0e1726")]),
     ];
     for (tag, attrs) in tags {
         if let Ok(element) = document.create_element(tag) {
@@ -626,6 +629,8 @@ pub fn StudyPage() -> impl IntoView {
     }
     install_pwa(own_address);
 
+    let talk = Talk::default();
+    provide_context(talk);
     let (route, saved_verse) = opening_route();
     let s = Study {
         route: RwSignal::new(route),
@@ -645,6 +650,7 @@ pub fn StudyPage() -> impl IntoView {
         history: RwSignal::new(StudyHistory::parse(session::get(KEY_HISTORY).as_deref())),
         notice: RwSignal::new(None),
         undo: RwSignal::new(None),
+        talk,
         later: StoredValue::new(None),
         active_sermon: RwSignal::new(
             session::get_persistent(KEY_ACTIVE_SERMON).and_then(|id| id.parse().ok()),
@@ -837,6 +843,9 @@ pub fn StudyPage() -> impl IntoView {
             data-role="study"
             data-text-size=move || s.text_size.get().key()
             data-pane=move || s.route.with(StudyRoute::shows_pane).then_some("true")
+            data-beside=move || {
+                open_sheet.get().is_some_and(|sheet| sheet != StudySheet::Word).then_some("true")
+            }
             data-player=move || player_on.get().then_some("on")
         >
             <StudyHeader s=s />
@@ -857,7 +866,7 @@ pub fn StudyPage() -> impl IntoView {
                                 <p>{message}</p>
                                 <button
                                     type="button"
-                                    class="study-button"
+                                    class="ws-button"
                                     data-role="study-retry"
                                     on:click=move |_| fetch_translations(s)
                                 >
@@ -880,7 +889,7 @@ pub fn StudyPage() -> impl IntoView {
                                 <p>"Zoznam kníh sa nepodarilo načítať. Odkazy a listovanie nefungujú."</p>
                                 <button
                                     type="button"
-                                    class="study-button"
+                                    class="ws-button"
                                     data-role="study-retry"
                                     on:click=move |_| ensure_structure(s, code.clone())
                                 >
@@ -897,6 +906,7 @@ pub fn StudyPage() -> impl IntoView {
                 class="study-notice"
                 data-role="study-notice"
                 data-visible=move || if s.notice.with(Option::is_some) { "true" } else { "false" }
+                data-undo=move || s.undo.with(Option::is_some).then_some("true")
                 role="status"
             >
                 {move || s.notice.get().unwrap_or_default()}
@@ -907,7 +917,7 @@ pub fn StudyPage() -> impl IntoView {
                             view! {
                                 <button
                                     type="button"
-                                    class="study-notice__undo"
+                                    class="ws-button ws-quiet study-link"
                                     data-role="study-notice-undo"
                                     on:click=move |_| run_undo(s)
                                 >
@@ -918,6 +928,7 @@ pub fn StudyPage() -> impl IntoView {
                 }}
             </div>
         </div>
+        <TalkParts />
     }
 }
 

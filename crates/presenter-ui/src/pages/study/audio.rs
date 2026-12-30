@@ -23,6 +23,7 @@ use web_sys::HtmlMediaElement;
 
 use super::{nav, reader, scroll::ScrollPlan, ChapterPlace, Study};
 use crate::api::call::call;
+use crate::components::icon::{self, icon};
 use crate::state::global_keys::KeyFocus;
 use crate::state::session;
 use crate::state::study::{StudyRoute, StudySheet};
@@ -814,25 +815,26 @@ pub(super) fn PlayerBar(s: Study) -> impl IntoView {
                     view! {
                         <button
                             type="button"
-                            class="study-player__button study-player__button--play"
+                            class="ws-button ws-main study-player__play"
                             data-role="study-player-retry"
+                            aria-label="Skúsiť znova"
                             on:click=retry
                         >
-                            "↻"
+                            {icon(icon::AGAIN)}
                         </button>
                     }
                 }
             >
                 <button
                     type="button"
-                    class="study-player__button study-player__button--play"
+                    class="ws-button ws-main study-player__play"
                     data-role="study-player-toggle"
                     aria-label=move || if p.playing.get() { "Pauza" } else { "Prehrať" }
                     data-playing=move || if p.playing.get() { "true" } else { "false" }
                     disabled=move || !loaded()
                     on:click=move |_| toggle(s)
                 >
-                    {move || if p.playing.get() { "❚❚" } else { "▶" }}
+                    {move || icon(if p.playing.get() { icon::PAUSE } else { icon::PLAY })}
                 </button>
             </Show>
             <div class="study-player__what">
@@ -841,12 +843,12 @@ pub(super) fn PlayerBar(s: Study) -> impl IntoView {
             </div>
             <button
                 type="button"
-                class="study-player__close"
+                class="ws-button ws-icon"
                 data-role="study-player-close"
                 aria-label="Zavrieť prehrávač"
                 on:click=move |_| close(s)
             >
-                "✕"
+                {icon(icon::CROSS)}
             </button>
             {move || {
                 failure()

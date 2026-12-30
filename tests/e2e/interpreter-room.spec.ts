@@ -5,6 +5,7 @@
  * at once; the chapters come from the server.
  */
 import { test, expect, type Browser, type Locator, type Page } from "@playwright/test";
+import { contrast } from "./look-support";
 import { attachConsoleErrorCollector, slowDoubleTap, useTestServer } from "./support";
 
 test.describe.configure({ timeout: 120_000 });
@@ -62,7 +63,7 @@ interface Opened {
 }
 
 async function open(browser: Browser, width: number, height: number, { scale = 1, theme = "blue", path = "/ui/interpreter" } = {}): Promise<Opened> {
-  const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, baseURL: app.baseURL });
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, baseURL: app.baseURL });
   await context.addInitScript(
     ([theme, scale]) => {
       localStorage.setItem("presenter:theme", JSON.stringify(theme));
@@ -145,25 +146,6 @@ const lines = (text: Locator) =>
   text.evaluate((el) => {
     const style = getComputedStyle(el);
     return Math.floor((el.clientHeight - parseFloat(style.paddingTop)) / parseFloat(style.lineHeight));
-  });
-
-/** The contrast of an element's text against the colour that lies under it. */
-const contrast = (of: Locator) =>
-  of.evaluate((el) => {
-    const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
-    const rgba = (color: string) => {
-      canvas.clearRect(0, 0, 1, 1);
-      canvas.fillStyle = color;
-      canvas.fillRect(0, 0, 1, 1);
-      return Array.from(canvas.getImageData(0, 0, 1, 1).data);
-    };
-    const light = (color: string) =>
-      rgba(color).slice(0, 3).map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
-        .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
-    let ground: Element | null = el;
-    while (ground && rgba(getComputedStyle(ground).backgroundColor)[3] === 0) ground = ground.parentElement;
-    const [a, b] = [light(getComputedStyle(el).color), light(getComputedStyle(ground!).backgroundColor)].sort((x, y) => y - x);
-    return (a + 0.05) / (b + 0.05);
   });
 
 for (const theme of ["blue", "turquoise"]) {

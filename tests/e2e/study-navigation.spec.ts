@@ -151,13 +151,13 @@ test("the sheet offers only what works today", async ({ browser }) => {
   // #936: the range row's − / + sit above the actions; the actions are the list.
   // Ordered by real use (SNV `GET /ui/usage`, owner 09.12.2026: Počúvať must
   // not be first): Kopírovať, Pridať do kázne, Porovnať, Odkazy, and the new
-  // "▶ Počúvať" last. The bookmark is added in the Záložky sheet (#996).
+  // "Počúvať" last. The bookmark is added in the Záložky sheet (#996).
   await expect(actions(page).locator(".study-sheet__actions button")).toHaveText([
     "Kopírovať",
     "Pridať do kázne",
     "Porovnať",
     /^Odkazy \(\d+\)$/,
-    "▶ Počúvať",
+    "Počúvať",
   ]);
   await expect(actions(page).locator('[data-role="verse-range"] button')).toHaveText(["− verš", "+ verš"]);
   await finish(opened);

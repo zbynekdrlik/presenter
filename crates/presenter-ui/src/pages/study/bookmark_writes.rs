@@ -350,6 +350,9 @@ async fn write_out(s: Study, write: Write) {
             edited(s);
             match answer {
                 Ok(gone) => {
+                    // The rows under it move up: the second tap of a double one
+                    // would take the next bookmark too.
+                    s.talk.shield.raise();
                     super::bookmarks::remove_row(s, id);
                     if let Some(gone) = gone.into_iter().next() {
                         s.tell_undo(

@@ -74,11 +74,11 @@ pub(super) fn EditRow(ui: ListUi, id: i64, row: Memo<Option<Bookmark>>) -> impl 
                 view! {
                     <button
                         type="button"
-                        class="saved-place__link"
+                        class="ws-button ws-quiet study-link"
                         data-role="bookmark-to-sermon"
                         on:click=to_sermon
                     >
-                        "+ do kázne"
+                        "Do kázne"
                     </button>
                 }
             }

@@ -556,6 +556,30 @@ test("notes, italics and headings render, the words of a note stay out of the li
   await finish(opened);
 });
 
+test("the title of a psalm is one line, and what stands at the end of a letter comes after it", async ({
+  browser,
+}) => {
+  const opened = await openPlainStudy(
+    browser,
+    app.baseURL,
+    PHONE_390,
+    "/ui/study?t=eng-kjv&p=PSA.3",
+    "eng-kjv:PSA.3",
+  );
+  const { page } = opened;
+  const heading = (number: number) => verse(page, number).locator('[data-role="study-heading"]');
+  // Its words are stored one by one, for their Strong's numbers.
+  await expect(heading(1)).toHaveText(["A Psalm of David, when he fled from Absalom his son."]);
+
+  await page.goto("/ui/study?t=eng-kjv&p=HEB.13");
+  await expectChapter(page, "eng-kjv:HEB.13");
+  await expect(heading(25)).toHaveText(["Written to the Hebrews from Italy by Timothy."]);
+  const line = verse(page, 25).locator(".study-line");
+  const [end, words] = [await heading(25).boundingBox(), await line.boundingBox()];
+  expect(end!.y).toBeGreaterThanOrEqual(words!.y + words!.height);
+  await finish(opened);
+});
+
 test("a copy of a tagged verse stays the plain text", async ({ browser }) => {
   const opened = await openPlainStudy(browser, app.baseURL, PHONE_390, KJV_HEB, "eng-kjv:HEB.11");
   const { page, context } = opened;

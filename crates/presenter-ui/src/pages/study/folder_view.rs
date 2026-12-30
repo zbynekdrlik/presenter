@@ -20,6 +20,7 @@ use super::passages::{follow_reading, ListCopy, ListenButton, PassageList, Texts
 use super::{nav, study_error, Study};
 use crate::api::call::call;
 use crate::api::ApiError;
+use crate::components::icon::{self, icon};
 use crate::state::reading_plan::play_items;
 use crate::state::study::{StudySheet, StudyView};
 use crate::state::study_bookmarks::{
@@ -29,7 +30,7 @@ use crate::state::study_bookmarks::{
 /// The folder view's roles (`folder-…`) and words.
 const COPY: ListCopy = ListCopy {
     prefix: "folder",
-    listen: "\u{25B6} Počúvať priečinok",
+    listen: "Počúvať priečinok",
     nothing: "Priečinok sa nedá čítať nahlas",
 };
 
@@ -170,11 +171,12 @@ pub(super) fn FolderView(s: Study, folder: Option<i64>) -> impl IntoView {
                 <nav class="study-plan__bar">
                     <button
                         type="button"
-                        class="study-plan__nav"
+                        class="ws-button ws-quiet"
                         data-role="folder-bookmarks"
                         on:click=move |_| open_sheet(s, folder)
                     >
-                        "\u{2039} Záložky"
+                        {icon(icon::BACK)}
+                        <span>"Záložky"</span>
                     </button>
                 </nav>
                 <h1 class="study-plan__title" data-role="folder-title">{title}</h1>
@@ -186,7 +188,7 @@ pub(super) fn FolderView(s: Study, folder: Option<i64>) -> impl IntoView {
                                     <p>{message}</p>
                                     <button
                                         type="button"
-                                        class="study-button"
+                                        class="ws-button"
                                         data-role="folder-retry"
                                         on:click=move |_| {
                                             list.set(Load::Loading);
@@ -235,8 +237,8 @@ fn FolderBody(s: Study, folder: Option<i64>, rows: Vec<Bookmark>) -> impl IntoVi
     let items = play_items(&passages);
     let failed = move || texts.state.get() == "error";
     view! {
-        <div class="study-plan__passages" data-role="folder-passages" data-state=move || texts.state.get() node_ref=view_ref>
-            <p class="study-plan__week-topic" data-role="folder-count">{places_count(rows.len())}</p>
+        <div data-role="folder-passages" data-state=move || texts.state.get() node_ref=view_ref>
+            <p class="study-plan__topic" data-role="folder-count">{places_count(rows.len())}</p>
             <ListenButton s=s copy=COPY key=key.clone() items=items.clone() />
             {move || {
                 failed()
@@ -244,7 +246,7 @@ fn FolderBody(s: Study, folder: Option<i64>, rows: Vec<Bookmark>) -> impl IntoVi
                         view! {
                             <div class="study-error" role="alert">
                                 <p>"Text sa nepodarilo načítať."</p>
-                                <button type="button" class="study-button" data-role="folder-text-retry" on:click=move |_| texts.retry(s)>
+                                <button type="button" class="ws-button" data-role="folder-text-retry" on:click=move |_| texts.retry(s)>
                                     "Skúsiť znova"
                                 </button>
                             </div>

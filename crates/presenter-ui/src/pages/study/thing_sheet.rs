@@ -20,6 +20,7 @@ use super::subject::Subject;
 use super::verses_by_book::{books_view, reader_translation, Opened};
 use super::{place_sheet, study_error, Study};
 use crate::api::call::call;
+use crate::components::icon::{self, icon};
 use crate::state::study::StudySheet;
 use crate::state::study_people::TableId;
 
@@ -154,12 +155,13 @@ fn detail_view(s: Study, id: TableId, thing: &Thing) -> AnyView {
                 <span data-role="thing-stored">{stored}</span>
                 <button
                     type="button"
-                    class="study-button study-place__update"
+                    class="ws-button"
                     data-role="thing-update"
                     disabled=fixed
                     on:click=move |_| ask.run(Ask::Update)
                 >
-                    "\u{21bb} Aktualizovať"
+                    {icon(icon::AGAIN)}
+                    <span>"Aktualizovať"</span>
                 </button>
             </div>
             <Show when=move || !photos.with(Vec::is_empty)>
@@ -224,7 +226,7 @@ pub(super) fn ThingSheet(s: Study, id: TableId) -> impl IntoView {
                     <p>{message.clone()}</p>
                     <button
                         type="button"
-                        class="study-button"
+                        class="ws-button"
                         data-role="study-retry"
                         on:click=move |_| s.retry.update(|n| *n = n.wrapping_add(1))
                     >

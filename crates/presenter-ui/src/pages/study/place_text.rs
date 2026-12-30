@@ -11,6 +11,7 @@
 //! The field grows with its text by CSS alone: a hidden copy of the text shares
 //! its grid cell, so nothing is measured and the page never jumps.
 
+use crate::components::icon::{self, icon};
 use leptos::prelude::*;
 use presenter_core::bible::running_text::Side;
 use presenter_core::bible::running_text::{blocks, TextLine};
@@ -175,7 +176,7 @@ pub(super) fn EditPlace(
             view! {
                 <button
                     type="button"
-                    class="saved-place__link"
+                    class="ws-button ws-quiet study-link"
                     data-role=role
                     disabled=off
                     on:click=move |_| {
@@ -203,25 +204,26 @@ pub(super) fn EditPlace(
                         view! {
                             <button
                                 type="button"
-                                class="saved-place__link"
+                                class="ws-button ws-quiet study-link"
                                 data-role=roles.original
                                 disabled=off
                                 on:click=move |_| act.run(PlaceEdit::Original)
                             >
-                                "\u{21BA} Pôvodný"
+                                {icon(icon::UNDO)}
+                                <span>"Pôvodný"</span>
                             </button>
                         }
                     })
             }}
             <button
                 type="button"
-                class="saved-place__bin"
+                class="ws-button ws-icon study-link--delete"
                 data-role=roles.delete
                 aria-label=move || format!("Zmazať {}", label())
                 disabled=off
                 on:click=move |_| act.run(PlaceEdit::Delete)
             >
-                "\u{1F5D1}"
+                {icon(icon::BIN)}
             </button>
         </div>
         <div class="saved-place__grow">

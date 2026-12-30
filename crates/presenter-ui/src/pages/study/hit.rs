@@ -11,6 +11,7 @@ use presenter_core::BiblePassage;
 use super::scroll::ScrollPlan;
 use super::{add_to_sermon, compare, nav, study_error, Study};
 use crate::api::chapter::load_chapter;
+use crate::components::icon::{self, icon};
 use crate::state::study::{chapter_key, mark_matches, StudyRoute};
 use crate::state::study_search::{hit_translations, passage_text};
 
@@ -162,7 +163,7 @@ fn translation_chips(
                     view! {
                         <button
                             type="button"
-                            class="study-chip study-hit-translation"
+                            class="ws-button study-chip study-hit-translation"
                             data-role="hit-translation"
                             data-translation=code.clone()
                             aria-pressed=move || if pressed() { "true" } else { "false" }
@@ -277,21 +278,23 @@ pub(super) fn Hit(
                 {book.is_some().then(|| view! {
                     <button
                         type="button"
-                        class="study-icon study-icon--wide"
+                        class="ws-button ws-quiet"
                         data-role="search-hit-compare"
+                        aria-label="Porovnať"
                         on:click=on_compare
                     >
-                        "Porovnať"
+                        {icon(icon::BESIDE)}
+                        <span>"Porovnať"</span>
                     </button>
                 })}
                 <button
                     type="button"
-                    class="study-icon"
+                    class="ws-button ws-icon"
                     data-role="search-hit-add"
                     aria-label="Pridať do kázne"
                     on:click=on_add
                 >
-                    "+"
+                    {icon(icon::PLUS)}
                 </button>
             </div>
         </div>

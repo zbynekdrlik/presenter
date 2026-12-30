@@ -148,6 +148,9 @@ pub struct Folder {
     pub count: usize,
 }
 
+/// The longest name of a folder, in letters (it is read on a phone).
+pub const FOLDER_NAME_MAX: usize = 40;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FolderName {
     pub name: String,

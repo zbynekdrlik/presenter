@@ -251,23 +251,6 @@
   -webkit-overflow-scrolling: touch;
 }
 
-.verse-all .translation-list__heading {
-  color: var(--muted);
-}
-
-.verse-all .translation-list__option {
-  color: var(--text);
-}
-
-.verse-all .translation-list__option:hover {
-  background: var(--hi);
-}
-
-.verse-all .translation-list__option[aria-pressed="true"] {
-  background: var(--chosen);
-  color: var(--text);
-}
-
 .verse-keys {
   display: grid;
   grid-template-columns: 46px minmax(0, 1fr) 46px;

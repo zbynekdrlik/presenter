@@ -97,14 +97,13 @@ pub(super) fn AddVerse(e: Editor) -> impl IntoView {
     let text = RwSignal::new(String::new());
     view! {
         <form
-            class="sermon-add"
             on:submit=move |ev| {
                 ev.prevent_default();
                 add_from_field(e, text);
             }
         >
             <input
-                class="study-input"
+                class="ws-field study-input"
                 data-role="sermon-add-field"
                 type="text"
                 placeholder="+ Pridať verš: gal 3 13-14"

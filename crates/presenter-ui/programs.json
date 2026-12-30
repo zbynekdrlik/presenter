@@ -5,7 +5,10 @@
     "base", "theme", "translation_list", "settings", "settings_lists",
     "nameplates", "frame", "songs", "verses", "timers", "assistant", "dialogs"
   ],
-  "study": ["base", "translation_list", "study"],
+  "study": [
+    "base", "theme", "translation_list",
+    "study", "study_sermons", "study_places", "study_listen"
+  ],
   "settings": ["base", "theme", "settings", "settings_lists"],
   "editor": ["base", "theme", "frame", "nameplates", "editor"],
   "listen": ["base", "theme", "interpreter", "sepkar", "guest"]

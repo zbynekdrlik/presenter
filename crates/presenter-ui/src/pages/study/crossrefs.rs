@@ -182,7 +182,7 @@ fn item_view(s: Study, reader: String, item: CrossReference) -> impl IntoView {
                 view! {
                     <button
                         type="button"
-                        class="study-button"
+                        class="ws-button ws-quiet study-link"
                         data-role="crossref-add"
                         on:click=move |_| add_to_sermon::add(s, passage.clone())
                     >
@@ -236,7 +236,7 @@ pub(super) fn CrossRefSheet(s: Study) -> impl IntoView {
                         <p>{message}</p>
                         <button
                             type="button"
-                            class="study-button"
+                            class="ws-button"
                             data-role="study-retry"
                             on:click=move |_| s.retry.update(|n| *n = n.wrapping_add(1))
                         >
@@ -266,7 +266,7 @@ pub(super) fn CrossRefSheet(s: Study) -> impl IntoView {
                     view! {
                         <button
                             type="button"
-                            class="study-button"
+                            class="ws-button"
                             data-role="crossref-more"
                             on:click=move |_| everything.set(true)
                         >
@@ -285,7 +285,7 @@ pub(super) fn CrossRefSheet(s: Study) -> impl IntoView {
         };
     view! {
         <Sheet s=s role="crossref-sheet" title=title modal=true>
-            <div class="study-crossrefs" data-role="crossref-list">{list}</div>
+            <div data-role="crossref-list">{list}</div>
             <p class="study-sheet__hint" data-role="crossref-source">
                 "Krížové odkazy: OpenBible.info (CC BY)"
             </p>
