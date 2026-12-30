@@ -3,8 +3,7 @@
 //! A grid button addresses a SLOT = a 1-based position in the default output's
 //! person-plate list, never a plate id. Its label (`nameplate_slot_<n>_*`,
 //! `nameplates.rs`) and its press (here) are resolved server-side from the same
-//! repository list (`list_stream_nameplates`: position, then id), so they
-//! cannot point at different plates. Two guards close the remaining gaps:
+//! list, so they cannot point at different plates. Two guards close the remaining gaps:
 //!
 //! * Only the default output (`stream`) has slot variables, so a press for any
 //!   other output is refused: a button could otherwise show `stream`'s slot N
@@ -18,10 +17,10 @@
 //!   same way. Without either (an older button, an empty module cache) the
 //!   slot just fires.
 
-use super::nameplates::DEFAULT_OUTPUT;
 use super::stream::{activation_error, resolve_output};
 use crate::state::AppState;
 use presenter_core::Nameplate;
+use presenter_graphics::{Plate, COMPANIONS_OUTPUT};
 use serde::Deserialize;
 use serde_json::Value;
 use tracing::{info, warn};
@@ -39,7 +38,7 @@ pub(super) enum SlotMode {
 /// A parsed `stream_nameplate_slot` press.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct SlotPress {
-    /// Resolved output slug; only [`DEFAULT_OUTPUT`] is accepted at press time.
+    /// Resolved output slug; only [`COMPANIONS_OUTPUT`] is accepted at press time.
     pub(super) output: String,
     /// 1-based position in the plate list (never 0).
     pub(super) slot: usize,
@@ -98,9 +97,10 @@ pub(super) fn parse_slot_press(name: &str, payload: Value) -> Result<SlotPress, 
 pub(super) async fn fire_slot_press(state: &AppState, press: SlotPress) -> Result<(), String> {
     let plate = resolve_slot_plate(state, &press).await?;
     let (output, slot) = (press.output.as_str(), press.slot);
+    let (plates, person) = (&state.graphics().nameplates, Plate::Person(plate.id));
     let outcome = match press.mode {
-        SlotMode::Toggle => state.stream_nameplate_toggle_person(output, plate.id).await,
-        SlotMode::Show => state.stream_nameplate_show_person(output, plate.id).await,
+        SlotMode::Toggle => plates.toggle(output, person).await,
+        SlotMode::Show => plates.show(output, person).await.map(Some),
     };
     match outcome {
         Ok(active) => {
@@ -130,23 +130,23 @@ pub(super) async fn fire_slot_press(state: &AppState, press: SlotPress) -> Resul
 }
 
 /// Resolve a press to the plate in its slot now. Refused, with one log line
-/// each: an output other than [`DEFAULT_OUTPUT`], an unreadable plate list, a
+/// each: an output other than [`COMPANIONS_OUTPUT`], an unreadable plate list, a
 /// slot that no longer holds the plate its label showed (`expect_id`) or that a
 /// plate filled since its label showed it empty (`expect_empty`), and an empty
 /// slot.
 async fn resolve_slot_plate(state: &AppState, press: &SlotPress) -> Result<Nameplate, String> {
     let (output, slot) = (press.output.as_str(), press.slot);
-    if output != DEFAULT_OUTPUT {
+    if output != COMPANIONS_OUTPUT {
         info!(
             slot,
             output = ?output,
             "companion nameplate slot refused: not the default output"
         );
         return Err(format!(
-            "nameplate slots exist only for output {DEFAULT_OUTPUT:?}, not {output:?}"
+            "nameplate slots exist only for output {COMPANIONS_OUTPUT:?}, not {output:?}"
         ));
     }
-    let plates = match state.repository().list_stream_nameplates(output).await {
+    let plates = match state.graphics().nameplates.list(output).await {
         Ok(plates) => plates,
         Err(err) => {
             warn!(

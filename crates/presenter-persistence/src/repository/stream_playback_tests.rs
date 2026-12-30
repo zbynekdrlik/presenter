@@ -27,7 +27,7 @@ fn playback(source_url: &str) -> StreamElementProps {
 #[tokio::test]
 async fn playback_round_trips_through_the_def_and_validates_the_link() {
     let repo = repo().await;
-    let scene = repo
+    let (scene, _) = repo
         .create_stream_scene_in("stream", "Base", SceneKind::Base, None)
         .await
         .unwrap();
@@ -35,7 +35,7 @@ async fn playback_round_trips_through_the_def_and_validates_the_link() {
     // A playback element (no migration: `stream_elements.kind` is free text)
     // round-trips through the def assembly with every field intact.
     let props = playback("https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz012");
-    let el = repo
+    let (el, _) = repo
         .create_stream_element(scene.id, props.clone())
         .await
         .unwrap();

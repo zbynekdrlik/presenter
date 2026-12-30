@@ -383,7 +383,9 @@ async fn validate_startup_mode_starts_no_integrations_but_serves_healthz() {
 async fn the_normal_boot_starts_the_listening() {
     use presenter_core::listen::status::DanteState;
 
-    let state = AppState::in_memory().await.expect("in-memory state");
+    let folder = tempfile::tempdir().expect("a folder");
+    let state = AppState::in_memory_with_files(folder.path()).await;
+    let state = state.expect("in-memory state");
     assert_eq!(state.listen_status().dante.state, DanteState::NotStarted);
     state.spawn_background_tasks();
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);

@@ -15,12 +15,11 @@ use chrono::Utc;
 use presenter_core::is_valid_drive_folder_id;
 use presenter_kit::worth_a_line;
 
-use super::stream_playback::mirror_bytes;
-use super::AppState;
-use crate::playback::manifest::{read_manifest, write_manifest, ItemCopy, ManifestItem};
-use crate::playback::plain::NoCopy;
-use crate::playback::sync::remove_quietly;
-use crate::playback::{retry_backoff, Budget};
+use super::manifest::{read_manifest, write_manifest, ItemCopy, ManifestItem};
+use super::plain::NoCopy;
+use super::sync::remove_quietly;
+use super::worker::mirror_bytes;
+use super::{retry_backoff, Budget, Playback};
 
 /// A copy that is being written. The sync's pruning leaves dot files alone.
 const UNFINISHED: &str = ".copy-";
@@ -31,25 +30,25 @@ struct Job {
     item: ManifestItem,
 }
 
-impl AppState {
+impl Playback {
     /// Make every copy the mirror lacks. Called after each pass; while one call is
     /// still at work the next one has nothing to do.
-    pub(crate) async fn make_playback_copies(&self) {
-        let Some(_only) = self.playback.try_lock_copies() else {
+    pub(super) async fn make_copies(&self) {
+        let Some(_only) = self.sync.try_lock_copies() else {
             return;
         };
-        let root = self.playback_dir();
-        for dir in folders(&root).await {
+        let root = &self.root;
+        for dir in folders(root).await {
             sweep_unfinished(&dir).await;
         }
-        while let Some(job) = next_job(&root).await {
+        while let Some(job) = next_job(root).await {
             let unfinished = job
                 .dir
                 .join(format!("{UNFINISHED}{}.tmp", uuid::Uuid::new_v4()));
             let started = Instant::now();
             tracing::info!(file_id = %job.item.file_id, name = %job.item.name, "playback: making the copy without licensed codecs");
             let made = tokio::select! {
-                made = self.make_copy(&root, &job, &unfinished) => Some(made),
+                made = self.make_copy(root, &job, &unfinished) => Some(made),
                 () = self.is_gone(&job) => None,
             };
             let elapsed_ms = started.elapsed().as_millis() as u64;
@@ -72,7 +71,7 @@ impl AppState {
     /// Resolves when the mirror does not have the job's file any more.
     async fn is_gone(&self, job: &Job) {
         loop {
-            let next_pass = self.playback.next_pass();
+            let next_pass = self.sync.next_pass();
             let manifest = read_manifest(&job.dir).await.unwrap_or_default();
             if !manifest.items.iter().any(|item| item.is_same(&job.item)) {
                 return;
@@ -83,7 +82,7 @@ impl AppState {
 
     async fn make_copy(&self, root: &Path, job: &Job, to: &Path) -> Result<u64, NoCopy> {
         let budget = Budget {
-            limit: self.playback.budget_limit(),
+            limit: self.sync.budget_limit(),
             used: mirror_bytes(root).await,
         };
         // The copy is about as large as its original.
@@ -91,7 +90,7 @@ impl AppState {
             return Err(NoCopy::NoRoom);
         }
         let from = job.dir.join(job.item.file_name());
-        let converter = self.playback.converter();
+        let converter = self.sync.converter();
         converter.make(&from, to, job.item.kind).await
     }
 
@@ -103,7 +102,7 @@ impl AppState {
         made: Result<u64, NoCopy>,
         elapsed_ms: u64,
     ) -> std::io::Result<()> {
-        let _pass = self.playback.lock_pass().await;
+        let _pass = self.sync.lock_pass().await;
         let Some(mut manifest) = read_manifest(&job.dir).await else {
             return Ok(()); // the folder is not mirrored any more
         };

@@ -12,7 +12,7 @@
 //! the kernel ends the program and not the service.
 //!
 //! This part knows nothing of folders. What gets a copy, and when a failed one
-//! is tried again, says `state/stream_copies.rs`.
+//! is tried again, says `copies.rs`.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -59,7 +59,7 @@ const SONG: [&str; 7] = ["-map", "0:a:0", "-vn", "-c:a", "libopus", "-b:a", "192
 
 /// Why there is no copy, as the editor says it. The details are for the log.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
-pub(crate) enum NoCopy {
+pub(super) enum NoCopy {
     #[error("na počítači chýba program na prevod (ffmpeg)")]
     NoProgram,
     #[error("súbor sa nedá previesť")]
@@ -74,7 +74,7 @@ pub(crate) enum NoCopy {
 
 /// The program that converts.
 #[derive(Debug, Clone)]
-pub(crate) struct Converter {
+pub(super) struct Converter {
     program: PathBuf,
     limit: Duration,
 }
@@ -86,7 +86,7 @@ impl Default for Converter {
 }
 
 impl Converter {
-    pub(crate) fn of(program: impl Into<PathBuf>) -> Self {
+    pub(super) fn of(program: impl Into<PathBuf>) -> Self {
         Self {
             program: program.into(),
             limit: LIMIT,
@@ -94,13 +94,13 @@ impl Converter {
     }
 
     #[cfg(test)]
-    pub(crate) fn within(self, limit: Duration) -> Self {
+    pub(super) fn within(self, limit: Duration) -> Self {
         Self { limit, ..self }
     }
 
     /// Make the copy of `from` at `to`, safe on the disk; answers its size. The
     /// program ends when nobody waits for it any more.
-    pub(crate) async fn make(&self, from: &Path, to: &Path, kind: FileKind) -> Result<u64, NoCopy> {
+    pub(super) async fn make(&self, from: &Path, to: &Path, kind: FileKind) -> Result<u64, NoCopy> {
         let what: &[&str] = match kind {
             FileKind::Audio => &SONG,
             FileKind::Image | FileKind::Video => &FILM,

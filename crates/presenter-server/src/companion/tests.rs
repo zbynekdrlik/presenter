@@ -3,7 +3,11 @@ use super::*;
 use crate::live::LiveEvent;
 use chrono::{TimeZone, Utc};
 use presenter_api::stage::{SlideOnStage, Texts};
-use presenter_core::{bible::BibleIngestionBatch, BiblePassage, BibleTranslation};
+use presenter_api::stream::nameplates::PlateText;
+use presenter_api::stream::outputs::NewOutput;
+use presenter_api::stream::scenes::NewScene;
+use presenter_core::{bible::BibleIngestionBatch, BiblePassage, BibleTranslation, SceneKind};
+use presenter_graphics::Plate;
 use serde_json::json;
 use tokio::time::{timeout, Duration};
 
@@ -252,27 +256,38 @@ fn parse_command_accepts_all_documented_commands() {
 
 // ---- Stream-graphics companion commands + variables (#711) ----------------
 
-/// Seed a uniquely-slugged output with a base scene "Chvaly" and an overlay
-/// scene "Verse". Returns `(base_id, overlay_id)`. Unique slug per test — the
-/// in-memory DB is process-shared (`.claude/rules/stream-graphics.md`).
-async fn seed_stream(state: &AppState, slug: &str) -> (i64, i64) {
-    use presenter_core::SceneKind;
-    state
-        .repository()
-        .create_stream_output(slug, "Test")
-        .await
-        .unwrap();
-    let base = state
-        .repository()
-        .create_stream_scene_in(slug, "Chvaly", SceneKind::Base, None)
-        .await
-        .unwrap();
-    let overlay = state
-        .repository()
-        .create_stream_scene_in(slug, "Verse", SceneKind::Overlay, None)
-        .await
-        .unwrap();
-    (base.id, overlay.id)
+/// An output with the base scene "Chvaly" and the overlay "Verse": their ids.
+pub(super) async fn seed_stream(state: &AppState, slug: &str) -> (i64, i64) {
+    seed_output(state, slug, "Test").await;
+    let base = seed_scene(state, slug, "Chvaly", SceneKind::Base).await;
+    let overlay = seed_scene(state, slug, "Verse", SceneKind::Overlay).await;
+    (base, overlay)
+}
+
+pub(super) async fn seed_output(state: &AppState, slug: &str, name: &str) {
+    let (slug, name) = (slug.to_string(), name.to_string());
+    let output = NewOutput { slug, name };
+    state.graphics().outputs.add(output).await.unwrap();
+}
+
+pub(super) async fn seed_scene(state: &AppState, slug: &str, name: &str, kind: SceneKind) -> i64 {
+    let scene = NewScene {
+        name: name.to_string(),
+        kind,
+        preset_id: None,
+    };
+    let made = state.graphics().scenes.add(slug, scene).await;
+    made.unwrap().id
+}
+
+/// The name of a guest of the output.
+pub(super) async fn seed_plate(state: &AppState, slug: &str, name: &str, role: &str) -> i64 {
+    let plate = PlateText {
+        primary_text: name.to_string(),
+        secondary_text: role.to_string(),
+    };
+    let made = state.graphics().nameplates.add(slug, plate).await;
+    made.unwrap().id
 }
 
 pub(super) async fn expect_ack(state: &AppState, command: &str, payload: Value) {
@@ -308,7 +323,9 @@ async fn stream_scene_set_activates_base_and_emits_event() {
 
     assert_eq!(
         state
-            .stream_show_state("t711-set")
+            .graphics()
+            .on_air
+            .now("t711-set")
             .await
             .unwrap()
             .active_scene_id,
@@ -344,7 +361,9 @@ async fn stream_scene_set_matches_name_case_insensitively() {
 
     assert_eq!(
         state
-            .stream_show_state("t711-ci")
+            .graphics()
+            .on_air
+            .now("t711-ci")
             .await
             .unwrap()
             .active_scene_id,
@@ -368,7 +387,9 @@ async fn stream_scene_set_unknown_scene_errors_without_state_change() {
     // No base was activated.
     assert_eq!(
         state
-            .stream_show_state("t711-unknown-scene")
+            .graphics()
+            .on_air
+            .now("t711-unknown-scene")
             .await
             .unwrap()
             .active_scene_id,
@@ -407,7 +428,9 @@ async fn stream_scene_set_on_overlay_name_is_refused() {
     );
     assert_eq!(
         state
-            .stream_show_state("t711-wrongkind")
+            .graphics()
+            .on_air
+            .now("t711-wrongkind")
             .await
             .unwrap()
             .active_scene_id,
@@ -428,7 +451,9 @@ async fn stream_overlay_on_then_off() {
     .await;
     assert_eq!(
         state
-            .stream_show_state("t711-overlay")
+            .graphics()
+            .on_air
+            .now("t711-overlay")
             .await
             .unwrap()
             .active_overlay_ids,
@@ -442,7 +467,9 @@ async fn stream_overlay_on_then_off() {
     )
     .await;
     assert!(state
-        .stream_show_state("t711-overlay")
+        .graphics()
+        .on_air
+        .now("t711-overlay")
         .await
         .unwrap()
         .active_overlay_ids
@@ -463,7 +490,9 @@ async fn stream_overlay_toggle_flips_twice_to_original() {
     .await;
     assert_eq!(
         state
-            .stream_show_state("t711-toggle")
+            .graphics()
+            .on_air
+            .now("t711-toggle")
             .await
             .unwrap()
             .active_overlay_ids,
@@ -478,7 +507,9 @@ async fn stream_overlay_toggle_flips_twice_to_original() {
     )
     .await;
     assert!(state
-        .stream_show_state("t711-toggle")
+        .graphics()
+        .on_air
+        .now("t711-toggle")
         .await
         .unwrap()
         .active_overlay_ids
@@ -511,7 +542,7 @@ async fn stream_scene_clear_and_clear_reset_state() {
         json!({ "output": "t711-clear" }),
     )
     .await;
-    let after_scene_clear = state.stream_show_state("t711-clear").await.unwrap();
+    let after_scene_clear = state.graphics().on_air.now("t711-clear").await.unwrap();
     assert_eq!(after_scene_clear.active_scene_id, None);
     assert_eq!(after_scene_clear.active_overlay_ids, vec![overlay]);
 
@@ -524,14 +555,16 @@ async fn stream_scene_clear_and_clear_reset_state() {
     .await;
     assert_eq!(
         state
-            .stream_show_state("t711-clear")
+            .graphics()
+            .on_air
+            .now("t711-clear")
             .await
             .unwrap()
             .active_scene_id,
         Some(base)
     );
     expect_ack(&state, "stream_clear", json!({ "output": "t711-clear" })).await;
-    let after_clear = state.stream_show_state("t711-clear").await.unwrap();
+    let after_clear = state.graphics().on_air.now("t711-clear").await.unwrap();
     assert_eq!(after_clear.active_scene_id, None);
     assert!(after_clear.active_overlay_ids.is_empty());
 }
@@ -615,11 +648,15 @@ async fn initial_state_seeds_stream_variables_from_live_show_state() {
     // Put a base scene + an overlay ON AIR and PERSIST it, as an operator would
     // before the Companion module connects.
     state
-        .stream_activate_scene("t780-init", Some(base))
+        .graphics()
+        .on_air
+        .show("t780-init", Some(base))
         .await
         .unwrap();
     state
-        .stream_set_overlay("t780-init", overlay, true)
+        .graphics()
+        .on_air
+        .overlay("t780-init", overlay, true)
         .await
         .unwrap();
 
@@ -716,17 +753,8 @@ fn parse_command_accepts_all_stream_commands() {
 // ---- Lower-third nameplates (#779) ----------------------------------------
 
 async fn seed_nameplate(state: &AppState, slug: &str) -> i64 {
-    state
-        .repository()
-        .create_stream_output(slug, "Test")
-        .await
-        .unwrap();
-    state
-        .repository()
-        .create_stream_nameplate(slug, "Ján Novák", "pastor")
-        .await
-        .unwrap()
-        .id
+    seed_output(state, slug, "Test").await;
+    seed_plate(state, slug, "Ján Novák", "pastor").await
 }
 
 #[test]
@@ -757,7 +785,7 @@ async fn nameplate_show_command_activates_person() {
         json!({ "id": id, "output": "t779-show" }),
     )
     .await;
-    let active = state.stream_nameplate_active("t779-show").await.unwrap();
+    let active = state.graphics().nameplates.on_air("t779-show").unwrap();
     assert_eq!(active.primary, "Ján Novák");
     assert_eq!(active.secondary, "pastor");
 }
@@ -772,7 +800,7 @@ async fn nameplate_show_by_name_matches_case_insensitively() {
         json!({ "name": "  ján novák  ", "output": "t779-name" }),
     )
     .await;
-    assert!(state.stream_nameplate_active("t779-name").await.is_some());
+    assert!(state.graphics().nameplates.on_air("t779-name").is_some());
 }
 
 #[tokio::test]
@@ -785,14 +813,14 @@ async fn nameplate_toggle_person_then_hide() {
         json!({ "id": id, "output": "t779-toggle" }),
     )
     .await;
-    assert!(state.stream_nameplate_active("t779-toggle").await.is_some());
+    assert!(state.graphics().nameplates.on_air("t779-toggle").is_some());
     expect_ack(
         &state,
         "stream_nameplate_toggle",
         json!({ "id": id, "output": "t779-toggle" }),
     )
     .await;
-    assert!(state.stream_nameplate_active("t779-toggle").await.is_none());
+    assert!(state.graphics().nameplates.on_air("t779-toggle").is_none());
 }
 
 #[tokio::test]
@@ -800,7 +828,9 @@ async fn nameplate_hide_command_clears() {
     let state = AppState::in_memory().await.unwrap();
     let id = seed_nameplate(&state, "t779-hide").await;
     state
-        .stream_nameplate_show_person("t779-hide", id)
+        .graphics()
+        .nameplates
+        .show("t779-hide", Plate::Person(id))
         .await
         .unwrap();
     expect_ack(
@@ -809,7 +839,7 @@ async fn nameplate_hide_command_clears() {
         json!({ "output": "t779-hide" }),
     )
     .await;
-    assert!(state.stream_nameplate_active("t779-hide").await.is_none());
+    assert!(state.graphics().nameplates.on_air("t779-hide").is_none());
 }
 
 #[tokio::test]

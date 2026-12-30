@@ -12,6 +12,7 @@ axum.workspace = true
 presenter-ai = { path = "../presenter-ai" }
 presenter-api = { path = "../presenter-api" }
 presenter-core = { path = "../presenter-core" }
+presenter-graphics = { path = "../presenter-graphics" }
 presenter-kit = { path = "../presenter-kit" }
 presenter-listen = { path = "../presenter-listen" }
 presenter-persistence = { path = "../presenter-persistence" }
@@ -43,19 +44,12 @@ include_dir = "0.7"
 async-stream = "0.3"
 regex = "1"
 async-trait.workspace = true
-# #708: sha256 content-addressing of uploaded stream-graphics image assets
-# (same version presenter-importer already uses for its Bible digest).
-sha2 = "0.10"
 # #915: verified Cloudflare Access identity (RS256 JWT) + the signed remembered-device cookie.
 jsonwebtoken = "9.3"
 hmac = "0.12"
+sha2 = "0.10"
 base64 = "0.22"
 getrandom = "0.2"
-# #778: parse family/weight/italic from uploaded web fonts' name/OS-2 tables.
-# Google fontations `read-fonts` (maintained; replaces the unmaintained
-# ttf-parser flagged by RUSTSEC-2026-0192). Pure Rust, reads TTF + OTF; the
-# default `std` feature enables `NameString`'s Display-based decoding.
-read-fonts = "0.44"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 # getifaddrs: the addresses of this PC for `/api/status` (#1159).
 nix = { version = "0.29", default-features = false, features = ["net"] }
@@ -115,6 +109,7 @@ sea-orm.workspace = true
 # tokio features; only affects the test build.
 tokio = { workspace = true, features = ["test-util"] }
 tower.workspace = true
+presenter-graphics = { path = "../presenter-graphics", features = ["test-helpers"] }
 presenter-kit = { path = "../presenter-kit", features = ["test-helpers"] }
 presenter-listen = { path = "../presenter-listen", features = ["test-helpers"] }
 presenter-persistence = { path = "../presenter-persistence" }

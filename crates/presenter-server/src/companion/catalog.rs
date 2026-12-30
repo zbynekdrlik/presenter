@@ -65,10 +65,8 @@ pub(super) struct CatalogPreset {
 }
 
 async fn resolve_presets(state: &AppState) -> anyhow::Result<Vec<CatalogPreset>> {
-    Ok(state
-        .repository()
-        .list_stream_presets()
-        .await?
+    let presets = state.graphics().presets.list().await?;
+    Ok(presets
         .into_iter()
         .map(|p| CatalogPreset {
             name: p.name,
@@ -94,10 +92,10 @@ pub(super) fn catalog_layouts() -> Vec<CatalogLayout> {
 /// caller decides how to degrade); a single output whose def fails to load
 /// (e.g. deleted between the list and the read) is skipped with a warning.
 async fn resolve_stream_catalog(state: &AppState) -> anyhow::Result<Vec<CatalogOutput>> {
-    let outputs = state.repository().list_stream_outputs().await?;
-    let mut catalog = Vec::with_capacity(outputs.len());
-    for output in outputs {
-        match state.repository().load_output_def(&output.slug).await {
+    let outputs = &state.graphics().outputs;
+    let mut catalog = Vec::new();
+    for output in outputs.list().await? {
+        match outputs.read(&output.slug, None).await {
             Ok(def) => catalog.push(CatalogOutput {
                 slug: def.slug,
                 name: def.name,

@@ -73,7 +73,7 @@ const OS2_MAX_VERSION: u16 = 5;
 /// Why a browser's OpenType sanitiser would refuse a font. The `Display` text
 /// is the user-facing reason in the upload `422`.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub(crate) enum BrowserFontDefect {
+pub(super) enum BrowserFontDefect {
     #[error("the font's table directory cannot be read")]
     UnreadableDirectory,
     #[error("table '{0}' is misaligned, empty or reaches outside the file")]
@@ -99,7 +99,7 @@ pub(crate) enum BrowserFontDefect {
 
 /// `Ok` when a browser will load the font — the OTS subset described in the
 /// module docs. Pure: bytes in, verdict out.
-pub(crate) fn check_browser_loadable(bytes: &[u8]) -> Result<(), BrowserFontDefect> {
+pub(super) fn check_browser_loadable(bytes: &[u8]) -> Result<(), BrowserFontDefect> {
     let font = FontRef::new(bytes).map_err(|_| BrowserFontDefect::UnreadableDirectory)?;
     check_table_records(&font, bytes.len())?;
     check_required_tables(&font)?;
@@ -210,7 +210,7 @@ fn check_os2(table: &[u8]) -> Result<(), BrowserFontDefect> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::stream_fonts::test_fonts::{
+    use crate::fonts::test_fonts::{
         table_offset, with_os2_version, with_table_length, with_table_offset, with_table_renamed,
         GRUPPO_TTF,
     };

@@ -40,28 +40,28 @@ const MIB: u64 = 1024 * 1024;
 
 /// What one folder sync did — logged as one line per folder.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct SyncReport {
+pub(super) struct SyncReport {
     /// Entries in the listing (files + subfolders).
-    pub(crate) listed: usize,
+    pub(super) listed: usize,
     /// Playlist items after the sync.
-    pub(crate) items: usize,
-    pub(crate) downloaded: usize,
+    pub(super) items: usize,
+    pub(super) downloaded: usize,
     /// Cached files that were unchanged (or kept after a failed refresh).
-    pub(crate) kept: usize,
+    pub(super) kept: usize,
     /// Subfolders and files of a type the output page cannot play.
-    pub(crate) skipped: usize,
+    pub(super) skipped: usize,
     /// Files that could not be fetched and had no cached copy.
-    pub(crate) failed: usize,
+    pub(super) failed: usize,
     /// Failing files not tried this pass (their retry backoff runs).
-    pub(crate) backed_off: usize,
-    pub(crate) pruned: usize,
-    pub(crate) bytes: u64,
+    pub(super) backed_off: usize,
+    pub(super) pruned: usize,
+    pub(super) bytes: u64,
 }
 
 /// Sync `folder` into `dir`; returns the written manifest and the report.
 /// `force` ("Obnoviť") retries failing files before their backoff ends;
 /// `budget` is the mirror-wide byte budget, updated as files come and go.
-pub(crate) async fn sync_folder(
+pub(super) async fn sync_folder(
     client: &DriveClient,
     dir: &Path,
     folder: &DriveFolder,
@@ -443,7 +443,7 @@ async fn sweep_download_tmp(dir: &Path) {
     }
 }
 
-pub(crate) async fn remove_quietly(path: &Path) {
+pub(super) async fn remove_quietly(path: &Path) {
     if let Err(err) = tokio::fs::remove_file(path).await {
         if err.kind() != std::io::ErrorKind::NotFound {
             tracing::warn!(path = %path.display(), error = %err, "playback: temp file not removed");

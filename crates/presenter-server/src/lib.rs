@@ -84,7 +84,6 @@ pub mod ai;
 mod android_stage;
 mod companion;
 pub mod config;
-mod drive;
 pub mod https;
 mod live;
 mod log_budget;
@@ -93,7 +92,6 @@ pub mod mock_integrations;
 mod osc;
 mod outputs;
 pub mod panic_policy;
-mod playback;
 mod ports;
 #[cfg(test)]
 mod recordings;

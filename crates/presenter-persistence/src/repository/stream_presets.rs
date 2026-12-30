@@ -15,6 +15,7 @@
 //! bumps every output's `config_revision` (the output pages must refetch: the
 //! def's scene set changed).
 
+use super::stream_on_air::StreamOutputNow;
 use super::util::RepositoryError;
 use super::Repository;
 use crate::entities::{
@@ -170,15 +171,19 @@ impl Repository {
         Ok(())
     }
 
-    /// Make `preset_id` the active preset. Returns every output slug (all of
-    /// them changed scene set); an already active preset is a no-op (empty).
+    /// Make `preset_id` the active preset. Answers with it and with every output,
+    /// sorted by their slugs: each shows other scenes now. None when it was the
+    /// active one already.
     #[instrument(skip_all)]
-    pub async fn switch_stream_preset(&self, preset_id: i64) -> anyhow::Result<Vec<String>> {
+    pub async fn switch_stream_preset(
+        &self,
+        preset_id: i64,
+    ) -> anyhow::Result<(StreamPresetSummary, Vec<StreamOutputNow>)> {
         let txn = self.db.begin().await?;
         let target = Self::preset_by_id(&txn, preset_id, false).await?;
         let current = Self::active_preset(&txn).await?;
         if current.id == target.id && target.is_active != 0 {
-            return Ok(Vec::new());
+            return Ok((preset_summary(target), Vec::new()));
         }
         let outputs = Self::outputs_by_id(&txn).await?;
         Self::remember_live_state(&txn, current.id, &outputs).await?;
@@ -190,7 +195,12 @@ impl Repository {
         let mut active = target.into_active_model();
         active.is_active = Set(1);
         active.updated_at = Set(Utc::now().into());
-        active.update(&txn).await?;
+        let switched = active.update(&txn).await?;
+        let mut on = Vec::with_capacity(outputs.len());
+        for output_id in outputs.keys() {
+            on.push(Self::output_now(&txn, *output_id).await?);
+        }
+        on.sort_by(|a, b| a.slug.cmp(&b.slug));
         txn.commit().await?;
         tracing::info!(
             from = current.id,
@@ -198,22 +208,19 @@ impl Repository {
             outputs = outputs.len(),
             "stream preset switched"
         );
-        let mut slugs: Vec<String> = outputs.into_values().map(|o| o.slug).collect();
-        slugs.sort();
-        Ok(slugs)
+        Ok((preset_summary(switched), on))
     }
 
     // ---- Scene references -------------------------------------------------
 
     /// "Upraviť samostatne": replace a LINKED scene in `preset_id` by an own
     /// copy (scene + elements), same place, same remembered / live state.
-    /// Returns the copy and its output's slug.
     #[instrument(skip_all)]
     pub async fn fork_stream_scene(
         &self,
         preset_id: i64,
         scene_id: i64,
-    ) -> anyhow::Result<(StreamSceneDef, String)> {
+    ) -> anyhow::Result<(StreamSceneDef, StreamOutputNow)> {
         let txn = self.db.begin().await?;
         let preset = Self::preset_by_id(&txn, preset_id, false).await?;
         let (reference, scene) = Self::preset_reference(&txn, preset.id, scene_id).await?;
@@ -253,7 +260,7 @@ impl Repository {
         if preset.is_active != 0 {
             Self::bump_config_revision(&txn, scene.output_id).await?;
         }
-        let slug = Self::output_by_id(&txn, scene.output_id).await?.slug;
+        let on = Self::output_now(&txn, scene.output_id).await?;
         let elements = Self::elements_for_scene(&txn, copy.id).await?;
         let def = Self::scene_def_in(&txn, copy, elements, preset.id, Some(scene.id)).await?;
         txn.commit().await?;
@@ -263,18 +270,17 @@ impl Repository {
             copy = def.id,
             "stream scene forked"
         );
-        Ok((def, slug))
+        Ok((def, on))
     }
 
     /// "Znova zdieľať": drop the own copy made by [`Self::fork_stream_scene`]
-    /// and reference its origin again (same place, same state). Returns the
-    /// output's slug.
+    /// and reference its origin again (same place, same state).
     #[instrument(skip_all)]
     pub async fn reshare_stream_scene(
         &self,
         preset_id: i64,
         scene_id: i64,
-    ) -> anyhow::Result<String> {
+    ) -> anyhow::Result<StreamOutputNow> {
         let txn = self.db.begin().await?;
         let preset = Self::preset_by_id(&txn, preset_id, false).await?;
         let (reference, copy) = Self::preset_reference(&txn, preset.id, scene_id).await?;
@@ -318,7 +324,7 @@ impl Repository {
         if preset.is_active != 0 {
             Self::bump_config_revision(&txn, copy.output_id).await?;
         }
-        let slug = Self::output_by_id(&txn, copy.output_id).await?.slug;
+        let on = Self::output_now(&txn, copy.output_id).await?;
         txn.commit().await?;
         tracing::info!(
             preset = preset_id,
@@ -326,18 +332,17 @@ impl Repository {
             origin = origin_id,
             "stream scene shared again"
         );
-        Ok(slug)
+        Ok(on)
     }
 
     /// Drop a LINKED scene from `preset_id` (its owner keeps it). An own scene
-    /// is deleted with `DELETE /stream/api/scenes/{id}` instead. Returns the
-    /// output's slug.
+    /// is deleted with `DELETE /stream/api/scenes/{id}` instead.
     #[instrument(skip_all)]
     pub async fn unlink_stream_scene(
         &self,
         preset_id: i64,
         scene_id: i64,
-    ) -> anyhow::Result<String> {
+    ) -> anyhow::Result<StreamOutputNow> {
         let txn = self.db.begin().await?;
         let preset = Self::preset_by_id(&txn, preset_id, false).await?;
         let (reference, scene) = Self::preset_reference(&txn, preset.id, scene_id).await?;
@@ -356,14 +361,14 @@ impl Repository {
         if preset.is_active != 0 {
             Self::bump_config_revision(&txn, scene.output_id).await?;
         }
-        let slug = Self::output_by_id(&txn, scene.output_id).await?.slug;
+        let on = Self::output_now(&txn, scene.output_id).await?;
         txn.commit().await?;
         tracing::info!(
             preset = preset_id,
             scene = scene_id,
             "stream scene unlinked"
         );
-        Ok(slug)
+        Ok(on)
     }
 
     /// The props of EVERY stream element, whatever preset its scene is in

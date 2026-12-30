@@ -33,6 +33,7 @@ and access from outside need it.
 | `presenter-sermons` | What is prepared for the wall before a service: a passage divided into slides, the preachers' sermons, the presentations with verses. The one place that writes them | core, api, kit, persistence, scripture |
 | `presenter-library` | The church's songs: libraries, songs and their slides, playlists, what the two halls take from each other. Says that something changed to whoever follows it | core, api, kit, persistence |
 | `presenter-program` | What is on the screens now: the song and its slide, the song start from AbleSet, the layout of the displays, the texts of another program, the timers, the verse on the wall and the order of its changes. The one place that changes it | core, api, kit, persistence, library |
+| `presenter-graphics` | The stream's graphics: outputs, scenes, elements, presets, what is on air, the names of guests, the pictures, fonts and films that are drawn. The one place that changes them | core, api, kit, persistence, program |
 | `presenter-server` | The process: HTTP, live socket, state, integrations, the AI chat with its tools | all of the above |
 | `presenter-ui` | All pages, WebAssembly: one library and seven small programs, one for each kind of device (`programs.json`). Outside the workspace, with its own lock file and build (`scripts/build-ui.sh`) | core, api |
 
@@ -93,8 +94,10 @@ to every TV; the state only chooses the source.
 An **output** is one page (`/stream/{slug}`), it holds **scenes** (one base scene, any number of overlays),
 a scene holds **elements** (`StreamElementProps`: image, colour, countdown, lyrics, verse, nameplate,
 playback). Switching a scene is a small live message;
-editing one raises the output's revision and the page loads its definition again. The state is in the
-database and survives a restart. Reasons and the wire format: [ADR 0009](adr/0009-stream-graphics.md).
+editing one raises the output's revision and the page loads its definition again. `presenter-graphics` stores
+a change whole or not at all and tells the pages of one change after another. What is on is in the
+database and survives a restart; only the name of a guest does not.
+Reasons and the wire format: [ADR 0009](adr/0009-stream-graphics.md).
 
 ## Two churches
 
@@ -104,14 +107,20 @@ HTTP by `presenter-library` (`exchange.rs`): the newer write wins, deletions tra
 speech) is not copied ahead; before a site pays for it, it asks the other one for its copy. Everything else
 stays local: settings, playlists, stream scenes, sermons, what is on the screens.
 
-## Known faults and the target (#1142)
+## Who owns what (#1142)
 
-The layers above are sound. What is wrong is ownership, and #1142 repairs it step by step:
+Until December 2026 `AppState` did the work of every area and any part could call any other. Now an area that
+has data of its own is a crate from the table above, and whoever wants to change that data asks it.
+`AppState` holds these parts and connects them. What is still written in `state/`: the way of a verse to the
+program, the addresses of the devices, the switches that a site stores (recorder, transcription, tips of the
+AI, Companion), and the interpreter's tips and places with the storing of the transcript. The way of a note
+from Ableton is in `osc/`. The handlers of the usage log, the audits, the bill of the AI and its settings still
+ask the database directly.
 
-- **`AppState` has no inner borders.** Any part can call any other. Target: contexts that own their data
-  (songs, Bible, sermons, program, stream, study, listening, cues, sync, platform) and are reached only
-  through their interface, which the compiler enforces. There is no target for their number.
-- **The pages have no common design.** Target: one set of tokens and one kit of controls.
+New code keeps to this:
 
-New code follows the target: it does not add a field to `AppState` for another area's data, does not write a
-type of the wire outside `presenter-api`, and does not add a colour or a font size beside the existing ones.
+- A handler or a tool of the AI asks the part that owns the data. It does not write a table itself, and
+  `AppState` does not get a field for another area's data.
+- What the server and a page say to each other is written once, in `presenter-api`.
+- A page takes its colours and controls from the theme and from `wstack-look`. The sizes of texts have no
+  names yet (zbynekdrlik/wstack#74): take one that is there already.

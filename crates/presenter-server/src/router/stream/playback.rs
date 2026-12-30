@@ -1,8 +1,5 @@
 //! The films and photos of a Google Drive folder the server keeps a copy of
 //! (#843): their list, a new look into the folder, and the files.
-//!
-//! A file is found by its two Drive ids in the list the server made itself; no
-//! text of a client becomes a part of a path.
 
 use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap};
@@ -11,10 +8,7 @@ use axum::routing::get;
 use axum::Router;
 use presenter_api::stream::files::{ReadPlayback, RefreshPlayback};
 use presenter_core::missing;
-use presenter_core::{
-    is_valid_drive_file_id, is_valid_drive_folder_id, parse_drive_folder_url, DriveFolder,
-    PlaybackPlaylist,
-};
+use presenter_core::{parse_drive_folder_url, DriveFolder, PlaybackPlaylist};
 use tracing::instrument;
 
 use super::super::contract::{Call, Reply, Serve};
@@ -43,7 +37,7 @@ async fn read(
     Call { ask, .. }: Call<ReadPlayback>,
 ) -> Result<PlaybackPlaylist, AppError> {
     let folder = folder_of(&ask.url)?;
-    Ok(state.playback_playlist(&folder).await)
+    Ok(state.graphics().playback.playlist(&folder).await)
 }
 
 /// A folder no saved element names yet is read as well.
@@ -57,7 +51,7 @@ async fn refresh(
         "" => None,
         url => Some(folder_of(url)?),
     };
-    state.request_playback_refresh(folder).await;
+    state.graphics().playback.refresh(folder).await;
     Ok(Reply::accepted(()))
 }
 
@@ -87,17 +81,13 @@ async fn serve(
     headers: &HeaderMap,
     copy: bool,
 ) -> Result<Response, AppError> {
-    if !is_valid_drive_folder_id(&folder_id) || !is_valid_drive_file_id(&file_id) {
-        return Err(AppError::not_found(missing::FILE));
-    }
-    let (path, mime) = state
-        .playback_file(&folder_id, &file_id, copy)
-        .await
-        .ok_or_else(|| AppError::not_found(missing::FILE))?;
+    let file = state.graphics().playback.file(&folder_id, &file_id, copy);
+    let file = file.await;
+    let file = file.ok_or_else(|| AppError::not_found(missing::FILE))?;
     let range = headers
         .get(header::RANGE)
         .and_then(|value| value.to_str().ok());
-    file_response(&path, &mime, range).await
+    file_response(&file.path, &file.mime, range).await
 }
 
 #[cfg(test)]

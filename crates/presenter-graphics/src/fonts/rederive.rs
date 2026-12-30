@@ -9,24 +9,24 @@
 //! each upload or delete: a new Black face moves a stored Heavy below it, and
 //! deleting the Black face moves Heavy back to 900.
 //!
-//! One lock serialises the passes: two uploads of the same family each
-//! re-derive it, and without the lock the older pass could write a weight it
-//! computed before the newer face existed.
+//! A family is derived in the turn of [`Fonts`]: beside an upload, a pass could
+//! write a weight that it computed before the newer face was there.
 
 use presenter_core::stream::StreamFont;
 
+use super::face::{parse_font_metadata, FontMeta};
 use super::weight::{colliding_styles, family_weights};
-use super::{parse_font_metadata, FontMeta};
-use crate::state::AppState;
+use super::Fonts;
 
-impl AppState {
+impl Fonts {
     /// Re-derive every stored family (startup). A family whose pass fails is
     /// logged and skipped, so one bad family never holds back the others.
     /// Returns how many faces changed.
-    pub(crate) async fn rederive_stream_font_faces(&self) -> anyhow::Result<usize> {
+    pub(super) async fn rederive_all(&self) -> anyhow::Result<usize> {
         let mut changed = 0;
-        for family in self.repository().distinct_font_families().await? {
-            match self.rederive_stream_font_family(&family).await {
+        for family in self.repository.distinct_font_families().await? {
+            let _turn = self.turn.lock().await;
+            match self.rederive(&family).await {
                 Ok(count) => changed += count,
                 Err(e) => tracing::warn!(
                     family = %family,
@@ -38,11 +38,11 @@ impl AppState {
         Ok(changed)
     }
 
-    /// [`AppState::rederive_stream_font_faces`], logged: one INFO line with the
-    /// count, or a WARN when the pass failed (the next startup retries it).
-    pub(crate) async fn rederive_stream_font_faces_at_startup(&self) {
+    /// [`Fonts::rederive_all`], logged: one INFO line with the count, or a WARN when
+    /// the pass failed (the next startup retries it).
+    pub(super) async fn rederive_at_the_start(&self) {
         let started = std::time::Instant::now();
-        match self.rederive_stream_font_faces().await {
+        match self.rederive_all().await {
             Ok(changed) => tracing::info!(
                 changed,
                 elapsed = ?started.elapsed(),
@@ -57,11 +57,9 @@ impl AppState {
 
     /// Re-derive one family's faces from their bytes and update the rows that
     /// differ. A face whose file is missing, unreadable or unparseable keeps its
-    /// row (logged), and so does one deleted while the pass runs. Returns how
-    /// many faces changed.
-    pub(crate) async fn rederive_stream_font_family(&self, family: &str) -> anyhow::Result<usize> {
-        let _serial = self.stream_font_rederive_lock.lock().await;
-        let faces = self.repository().stream_fonts_of_family(family).await?;
+    /// row (logged). Returns how many faces changed. Only in the turn.
+    pub(super) async fn rederive(&self, family: &str) -> anyhow::Result<usize> {
+        let faces = self.repository.stream_fonts_of_family(family).await?;
         let derived = self.derive_stored_faces(faces).await;
         let inputs: Vec<_> = derived.iter().map(|(_, meta)| meta.face_weight()).collect();
         let weights = family_weights(&inputs);
@@ -71,17 +69,10 @@ impl AppState {
             if font.weight == weight && font.italic == meta.italic {
                 continue;
             }
-            let updated = self
-                .repository()
+            let fonts = &self.repository;
+            fonts
                 .update_stream_font_face(font.id, weight, meta.italic)
                 .await?;
-            if !updated {
-                tracing::debug!(
-                    font_id = font.id,
-                    "stream font face deleted during its re-derive — skipped"
-                );
-                continue;
-            }
             tracing::info!(
                 font_id = font.id,
                 family = %font.family,
@@ -101,19 +92,18 @@ impl AppState {
     /// Read + parse each stored face. The bytes also warm the verdict cache
     /// (the list/css read the same files right after the startup pass).
     async fn derive_stored_faces(&self, faces: Vec<StreamFont>) -> Vec<(StreamFont, FontMeta)> {
-        let store = self.font_store();
         let mut derived = Vec::with_capacity(faces.len());
         for font in faces {
-            let Some(bytes) = self.read_stored_font(&store, &font).await else {
+            let Some(bytes) = self.bytes_of(&font).await else {
                 continue;
             };
             let parsed = parse_font_metadata(&bytes, &font.original_filename);
-            if self.stream_font_verdicts.face(&font.sha256).is_none() {
+            if self.verdicts.of(&font.sha256).is_none() {
                 let style_name = parsed
                     .as_ref()
                     .ok()
                     .and_then(|meta| meta.style_name.clone());
-                self.evaluate_face(&font, &bytes, style_name);
+                self.judge(&font, &bytes, style_name);
             }
             match parsed {
                 Ok(meta) => derived.push((font, meta)),

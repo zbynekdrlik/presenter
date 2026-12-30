@@ -128,7 +128,7 @@ pub(crate) struct RemoteFile {
     pub(crate) last_modified: Option<String>,
 }
 
-/// One shared client per `AppState` (held by the playback sync).
+/// Held by the mirror; all its folders share it.
 pub(crate) struct DriveClient {
     http: reqwest::Client,
     config: DriveConfig,

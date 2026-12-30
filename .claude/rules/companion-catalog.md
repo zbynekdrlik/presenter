@@ -32,9 +32,7 @@ static list in `index.js`. The old hardcoded `STAGE_LAYOUT_CHOICES` never got `a
   shows is no marker: the session follows it beside the hub. Without the
   barrier, a later DB write can be seen by the earlier event's refresh and mask a broken gate
   (#814 review). `tokio::select!` picks branches randomly, so a ping/pong orders nothing.
-- Tests use an ISOLATED temp-file DB (`catalog_tests.rs::isolated_state`). The shared
-  `AppState::in_memory()` DB would let a parallel test's new output change the catalog and race
-  the "unchanged → no re-send" assertions.
+- Tests start from `catalog_tests.rs::with_companion(enabled)`: each has a database of its own.
 - Residual: deleting an output publishes no live event. It stays in the dropdown until the next
   config change or reconnect. That is harmless, because `allowCustom` keeps stored values working.
 

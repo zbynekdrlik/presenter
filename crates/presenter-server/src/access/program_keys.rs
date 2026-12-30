@@ -4,8 +4,7 @@
 //! bytes, keeps it, and tells its hash.
 
 use axum::http::{header::AUTHORIZATION, HeaderMap};
-use presenter_kit::Env;
-use sha2::{Digest, Sha256};
+use presenter_kit::{sha256_hex, Env};
 
 /// `content-creator:<sha256 as hex>`, more of them split by commas.
 const READERS_ENV: &str = "PRESENTER_TRANSCRIPT_READERS";
@@ -50,7 +49,7 @@ impl ProgramKeys {
         if !scheme.eq_ignore_ascii_case("bearer") {
             return None;
         }
-        let hash = hex(&Sha256::digest(key.trim()));
+        let hash = sha256_hex(key.trim().as_bytes());
         let program = self.0.iter().find(|program| program.key_sha256 == hash);
         program.map(|program| program.name.as_str())
     }
@@ -64,10 +63,6 @@ fn program(entry: &str) -> Option<Program> {
         name: name.to_string(),
         key_sha256: hash,
     })
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 #[cfg(test)]
@@ -89,7 +84,7 @@ mod tests {
 
     #[test]
     fn a_program_is_known_by_its_own_key_only() {
-        let two = hex(&Sha256::digest("two"));
+        let two = sha256_hex(b"two");
         let keys = read(&format!("clips:{ONE}, notes:{two}"));
         assert_eq!(keys.who(&sent("Bearer one")), Some("clips"));
         assert_eq!(keys.who(&sent("bearer two")), Some("notes"));

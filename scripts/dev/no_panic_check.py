@@ -27,7 +27,7 @@ shipped server):
   2. `tests/`, `benches/`, `examples/` directories, `tests.rs`, `build.rs`.
   3. `src/bin/**`               dev / import tooling binaries, not the service.
   4. Files compiled only under test: a parent's `#[cfg(test)] mod <name>;`
-     declaration (e.g. `state/stream_fonts/test_fonts.rs`,
+     declaration (e.g. `repository/stream_write_tests.rs`,
      `repository/sync_test_support.rs`, every `*_tests.rs`), plus every file
      below such a module's directory; also one that names its file with
      `#[path = "x_tests.rs"]`. Resolved from the module tree, so a

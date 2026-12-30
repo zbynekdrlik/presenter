@@ -189,7 +189,7 @@ impl AppState {
     async fn told_when_read(&self) -> Vec<LiveEvent> {
         let mut told = Vec::new();
         told.extend(self.told_tips().await);
-        told.extend(self.told_of_the_stream().await);
+        told.extend(self.graphics().now().await);
         told
     }
 }

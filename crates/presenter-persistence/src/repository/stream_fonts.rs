@@ -22,9 +22,8 @@ use sea_orm::{
 use std::collections::BTreeSet;
 use tracing::instrument;
 
-/// Input for [`Repository::insert_or_get_stream_font`]. The upload handler
-/// (#778) fills this after hashing + parsing the font metadata; the repository
-/// only records the row.
+/// Input for [`Repository::insert_or_get_stream_font`]: what is known of a font
+/// whose bytes were looked at and are stored; here is only its row.
 #[derive(Debug, Clone)]
 pub struct NewStreamFont {
     pub sha256: String,
@@ -107,33 +106,36 @@ impl Repository {
 
     /// Set a face's `weight` + `italic` (#830 — re-derived from its bytes).
     /// Only those two columns change; the row's sha256, family and file stay.
-    /// `false` when no such row exists: a delete may race the re-derive, which
-    /// then skips that face instead of failing its whole pass.
+    /// A face that is gone is no error.
     #[instrument(skip_all)]
     pub async fn update_stream_font_face(
         &self,
         id: i64,
         weight: u16,
         italic: bool,
-    ) -> anyhow::Result<bool> {
+    ) -> anyhow::Result<()> {
         let Ok(id) = i32::try_from(id) else {
-            return Ok(false);
+            return Ok(());
         };
-        let result = stream_font::Entity::update_many()
+        stream_font::Entity::update_many()
             .col_expr(stream_font::Column::Weight, Expr::value(i32::from(weight)))
             .col_expr(stream_font::Column::Italic, Expr::value(italic))
             .filter(stream_font::Column::Id.eq(id))
             .exec(&self.db)
             .await?;
-        Ok(result.rows_affected > 0)
+        Ok(())
     }
 
     /// The DISTINCT uploaded font families — the extra set unioned with the
     /// built-in whitelist by core validation (`validate_props`). Deduped in Rust
     /// (the font count is small; avoids a DISTINCT-projection query).
     pub async fn distinct_font_families(&self) -> anyhow::Result<Vec<String>> {
+        Self::font_families(&self.db).await
+    }
+
+    pub(super) async fn font_families<C: ConnectionTrait>(conn: &C) -> anyhow::Result<Vec<String>> {
         let families: BTreeSet<String> = stream_font::Entity::find()
-            .all(&self.db)
+            .all(conn)
             .await?
             .into_iter()
             .map(|f| f.family)

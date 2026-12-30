@@ -25,12 +25,17 @@ pub enum Why {
 pub struct Refusal {
     pub why: Why,
     pub words: String,
+    /// For who looks for the fault, in English.
+    pub detail: Option<String>,
 }
 
 impl Refusal {
     pub fn new(why: Why, words: impl Into<String>) -> Self {
-        let words = words.into();
-        Self { why, words }
+        Self {
+            why,
+            words: words.into(),
+            detail: None,
+        }
     }
 
     pub fn unfit(words: impl Into<String>) -> Self {
@@ -39,5 +44,13 @@ impl Refusal {
 
     pub fn not_there(words: impl Into<String>) -> Self {
         Self::new(Why::NotThere, words)
+    }
+
+    #[must_use]
+    pub fn because(self, detail: impl Into<String>) -> Self {
+        Self {
+            detail: Some(detail.into()),
+            ..self
+        }
     }
 }

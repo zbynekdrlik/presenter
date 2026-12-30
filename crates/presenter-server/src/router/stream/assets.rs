@@ -1,12 +1,7 @@
-//! Pictures an element can draw (#708): kept once per content under their
-//! sha256, served under their id for ever, deleted only when nothing draws them.
-//! The files are `state::stream_assets::AssetStore`, their list is the database.
+//! The pictures that an element can draw (#708), served under their id for ever.
 
 use super::super::contract::{Call, Serve, Upload};
 use super::super::AppError;
-use crate::state::stream_assets::{
-    detect_image, ext_for_mime, image_dims, sha256_hex, MAX_UPLOAD_BYTES,
-};
 use crate::state::AppState;
 use axum::{
     body::Body,
@@ -17,140 +12,88 @@ use axum::{
     Router,
 };
 use presenter_api::stream::files::{AddAsset, DeleteAsset, ListAssets};
-use presenter_core::missing;
 use presenter_core::stream::StreamAsset;
-use presenter_persistence::NewStreamAsset;
 use tracing::instrument;
 
-/// Raw-body ceiling on the upload route — a DoS guard set generously above the
-/// [`MAX_UPLOAD_BYTES`] business cap so a valid 20 MiB image (plus multipart
-/// boundary overhead) reaches the handler and gets the precise `413` there,
-/// while a wildly oversized body is still cut off by axum first.
-const UPLOAD_BODY_LIMIT_BYTES: usize = MAX_UPLOAD_BYTES + 4 * 1024 * 1024;
+const MAX_BYTES: usize = 20 * 1024 * 1024;
+
+/// Above [`MAX_BYTES`], so that a picture a little too large hears the most it
+/// may have, and one far too large is cut off before it is read.
+const BODY_LIMIT: usize = MAX_BYTES + 4 * 1024 * 1024;
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .serve(AddAsset, add)
-        .layer(DefaultBodyLimit::max(UPLOAD_BODY_LIMIT_BYTES))
+        .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .serve(ListAssets, list)
         .serve(DeleteAsset, delete)
         .route("/stream/assets/{id}", get(serve_asset))
         .route("/stream/assets/{id}/download", get(download_asset))
 }
 
-/// What the file is, its first bytes say; the type the browser declared is not read.
 #[instrument(skip_all)]
 async fn add(
     State(state): State<AppState>,
-    Upload {
-        name, bytes: data, ..
-    }: Upload<AddAsset>,
+    Upload { name, bytes, .. }: Upload<AddAsset>,
 ) -> Result<StreamAsset, AppError> {
-    if data.len() > MAX_UPLOAD_BYTES {
-        let most = MAX_UPLOAD_BYTES / (1024 * 1024);
+    if bytes.len() > MAX_BYTES {
+        let most = MAX_BYTES / (1024 * 1024);
         let words = format!("Obrázok je priveľký, najviac {most} MB");
         return Err(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, words));
     }
-
-    let detected = detect_image(&data)
-        .ok_or_else(|| AppError::unprocessable("Obrázok musí byť PNG, JPEG alebo WebP"))?;
-
-    let sha256 = sha256_hex(&data);
-    let (width, height) = match image_dims(&data) {
-        Some((w, h)) => (i32::try_from(w).ok(), i32::try_from(h).ok()),
-        None => (None, None),
-    };
-
-    // Write the bytes FIRST (idempotent on identical content), then the row —
-    // so a metadata row always has its file. An orphan file from a failed row
-    // insert is harmless and re-used by the next identical upload.
-    state
-        .asset_store()
-        .store(&sha256, detected.ext, &data)
-        .await
-        .map_err(|e| AppError::fault(&anyhow::Error::from(e).context("storing a picture")))?;
-
-    let original_filename = name.unwrap_or_else(|| format!("upload.{}", detected.ext));
-
-    let asset = state
-        .repository()
-        .insert_or_get_stream_asset(NewStreamAsset {
-            sha256,
-            original_filename,
-            mime: detected.mime.to_string(),
-            size_bytes: data.len() as i64,
-            width,
-            height,
-        })
-        .await?;
-
-    Ok(asset)
+    Ok(state.graphics().assets.add(name, bytes).await?)
 }
 
-/// `GET /stream/assets/{id}` — serve the stored image bytes with a
-/// forever-immutable cache header. The URL is id-addressed, but the id→bytes
-/// binding IS immutable: `stream_assets.id` is AUTOINCREMENT (never reused after
-/// delete), there is no sha256-update path, and dedup keeps one row per content
-/// — so a cached response can only ever go 200→404, never point at different
-/// bytes. `404` for a missing row OR a missing file.
+/// Newest first.
+#[instrument(skip_all)]
+async fn list(
+    State(state): State<AppState>,
+    _: Call<ListAssets>,
+) -> Result<Vec<StreamAsset>, AppError> {
+    Ok(state.graphics().assets.list().await?)
+}
+
+#[instrument(skip_all)]
+async fn delete(
+    State(state): State<AppState>,
+    Call { at: id, .. }: Call<DeleteAsset>,
+) -> Result<(), AppError> {
+    Ok(state.graphics().assets.delete(id).await?)
+}
+
+/// `GET /stream/assets/{id}`, kept by the browser for ever: an id is never used
+/// again and its picture never changes, so an answer can only turn into a 404.
 #[instrument(skip_all)]
 async fn serve_asset(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<Response, AppError> {
-    let (asset, _ext, bytes) = load_asset_bytes(&state, id).await?;
-    Ok(image_response(
-        &asset.mime,
-        bytes,
-        HeaderValue::from_static("public, max-age=31536000, immutable"),
-    ))
+    let picture = state.graphics().assets.read(id).await?;
+    let for_ever = HeaderValue::from_static("public, max-age=31536000, immutable");
+    Ok(image_response(&picture.asset.mime, picture.bytes, for_ever))
 }
 
-/// `GET /stream/assets/{id}/download` (#1071) — the stored bytes as a file
-/// download under the name it was uploaded with. A separate route, so the
-/// inline serve route keeps its forever-immutable cache contract untouched.
+/// `GET /stream/assets/{id}/download` (#1071): saved under the name it was
+/// uploaded with. An address of its own, so the one above can be kept for ever.
 #[instrument(skip_all)]
 async fn download_asset(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<Response, AppError> {
-    let (asset, ext, bytes) = load_asset_bytes(&state, id).await?;
-    tracing::info!(
-        asset_id = id,
-        size_bytes = bytes.len(),
-        "stream asset downloaded"
-    );
-    let disposition = HeaderValue::from_str(&attachment_disposition(&asset.original_filename, ext))
+    let picture = state.graphics().assets.read(id).await?;
+    let (asset, size) = (picture.asset, picture.bytes.len());
+    tracing::info!(id, size, "a picture was downloaded");
+    let disposition = attachment_disposition(&asset.original_filename, picture.ending);
+    let disposition = HeaderValue::from_str(&disposition)
         .unwrap_or_else(|_| HeaderValue::from_static("attachment"));
-    let mut response = image_response(&asset.mime, bytes, HeaderValue::from_static("no-cache"));
-    response
-        .headers_mut()
-        .insert(header::CONTENT_DISPOSITION, disposition);
+    let no_cache = HeaderValue::from_static("no-cache");
+    let mut response = image_response(&asset.mime, picture.bytes, no_cache);
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_DISPOSITION, disposition);
     Ok(response)
 }
 
-/// The asset row, its file extension and its stored bytes. Missing row →
-/// `RepositoryError::NotFound` → 404 (central mapping); an unknown media type or
-/// a missing file → 404; an unreadable file → 500.
-async fn load_asset_bytes(
-    state: &AppState,
-    id: i64,
-) -> Result<(StreamAsset, &'static str, Vec<u8>), AppError> {
-    let asset = state.repository().get_stream_asset(id).await?;
-    let ext = ext_for_mime(&asset.mime).ok_or_else(|| AppError::not_found(missing::IMAGE))?;
-    let bytes = state
-        .asset_store()
-        .read(&asset.sha256, ext)
-        .await
-        .map_err(|e| AppError::fault(&anyhow::Error::from(e).context("reading a picture")))?
-        .ok_or_else(|| AppError::not_found(missing::IMAGE))?;
-    Ok((asset, ext, bytes))
-}
-
-/// A 200 with the stored image bytes, their media type and the given cache
-/// policy. Defense-in-depth for a route that streams user-uploaded bytes: even
-/// though the content-type is magic-byte-derived and restricted to image/*,
-/// the browser is told never to MIME-sniff the body.
+/// The browser goes by the type that the first bytes gave and does not guess.
 fn image_response(mime: &str, bytes: Vec<u8>, cache: HeaderValue) -> Response {
     let content_type = HeaderValue::from_str(mime)
         .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
@@ -211,40 +154,6 @@ fn has_image_extension(name: &str, ext: &str) -> bool {
     };
     let have = have.to_ascii_lowercase();
     have == ext || (ext == "jpg" && have == "jpeg")
-}
-
-/// The row first (refused with the names of the scenes while a picture is drawn
-/// in them), then its file.
-#[instrument(skip_all)]
-async fn delete(
-    State(state): State<AppState>,
-    Call { at: id, .. }: Call<DeleteAsset>,
-) -> Result<(), AppError> {
-    let asset = state.repository().get_stream_asset(id).await?;
-    state.repository().delete_stream_asset(id).await?;
-
-    // Row is gone; remove the file best-effort. A surviving orphan file is
-    // harmless (re-uploadable, dedup re-uses it) and must not fail the request.
-    if let Some(ext) = ext_for_mime(&asset.mime) {
-        if let Err(e) = state.asset_store().remove(&asset.sha256, ext).await {
-            tracing::warn!(
-                asset_id = id,
-                sha256 = %asset.sha256,
-                error = %e,
-                "asset row deleted but its file could not be removed"
-            );
-        }
-    }
-    Ok(())
-}
-
-/// Newest first.
-#[instrument(skip_all)]
-async fn list(
-    State(state): State<AppState>,
-    _: Call<ListAssets>,
-) -> Result<Vec<StreamAsset>, AppError> {
-    Ok(state.repository().list_stream_assets().await?)
 }
 
 #[cfg(test)]
