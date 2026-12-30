@@ -1,11 +1,9 @@
 use leptos::prelude::*;
-use wasm_bindgen::JsCast;
-use web_sys::HtmlElement;
 
 use crate::components::stage::ndi_video::NdiVideo;
 use crate::components::stage::{ndi_overlay_kind, ndi_status_text, NdiOverlayKind};
 use crate::state::stage::StageContext;
-use crate::utils::autofit::autofit_text;
+use crate::utils::autofit::autofit_effect;
 
 const TIMER_MAX_FONT: f64 = 300.0;
 
@@ -28,22 +26,7 @@ pub fn TimerLayout() -> impl IntoView {
             .unwrap_or_else(|| "00:00".to_string())
     };
 
-    {
-        let r = timer_ref;
-        Effect::new(move |_| {
-            let _t = timer_text();
-            if let Some(el) = r.get() {
-                let html_el: &HtmlElement = &el;
-                let el_clone = html_el.clone();
-                let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
-                    autofit_text(&el_clone, TIMER_MAX_FONT);
-                });
-                let _ = web_sys::window()
-                    .expect("window")
-                    .request_animation_frame(cb.as_ref().unchecked_ref());
-            }
-        });
-    }
+    autofit_effect(timer_ref, TIMER_MAX_FONT, timer_text);
 
     // De-duplicate via Memo: see ndi_fullscreen.rs for the full rationale.
     let active_source = Memo::new(move |_| ndi_active_source_id.get());

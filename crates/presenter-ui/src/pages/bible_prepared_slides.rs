@@ -24,6 +24,7 @@ use crate::state::app_context::AppContext;
 use crate::state::bible::BibleState;
 use crate::state::bible_deck::{topics, Topic};
 use crate::state::bible_grid::slide_verse_label;
+use crate::state::mode::Mode;
 use crate::state::prepared_saves::{text_of, PreparedAt, PreparedSaves};
 use crate::state::sermon_list::sermon_badge;
 use crate::utils::dom_attr::bool_attr;
@@ -189,7 +190,7 @@ pub(super) fn PreparedDeck() -> impl IntoView {
     });
     let sermon = open_sermon(bs);
     let is_sermon = Memo::new(move |_| open.get().is_some_and(|id| cards.saves.is_sermon(id)));
-    let editing = Memo::new(move |_| ctx.mode.with(|mode| mode == "edit"));
+    let editing = Memo::new(move |_| ctx.mode.get() == Mode::Edit);
     let dragged = RwSignal::new(None::<BibleSlideId>);
     let slides = bs.active_presentation_slides;
     let is_read = Memo::new(move |_| ctx.prepared_shown.get() == open.get());
@@ -354,7 +355,7 @@ fn PreparedCard(
     });
     let is_empty = Memo::new(move |_| cards.held(id, |_, slide| slide.is_empty()).unwrap_or(false));
     let is_own = Memo::new(move |_| label.with(String::is_empty));
-    let editing = Memo::new(move |_| ctx.mode.with(|mode| mode == "edit"));
+    let editing = Memo::new(move |_| ctx.mode.get() == Mode::Edit);
     let fields = CardFields::new(stored.get_untracked());
     follow(cards, at, fields, stored);
     let on_wall = is_live(ctx, stored);

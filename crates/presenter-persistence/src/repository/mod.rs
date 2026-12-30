@@ -102,18 +102,13 @@ pub use ui_usage::{UiUsageControl, UiUsageCount};
 // to its typed variant instead of matching on the `Display` string.
 pub use util::RepositoryError;
 
-use util::{
-    ableset_model_to_domain, osc_model_to_domain, timer_state_to_string, timers_model_to_state,
-    velocity_mode_to_string,
-};
+use util::{ableset_model_to_domain, timer_state_to_string, timers_model_to_state};
 
 use crate::audit::SettingsAuditSource;
-use crate::entities::{ableset_settings, osc_settings, timers};
+use crate::entities::{ableset_settings, timers};
 use anyhow::{anyhow, Context};
 use chrono::Utc;
-use presenter_core::{
-    AbleSetSettings, AbleSetSettingsDraft, OscSettings, OscSettingsDraft, TimersState,
-};
+use presenter_core::{AbleSetSettings, AbleSetSettingsDraft, TimersState};
 use presenter_migration::{Migrator, MigratorTrait};
 use sea_orm::Statement;
 use sea_orm::{
@@ -122,15 +117,14 @@ use sea_orm::{
         sqlite::{SqliteConnectOptions, SqlitePoolOptions},
         ConnectOptions as _,
     },
-    ConnectOptions, ConnectionTrait, DatabaseConnection, EntityTrait, Schema, Set,
-    SqlxSqliteConnector, TransactionTrait,
+    ConnectOptions, ConnectionTrait, DatabaseConnection, EntityTrait, Set, SqlxSqliteConnector,
+    TransactionTrait,
 };
 use std::fmt::Debug;
 use tracing::instrument;
 
 const TIMERS_SINGLETON_ID: &str = "timers";
 const STAGE_STATE_SINGLETON_ID: &str = "stage-state";
-const OSC_SETTINGS_SINGLETON_ID: &str = "osc";
 const ABLESET_SETTINGS_SINGLETON_ID: &str = "ableset";
 #[derive(Debug, Clone)]
 pub struct Repository {
@@ -255,115 +249,7 @@ impl Repository {
     }
 
     #[instrument(skip_all)]
-    pub async fn get_osc_settings(&self) -> anyhow::Result<OscSettings> {
-        if let Some(model) = osc_settings::Entity::find_by_id(OSC_SETTINGS_SINGLETON_ID.to_string())
-            .one(&self.db)
-            .await?
-        {
-            return Ok(osc_model_to_domain(model)?);
-        }
-        self.insert_osc_settings(
-            OscSettingsDraft::default(),
-            SettingsAuditSource::StartupDefault,
-            "system",
-        )
-        .await
-    }
-
-    #[instrument(skip_all)]
-    pub async fn upsert_osc_settings(
-        &self,
-        draft: &OscSettingsDraft,
-        source: SettingsAuditSource,
-        actor: &str,
-    ) -> anyhow::Result<OscSettings> {
-        draft.validate().map_err(|err| anyhow!(err))?;
-        self.insert_osc_settings(draft.clone(), source, actor).await
-    }
-
-    async fn ensure_ableset_settings_table(&self) -> anyhow::Result<()> {
-        let backend = self.db.get_database_backend();
-        let builder = Schema::new(backend);
-        let table = builder
-            .create_table_from_entity(ableset_settings::Entity)
-            .if_not_exists()
-            .to_owned();
-        let statement = backend.build(&table);
-        self.db.execute(statement).await?;
-        Ok(())
-    }
-
-    async fn insert_osc_settings(
-        &self,
-        draft: OscSettingsDraft,
-        source: SettingsAuditSource,
-        actor: &str,
-    ) -> anyhow::Result<OscSettings> {
-        // Wrap the settings upsert + audit insert in a single transaction so
-        // a mid-flight failure cannot leave the row mutated without an audit
-        // entry (or vice versa).
-        let txn = self.db.begin().await?;
-
-        // Capture previous state for audit (None if row missing).
-        let before = osc_settings::Entity::find_by_id(OSC_SETTINGS_SINGLETON_ID.to_string())
-            .one(&txn)
-            .await?
-            .map(|m| osc_model_to_domain(m))
-            .transpose()?;
-        let before_json = before.as_ref().map(serde_json::to_value).transpose()?;
-
-        let now = Utc::now();
-        let address = draft.address_pattern.trim().to_string();
-        let mode = velocity_mode_to_string(draft.velocity_mode).to_string();
-        let active = osc_settings::ActiveModel {
-            id: sea_orm::ActiveValue::set(OSC_SETTINGS_SINGLETON_ID.to_string()),
-            enabled: sea_orm::ActiveValue::set(draft.enabled),
-            listen_port: sea_orm::ActiveValue::set(draft.listen_port as i32),
-            address_pattern: sea_orm::ActiveValue::set(address.clone()),
-            velocity_mode: sea_orm::ActiveValue::set(mode.clone()),
-            created_at: sea_orm::ActiveValue::set(now.into()),
-            updated_at: sea_orm::ActiveValue::set(now.into()),
-        };
-
-        osc_settings::Entity::insert(active)
-            .on_conflict(
-                OnConflict::column(osc_settings::Column::Id)
-                    .update_columns([
-                        osc_settings::Column::Enabled,
-                        osc_settings::Column::ListenPort,
-                        osc_settings::Column::AddressPattern,
-                        osc_settings::Column::VelocityMode,
-                        osc_settings::Column::UpdatedAt,
-                    ])
-                    .to_owned(),
-            )
-            .exec(&txn)
-            .await?;
-
-        let model = osc_settings::Entity::find_by_id(OSC_SETTINGS_SINGLETON_ID.to_string())
-            .one(&txn)
-            .await?
-            .ok_or_else(|| anyhow!("osc settings missing after upsert"))?;
-        let domain = osc_model_to_domain(model)?;
-        let after_json = serde_json::to_value(&domain)?;
-        Self::record_settings_audit_on(
-            &txn,
-            "osc_settings",
-            OSC_SETTINGS_SINGLETON_ID,
-            source,
-            actor,
-            before_json,
-            after_json,
-        )
-        .await?;
-
-        txn.commit().await?;
-        Ok(domain)
-    }
-
-    #[instrument(skip_all)]
     pub async fn get_ableset_settings(&self) -> anyhow::Result<AbleSetSettings> {
-        self.ensure_ableset_settings_table().await?;
         if let Some(model) =
             ableset_settings::Entity::find_by_id(ABLESET_SETTINGS_SINGLETON_ID.to_string())
                 .one(&self.db)
@@ -397,11 +283,6 @@ impl Repository {
         source: SettingsAuditSource,
         actor: &str,
     ) -> anyhow::Result<AbleSetSettings> {
-        // `ensure_ableset_settings_table` is idempotent DDL — kept outside
-        // the transaction to avoid serializing schema changes with row
-        // writes.
-        self.ensure_ableset_settings_table().await?;
-
         // Row + audit write atomically inside one transaction.
         let txn = self.db.begin().await?;
 

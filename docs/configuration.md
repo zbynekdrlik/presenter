@@ -353,12 +353,11 @@ override, daily meter or the operators' AI-tips switches (#1043).
 | -------- | ------- | ------- |
 | `PRESENTER_TURN_KEY_ID` / `PRESENTER_TURN_KEY_API_TOKEN` | unset | The Cloudflare Realtime TURN key. Both set = a viewer outside the church's network gets the video through the relay; one missing = no relay. |
 
-### OSC from Ableton
+### Notes from Ableton (OSC)
 
 | Variable | Default | Purpose |
 | -------- | ------- | ------- |
-| `PRESENTER_OSC_LISTEN_PORT` | the stored setting, first `39051` | The port the server listens on. A set value is stored at every start, over the one in the settings. |
-| `PRESENTER_OSC_HOST_PORT` | unset | Only shown in the OSC status: the port the sender uses when something stands between the two. |
+| `PRESENTER_OSC_LISTEN_PORT` | the stored setting, first `39051` | The port the notes come to, `oscPort` of the AbleSet settings. A set value is stored at every start, over the one in the settings. |
 
 ### Companion Integration
 

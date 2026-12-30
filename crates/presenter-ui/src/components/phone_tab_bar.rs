@@ -3,40 +3,40 @@
 
 use leptos::prelude::*;
 
-use crate::components::header_menus::SETTINGS_VIEW;
 use crate::components::icon::{icon, of_section};
 use crate::state::app_context::AppContext;
 use crate::state::phone_over;
-use crate::state::view_nav::{set_view, VIEWS};
+use crate::state::section::Section;
 
 #[component]
 pub fn PhoneTabBar() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
-    let view = ctx.view;
-    let tab = move |(id, label): (&'static str, &'static str)| {
-        let is_shown = move || view.with(|now| now == id);
+    let shown = ctx.section;
+    let tab = move |section: Section| {
+        let is_shown = move || shown.get() == section;
         view! {
             <button
                 type="button"
                 data-role="phone-tab"
-                data-view=id
+                data-view=section.word()
                 aria-current=move || is_shown().then_some("page")
                 on:click=move |_| {
                     // Piesne or Biblia once more: from what is open back to the
                     // lists.
-                    if view.with_untracked(|now| now == id) {
+                    if shown.get_untracked() == section {
                         phone_over::close(ctx);
                     }
-                    set_view(view, id);
+                    section.show_in(shown);
                 }
             >
-                {icon(of_section(id))}
-                <span>{label}</span>
+                {icon(of_section(section))}
+                <span>{section.label()}</span>
             </button>
         }
     };
     let tabs = move || {
-        let sections = VIEWS.into_iter().filter(|(id, _)| *id != SETTINGS_VIEW);
+        let sections = Section::ALL.into_iter();
+        let sections = sections.filter(|section| *section != Section::Settings);
         sections.map(tab).collect_view()
     };
     view! {

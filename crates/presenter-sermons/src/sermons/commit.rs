@@ -16,12 +16,6 @@ use crate::{slides_changed, Writer};
 /// No sermon has so many; a held Enter key would.
 const MAX_SLIDES: usize = 1_000;
 
-pub(super) struct Committed {
-    pub(super) slides: usize,
-    /// For the preacher: the NLT gave no second language.
-    pub(super) warnings: Vec<String>,
-}
-
 /// One `presenter::bible::sermon` line (spec §13).
 pub(super) struct Line<'a> {
     pub(super) op: &'static str,
@@ -79,13 +73,14 @@ fn is_conflict(err: &anyhow::Error) -> bool {
 
 impl Sermons {
     /// `sermon` with its new title, date, second language and text; a conflict
-    /// when somebody has written since its revision.
+    /// when somebody has written since its revision. Answers how many slides
+    /// it has.
     pub(super) async fn commit(
         &self,
         op: &'static str,
         sermon: SermonRecord,
         by: &Writer,
-    ) -> anyhow::Result<Committed> {
+    ) -> anyhow::Result<usize> {
         let started = Instant::now();
         let id = sermon.id;
         let reading = self.read_text(&sermon).await?;
@@ -98,7 +93,7 @@ impl Sermons {
         // Nobody asked for the server's own write and nobody would see its
         // warning: it never stores slides with a line missing.
         if by.is_server() {
-            if let Some(warning) = made.warnings.first() {
+            if let Some(warning) = &made.warning {
                 anyhow::bail!("{warning}");
             }
         }
@@ -121,13 +116,10 @@ impl Sermons {
             slides: write.slides.len(),
             by,
             took: started.elapsed(),
-            warning: made.warnings.first().map(String::as_str),
+            warning: made.warning.as_deref(),
         };
         line.log();
-        Ok(Committed {
-            slides: write.slides.len(),
-            warnings: made.warnings,
-        })
+        Ok(write.slides.len())
     }
 
     /// The slides of the text it has now, whatever its revision.
@@ -135,7 +127,7 @@ impl Sermons {
         &self,
         id: BiblePresentationId,
         by: &Writer,
-    ) -> anyhow::Result<Committed> {
+    ) -> anyhow::Result<usize> {
         self.commit("regenerate", self.load(id).await?, by).await
     }
 
@@ -162,7 +154,7 @@ impl Sermons {
                 done => done,
             };
             match done {
-                Ok(committed) => slides += committed.slides,
+                Ok(made) => slides += made,
                 Err(err) => tracing::warn!(
                     target: LOG_TARGET,
                     sermon_id = %id,

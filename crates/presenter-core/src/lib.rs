@@ -24,7 +24,6 @@ pub mod listen;
 pub mod live;
 pub mod matching;
 pub mod missing;
-pub mod osc;
 pub mod phone_shell;
 pub mod playlist;
 pub mod presentation;
@@ -67,7 +66,6 @@ pub use id::{
 };
 pub use library::{Library, LibrarySummary, PresentationSummary};
 pub use live::{InboundMessage, LiveEvent, Tell};
-pub use osc::{OscSettings, OscSettingsDraft, OscSettingsValidationError, VelocityMode};
 pub use playlist::{Playlist, PlaylistEntry};
 pub use presentation::Presentation;
 pub use resolume::{ResolumeHost, ResolumeHostDraft, ResolumeHostValidationError};

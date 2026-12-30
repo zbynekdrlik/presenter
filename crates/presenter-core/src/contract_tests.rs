@@ -376,6 +376,7 @@ mod tests {
             tracking: true,
             confirmation_age_ms: Some(250),
             song_unconfirmed: true,
+            notes_unheard: Some("Port 39051 sa nedá použiť".to_string()),
             follow_enabled: true,
             host: "fohabl.lan".to_string(),
             http_port: 80,
@@ -428,6 +429,7 @@ mod tests {
             "expected camelCase: {json}"
         );
         assert!(result.song_unconfirmed);
+        assert_eq!(result.notes_unheard, snapshot.notes_unheard);
         assert!(result.last_song.is_some());
         assert!(result.last_error.is_none());
     }
@@ -441,6 +443,7 @@ mod tests {
             tracking: false,
             confirmation_age_ms: None,
             song_unconfirmed: false,
+            notes_unheard: None,
             follow_enabled: false,
             host: "localhost".to_string(),
             http_port: 8080,

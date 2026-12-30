@@ -12,6 +12,36 @@ use crate::state::read::Read;
 use crate::state::save_note::Notes;
 use crate::state::saves::Saves;
 
+/// What the left side of Biblia holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BibleTab {
+    #[default]
+    Verses,
+    Prepared,
+    Settings,
+}
+
+impl BibleTab {
+    pub const ALL: [Self; 3] = [Self::Verses, Self::Prepared, Self::Settings];
+
+    /// For the styles and the tests.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Verses => "live",
+            Self::Prepared => "prepared",
+            Self::Settings => "settings",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Verses => "Verše",
+            Self::Prepared => "Pripravené",
+            Self::Settings => "Nastavenie",
+        }
+    }
+}
+
 /// Bible page specific state.
 #[derive(Clone, Copy)]
 pub struct BibleState {
@@ -35,7 +65,7 @@ pub struct BibleState {
     pub books: RwSignal<Vec<Book>>,
 
     // -- Tabs --
-    pub bible_tab: RwSignal<String>,
+    pub bible_tab: RwSignal<BibleTab>,
 
     // -- Presentations --
     pub presentations: RwSignal<Vec<PreparedRow>>,
@@ -108,7 +138,7 @@ impl BibleState {
 
             books: RwSignal::new(Vec::new()),
 
-            bible_tab: RwSignal::new("live".to_string()),
+            bible_tab: RwSignal::new(BibleTab::default()),
 
             presentations: RwSignal::new(Vec::new()),
             archived_presentations: RwSignal::new(Vec::new()),

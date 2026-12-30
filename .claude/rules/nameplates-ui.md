@@ -187,7 +187,7 @@ paths:
   snapshot is wrong here: on SNV (`api-ambient`) it carries AbleSet's song, a different
   song than the plate's.
 - What the list says and asks goes through the page's `Talk` (`components/talk.rs`).
-- **The operator view mounts lazily** (a latching `Memo` on `ctx.view`): no request until the
+- **The operator view mounts lazily** (a latching `Memo` on `ctx.section`): no request until the
   view is first opened, then it stays mounted like the other views.
 - The operator header overflows at phone width (pre-existing). Phone E2E for this view checks
   the PANEL (`[data-view-panel="menovky"]`), not `assertNoHorizontalOverflow` on the page.

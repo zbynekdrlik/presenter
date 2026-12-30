@@ -9,6 +9,7 @@ use presenter_core::{PresentationId, SlideId};
 use wasm_bindgen::JsCast;
 
 use crate::state::app_context::AppContext;
+use crate::state::mode::Mode;
 use crate::state::phone_over;
 
 /// The grid of slides, also Biblia's (`pages/bible_deck.rs`).
@@ -211,7 +212,7 @@ pub(super) fn setup_scroll_on_stage_move(ctx: AppContext) {
     let song = ctx.on_now.song;
     Effect::new(move |before: Option<Option<SlideId>>| {
         let now = song.with(|stage| stage.as_ref().and_then(|stage| stage.current_slide_id));
-        let is_live = ctx.mode.with_untracked(|mode| mode == "live");
+        let is_live = ctx.mode.get_untracked() == Mode::Live;
         if let Some(slide) = now.filter(|_| is_live && now != before.flatten()) {
             show_slide_soon(slide);
         }

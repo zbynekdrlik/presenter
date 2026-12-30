@@ -82,31 +82,24 @@ mod tests {
     async fn a_wrong_value_of_a_device_is_refused_in_the_words_of_its_rule() {
         let state = AppState::in_memory().await.unwrap();
         let device = |label: &str, host: &str, port: u16| json!({ "label": label, "host": host, "port": port, "isEnabled": false });
-        let osc = |port: u16, address: &str| json!({ "enabled": false, "listenPort": port, "addressPattern": address, "velocityMode": "one_based" });
-        let ableset = |host: &str, library: &str| json!({ "enabled": false, "host": host, "oscPort": 1, "httpPort": 1, "libraryName": library });
+        let ableset = |host: &str, library: &str, port: u16| json!({ "enabled": false, "host": host, "oscPort": port, "httpPort": 1, "libraryName": library });
         let mut wrong: Vec<(Method, &str, Value, &str)> = vec![
             (
                 Method::PUT,
-                "/integrations/osc/settings",
-                osc(0, "/note"),
+                "/integrations/ableset/settings",
+                ableset("a.lan", "Hymns", 0),
                 NO_PORT,
             ),
             (
                 Method::PUT,
-                "/integrations/osc/settings",
-                osc(1, " "),
-                "Zadaj adresu OSC",
-            ),
-            (
-                Method::PUT,
                 "/integrations/ableset/settings",
-                ableset(" ", "Hymns"),
+                ableset(" ", "Hymns", 1),
                 "Zadaj adresu počítača s AbleSetom",
             ),
             (
                 Method::PUT,
                 "/integrations/ableset/settings",
-                ableset("a.lan", " "),
+                ableset("a.lan", " ", 1),
                 "Vyber knižnicu piesní",
             ),
             (

@@ -161,13 +161,8 @@ impl Recordings {
         chrono::Local::now().format("%Y-%m").to_string()
     }
 
-    /// Whether there is a voice here, which ones, and what is left this month.
-    pub(super) async fn offer(&self) -> Audio {
-        let cache = self.cache.clone();
-        let month = Self::month();
-        let used = blocking(move || cache.usage(&month))
-            .await
-            .map_or(0, |usage| usage.characters);
+    /// Whether there is a voice here, and which ones.
+    pub(super) fn offer(&self) -> Audio {
         let enabled = self.client.is_some();
         let voice = |name: &String| Voice {
             name: name.clone(),
@@ -185,8 +180,6 @@ impl Recordings {
             } else {
                 BTreeMap::new()
             },
-            used_characters: used,
-            monthly_characters: self.config.monthly_chars,
         }
     }
 

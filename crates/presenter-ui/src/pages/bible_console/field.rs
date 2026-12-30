@@ -10,7 +10,8 @@ use leptos::prelude::*;
 use super::Console;
 use crate::components::icon::{icon, CROSS, SEARCH};
 use crate::state::app_context::AppContext;
-use crate::state::bible::BibleState;
+use crate::state::bible::{BibleState, BibleTab};
+use crate::state::section::Section;
 
 #[component]
 pub(super) fn ConsoleField(console: Console) -> impl IntoView {
@@ -56,7 +57,7 @@ pub(super) fn ConsoleField(console: Console) -> impl IntoView {
         let ctx = use_ctx!(AppContext);
         let tab = use_ctx!(BibleState).bible_tab;
         Effect::new(move |_| {
-            let shown = ctx.view.get() == "bible" && tab.with(|t| t == "live");
+            let shown = ctx.section.get() == Section::Bible && tab.get() == BibleTab::Verses;
             if shown && !phone.get() {
                 leptos::task::spawn_local(async move {
                     if let Some(field) = c.field.get_untracked() {

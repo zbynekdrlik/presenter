@@ -105,13 +105,6 @@ test.beforeAll(async ({}, testInfo) => {
     libraryName: LIBRARY,
     songPrefixLength: 3,
   });
-  // Production's mode: velocity 1 is the first slide.
-  await api("/integrations/osc/settings", "PUT", {
-    enabled: true,
-    listenPort: oscPort,
-    addressPattern: "/note",
-    velocityMode: "one_based",
-  });
   await api("/stage/layout", "POST", { code: "worship-snv" });
 });
 

@@ -26,9 +26,7 @@ use super::{def_has_lower_third, NameplateStore};
 use crate::api::call::call;
 use crate::state::app_context::AppContext;
 use crate::state::saves::run::again;
-
-/// The operator view id: `/ui/operator/menovky`, `body[data-view]`, the tab.
-pub const MENOVKY_VIEW: &str = "menovky";
+use crate::state::section::Section;
 
 /// The output the view lists. Companion's grid serves only `stream` (#870:
 /// only it has slot variables).
@@ -38,10 +36,9 @@ const OPERATOR_OUTPUT: &str = "stream";
 #[component]
 pub fn OperatorNameplates() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
-    let current_view = ctx.view;
     // Latches: false until the view first opens, then true for good.
     let opened = Memo::new(move |was: Option<&bool>| {
-        was.copied().unwrap_or(false) || current_view.get() == MENOVKY_VIEW
+        was.copied().unwrap_or(false) || ctx.section.get() == Section::Nameplates
     });
     view! {
         <Show when=move || opened.get()>

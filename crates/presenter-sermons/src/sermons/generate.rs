@@ -30,7 +30,7 @@ use crate::passages::SecondVerses;
 pub(super) struct Made {
     pub(super) slides: Vec<BiblePresentationSlide>,
     /// For the preacher: a secondary translation is unavailable.
-    pub(super) warnings: Vec<String>,
+    pub(super) warning: Option<String>,
 }
 
 /// The secondary rows of one place's whole range, and the warning when the
@@ -88,7 +88,7 @@ impl Sermons {
         }
         let mut made = Made {
             slides: Vec::new(),
-            warnings: Vec::new(),
+            warning: None,
         };
         for block in reading.shown.blocks.iter().flatten() {
             let (place, verses, suffix) = match block {
@@ -121,7 +121,7 @@ impl Sermons {
                 stored: &held,
                 character_limit,
             };
-            let slides = slides.of_block(verses, suffix, &mut made.warnings)?;
+            let slides = slides.of_block(verses, suffix, &mut made.warning)?;
             made.slides.extend(slides);
         }
         Ok(made)
@@ -265,10 +265,10 @@ impl PlaceSlides<'_> {
         &self,
         shown: &[RenderedVerse],
         suffix: &str,
-        warnings: &mut Vec<String>,
+        missing_line: &mut Option<String>,
     ) -> anyhow::Result<Vec<BiblePresentationSlide>> {
         let (second_verses, second_label) = match self.secondary {
-            Some(translation) => self.kept_secondary(translation, shown, warnings),
+            Some(translation) => self.kept_secondary(translation, shown, missing_line),
             None => (HashMap::new(), None),
         };
         let translation = &self.bible.translation;
@@ -293,7 +293,7 @@ impl PlaceSlides<'_> {
         &self,
         translation: &BibleTranslation,
         shown: &[RenderedVerse],
-        warnings: &mut Vec<String>,
+        missing_line: &mut Option<String>,
     ) -> (SecondVerses, Option<String>) {
         let kept: Vec<u16> = shown.iter().map(|verse| verse.verse).collect();
         let mut verses = self.lookup.verses.clone();
@@ -306,8 +306,8 @@ impl PlaceSlides<'_> {
                 }
             }
             let missing = kept.iter().any(|verse| !verses.contains_key(verse));
-            if missing && !warnings.contains(warning) {
-                warnings.push(warning.clone());
+            if missing {
+                *missing_line = Some(warning.clone());
             }
         }
         let marks: Vec<VerseMark> = kept

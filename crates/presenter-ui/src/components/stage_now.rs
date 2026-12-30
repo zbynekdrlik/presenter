@@ -4,20 +4,18 @@
 
 use leptos::prelude::*;
 use presenter_api::bible::wall::{ClearWall, TapAsk};
-use presenter_api::devices::ableton::{
-    Follow, FollowSong, ReadAbleSet, ReadSongPlayed, SetAbleSet,
-};
+use presenter_api::devices::ableton::{Follow, FollowSong, ReadAbleSet, SetAbleSet};
 use presenter_api::stage::ClearStage;
 use presenter_core::{
-    AbleSetSettingsDraft, AbleSetStatusSnapshot, BibleBroadcast, StageClientSnapshot,
-    StageClientStatus, StageDisplaySnapshot,
+    AbleSetSettingsDraft, BibleBroadcast, StageClientSnapshot, StageClientStatus,
+    StageDisplaySnapshot,
 };
 
 use crate::api::call::call;
 use crate::api::ApiError;
 use crate::components::icon::{icon, SCREEN};
 use crate::components::slide_list_scroll::show_slide_soon;
-use crate::components::stage_follow::{follow_enabled, sync_to_stage};
+use crate::components::stage_follow::sync_to_stage;
 use crate::state::app_context::{save_baseline_to_storage, AppContext};
 use crate::state::bible_console::on_air_parts;
 use crate::state::operator::OperatorState;
@@ -325,7 +323,7 @@ fn open_song_on_stage(ctx: AppContext, op: OperatorState) {
     let Some(song) = stage.presentation_id else {
         return;
     };
-    if follow_enabled(ctx.ableset_status) {
+    if ctx.ableton.follows.get_untracked() {
         sync_to_stage(ctx, op, &stage, true);
         phone_over::ask_for(ctx, song);
     } else {
@@ -411,18 +409,14 @@ pub fn ClearKey() -> impl IntoView {
 }
 
 /// Everything else of Ableton's settings stays as it is.
-async fn switch_ableton(enabled: bool) -> Result<AbleSetStatusSnapshot, ApiError> {
+async fn switch_ableton(enabled: bool) -> Result<(), ApiError> {
     let now = call(ReadAbleSet, (), ()).await?;
     let ask = AbleSetSettingsDraft {
         enabled,
-        host: now.host,
-        osc_port: now.osc_port,
-        http_port: now.http_port,
-        library_name: now.library_name,
-        song_prefix_length: now.song_prefix_length,
+        ..now.draft()
     };
     call(SetAbleSet, (), ask).await?;
-    call(ReadSongPlayed, (), ()).await
+    Ok(())
 }
 
 fn say_ableton_refused(ctx: AppContext, err: &ApiError) {
@@ -434,15 +428,16 @@ fn say_ableton_refused(ctx: AppContext, err: &ApiError) {
 pub fn AbletonKeys() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
     let op = use_ctx!(OperatorState);
-    let status = ctx.ableset_status;
-    let listens = Memo::new(move |_| status.with(|s| s.as_ref().is_some_and(|s| s.enabled)));
-    let follows = Memo::new(move |_| status.with(|s| s.as_ref().is_some_and(|s| s.follow_enabled)));
+    let ableton = ctx.ableton;
+    let (listens, follows) = (ableton.listens, ableton.follows);
+    // Nobody can switch what nobody knows.
+    let is_unknown = move || ableton.now.known.with(Option::is_none);
 
     let on_listen = move |_| {
         let enabled = !listens.get_untracked();
         leptos::task::spawn_local(async move {
             match switch_ableton(enabled).await {
-                Ok(now) => status.set(Some(now)),
+                Ok(()) => ableton.now.ask(),
                 Err(err) => say_ableton_refused(ctx, &err),
             }
         });
@@ -455,7 +450,7 @@ pub fn AbletonKeys() -> impl IntoView {
                 Err(err) => return say_ableton_refused(ctx, &err),
             };
             let follows = now.follow_enabled;
-            status.set(Some(now));
+            ableton.now.told(now);
             // The operator asked, so the song opens at once, also while editing
             // (the stage alone never replaces a song being edited, #853).
             if follows {
@@ -473,6 +468,7 @@ pub fn AbletonKeys() -> impl IntoView {
                 data-state=move || if listens.get() { "on" } else { "off" }
                 aria-pressed=move || bool_attr(listens.get())
                 title="Slajdy prepína Ableton"
+                prop:disabled=is_unknown
                 on:click=on_listen
             >
                 "Ableton"
@@ -484,6 +480,7 @@ pub fn AbletonKeys() -> impl IntoView {
                 data-state=move || if follows.get() { "on" } else { "off" }
                 aria-pressed=move || bool_attr(follows.get())
                 title="Stránka sama otvára pieseň, ktorá je na pódiu"
+                prop:disabled=is_unknown
                 on:click=on_follow
             >
                 "Sledovať"

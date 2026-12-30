@@ -65,8 +65,6 @@ pub struct Sermon {
     /// The places of the text, in the order of their lines.
     pub places: Vec<SermonPlace>,
     pub slides: Vec<SermonSlide>,
-    #[serde(default)]
-    pub warnings: Vec<String>,
     pub secondary_missing: bool,
 }
 

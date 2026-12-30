@@ -22,6 +22,7 @@ pub mod preach_layout;
 pub mod status_bar;
 pub mod timer_layout;
 pub mod wake_lock;
+mod worship_boxes;
 pub mod worship_pp;
 mod worship_pp_helpers;
 pub mod worship_snv;

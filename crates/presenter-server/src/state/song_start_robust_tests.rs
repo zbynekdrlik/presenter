@@ -170,42 +170,28 @@ async fn a_late_change_after_an_outage_is_still_corrected() {
 
 // ─── Diagnostics ───
 
-/// #655 F16: a note while AbleSet is switched off leaves a trace.
-#[tokio::test]
-async fn a_note_while_ableset_is_off_is_warned_about_and_recorded() {
-    let capture = presenter_kit::capture::Capture::install();
+/// #1142: AbleSet and the notes had a switch each, and what the settings
+/// switched off, the operator's key switched on by half: no note was heard.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ableton_has_one_switch() {
     let rig = Rig::playing_alpha().await;
-    let settings = rig.state.ableset_settings().await.unwrap();
-    let draft = presenter_core::AbleSetSettingsDraft {
-        enabled: false,
-        host: settings.host,
-        osc_port: settings.osc_port,
-        http_port: settings.http_port,
-        library_name: settings.library_name,
-        song_prefix_length: settings.song_prefix_length,
+    let switch = async |on: bool| {
+        let settings = rig.state.ableset_settings().await.unwrap();
+        let draft = presenter_core::AbleSetSettingsDraft {
+            enabled: on,
+            ..settings.draft()
+        };
+        let source = presenter_persistence::SettingsAuditSource::HttpSetter;
+        let update = rig.state.update_ableset_settings(draft, source, "test");
+        update.await.unwrap();
+        rig.state.osc_status_snapshot().await.listening
     };
-    let source = presenter_persistence::SettingsAuditSource::HttpSetter;
-    rig.state
-        .update_ableset_settings(draft, source, "test")
-        .await
-        .unwrap();
-    let attempts = || async {
-        let status = rig.state.ableset_status_snapshot().await;
-        status.recent_attempts
-    };
-    let before = attempts().await.len();
-    let sent = rig.note(3).await;
-    let deadline = Instant::now() + ms(3000);
-    while attempts().await.len() == before {
-        assert!(Instant::now() < deadline, "the note left no trace");
-        tokio::time::sleep(ms(20)).await;
-    }
-    let last = attempts().await.pop().unwrap();
-    assert_eq!((last.input.as_str(), last.found), ("077", false));
-    let warned = capture.events_with_message("AbleSet integration is disabled");
-    assert!(warned
-        .iter()
-        .any(|event| event.level == tracing::Level::WARN));
-    // The slide that is on is told again without AbleSet's names.
-    assert!(!rig.slides_since(sent).contains(&(0, 3)));
+    assert!(!switch(false).await);
+    let while_off = rig.note(3).await;
+    assert!(switch(true).await);
+    rig.wait_for_song("077").await;
+
+    rig.note(1).await;
+    rig.wait_for_slide(0, 1).await;
+    assert!(!rig.slides_since(while_off).contains(&(0, 3)));
 }

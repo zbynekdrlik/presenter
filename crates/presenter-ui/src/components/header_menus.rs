@@ -19,20 +19,18 @@ use crate::components::resolume_status::{HostLink, ResolumeStatusChips};
 use crate::components::surface_nav::SurfaceNav;
 use crate::components::talk::role_of;
 use crate::state::app_context::AppContext;
-use crate::state::view_nav::{set_view, VIEWS};
+use crate::state::section::Section;
 use crate::utils::dom_attr::bool_attr;
 use crate::utils::keyboard::let_go_of_the_pressed_button;
 
-/// Sections with their own button in the header row.
-pub const DIRECT_VIEWS: [&str; 2] = ["worship", "bible"];
-/// The section behind the ⚙ button.
-pub const SETTINGS_VIEW: &str = "settings";
+/// The sections with a key of their own in the bar; Nastavenia has the ⚙.
+pub const IN_THE_BAR: [Section; 2] = [Section::Songs, Section::Bible];
 
-/// The sections the Stránky menu lists: every view without its own button.
-pub fn menu_views() -> impl Iterator<Item = (&'static str, &'static str)> {
-    VIEWS
-        .into_iter()
-        .filter(|(id, _)| !DIRECT_VIEWS.contains(id) && *id != SETTINGS_VIEW)
+/// The sections in the menu Stránky: all the others.
+fn in_the_menu() -> impl Iterator<Item = Section> {
+    let others = |section: &Section| !IN_THE_BAR.contains(section);
+    let sections = Section::ALL.into_iter().filter(others);
+    sections.filter(|section| *section != Section::Settings)
 }
 
 /// What the Pripojenia button says without being opened.
@@ -140,22 +138,22 @@ pub fn HeaderMenus(version: RwSignal<String>) -> impl IntoView {
     });
     let health_text = Signal::derive(move || health.with(health_label));
     let pages_active = Signal::derive(move || {
-        let view = ctx.view.get();
-        menu_views().any(|(id, _)| id == view)
+        let shown = ctx.section.get();
+        in_the_menu().any(|section| section == shown)
     });
-    let section = move |(id, label): (&'static str, &'static str)| {
-        let is_shown = move || ctx.view.with(|view| view == id);
+    let row = move |section: Section| {
+        let is_shown = move || ctx.section.get() == section;
         view! {
             <button
                 type="button"
                 class="ws-row"
                 data-role="view-toggle"
-                data-view=id
+                data-view=section.word()
                 data-active=move || bool_attr(is_shown())
                 aria-current=move || is_shown().then_some("page")
-                on:click=move |_| set_view(ctx.view, id)
+                on:click=move |_| section.show_in(ctx.section)
             >
-                <span>{label}</span>
+                <span>{section.label()}</span>
             </button>
         }
     };
@@ -170,7 +168,7 @@ pub fn HeaderMenus(version: RwSignal<String>) -> impl IntoView {
                 <a class="ws-row" data-role="header-menu-study" href="/ui/study">
                     <span>"Študovanie Biblie"</span>
                 </a>
-                {menu_views().map(section).collect_view()}
+                {in_the_menu().map(row).collect_view()}
             </HeaderMenu>
             <HeaderMenu
                 id="screens"
@@ -210,8 +208,8 @@ mod tests {
 
     #[test]
     fn the_pages_menu_lists_every_section_without_its_own_button_in_order() {
-        let ids: Vec<_> = menu_views().map(|(id, _)| id).collect();
-        assert_eq!(ids, ["timers", "ai", "menovky"]);
+        let sections: Vec<_> = in_the_menu().map(Section::label).collect();
+        assert_eq!(sections, ["Časovače", "AI", "Menovky"]);
     }
 
     #[test]

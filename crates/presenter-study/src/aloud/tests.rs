@@ -234,13 +234,25 @@ async fn the_monthly_cap_refuses_before_any_request() {
     assert_eq!(refused.why, Why::Spent);
     let words = "Mesačný limit čítania nahlas je vyčerpaný (15 z 20 znakov)";
     assert!(refused.words.starts_with(words), "{refused}");
-    // Last month's count does not hold this month back.
+}
+
+#[tokio::test]
+async fn the_count_of_last_month_does_not_hold_this_month_back() {
+    let soniox = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(answer)
+        .mount(&soniox)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let audio = Recordings::shared(config(dir.path(), &soniox.uri(), key_credential(), 20));
     std::fs::write(
         dir.path().join("usage.json"),
         json!({"month": "2000-01", "characters": 15}).to_string(),
     )
     .unwrap();
-    assert_eq!(audio.offer().await.used_characters, 0);
+    let source = chapter(&[(1, "abcdef")]);
+    audio.chapter(source, None).await.unwrap();
+    assert_eq!(used(&audio), 6);
 }
 
 #[tokio::test]
@@ -311,7 +323,7 @@ async fn voices_off_and_unknown_are_refused_without_a_request() {
         off.chapter(chapter(&[(1, "a")]), None).await.unwrap_err(),
         Refusal::new(Why::Off, "Čítanie nahlas nie je nastavené")
     );
-    let status = off.offer().await;
+    let status = off.offer();
     assert!(!status.enabled);
     assert_eq!(
         status.reason.as_deref(),
@@ -341,7 +353,7 @@ async fn voices_off_and_unknown_are_refused_without_a_request() {
         on.chapter(chapter(&[(1, " ")]), None).await.unwrap_err(),
         Refusal::unfit("Kapitola nemá text na čítanie")
     );
-    assert!(on.offer().await.enabled);
+    assert!(on.offer().enabled);
 }
 
 #[tokio::test]

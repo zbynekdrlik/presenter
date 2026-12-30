@@ -7,7 +7,7 @@
 use leptos::prelude::*;
 
 use crate::components::ableset_status::AbleSetStatusChip;
-use crate::components::header_menus::{HeaderMenus, DIRECT_VIEWS, SETTINGS_VIEW};
+use crate::components::header_menus::{HeaderMenus, IN_THE_BAR};
 use crate::components::icon::{icon, BACK, CROSS, MORE, SEARCH, SETTINGS};
 use crate::components::more_sheet::open_more_sheet;
 use crate::components::new_version::NewVersion;
@@ -15,10 +15,11 @@ use crate::components::stage_layout_select::StageLayoutSelect;
 use crate::components::stage_now::{AbletonKeys, ClearKey, DisplayCount, StageStrip, VerseStrip};
 use crate::components::stage_text_mode_picker::StageTextModePicker;
 use crate::state::app_context::AppContext;
+use crate::state::mode::Mode;
 use crate::state::operator::OperatorState;
 use crate::state::phone_over;
+use crate::state::section::Section;
 use crate::state::slide_fields::save_what_is_typed;
-use crate::state::view_nav::{label_of, set_view, VIEWS};
 use crate::utils::dom_attr::bool_attr;
 
 #[component]
@@ -26,7 +27,7 @@ pub fn Header() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
     let phone = ctx.phone_shell;
     let version = RwSignal::new(String::new());
-    let on = move |view: &'static str| ctx.view.with(|now| now == view);
+    let on = move |section: Section| ctx.section.get() == section;
 
     view! {
         <NewVersion label=version />
@@ -41,7 +42,7 @@ pub fn Header() -> impl IntoView {
             // In both shells, so a warning never waits behind a menu (#1095).
             <AbleSetStatusChip />
             // Biblia on a phone searches in its own field (#850).
-            <Show when=move || !phone.get() || on("worship")>
+            <Show when=move || !phone.get() || on(Section::Songs)>
                 <SearchField />
             </Show>
             <Show when=move || !phone.get()>
@@ -49,13 +50,13 @@ pub fn Header() -> impl IntoView {
                 <StageTextModePicker />
             </Show>
             // Piesne and Biblia have the stage under their lists.
-            <Show when=move || !phone.get() && !on("worship") && !on("bible")>
+            <Show when=move || !phone.get() && !on(Section::Songs) && !on(Section::Bible)>
                 <div class="bar-stage" data-role="stage-status">
                     <DisplayCount />
                     <ClearKey />
                 </div>
             </Show>
-            <Show when=move || phone.get() && on("worship")>
+            <Show when=move || phone.get() && on(Section::Songs)>
                 <AbletonKeys />
             </Show>
             <Modes />
@@ -64,12 +65,12 @@ pub fn Header() -> impl IntoView {
                     type="button"
                     class="ws-button ws-icon"
                     data-role="view-toggle"
-                    data-view=SETTINGS_VIEW
-                    data-active=move || bool_attr(on(SETTINGS_VIEW))
-                    aria-pressed=move || bool_attr(on(SETTINGS_VIEW))
-                    aria-label=label_of(SETTINGS_VIEW)
-                    title=label_of(SETTINGS_VIEW)
-                    on:click=move |_| set_view(ctx.view, SETTINGS_VIEW)
+                    data-view=Section::Settings.word()
+                    data-active=move || bool_attr(on(Section::Settings))
+                    aria-pressed=move || bool_attr(on(Section::Settings))
+                    aria-label=Section::Settings.label()
+                    title=Section::Settings.label()
+                    on:click=move |_| Section::Settings.show_in(ctx.section)
                 >
                     {icon(SETTINGS)}
                 </button>
@@ -86,10 +87,10 @@ pub fn Header() -> impl IntoView {
                     {icon(MORE)}
                 </button>
             </Show>
-            <Show when=move || phone.get() && on("worship")>
+            <Show when=move || phone.get() && on(Section::Songs)>
                 <StageStrip />
             </Show>
-            <Show when=move || phone.get() && on("bible")>
+            <Show when=move || phone.get() && on(Section::Bible)>
                 <VerseStrip />
             </Show>
         </header>
@@ -99,22 +100,19 @@ pub fn Header() -> impl IntoView {
 /// Piesne and Biblia; the other sections are in the menu Stránky.
 #[component]
 fn Sections() -> impl IntoView {
-    let view = use_ctx!(AppContext).view;
-    let sections = VIEWS
-        .into_iter()
-        .filter(|(id, _)| DIRECT_VIEWS.contains(id));
-    let buttons = sections.map(|(id, label)| {
-        let is_shown = move || view.with(|now| now == id);
+    let shown = use_ctx!(AppContext).section;
+    let buttons = IN_THE_BAR.into_iter().map(|section| {
+        let is_shown = move || shown.get() == section;
         view! {
             <button
                 type="button"
                 data-role="view-toggle"
-                data-view=id
+                data-view=section.word()
                 data-active=move || bool_attr(is_shown())
                 aria-current=move || is_shown().then_some("page")
-                on:click=move |_| set_view(view, id)
+                on:click=move |_| section.show_in(shown)
             >
-                {label}
+                {section.label()}
             </button>
         }
     });
@@ -128,19 +126,19 @@ fn PhoneTitle() -> impl IntoView {
     // The name of the open song or prepared presentation, while it lies there.
     let over = Memo::new(move |_| {
         let shown = ctx.selected_presentation;
-        match ctx.view.with(|view| view.clone()).as_str() {
-            "worship" => ctx.song_open.get().then(|| {
+        match ctx.section.get() {
+            Section::Songs => ctx.song_open.get().then(|| {
                 let song = shown.with(|song| song.as_ref().map(|song| song.name.clone()));
-                song.unwrap_or_else(|| label_of("worship").to_string())
+                song.unwrap_or_else(|| Section::Songs.label().to_string())
             }),
-            "bible" => ctx.prepared_name.get().filter(|_| ctx.prepared_open.get()),
+            Section::Bible => ctx.prepared_name.get().filter(|_| ctx.prepared_open.get()),
             _ => None,
         }
     });
     let song_open = move || over.with(Option::is_some);
     let title = move || {
         over.get()
-            .unwrap_or_else(|| ctx.view.with(|view| label_of(view).to_string()))
+            .unwrap_or_else(|| ctx.section.get().label().to_string())
     };
     let is_connected = ctx.ws_connected;
     view! {
@@ -216,21 +214,21 @@ fn SearchField() -> impl IntoView {
 fn Modes() -> impl IntoView {
     let ctx = use_ctx!(AppContext);
     let op = use_ctx!(OperatorState);
-    let button = move |mode: &'static str, class: &'static str, label: &'static str| {
-        let is_on = move || ctx.mode.with(|now| now == mode);
+    let button = move |mode: Mode, class: &'static str, label: &'static str| {
+        let is_on = move || ctx.mode.get() == mode;
         view! {
             <button
                 type="button"
                 class=class
                 data-role="mode-toggle"
-                data-mode=mode
+                data-mode=mode.word()
                 data-active=move || bool_attr(is_on())
                 aria-pressed=move || bool_attr(is_on())
                 on:click=move |_| {
                     // A tap on a button leaves the focus in the field (iOS Safari).
                     save_what_is_typed(ctx, op);
-                    ctx.mode.set(mode.to_string());
-                    crate::state::session::set("mode", mode);
+                    ctx.mode.set(mode);
+                    mode.keep();
                 }
             >
                 {label}
@@ -239,8 +237,8 @@ fn Modes() -> impl IntoView {
     };
     view! {
         <div class="ws-modes bar-modes" role="group" aria-label="Režim">
-            {button("live", "ws-live", "Naživo")}
-            {button("edit", "ws-edit", "Úprava")}
+            {button(Mode::Live, "ws-live", "Naživo")}
+            {button(Mode::Edit, "ws-edit", "Úprava")}
         </div>
     }
 }

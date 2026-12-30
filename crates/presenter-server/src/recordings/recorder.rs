@@ -18,7 +18,7 @@ use super::ableset::AbleSet;
 use super::church::{self, Church};
 use super::fake_resolume;
 use super::render::{a_clock, values_of, Names, Step, Values};
-use super::service::{free_port, Service};
+use super::service::Service;
 use super::text;
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
@@ -198,7 +198,7 @@ impl Recorder {
 
     /// AbleSet with these songs, the first one active, and its notes.
     pub(super) async fn connect_ableset(&mut self, songs: &[&str]) -> AbleSet {
-        let ableset = AbleSet::start(songs, free_port()).await;
+        let ableset = AbleSet::start(songs, crate::ports::free()).await;
         church::follow_ableset(&self.http, &self.base, &ableset).await;
         ableset.is_read().await;
         let head = vec![format!("> AbleSet plays {}", songs[0])];

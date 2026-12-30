@@ -1,15 +1,10 @@
 //! Ableton: its notes switch the slides (OSC), AbleSet says which song plays.
 
 use chrono::{DateTime, Utc};
-use presenter_core::{
-    AbleSetSettings, AbleSetSettingsDraft, AbleSetStatusSnapshot, OscSettings, OscSettingsDraft,
-    VelocityMode,
-};
+use presenter_core::{AbleSetSettings, AbleSetSettingsDraft, AbleSetStatusSnapshot};
 use serde::{Deserialize, Serialize};
 
 crate::endpoints! {
-    ReadNotes = Get "/integrations/osc/settings" () => OscSettings;
-    SetNotes = Put "/integrations/osc/settings" (ask: OscSettingsDraft) => OscSettings;
     /// Whether it listens, and the last note that came.
     ReadLastNote = Get "/integrations/osc/status" () => OscStatusSnapshot;
     ReadAbleSet = Get "/integrations/ableset/settings" () => AbleSetSettings;
@@ -31,12 +26,6 @@ pub struct OscStatusSnapshot {
     pub enabled: bool,
     pub listening: bool,
     pub listen_port: u16,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub host_port: Option<u16>,
-    #[serde(default)]
-    pub address_pattern: String,
-    #[serde(default)]
-    pub velocity_mode: VelocityMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_message_at: Option<DateTime<Utc>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

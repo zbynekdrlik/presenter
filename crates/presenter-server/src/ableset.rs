@@ -2,6 +2,7 @@ use anyhow::Context;
 use chrono::{DateTime, Utc};
 use presenter_core::{extract_song_prefix, AbleSetSettings, AbleSetSongSnapshot};
 use presenter_program::{NowPlaying, PlayedSong};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::{
     sync::{oneshot, watch, Mutex, RwLock},
@@ -42,6 +43,8 @@ struct AbleSetInner {
     /// #1010: what the last read said about the active song, and when it was
     /// asked; fresh reads on request.
     watch: SongWatch,
+    /// Whether the operators' pages open the song that is on the stage.
+    pages_follow: AtomicBool,
 }
 
 impl AbleSetInner {
@@ -65,7 +68,6 @@ struct AbleSetStatusInner {
     last_song: Option<SongState>,
     setlist_songs: Vec<SetlistCachedSong>,
     last_error: Option<String>,
-    follow_enabled: bool,
 }
 
 impl AbleSetStatusInner {
@@ -146,12 +148,12 @@ impl AbleSetBridge {
                     last_song: None,
                     setlist_songs: Vec::new(),
                     last_error: None,
-                    follow_enabled: false,
                 }),
                 tracker: Mutex::new(None),
                 now_playing: watch::channel(NowPlaying::default()).0,
                 setlist_changed_tx: tokio::sync::broadcast::channel(16).0,
                 watch: SongWatch::new(),
+                pages_follow: AtomicBool::new(false),
             }),
         }
     }
@@ -183,7 +185,6 @@ impl AbleSetBridge {
             status.last_error = None;
             if !settings.enabled {
                 status.tracking = false;
-                status.follow_enabled = false;
             }
         }
 
@@ -195,7 +196,7 @@ impl AbleSetBridge {
             status.now_playing(None)
         };
         self.inner.tell_now_playing(now_playing);
-        self.inner.watch.reset(settings.enabled);
+        self.inner.watch.reset();
 
         if !settings.enabled {
             return Ok(());
@@ -272,7 +273,7 @@ impl AbleSetBridge {
             tracking: status.tracking,
             confirmation_age_ms: followed.then_some(u64::try_from(age).unwrap_or(u64::MAX)),
             song_unconfirmed: followed && watch.song_unconfirmed(),
-            follow_enabled: status.follow_enabled,
+            follow_enabled: self.inner.pages_follow.load(Ordering::Relaxed),
             host: status.host.clone(),
             http_port: status.http_port,
             osc_port: status.osc_port,
@@ -280,9 +281,9 @@ impl AbleSetBridge {
             song_prefix_length: status.song_prefix_length,
             last_song: status.song_snapshot(),
             last_error: status.last_error.clone(),
-            // Cache enrichment is the router-level status handler's job (#600).
-            // The bridge does not own the library cache, so it leaves these
-            // fields at their None/empty defaults.
+            // The bridge knows neither the notes nor our songs: the rest is said by
+            // `AppState::ableset_status_snapshot`.
+            notes_unheard: None,
             cache_size: None,
             cache_last_updated: None,
             cache_last_error: None,
@@ -292,12 +293,8 @@ impl AbleSetBridge {
         }
     }
 
-    pub async fn set_follow_enabled(&self, enabled: bool) -> AbleSetStatusSnapshot {
-        {
-            let mut status = self.inner.status.write().await;
-            status.follow_enabled = enabled;
-        }
-        self.status_snapshot().await
+    pub(crate) fn let_pages_follow(&self, follow: bool) {
+        self.inner.pages_follow.store(follow, Ordering::Relaxed);
     }
 
     async fn start_tracker(&self, settings: AbleSetSettings) -> anyhow::Result<()> {

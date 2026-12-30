@@ -328,23 +328,20 @@ impl Presentations {
         let mut presentations = Vec::new();
         for row in rows.into_iter().filter(|row| row.sermon_date.is_none()) {
             let change = |slides: &mut Vec<_>| {
-                let before = slides.len();
                 let divided = repack_bible_slides(slides, character_limit);
                 if divided.changed {
                     *slides = divided.slides;
                 }
-                Ok((before, divided.changed))
+                Ok(divided.changed)
             };
             let done = self.change_slides(row.id, ("divide", by), change).await;
-            let (held, (slides_before, changed)) = match done {
+            let (held, changed) = match done {
                 Err(err) if is_gone(&err) => continue,
                 done => done?,
             };
             presentations.push(RepackedPresentation {
                 id: held.id,
                 name: held.name,
-                slides_before,
-                slides_after: held.slides.len(),
                 changed,
             });
         }

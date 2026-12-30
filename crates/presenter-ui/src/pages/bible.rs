@@ -15,20 +15,14 @@ use super::bible_translations::load_translations;
 use crate::components::stage_now::VerseNow;
 use crate::components::unread::Unread;
 use crate::state::app_context::AppContext;
-use crate::state::bible::BibleState;
+use crate::state::bible::{BibleState, BibleTab};
 use crate::state::phone_over;
 use crate::state::prepared_saves::PreparedSaves;
 use crate::state::read::Read;
 use crate::state::saves::page::look_after;
 use crate::state::saves::run::again;
+use crate::state::section::Section;
 use crate::utils::dom_attr::bool_attr;
-
-/// What the left side holds: its name for tests and styles, and on the page.
-const TABS: [(&str, &str); 3] = [
-    ("live", "Verše"),
-    ("prepared", "Pripravené"),
-    ("settings", "Nastavenie"),
-];
 
 /// Rendered inside the operator page's `<section data-view-panel="bible">`.
 #[component]
@@ -49,7 +43,7 @@ pub fn BiblePage() -> impl IntoView {
     tell_the_style_sheet(ctx, bs);
     look_after_the_texts(PreparedSaves { ctx, bs });
 
-    let is_on = move |tab: &'static str| bs.bible_tab.with(|now| now == tab);
+    let is_on = move |tab: BibleTab| bs.bible_tab.get() == tab;
     let phone = ctx.phone_shell;
     view! {
         <aside
@@ -69,7 +63,7 @@ pub fn BiblePage() -> impl IntoView {
             <div
                 class="verse-side"
                 data-bible-panel="live"
-                data-visible=move || bool_attr(is_on("live"))
+                data-visible=move || bool_attr(is_on(BibleTab::Verses))
                 on:mousedown=move |ev| console.keep_keyboard(&ev)
             >
                 <BibleConsole />
@@ -77,28 +71,28 @@ pub fn BiblePage() -> impl IntoView {
             <div
                 class="verse-side"
                 data-bible-panel="prepared"
-                data-visible=move || bool_attr(is_on("prepared"))
+                data-visible=move || bool_attr(is_on(BibleTab::Prepared))
             >
                 <PreparedLists />
             </div>
             <div
                 class="verse-side"
                 data-bible-panel="settings"
-                data-visible=move || bool_attr(is_on("settings"))
+                data-visible=move || bool_attr(is_on(BibleTab::Settings))
             >
                 <BibleSettings />
             </div>
             // A phone has it in its bar.
-            <Show when=move || !phone.get() && ctx.view.with(|view| view == "bible")>
+            <Show when=move || !phone.get() && ctx.section.get() == Section::Bible>
                 <VerseNow />
             </Show>
         </aside>
         <section class="song" data-role="slides-column">
-            <Show when=move || is_on("prepared") fallback=|| view! { <VerseDeck /> }>
+            <Show when=move || is_on(BibleTab::Prepared) fallback=|| view! { <VerseDeck /> }>
                 <PreparedDeck />
             </Show>
         </section>
-        <Show when=move || phone.get() && is_on("live")>
+        <Show when=move || phone.get() && is_on(BibleTab::Verses)>
             <div class="verse-bar">
                 <ConsoleActions />
             </div>
@@ -135,7 +129,7 @@ fn tell_the_style_sheet(ctx: AppContext, bs: BibleState) {
                 Some(open.name.clone())
             })
         });
-        name.filter(|_| bs.bible_tab.with(|tab| tab == "prepared"))
+        name.filter(|_| bs.bible_tab.get() == BibleTab::Prepared)
     });
     Effect::new(move || {
         let name = open.get();
@@ -148,7 +142,7 @@ fn tell_the_style_sheet(ctx: AppContext, bs: BibleState) {
     Effect::new(move || {
         let tab = bs.bible_tab.get();
         if let Some(body) = crate::utils::window::document_body() {
-            let _ = body.set_attribute("data-bible-tab", &tab);
+            let _ = body.set_attribute("data-bible-tab", tab.word());
         }
     });
 }
@@ -157,29 +151,29 @@ fn tell_the_style_sheet(ctx: AppContext, bs: BibleState) {
 fn TabKeys() -> impl IntoView {
     let tab = use_ctx!(BibleState).bible_tab;
     let ctx = use_ctx!(AppContext);
-    let choose = move |id: &str| {
+    let choose = move |chosen: BibleTab| {
         // A presentation still on its way does not open over another tab.
         ctx.prepared_asked_for.set_value(None);
-        tab.set(id.to_string());
+        tab.set(chosen);
     };
-    let key = move |(id, label): (&'static str, &'static str)| {
-        let is_on = move || tab.with(|now| now == id);
+    let key = move |this: BibleTab| {
+        let is_on = move || tab.get() == this;
         view! {
             <button
                 type="button"
                 data-role="bible-tab"
-                data-tab=id
+                data-tab=this.word()
                 data-active=move || bool_attr(is_on())
                 aria-pressed=move || bool_attr(is_on())
-                on:click=move |_| choose(id)
+                on:click=move |_| choose(this)
             >
-                {label}
+                {this.label()}
             </button>
         }
     };
     view! {
         <nav class="verse-tabs" data-role="bible-tab-nav" aria-label="Čo je vľavo">
-            {TABS.map(key).collect_view()}
+            {BibleTab::ALL.map(key).collect_view()}
         </nav>
     }
 }

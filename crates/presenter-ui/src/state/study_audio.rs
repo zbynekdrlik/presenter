@@ -288,8 +288,6 @@ mod tests {
             enabled,
             reason: (!enabled).then(|| NOT_CONFIGURED.to_string()),
             voices: if enabled { voices } else { BTreeMap::new() },
-            used_characters: 0,
-            monthly_characters: 1_000_000,
         }
     }
 

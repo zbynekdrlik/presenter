@@ -19,8 +19,10 @@ pub enum AbleSetSettingsValidationError {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AbleSetSettings {
+    /// Presenter follows the song and listens to the notes, or neither.
     pub enabled: bool,
     pub host: String,
+    /// Where Ableton's notes come to.
     pub osc_port: u16,
     pub http_port: u16,
     pub library_name: String,
@@ -51,6 +53,19 @@ impl AbleSetSettings {
             song_prefix_length,
             created_at,
             updated_at,
+        }
+    }
+
+    /// For who changes one thing and leaves the rest.
+    #[must_use]
+    pub fn draft(self) -> AbleSetSettingsDraft {
+        AbleSetSettingsDraft {
+            enabled: self.enabled,
+            host: self.host,
+            osc_port: self.osc_port,
+            http_port: self.http_port,
+            library_name: self.library_name,
+            song_prefix_length: self.song_prefix_length,
         }
     }
 }
@@ -151,6 +166,10 @@ pub struct AbleSetStatusSnapshot {
     /// header warns. Not while nobody plays, however long AbleSet is away.
     #[serde(default)]
     pub song_unconfirmed: bool,
+    /// Why no note of Ableton can be heard although it is on (#1142): the songs
+    /// change and no slide comes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes_unheard: Option<String>,
     pub follow_enabled: bool,
     pub host: String,
     pub http_port: u16,

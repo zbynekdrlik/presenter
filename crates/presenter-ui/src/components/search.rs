@@ -5,7 +5,8 @@ use crate::components::unread::Unread;
 use crate::state::app_context::AppContext;
 use crate::state::operator::OperatorState;
 use crate::state::read::Read;
-use crate::state::{song_load, view_nav};
+use crate::state::section::Section;
+use crate::state::song_load;
 use crate::utils::dom_attr::bool_attr;
 use leptos::prelude::*;
 use presenter_api::library::libraries::{Search, SearchAsk};
@@ -102,7 +103,7 @@ pub fn SearchResults() -> impl IntoView {
         op.close_search();
         // A song picked from the header search on another section (desktop
         // Biblia, mockup v3) is shown on Piesne.
-        view_nav::set_view(ctx.view, "worship");
+        Section::Songs.show_in(ctx.section);
 
         match found.presentation_id {
             Some(song) => {
@@ -121,7 +122,7 @@ pub fn SearchResults() -> impl IntoView {
                 data-role="global-search-results"
                 data-visible=move || {
                     let asked = op.search_open.get() && !op.search_query.with(String::is_empty);
-                    let has_field = !ctx.phone_shell.get() || ctx.view.with(|view| view == "worship");
+                    let has_field = !ctx.phone_shell.get() || ctx.section.get() == Section::Songs;
                     bool_attr(asked && has_field)
                 }
             >

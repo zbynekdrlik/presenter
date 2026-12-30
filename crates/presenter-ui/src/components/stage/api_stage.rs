@@ -49,7 +49,7 @@ pub fn ApiStage() -> impl IntoView {
             </Show>
 
             // #799: the boxes follow the operator's API text mode.
-            <WorshipSnv api_text_mode=true />
+            <WorshipSnv is_api=true />
         </div>
     }
 }
