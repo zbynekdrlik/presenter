@@ -1067,7 +1067,7 @@
   }
   body:not([data-shell="phone"]) .verse-tr button {
     min-width: 30px;
-    padding: 0 4px;
+    padding: 0 3px;
   }
   body:not([data-shell="phone"]) .verse-pick span {
     left: 9px;
