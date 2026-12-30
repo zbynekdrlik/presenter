@@ -746,6 +746,14 @@ body.interpreter {
   .interpreter__grid[data-transcript="present"] .interpreter__side > .interpreter-reader {
     flex: 0 0 100%;
   }
+
+  .interpreter-reader__translations {
+    gap: 4px;
+  }
+
+  .interpreter-reader__translations .ws-button {
+    padding: 0 10px;
+  }
 }
 
 /* What stands around his chapter gives the lines to it. */
