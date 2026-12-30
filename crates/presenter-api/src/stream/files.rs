@@ -70,6 +70,7 @@ pub struct NewUpload {
 
 /// How far an upload is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Arrived {
     /// From here on the next piece.
     pub bytes: u64,

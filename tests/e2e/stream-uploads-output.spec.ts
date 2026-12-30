@@ -29,9 +29,9 @@ async function upload(request: APIRequestContext, name: string, part: Part): Pro
     multipart: { file: { name, mimeType: "application/octet-stream", buffer } },
   });
   expect(sent.ok(), `send ${name}: ${sent.status()}`).toBeTruthy();
-  const arrived = (await sent.json()) as { bytes: number; file_id?: string };
+  const arrived = (await sent.json()) as { bytes: number; fileId?: string };
   expect(arrived.bytes).toBe(buffer.length);
-  return arrived.file_id!;
+  return arrived.fileId!;
 }
 
 /** What was uploaded has its copy for browsers without the licensed codecs. */

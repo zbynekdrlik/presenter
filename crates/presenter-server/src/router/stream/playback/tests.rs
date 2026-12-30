@@ -181,7 +181,7 @@ async fn a_photograph_is_sent_in_pieces_and_played() {
         (StatusCode::OK, &json!({ "bytes": largest }))
     );
     let (_, arrived) = piece(&state, id, largest, &photo[largest..]).await;
-    let file = arrived["file_id"].as_str().unwrap().to_string();
+    let file = arrived["fileId"].as_str().unwrap().to_string();
 
     let ids = Uploaded::of(&[file.clone(), file]);
     let list = asked(&state, ReadUploaded, (), ids).await.unwrap();

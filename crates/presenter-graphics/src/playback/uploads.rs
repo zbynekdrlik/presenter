@@ -228,19 +228,21 @@ fn kind_of(beginning: &[u8], part: PlaybackPart) -> Result<Kind, Refusal> {
             return Ok(Kind { mime, kind, ext });
         }
     }
-    let words = match (mime, part) {
-        (_, PlaybackPart::Pictures) if is_song => "Toto je skladba, patrí do časti Hudba",
-        (Some("image/heic"), PlaybackPart::Pictures) => {
+    let is_heic = mime == Some("image/heic");
+    let is_mkv = mime == Some("video/x-matroska");
+    let words = match part {
+        PlaybackPart::Pictures if is_song => "Toto je skladba, patrí do časti Hudba",
+        PlaybackPart::Pictures if is_heic => {
             "Fotku vo formáte HEIC prehliadač neukáže, ulož ju ako JPEG"
         }
-        (Some("video/x-matroska"), PlaybackPart::Pictures) => {
+        PlaybackPart::Pictures if is_mkv => {
             "Film vo formáte MKV prehliadač neprehrá, ulož ho ako MP4"
         }
-        (_, PlaybackPart::Pictures) => {
+        PlaybackPart::Pictures => {
             "Toto nie je fotka ani film, ktorý sa dá prehrať. Fotka má byť JPEG, PNG, WebP, \
              GIF, AVIF alebo BMP, film MP4, MOV alebo WebM"
         }
-        (_, PlaybackPart::Songs) => {
+        PlaybackPart::Songs => {
             "Toto nie je skladba, ktorá sa dá prehrať. Má byť MP3, M4A, OGG, WAV alebo FLAC"
         }
     };
