@@ -84,9 +84,6 @@ mod tests {
     }
 
     #[test]
-    fn a_date_reads_as_the_weekday_day_and_month() {}
-
-    #[test]
     fn counts_follow_slovak_plurals() {
         assert_eq!(count_text(1, 1), "1 miesto · 1 slajd");
         assert_eq!(count_text(3, 4), "3 miesta · 4 slajdy");
