@@ -34,6 +34,9 @@
  *   `m4a` play from the server's `webm` copies, to their end and round again.
  *   The same page in Chrome (`@video-codec`) goes on with the originals.
  *
+ * - #1206, one fetch: a film that comes round again plays from the page's memory
+ *   and asks the server for nothing; the editor's preview keeps none.
+ *
  * Every test asserts a clean browser console last.
  */
 
@@ -485,10 +488,10 @@ async function seedLoopOutput(
 }
 
 /** Record, from the first byte of the page: every playback layer mounted (by
- *  file id, in order) and every media `ended` / `error`. */
+ *  file id, in order), whence each film came and every media `ended` / `error`. */
 async function installLoopRecorder(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    const rec = { shown: [] as string[], ended: [] as string[], errors: [] as string[] };
+    const rec: LoopRecord = { shown: [], films: [], ended: [], errors: [] };
     (window as unknown as { __playback: typeof rec }).__playback = rec;
     const LAYER = '[data-role="stream-playback-layer"]';
     new MutationObserver((records) => {
@@ -497,6 +500,9 @@ async function installLoopRecorder(page: Page): Promise<void> {
           if (!(node instanceof Element)) return;
           const layers = node.matches(LAYER) ? [node] : Array.from(node.querySelectorAll(LAYER));
           for (const layer of layers) rec.shown.push((layer as HTMLElement).dataset.fileId ?? "");
+          for (const film of Array.from(node.querySelectorAll("video"))) {
+            rec.films.push(new URL(film.src).protocol === "blob:" ? "memory" : "server");
+          }
         });
       }
     }).observe(document, { childList: true, subtree: true });
@@ -515,7 +521,12 @@ async function installLoopRecorder(page: Page): Promise<void> {
   });
 }
 
-type LoopRecord = { shown: string[]; ended: string[]; errors: string[] };
+type LoopRecord = {
+  shown: string[];
+  films: ("server" | "memory")[];
+  ended: string[];
+  errors: string[];
+};
 
 async function loopRecord(page: Page): Promise<LoopRecord> {
   return page.evaluate(
@@ -718,6 +729,44 @@ test("#868 output: a video layer that left the page has no source and no media r
     )
     .toContainEqual({ fileId: CLIP, src: null, networkState: 0 });
 
+  expect(errors).toEqual([]);
+});
+
+// ── #1206: a film is fetched once ────────────────────────────────────────────
+
+/** The requests for the film `id`, as they leave the page. */
+function requestsFor(page: Page, id: string): string[] {
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    const { protocol, pathname } = new URL(request.url());
+    if (protocol === "http:" && pathname.includes(id)) asked.push(pathname);
+  });
+  return asked;
+}
+
+test("#1206 output: a film that comes round again is played from memory @video-codec", async ({ page }) => {
+  const errors: string[] = [];
+  attachConsoleErrorCollector(page, errors);
+  await seedLoopOutput(page.request, { slug: "t1206-list", link: FOLDER_LINK, items: 3 });
+  await installLoopRecorder(page);
+  const asked = requestsFor(page, CLIP);
+
+  await page.goto(`${baseURL}/stream/t1206-list`);
+  const films = async () => (await loopRecord(page)).films;
+  await expect.poll(async () => (await films()).length, { timeout: 60_000 }).toBe(2);
+  const before = asked.length;
+  await expect.poll(async () => (await films()).length, { timeout: 60_000 }).toBe(4);
+  expect(asked.length, "a film in memory asks the server for nothing").toBe(before);
+  // Only the first time it may be too early.
+  expect((await films()).slice(1)).toEqual(["memory", "memory", "memory"]);
+  const { ended, errors: failed } = await loopRecord(page);
+  expect(ended.filter((id) => id === CLIP).length).toBeGreaterThanOrEqual(3);
+  expect(failed).toEqual([]);
+
+  // The editor may be a phone on its own data: its preview fetches no film whole.
+  await page.goto(`${baseURL}/stream/t1206-list?preview=1`);
+  await expect.poll(async () => (await films()).length, { timeout: 60_000 }).toBe(2);
+  expect(await films()).toEqual(["server", "server"]);
   expect(errors).toEqual([]);
 });
 
