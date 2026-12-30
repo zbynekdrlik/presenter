@@ -30,7 +30,6 @@ fn test_translation(code: &str) -> BibleTranslation {
         code: code.to_string(),
         name: code.to_uppercase(),
         language: "test".to_string(),
-        show_in_dashboard: true,
         source: None,
     }
 }

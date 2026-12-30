@@ -352,7 +352,6 @@ pub mod bible_translation {
         pub code: String,
         pub name: String,
         pub language: String,
-        pub show_in_dashboard: bool,
         pub source: Option<String>,
         pub created_at: DateTimeWithTimeZone,
         pub source_digest: Option<String>,
@@ -456,10 +455,8 @@ pub mod bible_slide {
         pub presentation_id: String,
         pub slide_order: i32,
         pub main_text: String,
-        pub main_search: String,
         pub main_reference: String,
         pub secondary_text: String,
-        pub secondary_search: String,
         pub secondary_reference: String,
         pub metadata_json: Option<String>,
     }

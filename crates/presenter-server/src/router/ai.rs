@@ -49,7 +49,6 @@ pub(super) async fn chat(
         return Err(AppError::bad_request_message("message cannot be empty"));
     }
 
-    let extra = state.ai_service().stored().await?.system_prompt_extra;
     let mut ai = state.ai().await?;
     if id.as_str() == DEPLOY_CHECK_CONVERSATION {
         ai = ai.only_for(DEPLOY_CHECK);
@@ -76,7 +75,7 @@ pub(super) async fn chat(
                 &mut messages,
                 &state_clone,
                 &ai,
-                extra.as_deref(),
+                None,
                 Some(tx),
             )
             .await;
@@ -217,7 +216,6 @@ pub(super) async fn get_settings(
         api_url: settings.api_url,
         api_key_set: settings.api_key.as_ref().is_some_and(|k| !k.is_empty()),
         model: settings.model,
-        system_prompt_extra: settings.system_prompt_extra,
     })
 }
 
@@ -237,9 +235,6 @@ pub(super) async fn update_settings(
     }
     if let Some(model) = ask.model {
         settings.model = model;
-    }
-    if ask.system_prompt_extra.is_some() {
-        settings.system_prompt_extra = ask.system_prompt_extra;
     }
 
     let by = SettingsAuditSource::HttpSetter;

@@ -91,7 +91,7 @@ async fn the_environment_wins_only_for_the_calls() {
     }
     let mut state = AppState::in_memory().await.unwrap();
     state.set_test_ai_config(AiConfig::read(&env, &Shared::read(&env)));
-    let ask = json!({ "systemPromptExtra": "Odpovedaj stručne." });
+    let ask = json!({ "apiUrl": "http://stored/v1" });
     raw(&state, Method::PUT, "/ai/settings", Some(ask)).await;
     let written = state.ai_service().stored().await.unwrap();
     assert_eq!((written.api_key, written.model), (None, default.model));

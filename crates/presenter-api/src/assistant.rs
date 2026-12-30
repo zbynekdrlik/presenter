@@ -144,7 +144,6 @@ pub struct AiSettings {
     /// The key itself never leaves the server.
     pub api_key_set: bool,
     pub model: String,
-    pub system_prompt_extra: Option<String>,
 }
 
 /// What is left out stays as it is; an empty `api_key` removes the key.
@@ -154,7 +153,6 @@ pub struct AiSettingsChange {
     pub api_url: Option<String>,
     pub api_key: Option<String>,
     pub model: Option<String>,
-    pub system_prompt_extra: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

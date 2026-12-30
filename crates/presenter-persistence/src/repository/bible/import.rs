@@ -39,10 +39,6 @@ impl Repository {
         let existing = bible_translation::Entity::find_by_id(translation.code.clone())
             .one(&self.db)
             .await?;
-        let preserve_dashboard = existing
-            .as_ref()
-            .map(|model| model.show_in_dashboard)
-            .unwrap_or(translation.show_in_dashboard);
         let preserve_digest = existing
             .as_ref()
             .and_then(|model| model.source_digest.clone());
@@ -72,12 +68,11 @@ impl Repository {
             .exec(&txn)
             .await?;
 
-        // 4. Insert fresh translation row (preserving show_in_dashboard and existing digest)
+        // 4. Insert fresh translation row (with the digest it had)
         let translation_model = bible_translation::ActiveModel {
             code: Set(translation.code.clone()),
             name: Set(translation.name.clone()),
             language: Set(translation.language.clone()),
-            show_in_dashboard: Set(preserve_dashboard),
             source: Set(translation.source.clone()),
             created_at: Set(Utc::now().into()),
             source_digest: Set(preserve_digest),

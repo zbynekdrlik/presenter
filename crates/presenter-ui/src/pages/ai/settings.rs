@@ -25,7 +25,6 @@ pub fn AiSettingsPanel(open: RwSignal<bool>, saved: Callback<()>) -> impl IntoVi
             api_url: Some(address.get_untracked()),
             api_key: Some(key.get_untracked()).filter(|key| !key.is_empty()),
             model: Some(model.get_untracked()),
-            system_prompt_extra: None,
         };
         leptos::task::spawn_local(async move {
             match call(ChangeAiSettings, (), change).await {

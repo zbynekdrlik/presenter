@@ -8,8 +8,7 @@ use axum::extract::State;
 use axum::Router;
 use presenter_api::study::bookmarks::{
     AddBookmark, AddFolder, Bookmark, DeleteBookmarks, DeleteFolder, DeletedBookmark,
-    ExtendBookmark, Folder, Folders, ListBookmarks, ListFolders, OrderFolders, RenameFolder,
-    RewriteBookmark,
+    ExtendBookmark, Folder, Folders, ListBookmarks, ListFolders, RenameFolder, RewriteBookmark,
 };
 use tracing::instrument;
 
@@ -28,7 +27,6 @@ pub(super) fn routes() -> Router<AppState> {
         .serve(ListFolders, folders)
         .serve(AddFolder, add_folder)
         // The static `/order` and `/delete` win over `/{id}`.
-        .serve(OrderFolders, order_folders)
         .serve(DeleteFolder, delete_folder)
         .serve(RenameFolder, rename_folder)
 }
@@ -133,16 +131,5 @@ async fn delete_folder(
 ) -> Result<Folder, AppError> {
     let bookmarks = &state.study().bookmarks;
     let answer = bookmarks.delete_folder(owner.as_deref(), ask.id);
-    answer.await.map_err(refused)
-}
-
-#[instrument(skip_all)]
-async fn order_folders(
-    State(state): State<AppState>,
-    AccessEmail(owner): AccessEmail,
-    Call { ask, .. }: Call<OrderFolders>,
-) -> Result<(), AppError> {
-    let bookmarks = &state.study().bookmarks;
-    let answer = bookmarks.order_folders(owner.as_deref(), &ask.ids);
     answer.await.map_err(refused)
 }

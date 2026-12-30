@@ -23,8 +23,7 @@ export async function routeExtraTranslations(page: Page): Promise<void> {
     async (route) => {
       const response = await route.fetch();
       const list = (await response.json()) as { code: string }[];
-      const extra = EXTRA_TRANSLATIONS.map((t) => ({ ...t, showInDashboard: true }));
-      await route.fulfill({ response, json: [...list, ...extra] });
+      await route.fulfill({ response, json: [...list, ...EXTRA_TRANSLATIONS] });
     },
   );
   await page.route(

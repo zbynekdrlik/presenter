@@ -272,7 +272,6 @@ verse, old form
     passage.translation.code = ""
     passage.translation.language = ""
     passage.translation.name = ""
-    passage.translation.showInDashboard = true
     referenceLabel = "Neh 4:2"
     triggeredAt = <time>
 wall bible
@@ -435,7 +434,6 @@ verse, old form
     passage.translation.code = (empty)
     passage.translation.language = (empty)
     passage.translation.name = (empty)
-    passage.translation.showInDashboard = (empty)
     referenceLabel = (empty)
     triggeredAt = (empty)
 message to the screens: bible_cleared

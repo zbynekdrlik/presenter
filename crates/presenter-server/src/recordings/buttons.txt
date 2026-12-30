@@ -327,7 +327,6 @@ verse, old form
     passage.translation.code = "eng-kjv"
     passage.translation.language = "test"
     passage.translation.name = "ENG-KJV"
-    passage.translation.showInDashboard = true
     triggeredAt = <time>
 message to the button: ack {"command":"bible.trigger","type":"ack"}
 wall bible
@@ -368,7 +367,6 @@ verse, old form
     passage.translation.code = (empty)
     passage.translation.language = (empty)
     passage.translation.name = (empty)
-    passage.translation.showInDashboard = (empty)
     triggeredAt = (empty)
 message to the button: ack {"command":"bible.clear","type":"ack"}
 message to the screens: bible_cleared

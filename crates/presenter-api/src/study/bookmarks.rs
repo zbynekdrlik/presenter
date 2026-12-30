@@ -25,8 +25,6 @@ crate::endpoints! {
     RenameFolder = Put "/bible/study/bookmark-folders/{id}" (at: i64, ask: FolderName) => Folder;
     /// The folder and every bookmark in it; answers with the folder as it was.
     DeleteFolder = Post "/bible/study/bookmark-folders/delete" (ask: FolderId) => Folder;
-    /// The reader's folders in their new order, all of them.
-    OrderFolders = Put "/bible/study/bookmark-folders/order" (ask: FolderIds);
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -162,9 +160,4 @@ pub struct FolderName {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FolderId {
     pub id: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FolderIds {
-    pub ids: Vec<i64>,
 }

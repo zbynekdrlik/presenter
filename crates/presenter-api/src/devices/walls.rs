@@ -128,6 +128,7 @@ pub struct WallStatus {
     pub is_enabled: bool,
     pub configured_port: u16,
     pub active_port: Option<u16>,
+    #[serde(default)]
     pub port_drifted: bool,
     pub state: ResolumeConnectionState,
     pub last_success: Option<DateTime<Utc>>,

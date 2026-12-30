@@ -11,8 +11,6 @@
 //! does not matter), answers another owner's id with `NotFound` (404), and
 //! deletes a folder WITH its bookmarks in one transaction.
 
-use std::collections::HashSet;
-
 use anyhow::Context;
 use chrono::Utc;
 use sea_orm::{ConnectionTrait, FromQueryResult, Statement, TransactionTrait};
@@ -27,9 +25,6 @@ pub const FOLDER_NOT_FOUND: &str = "Priečinok neexistuje";
 
 /// The refusal of a name the owner already gives another folder.
 pub const FOLDER_NAME_TAKEN: &str = "Priečinok s týmto názvom už existuje";
-
-/// The refusal of an order that is not the caller's whole folder list.
-pub const FOLDER_ORDER_STALE: &str = "Priečinky sa medzitým zmenili — skús znova";
 
 /// One stored folder; `count` = how many bookmarks it holds.
 #[derive(Debug, Clone, PartialEq, Eq, FromQueryResult)]
@@ -242,29 +237,6 @@ impl Repository {
         renumber(&txn, &kept).await?;
         txn.commit().await.context("bookmark folder: commit")?;
         Ok(row)
-    }
-
-    /// The owner's folders in a new order: the WHOLE list once each, else
-    /// `Conflict` (409, a stale view).
-    #[instrument(skip_all)]
-    pub async fn reorder_study_bookmark_folders(
-        &self,
-        owner: Option<&str>,
-        ids: &[i64],
-    ) -> anyhow::Result<()> {
-        let txn = self.db.begin().await.context("bookmark folder: begin")?;
-        let held: HashSet<i64> = folders_in(&txn, owner)
-            .await?
-            .into_iter()
-            .map(|folder| folder.id)
-            .collect();
-        let asked: HashSet<i64> = ids.iter().copied().collect();
-        if asked.len() != ids.len() || asked != held {
-            return Err(RepositoryError::Conflict(FOLDER_ORDER_STALE).into());
-        }
-        renumber(&txn, ids).await?;
-        txn.commit().await.context("bookmark folder: commit")?;
-        Ok(())
     }
 }
 
@@ -574,38 +546,6 @@ mod tests {
         assert_eq!(
             shown(repo.list_study_bookmarks(ME, None, None).await.unwrap()),
             vec!["D"]
-        );
-    }
-
-    #[tokio::test]
-    async fn a_folder_reorder_takes_the_whole_list_or_nothing() {
-        let repo = repo().await;
-        let a = repo.insert_study_bookmark_folder(ME, "A").await.unwrap().id;
-        let b = repo.insert_study_bookmark_folder(ME, "B").await.unwrap().id;
-        let c = repo.insert_study_bookmark_folder(ME, "C").await.unwrap().id;
-        repo.reorder_study_bookmark_folders(ME, &[c, a, b])
-            .await
-            .unwrap();
-        assert_eq!(
-            names(&repo.list_study_bookmark_folders(ME).await.unwrap()),
-            vec!["C", "A", "B"]
-        );
-        for stale in [vec![a, b], vec![a, b, c, c], vec![a, b, 999]] {
-            let err = repo
-                .reorder_study_bookmark_folders(ME, &stale)
-                .await
-                .unwrap_err();
-            assert!(
-                matches!(
-                    refusal(&err),
-                    Some(RepositoryError::Conflict(FOLDER_ORDER_STALE))
-                ),
-                "{stale:?}"
-            );
-        }
-        assert_eq!(
-            names(&repo.list_study_bookmark_folders(ME).await.unwrap()),
-            vec!["C", "A", "B"]
         );
     }
 }

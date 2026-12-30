@@ -235,8 +235,7 @@ preparation (the sermon views are in `sermon-prep.md`).
   (`ensure_folder`, inside the write's transaction) — another reader's folder is 404 for any use. Folder rules in
   `bookmarks/folders.rs` (1–40 chars, ≤ 30, the default name reserved → 422); a name in use (case-blind)
   is the repository's 409; a folder delete takes its bookmarks in one transaction.
-  `PUT …/bookmark-folders/order` exists (the design's folder
-  reorder) with no UI caller yet: server-only on purpose, tested over HTTP. The folder is in the sheet's URL:
+  The folder is in the sheet's URL:
   `StudySheet::Bookmarks(Option<i64>)` = `s=zalozky` / `s=zalozky<id>`; a row of the folder list is a `nav::replace` (Back closes the
   sheet in one step) and remounts `BookmarksSheet`, whose `load` drops an answer for a folder no longer shown. An own
   folder's list is asked only after a folder read asked by THIS sheet answered (`fresh`, `Study::folder_reads`: only

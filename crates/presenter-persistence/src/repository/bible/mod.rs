@@ -31,7 +31,7 @@ pub use sermons::{
     NewSermon, SermonRecord, SermonSummary, SermonWrite, SERMON_CONFLICT, SERMON_NOT_FOUND,
 };
 pub use study_bookmark_folders::{
-    StudyBookmarkFolderRecord, FOLDER_NAME_TAKEN, FOLDER_NOT_FOUND, FOLDER_ORDER_STALE,
+    StudyBookmarkFolderRecord, FOLDER_NAME_TAKEN, FOLDER_NOT_FOUND,
 };
 pub use study_bookmark_texts::NeighbourVerse;
 pub use study_bookmarks::{
