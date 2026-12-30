@@ -2,7 +2,7 @@
 
 use presenter_api::bible::console::BibleSlide;
 use presenter_api::bible::prepared::NewSlide;
-use presenter_core::slide::{SlideMetadata, SlideValidationError};
+use presenter_core::slide::SlideMetadata;
 use presenter_core::{BiblePresentationSlide, BibleSlideId, SlideText};
 use presenter_kit::Refusal;
 
@@ -33,7 +33,5 @@ pub(crate) fn stored(new: NewSlide) -> Result<BiblePresentationSlide, Refusal> {
 
 /// Words somebody wrote on one slide.
 pub(crate) fn words(text: String) -> Result<SlideText, Refusal> {
-    SlideText::new(text).map_err(|SlideValidationError::TextTooLong { limit }| {
-        Refusal::unfit(format!("Jeden slajd môže mať najviac {limit} znakov"))
-    })
+    SlideText::new(text).map_err(|err| Refusal::unfit(err.to_string()))
 }

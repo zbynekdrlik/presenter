@@ -5,21 +5,27 @@ use leptos::prelude::*;
 use presenter_api::devices::buttons::{Buttons, ReadButtons, SetButtons};
 
 use crate::api::call::call;
+use crate::components::until_read::UntilRead;
+use crate::state::read::{renew, Read};
 
 #[component]
 pub fn CompanionCard() -> impl IntoView {
     let enabled = RwSignal::new(false);
-    let port = RwSignal::new(String::from("18175"));
+    let port = RwSignal::new(String::new());
+    let read = RwSignal::new(Read::Underway);
     let status_msg = RwSignal::new(String::new());
     let status_state = RwSignal::new(String::from("idle"));
     let busy = RwSignal::new(false);
 
-    leptos::task::spawn_local(async move {
-        if let Ok(flags) = call(ReadButtons, (), ()).await {
-            enabled.set(flags.companion_enabled);
-            port.set(flags.companion_port.to_string());
-        }
-    });
+    let ask = move |()| {
+        leptos::task::spawn_local(async move {
+            let answer = call(ReadButtons, (), ()).await.map(|flags| {
+                enabled.set(flags.companion_enabled);
+                port.set(flags.companion_port.to_string());
+            });
+            let _ = renew(read, answer);
+        });
+    };
 
     let on_submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
@@ -50,7 +56,7 @@ pub fn CompanionCard() -> impl IntoView {
                 }
                 Err(err) => {
                     status_state.set("error".to_string());
-                    status_msg.set(format!("Nastavenia Companionu sa nepodarilo uložiť. {err}"));
+                    status_msg.set(err.told("Nastavenia Companionu sa nepodarilo uložiť"));
                 }
             }
             busy.set(false);
@@ -68,6 +74,7 @@ pub fn CompanionCard() -> impl IntoView {
                 autocomplete="off"
                 on:submit=on_submit
             >
+                <UntilRead read=read role="feature-unread" ask=ask>
                 <div class="settings__form-row settings__form-row--inline">
                     <label class="settings__form-checkbox">
                         <input
@@ -117,6 +124,7 @@ pub fn CompanionCard() -> impl IntoView {
                     data-role="feature-status"
                     data-state=move || status_state.get()
                 >{move || status_msg.get()}</p>
+                </UntilRead>
             </form>
         </section>
     }

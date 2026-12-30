@@ -237,7 +237,7 @@ stream stream, scenes
 
 == a scene in the preset
 > PUT /stream/api/outputs/stream/active-scene {"sceneId":3}
-< 422 {"message":"scene is not in the active preset"}
+< 422 {"message":"Scéna nie je v predvoľbe, ktorá je naživo"}
 
 == the preset gets another name
 > PATCH /stream/api/presets/2 {"name":"Advent"}
@@ -248,4 +248,4 @@ message to the screens: stream_presets_changed active_preset_id 2
 
 == the preset that is on cannot be deleted
 > DELETE /stream/api/presets/2
-< 409 {"message":"the active preset cannot be deleted"}
+< 409 {"message":"Predvoľba je naživo, najprv prepni výstupy na inú"}

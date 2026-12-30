@@ -232,7 +232,10 @@
 
 == GET /search?q=night&limit=wrong
 < 400
-{"message":"Failed to deserialize query string: limit: invalid digit found in string"}
+{
+  "detail": "Failed to deserialize query string: limit: invalid digit found in string",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
+}
 
 == POST /libraries
 {"name":" Youth "}
@@ -242,20 +245,19 @@
 == POST /libraries
 {"name":" "}
 < 400
-{"message":"name cannot be empty"}
+{"message":"Zadaj názov"}
 
 == POST /libraries
 {"name":"Youth"}
-< 500
-{
-  "message": "Execution Error: error returned from database: (code: 2067) UNIQUE constraint failed: libraries.name"
-}
+< 409
+{"message":"Knižnica s týmto názvom už existuje"}
 
 == POST /libraries
 {}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: missing field `name` at line 1 column 2"
+  "detail": "Failed to deserialize the JSON body into the target type: missing field `name` at line 1 column 2",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == PATCH /libraries/<id 1>
@@ -265,12 +267,12 @@
 == PATCH /libraries/<id 1>
 {"name":""}
 < 400
-{"message":"name cannot be empty"}
+{"message":"Zadaj názov"}
 
 == PATCH /libraries/<id 2>
 {"name":"Nobody"}
 < 404
-{"message":"library not found"}
+{"message":"Knižnica už neexistuje"}
 
 == POST /libraries/<id 1>/favorite
 {"favorite":true}
@@ -286,10 +288,8 @@
 
 == POST /libraries/<id 2>/favorite
 {"favorite":true}
-< 500
-{
-  "message": "Execution Error: error returned from database: (code: 787) FOREIGN KEY constraint failed"
-}
+< 404
+{"message":"Knižnica už neexistuje"}
 
 == GET /libraries/favorites
 < 200
@@ -300,12 +300,13 @@
 
 == DELETE /libraries/<id 2>
 < 404
-{"message":"library not found"}
+{"message":"Knižnica už neexistuje"}
 
 == DELETE /libraries/wrong
 < 400
 {
-  "message": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+  "detail": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == GET /libraries/trash
@@ -317,7 +318,7 @@
 
 == POST /presentations/<001 Amazing Grace>/restore
 < 409
-{"message":"the presentation's library is still trashed — restore the library first"}
+{"message":"Knižnica tejto piesne je tiež v koši, obnov najprv ju"}
 
 == POST /libraries/<library Hymns>/restore
 < 204
@@ -327,7 +328,7 @@
 
 == POST /libraries/<id 2>/restore
 < 404
-{"message":"library not found"}
+{"message":"Knižnica už neexistuje"}
 
 == GET /libraries/summary
 < 200

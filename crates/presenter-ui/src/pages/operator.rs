@@ -1,6 +1,5 @@
 use leptos::prelude::*;
 use presenter_api::devices::ableton::ReadSongPlayed;
-use presenter_api::stage::ReadLayouts;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
 
@@ -174,24 +173,9 @@ fn setup_body_attributes(ctx: AppContext) {
 }
 
 fn load_initial_data(ctx: AppContext) {
-    let catalog = ctx.catalog;
-    leptos::task::spawn_local(async move {
-        let _ = catalog.read_libraries().await;
-    });
-    leptos::task::spawn_local(async move {
-        let _ = catalog.read_favorites().await;
-    });
-    leptos::task::spawn_local(async move {
-        let _ = catalog.read_playlists().await;
-    });
+    ctx.catalog.read_all();
 
-    // Stage layouts
-    let layouts = ctx.stage_layouts;
-    leptos::task::spawn_local(async move {
-        if let Ok(ls) = call(ReadLayouts, (), ()).await {
-            layouts.set(ls);
-        }
-    });
+    leptos::task::spawn_local(ctx.read_layouts());
 
     // AbleSet status
     let ableset_status = ctx.ableset_status;
@@ -215,9 +199,7 @@ fn setup_keyboard_shortcuts(ctx: AppContext, op: OperatorState) {
                 && !is_covered
                 && op.search_open.get_untracked()
             {
-                op.search_open.set(false);
-                op.search_query.set(String::new());
-                ctx.search_results.set(Vec::new());
+                op.close_search();
                 ev.prevent_default();
                 return;
             }

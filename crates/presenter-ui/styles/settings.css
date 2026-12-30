@@ -169,7 +169,9 @@ body.settings {
 }
 
 .settings__form > * + *,
-.settings-layout .settings__form > .ws-button {
+.settings__form > .until-read > * + *,
+.settings-layout .settings__form > .ws-button,
+.settings-layout .settings__form > .until-read > .ws-button {
   margin-top: 14px;
 }
 

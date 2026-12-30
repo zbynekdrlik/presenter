@@ -89,6 +89,17 @@ pub(super) enum ReadError {
 }
 
 impl ReadError {
+    /// For the page; the journal has the whole cause.
+    pub(super) fn words(&self) -> String {
+        match self {
+            Self::NoAnswer { .. } => "AbleSet neodpovedá".to_string(),
+            Self::Status(status) => format!("AbleSet odpovedal chybou {}", status.as_u16()),
+            Self::Body(_) | Self::Payload(_) | Self::NothingStored => {
+                "Zoznam piesní z AbleSetu sa nedá prečítať".to_string()
+            }
+        }
+    }
+
     pub(super) fn is_no_answer(&self) -> bool {
         matches!(self, Self::NoAnswer { .. })
     }

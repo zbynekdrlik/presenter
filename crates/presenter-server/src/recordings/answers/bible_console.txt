@@ -41,7 +41,10 @@
 
 == GET /bible/books
 < 400
-{"message":"Failed to deserialize query string: missing field `translation`"}
+{
+  "detail": "Failed to deserialize query string: missing field `translation`",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
+}
 
 == GET /bible/search?translation=eng-kjv&query=Hiram
 < 200
@@ -75,7 +78,7 @@
 
 == GET /bible/search?translation=eng-kjv&query=a
 < 400
-{"message":"query must be at least 2 characters"}
+{"message":"Napíš aspoň 2 znaky"}
 
 == GET /bible/search?translation=eng-kjv&query=Hiram&scope=wrong
 < 400
@@ -84,7 +87,8 @@
 == GET /bible/search?translation=eng-kjv&query=Hiram&order=wrong
 < 400
 {
-  "message": "Failed to deserialize query string: order: unknown variant `wrong`, expected `relevance` or `bible`"
+  "detail": "Failed to deserialize query string: order: unknown variant `wrong`, expected `relevance` or `bible`",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == PUT /bible/preferences
@@ -276,7 +280,7 @@
 == POST /bible/resolve
 {"book":"1 Kings","chapter":7,"mainTranslation":"nobody","verseStart":13}
 < 404
-{"message":"bible translation not found"}
+{"message":"Taký preklad Biblie tu nie je"}
 
 == POST /bible/resolve
 {"book":"No Book","chapter":7,"mainTranslation":"eng-kjv","verseStart":13}
@@ -291,11 +295,15 @@
 == POST /bible/resolve
 {"book":"1 Kings","chapter":7,"mainTranslation":" ","verseStart":13}
 < 400
-{"message":"mainTranslation is required"}
+{
+  "detail": "mainTranslation is required",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
+}
 
 == POST /bible/resolve
 {"book":"1 Kings"}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: missing field `mainTranslation` at line 1 column 18"
+  "detail": "Failed to deserialize the JSON body into the target type: missing field `mainTranslation` at line 1 column 18",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }

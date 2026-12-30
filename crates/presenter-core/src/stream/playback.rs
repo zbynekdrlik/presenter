@@ -76,17 +76,17 @@ pub struct DriveFolder {
 /// Why a pasted text is not a usable Drive folder link.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum DriveLinkError {
-    #[error("the link is empty")]
+    #[error("Vlož odkaz na priečinok Google Drive")]
     Empty,
-    #[error("not a drive.google.com link")]
+    #[error("Toto nie je odkaz na Google Drive")]
     NotDrive,
-    #[error("the link points to a single file, not a folder")]
+    #[error("Odkaz vedie na jeden súbor, treba odkaz na priečinok")]
     FileLink,
-    #[error("the link names no folder")]
+    #[error("Odkaz nevedie na priečinok")]
     NoFolderId,
-    #[error("the folder id is not a Drive id")]
+    #[error("Odkaz na priečinok je poškodený, skopíruj ho znova")]
     InvalidId,
-    #[error("the resourcekey is malformed")]
+    #[error("Odkaz na priečinok je poškodený, skopíruj ho znova")]
     InvalidResourceKey,
 }
 

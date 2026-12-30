@@ -9,14 +9,15 @@ use presenter_api::bible::sermons::{
     NewPassage, NewSermon, PlaceChange, PlaceEdit, Seen, Sermon, SermonEdit, SermonPassage,
     SermonText,
 };
+use presenter_core::bible::is_remote;
 use presenter_core::bible::running_text::{own_text, Side};
 use presenter_core::bible::sermon::{
     default_sermon_title, default_service_date, source_text, Document, Place,
 };
+use presenter_core::missing;
 use presenter_core::{BiblePreferences, BiblePresentationId};
 use presenter_kit::Refusal;
-use presenter_persistence::{RepositoryError, SermonRecord, SERMON_CONFLICT, SERMON_NOT_FOUND};
-use presenter_scripture::is_remote;
+use presenter_persistence::{RepositoryError, SermonRecord, SERMON_CONFLICT};
 
 use super::commit::Line;
 use super::passage::Online;
@@ -139,7 +140,7 @@ impl Sermons {
         let mut sermon = self.seen(id, edit.expected_revision).await?;
         let mut reading = self.read_text(&sermon).await?;
         let place = reading.document.places.get(index).cloned();
-        let place = place.ok_or_else(|| Refusal::not_there("place not found in sermon"))?;
+        let place = place.ok_or_else(|| Refusal::not_there(missing::SERMON_PLACE))?;
         match edit.change {
             PlaceChange::OneMoreVerse(side) => {
                 self.extend_place(&mut reading, index, &place, side).await?;
@@ -256,7 +257,7 @@ impl Sermons {
 
     async fn answer(&self, id: BiblePresentationId) -> anyhow::Result<Sermon> {
         let sermon = self.find(id).await?;
-        Ok(sermon.ok_or(RepositoryError::NotFound(SERMON_NOT_FOUND))?)
+        Ok(sermon.ok_or(RepositoryError::NotFound(missing::SERMON))?)
     }
 
     async fn second_language(&self, named: Option<&str>) -> anyhow::Result<Option<String>> {

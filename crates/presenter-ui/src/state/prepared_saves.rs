@@ -25,6 +25,7 @@ use super::saves::run::{self, Kept, Looked, SavesOf, LOOK_WITHIN_MS};
 use super::saves::{End, Saves, Step};
 use crate::api::call::{call_within, send};
 use crate::api::ApiError;
+use crate::state::read::NOT_READ;
 
 const OVERTAKEN: &str = "Text slajdu medzitým zmenil niekto iný. Váš ostal v poli; uloží sa, \
                          keď v ňom niečo zmeníte.";
@@ -94,8 +95,7 @@ impl Kept for PreparedSaves {
         } else if matches!(step.end, Some(End::Gone)) {
             self.ctx.talk.bad(DELETED);
         } else if let Some(error) = error.filter(|_| is_refused) {
-            let text = error.user_text("Uloženie slajdu");
-            self.ctx.talk.bad(text);
+            self.ctx.talk.failed("Uloženie slajdu zlyhalo", error);
         }
         self.note(at, step.end.as_ref());
         if step.end.is_some() {
@@ -169,7 +169,7 @@ impl PreparedSaves {
                     let has_none = self.ctx.prepared_shown.try_get_untracked() == Some(None);
                     if self.is_open(id) && has_none {
                         let failed = self.bs.active_slides_failed;
-                        failed.set(Some(error.to_string()));
+                        failed.set(Some(error.told(NOT_READ)));
                     }
                 }
             }

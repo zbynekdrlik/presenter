@@ -118,6 +118,9 @@ pub(super) struct AdbLinkState {
     /// Consecutive cycles whose `pm path` read was [`PackageState::Unknown`]
     /// (log gate for the skip-cycle WARN).
     unknown_package_cycles: u32,
+    /// What the page is told; the cause goes to the journal once, when this
+    /// changes.
+    pub(super) failing: Option<&'static str>,
 }
 
 /// Count one more cycle with an unreadable package state and report whether

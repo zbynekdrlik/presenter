@@ -1,15 +1,16 @@
 use crate::id::ResolumeHostId;
+use crate::words::NO_PORT;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ResolumeHostValidationError {
-    #[error("label cannot be empty")]
+    #[error("Zadaj názov pripojenia")]
     EmptyLabel,
-    #[error("host cannot be empty")]
+    #[error("Zadaj adresu počítača")]
     EmptyHost,
-    #[error("port must be between 1 and 65535")]
+    #[error("{NO_PORT}")]
     InvalidPort,
 }
 

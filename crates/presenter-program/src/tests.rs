@@ -222,12 +222,8 @@ async fn what_is_not_there_is_not_shown() {
     let gone = slide_of(&joy, 0);
     site.songbook.songs.delete(joy.id).await.unwrap();
     for (choice, why, words) in [
-        (gone, Why::NotThere, "presentation not found"),
-        (
-            foreign,
-            Why::Unfit,
-            "current slide not found in presentation",
-        ),
+        (gone, Why::NotThere, missing::SONG),
+        (foreign, Why::Unfit, missing::SLIDE),
     ] {
         let refused = site.program.choose(choice).await.unwrap_err();
         let refused = refused.downcast::<Refusal>().unwrap();

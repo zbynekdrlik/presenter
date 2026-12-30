@@ -9,6 +9,7 @@ use super::Repository;
 use crate::entities::interpreter_tip;
 use chrono::{DateTime, NaiveDate, Utc};
 use presenter_core::interpreter_tips::{service_date_string, TipDto};
+use presenter_core::missing;
 use sea_orm::{
     sea_query::Expr, ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, NotSet,
     QueryFilter, QueryOrder, Set,
@@ -27,8 +28,6 @@ pub struct NewInterpreterTip {
     pub user_agent: Option<String>,
     pub created_at: DateTime<Utc>,
 }
-
-const TIP_NOT_FOUND: &str = "Tip neexistuje.";
 
 impl Repository {
     #[instrument(skip_all)]
@@ -149,14 +148,14 @@ impl Repository {
         interpreter_tip::Entity::find_by_id(key)
             .one(&self.db)
             .await?
-            .ok_or(RepositoryError::NotFound(TIP_NOT_FOUND).into())
+            .ok_or(RepositoryError::NotFound(missing::TIP).into())
     }
 }
 
 /// An out-of-i32 id can never be a row: refuse, never wrap into another row
 /// (stream-graphics.md i32/i64 rule).
 fn tip_key(id: i64) -> Result<i32, RepositoryError> {
-    i32::try_from(id).map_err(|_| RepositoryError::NotFound(TIP_NOT_FOUND))
+    i32::try_from(id).map_err(|_| RepositoryError::NotFound(missing::TIP))
 }
 
 fn tip_from_model(model: interpreter_tip::Model) -> TipDto {

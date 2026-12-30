@@ -886,7 +886,7 @@ test('#819 a row deleted elsewhere during its own save: focus reaches "+ Add" on
     // the lock lifts, and the focus request still lands on "+ Add" — it was not used
     // up on the disabled button.
     release.resolve();
-    await expect(toast).toHaveText(/^Pripojenie sa nepodarilo uložiť\./);
+    await expect(toast).toHaveText("Toto pripojenie Resolume už neexistuje");
     await expect(add).toBeEnabled();
     await expect(add).toBeFocused();
   } finally {

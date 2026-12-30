@@ -15,7 +15,8 @@ use presenter_persistence::{Repository, RepositoryError, StoredSetting};
 use wiremock::matchers::{path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::{NltConfig, RemoteBibleError, Scripture, KJV, NLT};
+use crate::{NltConfig, RemoteBibleError, Scripture, KJV};
+use presenter_core::bible::NLT;
 
 const FIRST_JOHN: &str = include_str!("nlt/fixtures/nlt_1jn_1_1-3.html");
 const THIRD_PSALM: &str = include_str!("nlt/fixtures/nlt_ps_3_1-3.html");

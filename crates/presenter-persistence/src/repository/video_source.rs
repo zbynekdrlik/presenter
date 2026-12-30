@@ -10,6 +10,7 @@ use crate::audit::SettingsAuditSource;
 use crate::entities::video_source;
 use anyhow::anyhow;
 use chrono::Utc;
+use presenter_core::missing;
 use presenter_core::{VideoSource, VideoSourceDraft, VideoSourceId};
 use sea_orm::{
     sea_query::Expr, ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter,
@@ -106,7 +107,7 @@ impl Repository {
             .exec(&txn)
             .await?;
         if result.rows_affected == 0 {
-            return Err(RepositoryError::NotFound("video source not found").into());
+            return Err(RepositoryError::NotFound(missing::VIDEO_SOURCE).into());
         }
         Self::record_settings_audit_on(
             &txn,
@@ -142,7 +143,7 @@ impl Repository {
             .one(&txn)
             .await?
             // #586: typed refusal (#584 pattern).
-            .ok_or(RepositoryError::NotFound("video source not found"))?;
+            .ok_or(RepositoryError::NotFound(missing::VIDEO_SOURCE))?;
         let target_before = video_source_model_to_domain(existing.clone())?;
         let target_before_json = serde_json::to_value(&target_before)?;
 

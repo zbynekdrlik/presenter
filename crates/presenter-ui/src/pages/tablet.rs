@@ -5,11 +5,11 @@ use presenter_core::{BiblePresentationId, BibleSlideId, LiveEvent};
 use wasm_bindgen::JsCast;
 
 use crate::api::call::{call, call_within};
-use crate::components::talk::Shield;
+use crate::components::talk::TalkMessage;
 use crate::live::{self, line::LineState};
-use crate::state::tablet::{Reading, TabletContext, NOTHING_OPEN};
+use crate::state::read::{not_read, Read};
+use crate::state::tablet::{TabletContext, NOTHING_OPEN};
 use crate::state::wall_tap::TapAction;
-use crate::utils::dom_attr::bool_attr;
 use crate::utils::window::window;
 
 mod bar;
@@ -108,7 +108,7 @@ pub fn TabletPage() -> impl IntoView {
     }
 
     {
-        let (list, shield) = (ctx.sidebar_open, ctx.shield);
+        let (list, shield) = (ctx.sidebar_open, ctx.talk.shield);
         Effect::new(move |before: Option<bool>| {
             let is_open = list.get();
             if before.is_some_and(|before| before != is_open) {
@@ -124,12 +124,12 @@ pub fn TabletPage() -> impl IntoView {
         leptos::task::spawn_local(async move {
             // Fetch presentations
             let answer = call(ListPrepared, (), ListAsk::default()).await;
-            if answer.is_err() {
-                ctx.list_read.set(Reading::Failed);
+            if let Err(err) = &answer {
+                not_read(ctx.list_read, err);
             }
             if let Ok(presentations) = answer {
                 // The list comes first: a hung sermon read must not hide it.
-                ctx.list_read.set(Reading::Done);
+                ctx.list_read.set(Read::Here(()));
                 ctx.presentations.set(presentations.clone());
                 // A failed read only loses the preselection.
                 let today: Vec<BiblePresentationId> = call(ReadTodaysSermons, (), ())
@@ -193,38 +193,7 @@ pub fn TabletPage() -> impl IntoView {
                 <SlideList />
             </section>
         </main>
-        <TabletToast />
-        <Shield shield=ctx.shield />
-    }
-}
-
-/// wstack's message with a time of ours: that a tap failed is said until the
-/// next one (#1009).
-#[component]
-fn TabletToast() -> impl IntoView {
-    let ctx = use_ctx!(TabletContext);
-    let (message, variant) = (ctx.toast_message, ctx.toast_variant);
-    let is_seen = move || message.with(Option::is_some);
-    let is_bad = move || variant.with(|variant| variant == "error");
-    // It stays until the next tap and says "ťukni znova", so somebody taps it.
-    let put_away = move |_| {
-        ctx.shield.raise();
-        ctx.hide_toast();
-    };
-    view! {
-        <div
-            class="ws-message"
-            class:ws-seen=is_seen
-            class:ws-good=move || !is_bad()
-            class:ws-bad=is_bad
-            role="status"
-            data-role="toast"
-            data-visible=move || bool_attr(is_seen())
-            data-variant=move || variant.get()
-            on:click=put_away
-        >
-            {move || message.get().unwrap_or_default()}
-        </div>
+        <TalkMessage talk=ctx.talk />
     }
 }
 
@@ -259,15 +228,18 @@ async fn load_presentation_slides(ctx: &TabletContext, presentation_id: BiblePre
         .get(&presentation_id)
         .cloned();
     if let Some(slides) = cached {
-        ctx.slides_read.set(Reading::Done);
+        ctx.slides_read.set(Read::Here(()));
         ctx.slides.set(slides);
         return;
     }
 
     // Clear stale slides so the UI shows the correct state while fetching. A
     // read that repeats a failed one says that it failed until it is through.
-    if ctx.slides_read.get_untracked() != Reading::Failed {
-        ctx.slides_read.set(Reading::Underway);
+    if ctx
+        .slides_read
+        .with_untracked(|read| read.failed().is_none())
+    {
+        ctx.slides_read.set(Read::Underway);
     }
     ctx.slides.set(Vec::new());
 
@@ -280,19 +252,18 @@ async fn load_presentation_slides(ctx: &TabletContext, presentation_id: BiblePre
             ctx.slides_cache.update(|cache| {
                 cache.insert(presentation_id, detail.slides.clone());
             });
-            ctx.slides_read.set(Reading::Done);
+            ctx.slides_read.set(Read::Here(()));
             ctx.slides.set(detail.slides);
         }
-        Err(e) => {
-            ctx.slides_read.set(Reading::Failed);
-            ctx.show_toast(&e.user_text("Načítanie prezentácie"), "error");
-        }
+        // Said in the place of the verses, not over them: a message that goes by
+        // itself lets a tap through to the verse under it.
+        Err(e) => not_read(ctx.slides_read, &e),
     }
 }
 
 fn trigger_slide(ctx: &TabletContext, wall: WallSender, slide_id: BibleSlideId, is_empty: bool) {
     let Some(presentation_id) = ctx.current_presentation_id.get_untracked() else {
-        ctx.show_toast("Nie je vybraná žiadna prezentácia", "error");
+        ctx.talk.bad_until_next("Nie je vybraná žiadna prezentácia");
         return;
     };
     wall.tap(
@@ -328,14 +299,12 @@ async fn refresh_presentations(ctx: &TabletContext) {
 }
 
 async fn read_presentations(ctx: &TabletContext) {
-    let Ok(fresh) = call_within(ListPrepared, (), ListAsk::default(), READ_LIMIT_MS).await else {
-        // A list that was read once stays as it is.
-        if ctx.list_read.get_untracked() == Reading::Underway {
-            ctx.list_read.set(Reading::Failed);
-        }
-        return;
+    let answer = call_within(ListPrepared, (), ListAsk::default(), READ_LIMIT_MS).await;
+    let fresh = match answer {
+        Ok(fresh) => fresh,
+        Err(err) => return not_read(ctx.list_read, &err),
     };
-    ctx.list_read.set(Reading::Done);
+    ctx.list_read.set(Read::Here(()));
     read_missing_slides(ctx);
 
     let old = ctx.presentations.get_untracked();

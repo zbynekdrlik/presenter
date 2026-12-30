@@ -9,6 +9,7 @@
 use leptos::prelude::*;
 
 use super::StreamEditorCtx;
+use crate::api::ApiError;
 
 /// A failed save's message, bound to the element that was saved.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,14 +37,14 @@ impl StreamEditorCtx {
     /// A save of `element_id` failed: remember the message FOR THAT ELEMENT, so
     /// a late 422 never shows under an element opened meanwhile. Logs AFTER
     /// storing it — the E2E uses the log line as its "422 handled" signal.
-    pub(super) fn set_prop_error(self, element_id: i64, err: impl std::fmt::Display) {
+    pub(super) fn set_prop_error(self, element_id: i64, err: &ApiError) {
         self.prop_error.set(Some(PropError {
             element_id,
-            message: format!("Neplatné hodnoty: {err}"),
+            message: err.told("Uloženie zlyhalo"),
         }));
         let editing = self.selected_element.get_untracked();
         leptos::logging::log!(
-            "stream editor: save of element {element_id} failed: {err} (editing {editing:?})"
+            "stream editor: save of element {element_id} failed: {err:?} (editing {editing:?})"
         );
     }
 
@@ -66,7 +67,7 @@ mod tests {
     fn err(id: i64) -> PropError {
         PropError {
             element_id: id,
-            message: "Neplatné hodnoty: size".to_string(),
+            message: "Veľkosť musí byť od 1 do 100".to_string(),
         }
     }
 
@@ -75,7 +76,7 @@ mod tests {
         let e = err(7);
         assert_eq!(
             message_for(Some(&e), Some(7)).as_deref(),
-            Some("Neplatné hodnoty: size")
+            Some("Veľkosť musí byť od 1 do 100")
         );
     }
 

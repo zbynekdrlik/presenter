@@ -8,6 +8,7 @@ use presenter_api::library::slides::{
     AddSlide, DeleteSlide, DuplicateSlide, EditSlide, OrderSlides, PasteSlides, ReadGroupColors,
     ReadSlideLayouts, SetSlideLayout, SlideTexts,
 };
+use presenter_core::missing;
 use presenter_core::{Slide, SlideId};
 use presenter_library::Edit;
 use tracing::instrument;
@@ -47,7 +48,7 @@ async fn edit(
     let edit = Edit::Write { slide, texts: ask };
     let slides = state.songbook().slides.edit(song, edit).await?;
     let written = slides.into_iter().find(|one| one.id == slide);
-    written.ok_or_else(|| AppError::not_found("slide not found"))
+    written.ok_or_else(|| AppError::not_found(missing::SLIDE))
 }
 
 #[instrument(skip_all)]

@@ -25,7 +25,7 @@ pub fn timer_state_label(state: TimerState) -> &'static str {
 fn send(ctx: AppContext, command: TimerCommand) {
     leptos::task::spawn_local(async move {
         if let Err(err) = call(CommandTimers, (), command).await {
-            ctx.talk.bad(format!("Časovač sa nezmenil: {err}"));
+            ctx.talk.failed("Časovač sa nezmenil", &err);
         }
     });
 }

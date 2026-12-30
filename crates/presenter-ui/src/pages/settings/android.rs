@@ -60,8 +60,8 @@ static TEXT: CardText<ConnectionForm> = CardText {
     updated: "Obrazovka je uložená.",
     added: "Obrazovka je pridaná.",
     deleted: "Obrazovka je odstránená.",
-    save_failed: "Obrazovku sa nepodarilo uložiť.",
-    delete_failed: "Obrazovku sa nepodarilo odstrániť.",
+    save_failed: "Obrazovku sa nepodarilo uložiť",
+    delete_failed: "Obrazovku sa nepodarilo odstrániť",
     removed_elsewhere: "Túto obrazovku medzitým niekto odstránil.",
 };
 
@@ -170,7 +170,7 @@ pub fn AndroidCard() -> impl IntoView {
                     gloo_timers::future::TimeoutFuture::new(600).await;
                     card.fetch().await;
                 }
-                Err(err) => talk.bad(format!("Spustenie sa nepodarilo. {err}")),
+                Err(err) => talk.failed("Spustenie sa nepodarilo", &err),
             }
         });
     };
@@ -220,8 +220,7 @@ pub fn AndroidCard() -> impl IntoView {
             .into_any(),
         }
     };
-    let displays = card.items();
-    let count_of = Signal::derive(move || Some(displays.with(Vec::len)));
+    let count_of = card.count();
 
     view! {
         <section class="settings__card">

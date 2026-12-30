@@ -102,8 +102,7 @@ fn TipsSwitch(tips_on: Memo<bool>, me: StoredValue<String>) -> impl IntoView {
         };
         leptos::task::spawn_local(async move {
             if let Err(err) = call(SwitchTips, (), switch).await {
-                ctx.talk
-                    .bad(format!("AI tipy sa nepodarilo prepnúť: {err}"));
+                ctx.talk.failed("AI tipy sa nepodarilo prepnúť", &err);
             }
             let _ = saving.try_set(false);
         });

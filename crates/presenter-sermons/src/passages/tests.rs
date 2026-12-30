@@ -5,8 +5,8 @@
 
 use presenter_api::bible::console::BibleSlide;
 use presenter_core::bible::BibleIngestionBatch;
+use presenter_core::bible::NLT;
 use presenter_kit::Why;
-use presenter_scripture::NLT;
 use wiremock::matchers::{path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -120,11 +120,7 @@ async fn an_unreachable_second_language_is_a_warning() {
 
     let found = found.expect("the SEB text still loads");
     let warning = found.warning.expect("a warning");
-    assert!(warning.starts_with("NLT nedostupné"), "{warning}");
-    assert!(
-        warning.contains("sekundárny preklad vynechaný"),
-        "{warning}"
-    );
+    assert_eq!(warning, "NLT nedostupné, druhý preklad chýba");
     assert_eq!(found.slides.len(), 1);
     let slide = &found.slides[0];
     assert!(slide.bible_main.starts_with("1. Čo bolo od počiatku."));

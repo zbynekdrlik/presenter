@@ -2,6 +2,11 @@
 
 use chrono::{Datelike, NaiveDate, Weekday};
 
+/// An order was sent for a list that is not the same any more.
+pub const LIST_CHANGED: &str = "Zoznam sa medzitým zmenil, načítaj stránku znova";
+/// Every device in the settings has a port.
+pub const NO_PORT: &str = "Port musí byť číslo od 1 do 65535";
+
 /// The form that goes with `count`: 1 pieseň, 2 to 4 piesne, else piesní.
 pub fn plural<'a>(count: usize, one: &'a str, few: &'a str, many: &'a str) -> &'a str {
     match count {

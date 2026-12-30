@@ -7,6 +7,7 @@ use presenter_core::{
     ResolumeHostId, Slide, SlideContent, SlideGroup, SlideId, SlideText, StageState, TimerState,
     TimersState, VelocityMode, VideoSource, VideoSourceId,
 };
+use sea_orm::{DbErr, SqlErr};
 use std::collections::HashSet;
 use thiserror::Error;
 use uuid::Uuid;
@@ -76,6 +77,15 @@ pub enum RepositoryError {
     /// (`&'static str` cannot carry a core validation error's text).
     #[error("{0}")]
     Invalid(String),
+}
+
+/// The database itself refuses a name that is taken, so no other request can take
+/// it between a check and the write: `words` instead of the failed statement.
+pub(super) fn name_taken(err: DbErr, words: &'static str) -> anyhow::Error {
+    match err.sql_err() {
+        Some(SqlErr::UniqueConstraintViolation(_)) => RepositoryError::Conflict(words).into(),
+        _ => err.into(),
+    }
 }
 
 pub(super) fn parse_uuid(id: &str) -> Result<Uuid, RepositoryError> {

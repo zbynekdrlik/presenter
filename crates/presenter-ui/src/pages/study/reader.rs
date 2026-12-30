@@ -13,6 +13,7 @@ use super::scroll::{save_after_scroll, ScrollPlan};
 use super::swipe::SwipeTracker;
 use super::{audio, compare, nav, Chapter, ChapterPlace, Study};
 use crate::components::icon::{self, icon};
+use crate::components::unread::Unread;
 use crate::components::version_label::VersionLabel;
 use crate::state::study::{
     extend_selection, missing_text, step_chapter, step_label, StudyRoute, StudySheet, StudyView,
@@ -313,17 +314,7 @@ pub(super) fn Reader(s: Study) -> impl IntoView {
                     failure()
                         .map(|message| {
                             view! {
-                                <div class="study-error" data-role="study-chapter-error" role="alert">
-                                    <p>{message}</p>
-                                    <button
-                                        type="button"
-                                        class="ws-button"
-                                        data-role="study-retry"
-                                        on:click=move |_| s.retry.update(|n| *n = n.wrapping_add(1))
-                                    >
-                                        "Skúsiť znova"
-                                    </button>
-                                </div>
+                                <Unread role="study-chapter-error" words=message key_role="study-retry" again=move |()| s.read_again() />
                             }
                         })
                 }}

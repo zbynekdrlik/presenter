@@ -166,7 +166,7 @@ test("Záložky adds the highlighted verse in one tap, once on a double tap; the
     button.click();
     button.click();
   });
-  await expect(page.locator('[data-role="study-notice"]')).toContainText("Záložka pridaná: Hebrejom 12:6");
+  await expect(page.locator('[data-role="toast"]')).toContainText("Záložka pridaná: Hebrejom 12:6");
   // The sheet stays open on the same reading place.
   await expect(sheet).toBeVisible();
   await expect(page).toHaveURL(/p=HEB\.12&v=6&s=zalozky$/);

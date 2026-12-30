@@ -24,7 +24,7 @@ pub fn show_slide(
     };
     async move {
         if let Err(err) = call(ShowSlide, (), shown).await {
-            ctx.talk.bad(format!("Slajd sa nezobrazil: {err}"));
+            ctx.talk.failed("Slajd sa nezobrazil", &err);
         }
     }
 }

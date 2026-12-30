@@ -27,7 +27,7 @@ pub fn StageLayoutSelect(#[prop(optional)] confirm: bool) -> impl IntoView {
                 Err(err) => {
                     // The displays still show the one before.
                     current.refused();
-                    ctx.talk.bad(format!("Rozloženie sa neprepnulo: {err}"));
+                    ctx.talk.failed("Rozloženie sa neprepnulo", &err);
                 }
             }
         });

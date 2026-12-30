@@ -691,7 +691,7 @@ wall translate
 
 == a slide that is not in the song
 > POST /stage/state {"currentSlideId":"<Joy, slide 1>","presentationId":"<001 Amazing Grace>"}
-< 422 {"message":"current slide not found in presentation"}
+< 422 {"message":"Slajd už neexistuje"}
 
 == the screens are cleared
 > POST /stage/clear

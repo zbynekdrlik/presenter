@@ -2,11 +2,12 @@
 //! a plain presentation is changed as it is.
 
 use presenter_api::bible::sermons::SermonEdit;
+use presenter_core::bible::NLT;
+use presenter_core::missing;
 use presenter_core::slide::{BibleSlideMetadata, BibleSlideVerseRef, SlideMetadata};
 use presenter_kit::capture::{quoted, Capture};
 use presenter_kit::{local_today, Why};
 use presenter_persistence::SermonWrite;
-use presenter_scripture::NLT;
 
 use super::*;
 use crate::fixture::{passage, preacher, refusal, Site, CUT, KJV};
@@ -441,7 +442,7 @@ async fn what_a_plain_presentation_does_not_do_is_said() {
     );
     let gone = write_slide(&site, (id, BibleSlideId::new()), "a").await;
     let gone = gone.expect_err("no such slide");
-    assert_eq!(refusal(&gone).words, "slide not found in presentation");
+    assert_eq!(refusal(&gone).words, missing::SLIDE);
     let nowhere = (BiblePresentationId::new(), slide);
     let nowhere = write_slide(&site, nowhere, "a").await;
     let nowhere = nowhere.expect_err("no such presentation");

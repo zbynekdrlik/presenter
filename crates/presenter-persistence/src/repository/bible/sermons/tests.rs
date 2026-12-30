@@ -2,6 +2,7 @@
 
 use super::*;
 use presenter_core::bible::BibleIngestionBatch;
+use presenter_core::missing;
 use presenter_core::{BiblePassage, BibleReference, BibleSlideId, BibleTranslation, SlideText};
 
 async fn repo() -> Repository {
@@ -218,7 +219,7 @@ async fn writing_a_missing_sermon_is_not_found() {
         .expect_err("missing sermon");
     assert!(matches!(
         refusal(&err),
-        Some(RepositoryError::NotFound(SERMON_NOT_FOUND))
+        Some(RepositoryError::NotFound(missing::SERMON))
     ));
 }
 

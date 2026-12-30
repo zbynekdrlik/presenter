@@ -6,6 +6,7 @@ use super::bible_show_log::{log_bible_show, BibleShowOrigin, BibleShowSource};
 use super::AppState;
 use chrono::Utc;
 use presenter_core::bible::wall_tap::{TapAnswer, TapReport, WallTap};
+use presenter_core::missing;
 use presenter_core::{BibleBroadcast, BibleReference, BibleSlideOutput};
 use presenter_persistence::RepositoryError;
 use presenter_program::{Tapped, Verse};
@@ -110,7 +111,7 @@ impl AppState {
                     .scripture
                     .passage(translation_code, reference)
                     .await?
-                    .ok_or(RepositoryError::NotFound("passage not found"))?;
+                    .ok_or(RepositoryError::NotFound(missing::PASSAGE))?;
                 if main_text.is_none() {
                     return Ok(exact);
                 }

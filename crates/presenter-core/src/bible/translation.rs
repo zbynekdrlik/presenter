@@ -55,11 +55,21 @@ impl BiblePassage {
     }
 }
 
+/// The New Living Translation's code.
+pub const NLT: &str = "eng-nlt";
+
+/// Read over the internet (`presenter_scripture::nlt`): its text is never stored,
+/// so it cannot be searched, read aloud, be the text of a sermon or the main
+/// translation of the console.
+pub fn is_remote(code: &str) -> bool {
+    code.trim().eq_ignore_ascii_case(NLT)
+}
+
 /// The console's main row shows these translations when nothing else was
 /// chosen in Biblia → Nastavenie (#921, owner 2026-11-09).
 pub const DEFAULT_PREFERRED_MAIN: [&str; 4] = ["slk-seb", "slk-roh", "slk-sevp", "eng-kjv"];
 /// The console's second row ("Druhý preklad") by default (#921).
-pub const DEFAULT_PREFERRED_SECONDARY: [&str; 2] = ["eng-nlt", "eng-kjv"];
+pub const DEFAULT_PREFERRED_SECONDARY: [&str; 2] = [NLT, "eng-kjv"];
 /// A preferred list keeps at most this many codes: the bar shows 3–4 of
 /// them, every translation is in its ▾ list anyway.
 pub const MAX_PREFERRED_TRANSLATIONS: usize = 12;

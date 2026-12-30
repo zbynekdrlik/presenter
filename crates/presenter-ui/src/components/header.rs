@@ -170,7 +170,6 @@ fn PhoneTitle() -> impl IntoView {
 /// Songs and libraries, from any section of a computer.
 #[component]
 fn SearchField() -> impl IntoView {
-    let ctx = use_ctx!(AppContext);
     let op = use_ctx!(OperatorState);
     let on_input = move |ev| {
         let asked: String = event_target_value(&ev);
@@ -178,9 +177,7 @@ fn SearchField() -> impl IntoView {
         op.search_query.set(asked);
     };
     let on_clear = move |_| {
-        op.search_query.set(String::new());
-        op.search_open.set(false);
-        ctx.search_results.set(Vec::new());
+        op.close_search();
     };
     view! {
         <form

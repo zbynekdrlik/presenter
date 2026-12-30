@@ -37,7 +37,7 @@ impl StreamEditorCtx {
         leptos::task::spawn_local(async move {
             match call(ShowScene, slug.clone(), BaseScene { scene_id }).await {
                 Ok(state) => self.apply_active_for(&slug, state),
-                Err(e) => self.talk.bad(format!("Zobrazenie zlyhalo: {e}")),
+                Err(e) => self.talk.failed("Zobrazenie zlyhalo", &e),
             }
         });
     }
@@ -48,7 +48,7 @@ impl StreamEditorCtx {
             let at = (slug.clone(), scene_id);
             match call(ShowOverlay, at, Overlay { active }).await {
                 Ok(state) => self.apply_active_for(&slug, state),
-                Err(e) => self.talk.bad(format!("Zobrazenie zlyhalo: {e}")),
+                Err(e) => self.talk.failed("Zobrazenie zlyhalo", &e),
             }
         });
     }
@@ -103,7 +103,7 @@ impl StreamEditorCtx {
                     }
                     self.talk.good("Scéna pridaná.");
                 }
-                Err(e) => self.talk.bad(format!("Pridanie zlyhalo: {e}")),
+                Err(e) => self.talk.failed("Pridanie zlyhalo", &e),
             }
         });
     }
@@ -125,7 +125,7 @@ impl StreamEditorCtx {
                             self.refresh();
                             self.talk.good("Premenované.");
                         }
-                        Err(e) => self.talk.bad(format!("Premenovanie zlyhalo: {e}")),
+                        Err(e) => self.talk.failed("Premenovanie zlyhalo", &e),
                     }
                 });
             },
@@ -149,7 +149,7 @@ impl StreamEditorCtx {
                         self.refresh();
                         self.talk.good("Scéna zmazaná.");
                     }
-                    Err(e) => self.talk.bad(format!("Zmazanie zlyhalo: {e}")),
+                    Err(e) => self.talk.failed("Zmazanie zlyhalo", &e),
                 }
             });
         });
@@ -179,7 +179,7 @@ impl StreamEditorCtx {
             };
             match call(OrderScenes, self.slug(), order).await {
                 Ok(()) => self.refresh(),
-                Err(e) => self.talk.bad(format!("Zmena poradia zlyhala: {e}")),
+                Err(e) => self.talk.failed("Zmena poradia zlyhala", &e),
             }
         });
     }
@@ -196,7 +196,7 @@ impl StreamEditorCtx {
                 self.reload_def().await;
                 self.talk.good("Prechod uložený.");
             }
-            Err(e) => self.talk.bad(format!("Uloženie prechodu zlyhalo: {e}")),
+            Err(e) => self.talk.failed("Uloženie prechodu zlyhalo", &e),
         }
     }
 }

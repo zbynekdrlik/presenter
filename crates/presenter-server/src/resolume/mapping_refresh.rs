@@ -20,6 +20,7 @@
 
 use super::clip_map::{sorted_text_param_ids, ClipMapping};
 use super::driver::{FetchReason, HostCommand, HostDriver};
+use super::error_kind::classify_error;
 use super::port_drift::is_resolume_product_body;
 use super::{
     BibleUpdate, MappingRefreshResult, ResolumeConnectionSnapshot, ResolumeRegistry, StageUpdate,
@@ -124,6 +125,9 @@ fn refreshed(missing_clips: Vec<String>) -> MappingRefreshResult {
         error: None,
     }
 }
+
+/// Nobody serves this wall; saving its settings starts it again.
+pub(super) const NOT_RUNNING: &str = "stena nie je spustená, ulož jej nastavenie znova";
 
 fn failed(error: impl Into<String>) -> MappingRefreshResult {
     MappingRefreshResult {
@@ -315,7 +319,7 @@ impl HostDriver {
     /// for it. It also re-arms stale-id refetches.
     pub(super) async fn manual_refresh(&mut self, status: &Status) -> MappingRefreshResult {
         if !self.config.is_enabled {
-            return failed("the Resolume host is disabled");
+            return failed("stena je vypnutá");
         }
         self.stale_refetch_paused_until = None;
         match self.refresh_mapping().await {
@@ -324,9 +328,9 @@ impl HostDriver {
                 refreshed(self.missing_clips.clone())
             }
             Err(err) => {
-                let detail = format!("{err:#}");
+                let words = classify_error(&err).words();
                 self.record_error(err, status).await;
-                failed(detail)
+                failed(words)
             }
         }
     }
@@ -366,21 +370,21 @@ impl ResolumeRegistry {
             Some(entry) => entry
                 .command_tx
                 .try_send(HostCommand::RefreshMapping(reply_tx)),
-            None => return failed("no worker runs for this Resolume host"),
+            None => return failed(NOT_RUNNING),
         };
         if let Err(err) = queued {
             let busy = matches!(err, mpsc::error::TrySendError::Full(_));
             warn!(host_id = %id, busy, "resolume mapping refresh not queued");
             return failed(if busy {
-                "the Resolume host worker is busy; try again"
+                "stene sa práve niečo posiela, skús to znova"
             } else {
-                "the Resolume host worker stopped"
+                NOT_RUNNING
             });
         }
         match tokio::time::timeout(MANUAL_REFRESH_REPLY_TIMEOUT, reply_rx).await {
             Ok(Ok(result)) => result,
-            Ok(Err(_)) => failed("the Resolume host worker stopped"),
-            Err(_) => failed("timed out waiting for the Resolume host worker"),
+            Ok(Err(_)) => failed(NOT_RUNNING),
+            Err(_) => failed("stena neodpovedá"),
         }
     }
 }

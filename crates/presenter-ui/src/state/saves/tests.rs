@@ -551,8 +551,6 @@ fn an_error_says_whether_the_text_may_go_again() {
         outcomes,
         [Failed, Failed, Gone, Failed, Refused, Refused, Failed, Failed, Failed]
     );
-    let unreadable = ApiError::NotFound(String::new());
-    assert_eq!(SaveOutcome::of_error(&unreadable), Gone);
 }
 
 #[test]

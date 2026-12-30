@@ -72,6 +72,7 @@ mod tests {
     use crate::router::asked::raw;
     use crate::state::AppState;
     use axum::http::{HeaderMap, Method, StatusCode};
+    use presenter_core::words::NO_PORT;
     use serde_json::{json, Value};
     use std::net::SocketAddr;
 
@@ -88,55 +89,48 @@ mod tests {
                 Method::PUT,
                 "/integrations/osc/settings",
                 osc(0, "/note"),
-                "osc port must be between 1 and 65535",
+                NO_PORT,
             ),
             (
                 Method::PUT,
                 "/integrations/osc/settings",
                 osc(1, " "),
-                "osc address cannot be empty",
+                "Zadaj adresu OSC",
             ),
             (
                 Method::PUT,
                 "/integrations/ableset/settings",
                 ableset(" ", "Hymns"),
-                "ableset host cannot be empty",
+                "Zadaj adresu počítača s AbleSetom",
             ),
             (
                 Method::PUT,
                 "/integrations/ableset/settings",
                 ableset("a.lan", " "),
-                "library name cannot be empty",
+                "Vyber knižnicu piesní",
             ),
             (
                 Method::POST,
                 "/integrations/video-sources",
                 json!({ "ndiName": " " }),
-                "NDI name cannot be empty",
+                "Zadaj názov zdroja NDI",
             ),
         ];
-        for devices in [
-            "/integrations/resolume/hosts",
-            "/integrations/android-stage/displays",
+        for (devices, no_label, no_host) in [
+            (
+                "/integrations/resolume/hosts",
+                "Zadaj názov pripojenia",
+                "Zadaj adresu počítača",
+            ),
+            (
+                "/integrations/android-stage/displays",
+                "Zadaj názov obrazovky",
+                "Zadaj adresu obrazovky",
+            ),
         ] {
-            wrong.push((
-                Method::POST,
-                devices,
-                device(" ", "a.lan", 1),
-                "label cannot be empty",
-            ));
-            wrong.push((
-                Method::POST,
-                devices,
-                device("Side", " ", 1),
-                "host cannot be empty",
-            ));
-            wrong.push((
-                Method::POST,
-                devices,
-                device("Side", "a.lan", 0),
-                "port must be between 1 and 65535",
-            ));
+            wrong.push((Method::POST, devices, device(" ", "a.lan", 1), no_label));
+            wrong.push((Method::POST, devices, device("Side", " ", 1), no_host));
+            wrong.push((Method::POST, devices, device("Side", "a.lan", 0), NO_PORT));
         }
         for (method, address, value, words) in wrong {
             let answer = raw(&state, method.clone(), address, Some(value.clone())).await;

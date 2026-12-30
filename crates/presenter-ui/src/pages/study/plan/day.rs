@@ -17,6 +17,7 @@ use super::super::passages::{
 use super::super::Study;
 use super::{open, set_continue_days};
 use crate::components::icon::{self, icon};
+use crate::components::unread::Unread;
 use crate::state::reading_plan::{
     day_title, find_day, play_items, reading_key, step_day, week_of, PlayItem,
 };
@@ -117,12 +118,7 @@ pub(super) fn PlanDayView(s: Study, plan: BoundPlan, number: u16) -> impl IntoVi
                 (state.get() == "error")
                     .then(|| {
                         view! {
-                            <div class="study-error" role="alert">
-                                <p>"Text sa nepodarilo načítať."</p>
-                                <button type="button" class="ws-button" data-role="plan-day-retry" on:click=move |_| texts.retry(s)>
-                                    "Skúsiť znova"
-                                </button>
-                            </div>
+                            <Unread role="plan-day-unread" words="Text sa nepodarilo načítať." key_role="plan-day-retry" again=move |()| texts.retry(s) />
                         }
                     })
             }}

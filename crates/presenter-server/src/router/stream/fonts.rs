@@ -22,6 +22,7 @@ use axum::{
     Router,
 };
 use presenter_api::stream::files::{AddFont, DeleteFont, ListFonts};
+use presenter_core::missing;
 use presenter_core::stream::StreamFont;
 use presenter_persistence::NewStreamFont;
 use tracing::instrument;
@@ -61,14 +62,9 @@ async fn add(
     }: Upload<AddFont>,
 ) -> Result<StreamFont, AppError> {
     if data.len() > MAX_FONT_BYTES {
-        return Err(AppError::new(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            anyhow::anyhow!(
-                "uploaded font is {} bytes, over the {} MiB limit",
-                data.len(),
-                MAX_FONT_BYTES / (1024 * 1024)
-            ),
-        ));
+        let most = MAX_FONT_BYTES / (1024 * 1024);
+        let words = format!("Písmo je priveľké, najviac {most} MB");
+        return Err(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, words));
     }
 
     let (detected, meta) = validate_font_bytes(&data, name.as_deref().unwrap_or_default())?;
@@ -79,7 +75,7 @@ async fn add(
         .font_store()
         .store(&sha256, detected.ext, &data)
         .await
-        .map_err(|e| AppError::internal(format!("failed to store font bytes: {e}")))?;
+        .map_err(|e| AppError::fault(&anyhow::Error::from(e).context("storing a font")))?;
 
     let original_filename = name.unwrap_or_else(|| format!("upload.{}", detected.ext));
 
@@ -145,26 +141,20 @@ async fn rederive_family_logged(state: &AppState, family: &str, after: &str) {
 /// `filename` is the uploaded file's name, the last place the face's weight is
 /// read from (#830).
 fn validate_font_bytes(data: &[u8], filename: &str) -> Result<(DetectedFont, FontMeta), AppError> {
-    let detected = detect_font(data).ok_or_else(|| {
-        AppError::unprocessable(
-            "unsupported font type (only raw TTF and OTF are accepted; \
-             .ttc / woff / woff2 are not)",
-        )
-    })?;
+    let detected = detect_font(data)
+        .ok_or_else(|| AppError::unprocessable("Písmo musí byť súbor TTF alebo OTF"))?;
 
     check_browser_loadable(data).map_err(|defect| {
-        AppError::unprocessable(format!(
-            "browsers would refuse to load this font: {defect}. \
-             Re-export or repair the font file and upload it again."
-        ))
+        AppError::unprocessable("Prehliadače by toto písmo nezobrazili, jeho súbor je chybný")
+            .because(defect.to_string())
     })?;
 
-    let meta = parse_font_metadata(data, filename)
-        .map_err(|e| AppError::unprocessable(format!("could not read font metadata: {e}")))?;
+    let meta =
+        parse_font_metadata(data, filename).map_err(|e| AppError::unprocessable(e.to_string()))?;
 
     if !family_name_is_safe(&meta.family) {
         return Err(AppError::unprocessable(format!(
-            "font family name {:?} contains characters that are not allowed",
+            "V názve písma „{}“ sú znaky, ktoré sa použiť nedajú",
             meta.family
         )));
     }
@@ -193,8 +183,8 @@ async fn serve_font(
         .font_store()
         .read(&font.sha256, &font.format)
         .await
-        .map_err(|e| AppError::internal(format!("failed to read font bytes: {e}")))?
-        .ok_or_else(|| AppError::not_found("font file not found"))?;
+        .map_err(|e| AppError::fault(&anyhow::Error::from(e).context("reading a font")))?
+        .ok_or_else(|| AppError::not_found(missing::FONT))?;
 
     let mut response = (StatusCode::OK, Body::from(bytes)).into_response();
     let headers = response.headers_mut();

@@ -58,9 +58,7 @@ pub enum SaveOutcome {
 impl SaveOutcome {
     pub fn of_error(error: &ApiError) -> Self {
         match error {
-            ApiError::Status(404, _) | ApiError::Refused(404, _) | ApiError::NotFound(_) => {
-                Self::Gone
-            }
+            ApiError::Status(404, _) | ApiError::Refused(404, _) => Self::Gone,
             ApiError::Status(code, _) | ApiError::Refused(code, _) => {
                 if *code >= 500 || matches!(*code, 401 | 403 | 408 | 429) {
                     Self::Failed

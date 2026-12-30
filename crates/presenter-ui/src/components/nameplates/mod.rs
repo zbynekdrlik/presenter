@@ -219,7 +219,7 @@ impl NameplateStore {
             }
             match result {
                 Ok(list) => focus::keep_focus(|| self.plates.set(list)),
-                Err(e) => self.talk.bad(format!("Načítanie menoviek zlyhalo: {e}")),
+                Err(e) => self.talk.failed("Načítanie menoviek zlyhalo", &e),
             }
             self.is_listed.set(true);
         });
@@ -248,7 +248,7 @@ impl NameplateStore {
                     if self.output_slug.get_untracked() == slug {
                         refused(text);
                     }
-                    self.talk.bad(format!("Pridanie zlyhalo: {e}"));
+                    self.talk.failed("Pridanie zlyhalo", &e);
                 }
             }
         });
@@ -290,7 +290,7 @@ impl NameplateStore {
                         self.reload_list();
                         self.talk.good("Menovka zmazaná.");
                     }
-                    Err(e) => self.talk.bad(format!("Zmazanie zlyhalo: {e}")),
+                    Err(e) => self.talk.failed("Zmazanie zlyhalo", &e),
                 }
             });
         });
@@ -351,7 +351,7 @@ impl NameplateStore {
             let mut job = Some((slug, ids));
             while let Some((slug, ids)) = job {
                 if let Err(e) = call(OrderNameplates, slug, Order { ids }).await {
-                    self.talk.bad(format!("Zmena poradia zlyhala: {e}"));
+                    self.talk.failed("Zmena poradia zlyhala", &e);
                 }
                 job = self
                     .order_sync
@@ -386,7 +386,7 @@ impl NameplateStore {
         let slug = self.output_slug.get_untracked();
         leptos::task::spawn_local(async move {
             if let Err(e) = call(Show, slug, shown).await {
-                self.talk.bad(format!("Menovku sa nepodarilo prepnúť: {e}"));
+                self.talk.failed("Menovku sa nepodarilo prepnúť", &e);
             }
         });
     }

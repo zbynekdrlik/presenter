@@ -3,6 +3,7 @@ pub mod chapter;
 pub mod limited;
 
 use gloo_net::http::{Request, Response};
+use presenter_api::FAULT;
 use wasm_bindgen::{JsCast, JsValue};
 
 /// The body of a 2xx answer as text.
@@ -135,7 +136,6 @@ pub enum ApiError {
     Refused(u16, String),
     Serialize(gloo_net::Error),
     Deserialize(gloo_net::Error),
-    NotFound(String),
 }
 
 impl ApiError {
@@ -175,29 +175,28 @@ impl ApiError {
     }
 }
 
+/// There is no `Display`: a page says it with [`ApiError::told`], and the log has
+/// `Debug`, which also holds what the browser or a proxy on the way said.
 impl ApiError {
-    /// What a toast says about a failed `action` (#917): the server's own Slovak
-    /// reason when it refused, else "<action> zlyhalo: <error>".
-    pub fn user_text(&self, action: &str) -> String {
+    /// What a person is told when `failed` ("Zmazanie zlyhalo"): the server's own
+    /// sentence when it refused, else also what stood in the way (#1142).
+    pub fn told(&self, failed: &str) -> String {
         match self {
-            Self::Refused(_, message) => message.clone(),
-            other => format!("{action} zlyhalo: {other}"),
+            Self::Refused(_, sentence) if sentence != FAULT => sentence.clone(),
+            _ => format!("{failed}: {}", self.why()),
         }
     }
-}
 
-/// For whoever works with the page. What exactly the browser said is in `Debug`,
-/// for the log.
-impl std::fmt::Display for ApiError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    /// The reason alone, for a sentence that has to say more than the refusal.
+    pub fn why(&self) -> String {
         match self {
-            Self::Network(_) => f.write_str("server neodpovedá"),
-            Self::Status(code, text) | Self::Refused(code, text) => {
-                write!(f, "HTTP {code}: {text}")
+            _ if self.is_cut_off() => "server neodpovedá".to_string(),
+            Self::Refused(_, sentence) => sentence.clone(),
+            Self::Status(code, _) => format!("server odpovedal chybou {code}"),
+            Self::Serialize(_) => "požiadavka sa nedá odoslať".to_string(),
+            Self::Network(_) | Self::Deserialize(_) => {
+                "odpoveď servera sa nedá prečítať".to_string()
             }
-            Self::Serialize(_) => f.write_str("požiadavka sa nedá odoslať"),
-            Self::Deserialize(_) => f.write_str("odpoveď servera sa nedá prečítať"),
-            Self::NotFound(message) => f.write_str(message),
         }
     }
 }
@@ -214,22 +213,34 @@ mod tests {
     }
 
     #[test]
-    fn a_refusal_shows_the_servers_reason_and_anything_else_the_action() {
-        let refused =
-            ApiError::Refused(422, "Do kázne sa pridávajú len verše z Biblie".to_string());
+    fn a_refusal_is_told_as_the_server_says_it_and_anything_else_with_what_failed() {
+        let told = |err: ApiError| err.told("Pridanie zlyhalo");
+        let only_verses = "Do kázne sa pridávajú len verše z Biblie";
         assert_eq!(
-            refused.user_text("Pridanie slajdov"),
-            "Do kázne sa pridávajú len verše z Biblie"
+            told(ApiError::Refused(422, only_verses.into())),
+            only_verses
         );
-        let status = ApiError::Status(500, "boom".to_string());
+        let nlt = "NLT nedostupné, skús to o chvíľu";
+        assert_eq!(told(ApiError::Refused(502, nlt.into())), nlt);
         assert_eq!(
-            status.user_text("Pridanie slajdov"),
-            "Pridanie slajdov zlyhalo: HTTP 500: boom"
+            told(ApiError::Refused(500, FAULT.into())),
+            "Pridanie zlyhalo: server má problém"
         );
-        let lost = gloo_net::Error::GlooError("TypeError: Failed to fetch".to_string());
         assert_eq!(
-            ApiError::Network(lost).user_text("Pridanie slajdov"),
-            "Pridanie slajdov zlyhalo: server neodpovedá"
+            told(ApiError::Status(504, "<html>Gateway</html>".into())),
+            "Pridanie zlyhalo: server odpovedal chybou 504"
+        );
+        let browser = |words: &str| gloo_net::Error::GlooError(words.to_string());
+        let lost = "TypeError: Failed to fetch";
+        for err in [
+            ApiError::Network(browser(lost)),
+            ApiError::Deserialize(browser(lost)),
+        ] {
+            assert_eq!(told(err), "Pridanie zlyhalo: server neodpovedá");
+        }
+        assert_eq!(
+            told(ApiError::Deserialize(browser("expected value at line 1"))),
+            "Pridanie zlyhalo: odpoveď servera sa nedá prečítať"
         );
     }
 

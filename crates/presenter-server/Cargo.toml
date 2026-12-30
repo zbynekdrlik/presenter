@@ -72,7 +72,7 @@ ppp = "2.3"
 # Apache-2.0), pinned to a release tag.
 wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.8.0", features = ["serve"] }
 # Only its tones, for the page that the server writes (`ui/home.rs`).
-wstack-look = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.21.0", default-features = false }
+wstack-look = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.25.0", default-features = false }
 
 [features]
 default = []

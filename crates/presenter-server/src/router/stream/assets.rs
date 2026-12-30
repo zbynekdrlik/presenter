@@ -17,6 +17,7 @@ use axum::{
     Router,
 };
 use presenter_api::stream::files::{AddAsset, DeleteAsset, ListAssets};
+use presenter_core::missing;
 use presenter_core::stream::StreamAsset;
 use presenter_persistence::NewStreamAsset;
 use tracing::instrument;
@@ -46,19 +47,13 @@ async fn add(
     }: Upload<AddAsset>,
 ) -> Result<StreamAsset, AppError> {
     if data.len() > MAX_UPLOAD_BYTES {
-        return Err(AppError::new(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            anyhow::anyhow!(
-                "uploaded image is {} bytes, over the {} MiB limit",
-                data.len(),
-                MAX_UPLOAD_BYTES / (1024 * 1024)
-            ),
-        ));
+        let most = MAX_UPLOAD_BYTES / (1024 * 1024);
+        let words = format!("Obrázok je priveľký, najviac {most} MB");
+        return Err(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, words));
     }
 
-    let detected = detect_image(&data).ok_or_else(|| {
-        AppError::unprocessable("unsupported image type (only PNG, JPEG and WebP are accepted)")
-    })?;
+    let detected = detect_image(&data)
+        .ok_or_else(|| AppError::unprocessable("Obrázok musí byť PNG, JPEG alebo WebP"))?;
 
     let sha256 = sha256_hex(&data);
     let (width, height) = match image_dims(&data) {
@@ -73,7 +68,7 @@ async fn add(
         .asset_store()
         .store(&sha256, detected.ext, &data)
         .await
-        .map_err(|e| AppError::internal(format!("failed to store asset bytes: {e}")))?;
+        .map_err(|e| AppError::fault(&anyhow::Error::from(e).context("storing a picture")))?;
 
     let original_filename = name.unwrap_or_else(|| format!("upload.{}", detected.ext));
 
@@ -142,14 +137,13 @@ async fn load_asset_bytes(
     id: i64,
 ) -> Result<(StreamAsset, &'static str, Vec<u8>), AppError> {
     let asset = state.repository().get_stream_asset(id).await?;
-    let ext = ext_for_mime(&asset.mime)
-        .ok_or_else(|| AppError::not_found("asset has an unknown media type"))?;
+    let ext = ext_for_mime(&asset.mime).ok_or_else(|| AppError::not_found(missing::IMAGE))?;
     let bytes = state
         .asset_store()
         .read(&asset.sha256, ext)
         .await
-        .map_err(|e| AppError::internal(format!("failed to read asset bytes: {e}")))?
-        .ok_or_else(|| AppError::not_found("asset file not found"))?;
+        .map_err(|e| AppError::fault(&anyhow::Error::from(e).context("reading a picture")))?
+        .ok_or_else(|| AppError::not_found(missing::IMAGE))?;
     Ok((asset, ext, bytes))
 }
 

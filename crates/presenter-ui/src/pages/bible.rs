@@ -13,10 +13,12 @@ use super::bible_put::PutVersesDialog;
 use super::bible_settings::BibleSettings;
 use super::bible_translations::load_translations;
 use crate::components::stage_now::VerseNow;
+use crate::components::unread::Unread;
 use crate::state::app_context::AppContext;
 use crate::state::bible::BibleState;
 use crate::state::phone_over;
 use crate::state::prepared_saves::PreparedSaves;
+use crate::state::read::Read;
 use crate::state::saves::page::look_after;
 use crate::state::saves::run::again;
 use crate::utils::dom_attr::bool_attr;
@@ -56,6 +58,14 @@ pub fn BiblePage() -> impl IntoView {
             data-typing=move || bool_attr(console.input.with(|text| !text.is_empty()))
         >
             <TabKeys />
+            {move || {
+                let words = bs.choice_read.with(|read| read.failed().map(str::to_string))?;
+                let again = move |()| {
+                    bs.choice_read.set(Read::Underway);
+                    bs.choice_asked.update(|asked| *asked += 1);
+                };
+                Some(view! { <Unread role="bible-unread" words=words again=again /> })
+            }}
             <div
                 class="verse-side"
                 data-bible-panel="live"

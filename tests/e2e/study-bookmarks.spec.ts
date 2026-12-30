@@ -51,7 +51,7 @@ type Stored = {
   edited: string | null;
 };
 
-const notice = (page: Page): Locator => page.locator('[data-role="study-notice"]');
+const notice = (page: Page): Locator => page.locator('[data-role="toast"]');
 const sheet = (page: Page): Locator => page.locator('[data-role="bookmarks"]');
 const rows = (page: Page): Locator => sheet(page).locator('[data-role="bookmark-row"]');
 const row = (page: Page, id: number): Locator => sheet(page).locator(`[data-bookmark-id="${id}"]`);
@@ -365,7 +365,7 @@ for (const [label, profile, touch] of PROFILES) {
     await press(row(page, short).locator('[data-role="bookmark-original"]'), touch);
     await expect(field(page, short)).toHaveValue(textOf(1));
     await expect.poll(() => edited(page, short)).toBeNull();
-    await press(page.locator('[data-role="study-notice-undo"]'), touch);
+    await press(page.locator('[data-role="undo"]'), touch);
     await expect(field(page, short)).toHaveValue("Viera je istota.");
     await expect.poll(() => edited(page, short)).toBe("Viera je istota.");
     await field(page, short).fill("");
@@ -390,7 +390,7 @@ for (const [label, profile, touch] of PROFILES) {
     await expect(notice(page)).toContainText("Zmazané: Hebrejom 11:2");
     await expect.poll(() => shownIds(page)).toEqual([three, one]);
     // Späť: at its place, with the words written a moment ago.
-    await press(page.locator('[data-role="study-notice-undo"]'), touch);
+    await press(page.locator('[data-role="undo"]'), touch);
     await expect(notice(page)).toContainText("Záložka je späť");
     await expect.poll(async () => (await stored(page)).map((item) => item.verse)).toEqual([39, 2, 1]);
     const [last, back, first] = await stored(page);
@@ -452,10 +452,10 @@ test("a text the server did not take stays on screen and is stored on the next t
   await control(page, "bookmarks-edit").tap();
   await row(page, id).locator('[data-role="bookmark-delete"]').tap();
   await expect(notice(page)).toContainText("Zmazané: Hebrejom 11:1");
-  await page.locator('[data-role="study-notice-undo"]').tap();
+  await page.locator('[data-role="undo"]').tap();
   await expect(notice(page)).toContainText("Server je dočasne nedostupný");
   expect(await stored(page)).toEqual([]);
-  await page.locator('[data-role="study-notice-undo"]').tap();
+  await page.locator('[data-role="undo"]').tap();
   await expect(notice(page)).toContainText("Záložka je späť");
   expect((await stored(page)).map((item) => item.edited)).toEqual(["Napísané bez spojenia."]);
 

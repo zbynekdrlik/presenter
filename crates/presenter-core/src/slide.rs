@@ -7,7 +7,7 @@ const SLIDE_TEXT_LIMIT: usize = 4000;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum SlideValidationError {
-    #[error("slide text exceeds {limit} characters")]
+    #[error("Jeden slajd môže mať najviac {limit} znakov")]
     TextTooLong { limit: usize },
 }
 

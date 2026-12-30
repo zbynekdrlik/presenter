@@ -94,7 +94,7 @@ pub(crate) async fn ndi_snapshot(
         .map_err(snapshot_error)?
         .ok_or_else(|| AppError::not_found("NDI source not active"))?;
     let body = serde_json::to_value(snap)
-        .map_err(|err| AppError::internal(format!("NDI snapshot not serializable: {err}")))?;
+        .map_err(|err| AppError::fault(&anyhow::Error::from(err).context("NDI snapshot")))?;
     Ok(Json(body))
 }
 

@@ -9,6 +9,7 @@
 //! newer, the tap has lost. WHEN a live event arrives says nothing.
 
 use super::server_clock::{Asked, Heard, PageTime, ServerClock, CLOCK_SLACK_MS, DRIFT};
+use presenter_api::Refusal;
 use presenter_core::bible::wall_tap::{
     TapAnswer, TapOutcome, TapRefusal, TapReport, WallState, WallTap, MAX_REPORTED_ATTEMPTS,
     MAX_REPORTED_MS, TAP_LIFETIME_MS,
@@ -76,7 +77,8 @@ pub enum AttemptEnd {
     /// An older server (after a rollback) has shown it without checking the
     /// order: it is final.
     Unordered,
-    /// An error a retry cannot change (a 4xx: the slide is gone).
+    /// An error a retry cannot change (a 4xx: the slide is gone), in the server's
+    /// words.
     Rejected(String),
     /// Nothing is known: the time limit, no network, a 5xx, an unreadable body.
     Lost,
@@ -93,7 +95,11 @@ impl AttemptEnd {
             },
             // 408, 425, 429: "try again". The rest of the 4xx stays as it is.
             400..=499 if !matches!(status, 408 | 425 | 429) => {
-                Self::Rejected(format!("HTTP {status}"))
+                let told = serde_json::from_str::<Refusal>(body);
+                Self::Rejected(told.map_or_else(
+                    |_| format!("server odpovedal chybou {status}"),
+                    |refusal| refusal.message,
+                ))
             }
             _ => Self::Lost,
         }

@@ -6,12 +6,12 @@ use presenter_api::library::songs::{
     AddSong, AddedSong, CopySong, DeleteSong, ImportSong, ListTrashedSongs, NewSlide, ReadSong,
     RenameSong, RestoreSong, Song, TrashedSong,
 };
+use presenter_core::missing;
 use presenter_core::{Slide, SlideContent, SlideGroup, SlideText};
 use tracing::instrument;
 
+use super::super::app_error::{typed_name, AppError};
 use super::super::contract::{Call, Reply, Serve, Upload};
-use super::super::AppError;
-use super::name;
 use crate::state::AppState;
 
 pub(super) fn routes() -> Router<AppState> {
@@ -27,7 +27,8 @@ pub(super) fn routes() -> Router<AppState> {
 }
 
 fn slide(order: usize, sent: &NewSlide) -> Result<Slide, AppError> {
-    let text = |sent: &str| SlideText::new(sent).map_err(AppError::bad_request);
+    let text =
+        |sent: &str| SlideText::new(sent).map_err(|err| AppError::bad_request(err.to_string()));
     let content = SlideContent::new(
         text(&sent.main)?,
         text(sent.translation.as_deref().unwrap_or_default())?,
@@ -37,14 +38,14 @@ fn slide(order: usize, sent: &NewSlide) -> Result<Slide, AppError> {
             .filter(|group| !group.is_empty())
             .map(SlideGroup::new),
     );
-    let order = u32::try_from(order).map_err(AppError::bad_request)?;
+    let order = u32::try_from(order).map_err(|err| AppError::fault(&err.into()))?;
     Ok(Slide::new(order, content))
 }
 
 #[instrument(skip_all)]
 async fn read(State(state): State<AppState>, call: Call<ReadSong>) -> Result<Song, AppError> {
     let found = state.songbook().songs.read(call.at).await?;
-    found.ok_or_else(|| AppError::not_found(format!("presentation {} not found", call.at)))
+    found.ok_or_else(|| AppError::not_found(missing::SONG))
 }
 
 #[instrument(skip_all)]
@@ -52,7 +53,7 @@ async fn add(
     State(state): State<AppState>,
     Call { at, ask }: Call<AddSong>,
 ) -> Result<AddedSong, AppError> {
-    let name = name(&ask.name)?;
+    let name = typed_name(&ask.name)?;
     let slides = ask.slides.filter(|slides| !slides.is_empty());
     let slides = slides.map(|sent| {
         let slides = sent.iter().enumerate();
@@ -68,12 +69,13 @@ async fn import(
     Upload { at, bytes, .. }: Upload<ImportSong>,
 ) -> Result<AddedSong, AppError> {
     let file = presenter_importer::load_presentation_from_bytes(&bytes);
-    let file = file.map_err(AppError::bad_request)?;
+    let file = file.map_err(|err| {
+        AppError::bad_request("Súbor sa nedá prečítať ako pieseň z ProPresentera")
+            .because(format!("{err:#}"))
+    })?;
     let name = file.name.trim();
     if name.is_empty() {
-        return Err(AppError::bad_request_message(
-            "imported presentation has no name",
-        ));
+        return Err(AppError::bad_request("Pieseň v súbore nemá názov"));
     }
     let slides = Some(file.slides);
     Ok(state.songbook().songs.add(at, name, slides).await?)
@@ -81,7 +83,7 @@ async fn import(
 
 #[instrument(skip_all)]
 async fn rename(State(state): State<AppState>, call: Call<RenameSong>) -> Result<(), AppError> {
-    let name = name(&call.ask.name)?;
+    let name = typed_name(&call.ask.name)?;
     Ok(state.songbook().songs.rename(call.at, name).await?)
 }
 

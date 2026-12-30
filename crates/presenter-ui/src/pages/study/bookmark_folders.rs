@@ -21,10 +21,11 @@ use presenter_api::study::bookmarks::{
 };
 use wasm_bindgen::JsCast;
 
-use super::bookmarks::{BookmarkList, ListUi};
-use super::{nav, sermon_error, study_error, Study};
+use super::bookmarks::ListUi;
+use super::{nav, Study};
 use crate::api::call::call;
 use crate::components::icon::{self, icon};
+use crate::state::read::Read;
 use crate::state::study::StudySheet;
 use crate::state::study_bookmarks::folder_delete_question;
 use crate::utils::tap::is_from_keyboard;
@@ -56,7 +57,7 @@ pub(super) fn load_folders(s: Study) -> u64 {
             Ok(list) => {
                 s.bookmark_folders.try_set(Some(list));
             }
-            Err(err) => s.tell(study_error(&err)),
+            Err(err) => s.talk.failed("Priečinky sa nepodarilo načítať", &err),
         }
         s.folder_reads.try_update(|reads| reads.answered = read);
     });
@@ -109,6 +110,9 @@ pub(super) fn folder_name(s: Study, folder: Option<i64>) -> String {
     }
 }
 
+const NOT_MADE: &str = "Priečinok sa nepodarilo vytvoriť";
+const NOT_RENAMED: &str = "Priečinok sa nepodarilo premenovať";
+
 /// "Nový priečinok": a name, then the new folder is shown (empty). `refused`:
 /// why the server did not take `now`, as with a name in use.
 fn create(s: Study, now: &str, refused: &str) {
@@ -117,11 +121,12 @@ fn create(s: Study, now: &str, refused: &str) {
         leptos::task::spawn_local(async move {
             match call(AddFolder, (), FolderName { name: name.clone() }).await {
                 Ok(made) => {
-                    s.tell(format!("Priečinok „{}“ je vytvorený", made.name));
+                    s.talk
+                        .good(format!("Priečinok „{}“ je vytvorený", made.name));
                     show(s, Some(made.id));
                 }
-                Err(err) if can_ask_again(s) => create(s, &name, &sermon_error(&err)),
-                Err(err) => s.tell(sermon_error(&err)),
+                Err(err) if can_ask_again(s) => create(s, &name, &err.told(NOT_MADE)),
+                Err(err) => s.talk.failed(NOT_MADE, &err),
             }
         });
     };
@@ -139,11 +144,11 @@ fn rename(s: Study, folder: Folder, now: &str, refused: &str) {
         leptos::task::spawn_local(async move {
             match call(RenameFolder, folder.id, FolderName { name: name.clone() }).await {
                 Ok(renamed) => {
-                    s.tell(format!("Priečinok sa volá „{}“", renamed.name));
+                    s.talk.good(format!("Priečinok sa volá „{}“", renamed.name));
                     load_folders(s);
                 }
-                Err(err) if can_ask_again(s) => rename(s, folder, &name, &sermon_error(&err)),
-                Err(err) => s.tell(sermon_error(&err)),
+                Err(err) if can_ask_again(s) => rename(s, folder, &name, &err.told(NOT_RENAMED)),
+                Err(err) => s.talk.failed(NOT_RENAMED, &err),
             }
         });
     };
@@ -178,7 +183,7 @@ fn leave_the_list(ui: ListUi, ev: &web_sys::MouseEvent) {
 /// (it is this folder's), else the count the folder list read.
 fn held_count(s: Study, read: usize) -> usize {
     s.bookmarks.with(|list| match list {
-        BookmarkList::Ready(rows) => rows.len(),
+        Read::Here(rows) => rows.len(),
         _ => read,
     })
 }
@@ -192,11 +197,11 @@ fn delete(s: Study, folder: Folder) {
         leptos::task::spawn_local(async move {
             match call(DeleteFolder, (), FolderId { id }).await {
                 Ok(gone) => {
-                    s.tell(format!("Priečinok „{}“ je zmazaný", gone.name));
+                    s.talk.good(format!("Priečinok „{}“ je zmazaný", gone.name));
                     show(s, None);
                 }
                 Err(err) => {
-                    s.tell(sermon_error(&err));
+                    s.talk.failed("Priečinok sa nepodarilo zmazať", &err);
                     load_folders(s);
                 }
             }

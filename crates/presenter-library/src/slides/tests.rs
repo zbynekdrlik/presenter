@@ -169,7 +169,7 @@ async fn an_edit_that_cannot_be_done_changes_nothing() {
     let id = ids(&song.slides);
     let gone = SlideId::new();
     let long = || texts(&"a".repeat(4001));
-    let too_long = "slide text exceeds 4000 characters";
+    let too_long = "Jeden slajd môže mať najviac 4000 znakov";
     let refused = [
         (
             Edit::Write {
@@ -177,10 +177,10 @@ async fn an_edit_that_cannot_be_done_changes_nothing() {
                 texts: texts("new"),
             },
             Why::NotThere,
-            "slide not found",
+            missing::SLIDE,
         ),
-        (Edit::Duplicate(gone), Why::NotThere, "slide not found"),
-        (Edit::Delete(gone), Why::NotThere, "slide not found"),
+        (Edit::Duplicate(gone), Why::NotThere, missing::SLIDE),
+        (Edit::Delete(gone), Why::NotThere, missing::SLIDE),
         (
             Edit::Write {
                 slide: id[0],
@@ -198,20 +198,16 @@ async fn an_edit_that_cannot_be_done_changes_nothing() {
             too_long,
         ),
         // Nothing may be lost when the page did not know of a slide.
-        (
-            Edit::Order(vec![id[1], id[0]]),
-            Why::Stale,
-            "slide order length mismatch",
-        ),
+        (Edit::Order(vec![id[1], id[0]]), Why::Stale, LIST_CHANGED),
         (
             Edit::Order(vec![id[0], id[1], gone]),
             Why::Unfit,
-            "unknown slide in reorder request",
+            LIST_CHANGED,
         ),
         (
             Edit::Order(vec![id[0], id[0], id[1]]),
             Why::Unfit,
-            "unknown slide in reorder request",
+            LIST_CHANGED,
         ),
         (
             Edit::Paste {
@@ -219,7 +215,7 @@ async fn an_edit_that_cannot_be_done_changes_nothing() {
                 before: None,
             },
             Why::Unfit,
-            "one or more slides no longer exist",
+            missing::SLIDES,
         ),
         (
             Edit::Paste {
@@ -227,7 +223,7 @@ async fn an_edit_that_cannot_be_done_changes_nothing() {
                 before: None,
             },
             Why::Unfit,
-            "one or more slides no longer exist",
+            missing::SLIDES,
         ),
         (
             Edit::Paste {
@@ -235,7 +231,7 @@ async fn an_edit_that_cannot_be_done_changes_nothing() {
                 before: Some(gone),
             },
             Why::Stale,
-            "the paste position no longer exists — refresh and try again",
+            "Miesto, kam sa má vložiť, sa medzitým zmenilo, skús to znova",
         ),
     ];
     for (edit, why, expected) in refused {
@@ -248,10 +244,7 @@ async fn an_edit_that_cannot_be_done_changes_nothing() {
     let nowhere = site
         .edited(PresentationId::new(), Edit::Delete(id[0]))
         .await;
-    assert_eq!(
-        nowhere.unwrap_err(),
-        Refusal::not_there("presentation not found")
-    );
+    assert_eq!(nowhere.unwrap_err(), Refusal::not_there(missing::SONG));
 }
 
 /// #558: a number would point at another gap when somebody deleted a slide.
@@ -369,15 +362,15 @@ async fn a_slide_gets_a_layout_that_can_be_chosen() {
         (
             slide,
             Some("camera-crew"),
-            "'camera-crew' is not an operator-selectable",
+            "Rozloženie „camera-crew“ sa vybrať nedá",
         ),
         (
             slide,
             Some("no-such-layout"),
-            "unknown stage layout: no-such-layout",
+            "Rozloženie „no-such-layout“ neexistuje",
         ),
-        (SlideId::new(), Some("fulltext"), "slide not found"),
-        (SlideId::new(), None, "slide not found"),
+        (SlideId::new(), Some("fulltext"), missing::SLIDE),
+        (SlideId::new(), None, missing::SLIDE),
     ];
     for (slide, code, words) in refused {
         let refused = slides.set_layout(id, slide, code).await.unwrap_err();
@@ -388,5 +381,5 @@ async fn a_slide_gets_a_layout_that_can_be_chosen() {
     slides.set_layout(id, slide, None).await.unwrap();
     assert_eq!(slides.layouts(id).await.unwrap(), HashMap::new());
     let nowhere = slides.layouts(PresentationId::new()).await.unwrap_err();
-    assert_eq!(nowhere.to_string(), "presentation not found");
+    assert_eq!(nowhere.to_string(), missing::SONG);
 }

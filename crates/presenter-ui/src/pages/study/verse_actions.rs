@@ -205,14 +205,11 @@ fn run(s: Study, action: VerseAction) -> bool {
             let Some((_, text)) = selection(s) else {
                 return false;
             };
-            s.notice.set(Some(
-                if copy_to_clipboard(&text) {
-                    "Skopírované"
-                } else {
-                    "Kopírovanie zlyhalo"
-                }
-                .to_string(),
-            ));
+            if copy_to_clipboard(&text) {
+                s.talk.good("Skopírované");
+            } else {
+                s.talk.bad("Kopírovanie zlyhalo");
+            }
             nav::close_sheet(s);
             true
         }

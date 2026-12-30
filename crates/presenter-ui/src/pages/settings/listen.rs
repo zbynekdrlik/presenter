@@ -11,7 +11,6 @@ use presenter_api::listening::{ReadListening, SwitchRecorder};
 use presenter_core::listen::recorder::{RecorderStatus, RecorderToggle, RECORDING_RETENTION_DAYS};
 
 use super::count_badge;
-use super::list_card::failure_text;
 use super::listen_mics::Mics;
 use super::listen_transcription::Transcription;
 use crate::api::call::call;
@@ -80,7 +79,7 @@ where
                 }
                 Err(err) => {
                     set_switch(switch_ref, !enabled);
-                    let message = failure_text("Nahrávanie sa nepodarilo prepnúť.", &err);
+                    let message = err.told("Nahrávanie sa nepodarilo prepnúť");
                     talk.bad(message);
                 }
             }

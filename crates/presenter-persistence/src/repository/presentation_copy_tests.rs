@@ -4,6 +4,7 @@
 use super::util::RepositoryError;
 use crate::entities::presentation as presentation_entity;
 use crate::Repository;
+use presenter_core::missing;
 use presenter_core::{LibraryId, Slide, SlideContent, SlideText};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 
@@ -147,10 +148,7 @@ async fn copy_into_a_missing_library_errors_and_writes_nothing() {
         ),
         "expected RepositoryError::TargetNotFound, got: {err}"
     );
-    assert!(
-        err.to_string().contains("target library not found"),
-        "{err}"
-    );
+    assert!(err.to_string().contains(missing::LIBRARY), "{err}");
 
     let count = presentation_entity::Entity::find()
         .all(&repo.db)
@@ -268,7 +266,7 @@ async fn copying_a_trashed_presentation_errors() {
         ),
         "expected RepositoryError::NotFound, got: {err}"
     );
-    assert!(err.to_string().contains("presentation not found"), "{err}");
+    assert!(err.to_string().contains(missing::SONG), "{err}");
 
     let live = presentation_entity::Entity::find()
         .filter(presentation_entity::Column::DeletedAt.is_null())

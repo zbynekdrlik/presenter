@@ -4,6 +4,8 @@
 use leptos::prelude::*;
 
 use crate::api::call::call;
+use crate::components::unread::Unread;
+use crate::state::read::{ask_again, Read};
 use presenter_api::assistant::{ReadSpend, SiteSpend, Spend};
 
 /// The owner's word for what a call was for.
@@ -226,11 +228,14 @@ fn overview_view(overview: Spend) -> impl IntoView {
 
 #[component]
 pub fn AiSpendCard() -> impl IntoView {
-    let overview = RwSignal::new(None::<Result<Spend, String>>);
-    leptos::task::spawn_local(async move {
-        let answer = call(ReadSpend, (), ()).await;
-        overview.set(Some(answer.map_err(|err| err.user_text("Načítanie"))));
-    });
+    let overview = RwSignal::new(Read::<Spend>::Underway);
+    let read = move || {
+        ask_again(overview);
+        leptos::task::spawn_local(async move {
+            overview.set(Read::of(call(ReadSpend, (), ()).await));
+        });
+    };
+    read();
     view! {
         <section class="settings__card" data-role="ai-spend-card">
             <header class="settings__card-header">
@@ -239,10 +244,13 @@ pub fn AiSpendCard() -> impl IntoView {
                     <p>"Koľko stála umelá inteligencia a na čo sa použila, v dolároch."</p>
                 </div>
             </header>
-            {move || overview.get().map(|answer| match answer {
-                Ok(overview) => overview_view(overview).into_any(),
-                Err(text) => view! { <p class="settings__empty">{text}</p> }.into_any(),
-            })}
+            {move || match overview.get() {
+                Read::Underway => ().into_any(),
+                Read::Here(overview) => overview_view(overview).into_any(),
+                Read::Failed(words) => view! {
+                    <Unread role="ai-spend-unread" words=words again=move |()| read() />
+                }.into_any(),
+            }}
         </section>
     }
 }

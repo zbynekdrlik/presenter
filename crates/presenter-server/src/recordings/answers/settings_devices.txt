@@ -26,23 +26,24 @@
 == POST /integrations/resolume/hosts
 {"host":" ","isEnabled":false,"label":"Side"}
 < 422
-{"message":"host cannot be empty"}
+{"message":"Zadaj adresu počítača"}
 
 == POST /integrations/resolume/hosts
 {"host":"side.example","isEnabled":false,"label":" "}
 < 422
-{"message":"label cannot be empty"}
+{"message":"Zadaj názov pripojenia"}
 
 == POST /integrations/resolume/hosts
 {"host":"side.example","isEnabled":false,"label":"Side","port":0}
 < 422
-{"message":"port must be between 1 and 65535"}
+{"message":"Port musí byť číslo od 1 do 65535"}
 
 == POST /integrations/resolume/hosts
 {"label":"Side"}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: missing field `host` at line 1 column 16"
+  "detail": "Failed to deserialize the JSON body into the target type: missing field `host` at line 1 column 16",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == PUT /integrations/resolume/hosts/<id 1>
@@ -70,19 +71,21 @@
 {}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: missing field `label` at line 1 column 2"
+  "detail": "Failed to deserialize the JSON body into the target type: missing field `label` at line 1 column 2",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == PUT /integrations/resolume/hosts/<id 2>
 {"host":"side.example","isEnabled":false,"label":"Side"}
 < 404
-{"message":"resolume host not found"}
+{"message":"Toto pripojenie Resolume už neexistuje"}
 
 == PUT /integrations/resolume/hosts/wrong
 {"host":"side.example","isEnabled":false,"label":"Side"}
 < 400
 {
-  "message": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+  "detail": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == GET /integrations/resolume/hosts
@@ -112,7 +115,7 @@
 
 == DELETE /integrations/resolume/hosts/<id 1>
 < 404
-{"message":"resolume host not found"}
+{"message":"Toto pripojenie Resolume už neexistuje"}
 
 == GET /integrations/resolume/hosts
 < 200
@@ -163,15 +166,15 @@
 
 == POST /integrations/resolume/hosts/<id 2>/test
 < 404
-{"message":"resolume host not found"}
+{"message":"Toto pripojenie Resolume už neexistuje"}
 
 == POST /integrations/resolume/hosts/<id 2>/refresh-mapping
 < 404
-{"message":"resolume host not found"}
+{"message":"Toto pripojenie Resolume už neexistuje"}
 
 == POST /integrations/resolume/hosts/<id 3>/refresh-mapping
 < 200
-{"error":"the Resolume host is disabled","missingClips":[],"success":false}
+{"error":"stena je vypnutá","missingClips":[],"success":false}
 
 == GET /integrations/android-stage/displays
 < 200
@@ -255,23 +258,24 @@
 == POST /integrations/android-stage/displays
 {"host":" ","isEnabled":false,"label":"Side"}
 < 422
-{"message":"host cannot be empty"}
+{"message":"Zadaj adresu obrazovky"}
 
 == POST /integrations/android-stage/displays
 {"host":"side.example","isEnabled":false,"label":" "}
 < 422
-{"message":"label cannot be empty"}
+{"message":"Zadaj názov obrazovky"}
 
 == POST /integrations/android-stage/displays
 {"host":"side.example","isEnabled":false,"label":"Side","port":0}
 < 422
-{"message":"port must be between 1 and 65535"}
+{"message":"Port musí byť číslo od 1 do 65535"}
 
 == POST /integrations/android-stage/displays
 {"label":"Side"}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: missing field `host` at line 1 column 16"
+  "detail": "Failed to deserialize the JSON body into the target type: missing field `host` at line 1 column 16",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == PUT /integrations/android-stage/displays/<id 8>
@@ -296,19 +300,21 @@
 {}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: missing field `label` at line 1 column 2"
+  "detail": "Failed to deserialize the JSON body into the target type: missing field `label` at line 1 column 2",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == PUT /integrations/android-stage/displays/<id 2>
 {"host":"tv.example","isEnabled":false,"label":"Side"}
 < 404
-{"message":"android stage display not found"}
+{"message":"Táto pódiová obrazovka už neexistuje"}
 
 == PUT /integrations/android-stage/displays/wrong
 {"host":"tv.example","isEnabled":false,"label":"Side"}
 < 400
 {
-  "message": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+  "detail": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == GET /integrations/android-stage/displays
@@ -339,12 +345,7 @@
     "label": "Stage SD1",
     "launchComponent": "sk.newlevel.presenterstage",
     "port": 5555,
-    "status": {
-      "lastAttempt": null,
-      "lastError": "PRESENTER_ANDROID_STAGE_URL not configured — launch skipped",
-      "lastSuccess": null,
-      "state": "error"
-    },
+    "status": {"lastAttempt":null,"lastError":"nie je nastavená adresa pódia","lastSuccess":null,"state":"error"},
     "updatedAt": "<time>"
   },
   {
@@ -358,12 +359,7 @@
     "label": "Stage SD2",
     "launchComponent": "sk.newlevel.presenterstage",
     "port": 5555,
-    "status": {
-      "lastAttempt": null,
-      "lastError": "PRESENTER_ANDROID_STAGE_URL not configured — launch skipped",
-      "lastSuccess": null,
-      "state": "error"
-    },
+    "status": {"lastAttempt":null,"lastError":"nie je nastavená adresa pódia","lastSuccess":null,"state":"error"},
     "updatedAt": "<time>"
   },
   {
@@ -377,12 +373,7 @@
     "label": "Stage SD3",
     "launchComponent": "sk.newlevel.presenterstage",
     "port": 5555,
-    "status": {
-      "lastAttempt": null,
-      "lastError": "PRESENTER_ANDROID_STAGE_URL not configured — launch skipped",
-      "lastSuccess": null,
-      "state": "error"
-    },
+    "status": {"lastAttempt":null,"lastError":"nie je nastavená adresa pódia","lastSuccess":null,"state":"error"},
     "updatedAt": "<time>"
   },
   {
@@ -396,12 +387,7 @@
     "label": "Stage SD4",
     "launchComponent": "sk.newlevel.presenterstage",
     "port": 5555,
-    "status": {
-      "lastAttempt": null,
-      "lastError": "PRESENTER_ANDROID_STAGE_URL not configured — launch skipped",
-      "lastSuccess": null,
-      "state": "error"
-    },
+    "status": {"lastAttempt":null,"lastError":"nie je nastavená adresa pódia","lastSuccess":null,"state":"error"},
     "updatedAt": "<time>"
   }
 ]
@@ -411,7 +397,7 @@
 
 == DELETE /integrations/android-stage/displays/<id 8>
 < 404
-{"message":"android stage display not found"}
+{"message":"Táto pódiová obrazovka už neexistuje"}
 
 == GET /integrations/android-stage/displays
 < 200
@@ -427,12 +413,7 @@
     "label": "Stage SD1",
     "launchComponent": "sk.newlevel.presenterstage",
     "port": 5555,
-    "status": {
-      "lastAttempt": null,
-      "lastError": "PRESENTER_ANDROID_STAGE_URL not configured — launch skipped",
-      "lastSuccess": null,
-      "state": "error"
-    },
+    "status": {"lastAttempt":null,"lastError":"nie je nastavená adresa pódia","lastSuccess":null,"state":"error"},
     "updatedAt": "<time>"
   },
   {
@@ -446,12 +427,7 @@
     "label": "Stage SD2",
     "launchComponent": "sk.newlevel.presenterstage",
     "port": 5555,
-    "status": {
-      "lastAttempt": null,
-      "lastError": "PRESENTER_ANDROID_STAGE_URL not configured — launch skipped",
-      "lastSuccess": null,
-      "state": "error"
-    },
+    "status": {"lastAttempt":null,"lastError":"nie je nastavená adresa pódia","lastSuccess":null,"state":"error"},
     "updatedAt": "<time>"
   },
   {
@@ -465,12 +441,7 @@
     "label": "Stage SD3",
     "launchComponent": "sk.newlevel.presenterstage",
     "port": 5555,
-    "status": {
-      "lastAttempt": null,
-      "lastError": "PRESENTER_ANDROID_STAGE_URL not configured — launch skipped",
-      "lastSuccess": null,
-      "state": "error"
-    },
+    "status": {"lastAttempt":null,"lastError":"nie je nastavená adresa pódia","lastSuccess":null,"state":"error"},
     "updatedAt": "<time>"
   },
   {
@@ -484,19 +455,14 @@
     "label": "Stage SD4",
     "launchComponent": "sk.newlevel.presenterstage",
     "port": 5555,
-    "status": {
-      "lastAttempt": null,
-      "lastError": "PRESENTER_ANDROID_STAGE_URL not configured — launch skipped",
-      "lastSuccess": null,
-      "state": "error"
-    },
+    "status": {"lastAttempt":null,"lastError":"nie je nastavená adresa pódia","lastSuccess":null,"state":"error"},
     "updatedAt": "<time>"
   }
 ]
 
 == POST /integrations/android-stage/displays/<id 2>/launch-now
-< 400
-{"message":"unknown android stage display <id 2>"}
+< 404
+{"message":"Táto pódiová obrazovka už neexistuje"}
 
 == GET /integrations/video-sources
 < 200
@@ -516,13 +482,14 @@
 == POST /integrations/video-sources
 {"ndiName":" "}
 < 422
-{"message":"NDI name cannot be empty"}
+{"message":"Zadaj názov zdroja NDI"}
 
 == POST /integrations/video-sources
 {}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: missing field `ndiName` at line 1 column 2"
+  "detail": "Failed to deserialize the JSON body into the target type: missing field `ndiName` at line 1 column 2",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == GET /integrations/video-sources
@@ -542,7 +509,7 @@
 
 == DELETE /integrations/video-sources/<id 9>
 < 404
-{"message":"video source not found"}
+{"message":"Zdroj videa už neexistuje"}
 
 == GET /integrations/video-sources
 < 200
@@ -550,7 +517,7 @@
 
 == POST /integrations/video-sources/<id 2>/activate
 < 404
-{"message":"video source not found"}
+{"message":"Zdroj videa už neexistuje"}
 
 == POST /integrations/video-sources/deactivate
 < 204
@@ -595,7 +562,8 @@
 {}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: missing field `sourceId` at line 1 column 2"
+  "detail": "Failed to deserialize the JSON body into the target type: missing field `sourceId` at line 1 column 2",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == POST /ndi/sessions/<id 2>/client-stats
@@ -607,5 +575,6 @@
 {}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: missing field `presentedFps` at line 1 column 2"
+  "detail": "Failed to deserialize the JSON body into the target type: missing field `presentedFps` at line 1 column 2",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }

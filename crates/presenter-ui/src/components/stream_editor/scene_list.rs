@@ -13,6 +13,7 @@ use super::choice::Choice;
 use super::fields::{Tick, Value};
 use super::StreamEditorCtx;
 use crate::components::icon::{icon, PLUS};
+use crate::components::unread::Unread;
 use crate::state::tap_shield::TurningKey;
 use crate::utils::dom_attr::bool_attr;
 
@@ -26,7 +27,15 @@ pub fn SceneLists(ctx: StreamEditorCtx) -> impl IntoView {
     view! {
         <Show
             when=move || ctx.def.with(Option::is_some)
-            fallback=|| view! { <p class="nothing" data-role="stream-loading">"Načítavam…"</p> }
+            fallback=move || match ctx.def_failed.get() {
+                None => view! {
+                    <p class="nothing" data-role="stream-loading">"Načítavam…"</p>
+                }.into_any(),
+                Some(words) => {
+                    let again = move |()| ctx.refresh();
+                    view! { <Unread role="stream-unread" words=words again=again /> }.into_any()
+                }
+            }
         >
             <Group ctx=ctx kind=SceneKind::Overlay />
             <Group ctx=ctx kind=SceneKind::Base />

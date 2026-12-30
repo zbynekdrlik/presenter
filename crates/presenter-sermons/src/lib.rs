@@ -16,6 +16,7 @@ mod slide;
 
 use std::sync::Arc;
 
+use presenter_core::missing;
 use presenter_core::{BiblePreferencesDraft, BiblePresentationId, LiveEvent, Tell};
 use presenter_kit::{local_today, to_the_end, Refusal};
 use presenter_persistence::{Repository, RepositoryError};
@@ -33,10 +34,10 @@ fn slides_changed(id: BiblePresentationId) -> LiveEvent {
     }
 }
 
-const NO_PRESENTATION: RepositoryError = RepositoryError::NotFound("bible presentation not found");
+const NO_PRESENTATION: RepositoryError = RepositoryError::NotFound(missing::PRESENTATION);
 
 fn no_slide() -> Refusal {
-    Refusal::not_there("slide not found in presentation")
+    Refusal::not_there(missing::SLIDE)
 }
 
 /// Who writes, for the journal and a new sermon's author; never a permission

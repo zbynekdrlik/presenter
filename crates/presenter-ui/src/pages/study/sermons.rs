@@ -11,25 +11,19 @@ use presenter_core::BiblePresentationId;
 use super::add_to_sermon::set_active;
 use super::scroll::ScrollPlan;
 use super::sermon_state::open_anew;
-use super::{nav, sermon_error, snapshot_translation, Study};
+use super::{nav, snapshot_translation, Study};
 use crate::api::call::call;
 use crate::components::icon::{self, icon};
+use crate::components::unread::Unread;
+use crate::state::read::Read;
 use crate::state::sermon_list::{count_text, only_mine, split_sermons};
 use crate::state::study::StudyRoute;
 
-#[derive(Clone)]
-enum Loaded {
-    Waiting,
-    Ready(Sermons),
-    Failed(String),
-}
+type List = RwSignal<Read<Sermons>>;
 
-fn fetch(list: RwSignal<Loaded>) {
+fn fetch(list: List) {
     leptos::task::spawn_local(async move {
-        list.set(match call(ListSermons, (), ()).await {
-            Ok(answer) => Loaded::Ready(answer),
-            Err(err) => Loaded::Failed(sermon_error(&err)),
-        });
+        list.set(Read::of(call(ListSermons, (), ()).await));
     });
 }
 
@@ -39,7 +33,7 @@ fn open_sermon(s: Study, id: BiblePresentationId) {
     nav::go(s, StudyRoute::sermon(translation, id), ScrollPlan::Top);
 }
 
-fn delete_sermon(s: Study, list: RwSignal<Loaded>, sermon: &contract::SermonRow) {
+fn delete_sermon(s: Study, list: List, sermon: &contract::SermonRow) {
     let question = format!("Zmazať kázeň „{}“?", sermon.title);
     let id = sermon.id;
     s.talk.ask(question, "Zmazať", move || {
@@ -49,17 +43,17 @@ fn delete_sermon(s: Study, list: RwSignal<Loaded>, sermon: &contract::SermonRow)
                     if s.active_sermon.get_untracked() == Some(id) {
                         set_active(s, None);
                     }
-                    s.tell("Kázeň je zmazaná".to_string());
+                    s.talk.good("Kázeň je zmazaná");
                     fetch(list);
                 }
-                Err(err) => s.tell(sermon_error(&err)),
+                Err(err) => s.talk.failed("Kázeň sa nepodarilo zmazať", &err),
             }
         });
     });
 }
 
 #[component]
-fn SermonRow(s: Study, sermon: contract::SermonRow, list: RwSignal<Loaded>) -> impl IntoView {
+fn SermonRow(s: Study, sermon: contract::SermonRow, list: List) -> impl IntoView {
     let id = sermon.id;
     let for_delete = sermon.clone();
     let active = move || s.active_sermon.get() == Some(id);
@@ -136,7 +130,7 @@ fn NewSermon(s: Study, answer: Sermons) -> impl IntoView {
                 }
                 Err(err) => {
                     sending.set(false);
-                    s.tell(sermon_error(&err));
+                    s.talk.failed("Kázeň sa nepodarilo vytvoriť", &err);
                 }
             }
         });
@@ -188,7 +182,7 @@ fn Section(
     title: &'static str,
     role: &'static str,
     rows: Vec<contract::SermonRow>,
-    list: RwSignal<Loaded>,
+    list: List,
 ) -> impl IntoView {
     (!rows.is_empty()).then(|| {
         view! {
@@ -205,7 +199,7 @@ fn Section(
 
 #[component]
 pub(super) fn SermonListView(s: Study) -> impl IntoView {
-    let list = RwSignal::new(Loaded::Waiting);
+    let list = RwSignal::new(Read::Underway);
     let creating = RwSignal::new(false);
     let mine = RwSignal::new(false);
     let email = RwSignal::new(None);
@@ -219,30 +213,15 @@ pub(super) fn SermonListView(s: Study) -> impl IntoView {
         s.retry.track();
         fetch(list);
     });
-    let state = move || {
-        list.with(|loaded| match loaded {
-            Loaded::Waiting => "loading",
-            Loaded::Ready(_) => "ready",
-            Loaded::Failed(_) => "error",
-        })
-    };
-    let body = move || match list.get() {
-        Loaded::Waiting => ().into_any(),
-        Loaded::Failed(message) => view! {
-            <div class="study-error" data-role="sermon-list-error" role="alert">
-                <p>{message}</p>
-                <button
-                    type="button"
-                    class="ws-button"
-                    data-role="study-retry"
-                    on:click=move |_| s.retry.update(|n| *n = n.wrapping_add(1))
-                >
-                    "Skúsiť znova"
-                </button>
-            </div>
+    let state = move || list.with(Read::marker);
+    let body = move || {
+        match list.get() {
+        Read::Underway => ().into_any(),
+        Read::Failed(message) => view! {
+            <Unread role="sermon-list-error" words=message key_role="study-retry" again=move |()| s.read_again() />
         }
         .into_any(),
-        Loaded::Ready(answer) => {
+        Read::Here(answer) => {
             let rows = match known_email().filter(|_| mine.get()) {
                 Some(address) => only_mine(&answer.sermons, &address),
                 None => answer.sermons.clone(),
@@ -264,6 +243,7 @@ pub(super) fn SermonListView(s: Study) -> impl IntoView {
             }
             .into_any()
         }
+    }
     };
     view! {
         <main class="study-scroll">

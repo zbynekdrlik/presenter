@@ -188,8 +188,8 @@ test("Kopírovať copies the text with its reference over plain http", async ({ 
   const copied = await page.evaluate(() => (window as unknown as { copied: string[] }).copied);
   expect(copied).toHaveLength(1);
   expect(copied[0]).toMatch(/^1 Viera .*\n2 .*\n3 .*\nHebrejom 11:1-3 \(SEB\)$/s);
-  await expect(page.locator('[data-role="study-notice"]')).toHaveAttribute("data-visible", "true");
-  await expect(page.locator('[data-role="study-notice"]')).toHaveText("Skopírované");
+  await expect(page.locator('[data-role="toast"]')).toHaveAttribute("data-visible", "true");
+  await expect(page.locator('[data-role="toast"]')).toHaveText("Skopírované");
   await expect(actions(page)).toHaveCount(0);
   await finish(opened);
 });

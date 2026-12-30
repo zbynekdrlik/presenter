@@ -3,7 +3,10 @@ use chrono::Utc;
 use presenter_api::devices::displays::{
     AndroidStageDisplayState, AndroidStageDisplayStatusSnapshot,
 };
+use presenter_core::missing;
 use presenter_core::{AndroidStageDisplay, AndroidStageDisplayId, DEFAULT_LAUNCH_PACKAGE};
+use presenter_kit::{Refusal, Why};
+use presenter_persistence::RepositoryError;
 use std::{
     collections::HashMap,
     path::PathBuf,
@@ -306,9 +309,10 @@ impl AndroidStageRegistry {
         let guard = self.displays.read().await;
         let entry = guard
             .get(&id)
-            .ok_or_else(|| anyhow!("unknown android stage display {id}"))?;
+            .ok_or(RepositoryError::NotFound(missing::DISPLAY))?;
         if !entry.config.is_enabled {
-            return Err(anyhow!("android stage display {id} is disabled"));
+            let words = "Táto obrazovka je vypnutá, najprv ju zapni";
+            return Err(Refusal::new(Why::Off, words).into());
         }
         entry
             .command_tx
@@ -445,14 +449,9 @@ async fn connect_and_launch(
     // the operator dashboard surfaces the misconfiguration.
     let Some(launch_args) = build_launch_args(&config.launch_component, stage_url.as_deref())
     else {
-        warn!(
-            display = %config.label,
-            env = STAGE_URL_ENV,
-            "skipping android stage launch — stage URL not configured"
-        );
-        let msg = format!("{STAGE_URL_ENV} not configured — launch skipped");
-        record_error(status, msg.clone()).await;
-        return Err(anyhow!(msg));
+        let err = anyhow!("{STAGE_URL_ENV} not configured — launch skipped");
+        failed(config, status, link, "nie je nastavená adresa pódia", &err).await;
+        return Err(err);
     };
 
     let attempt_started = Utc::now();
@@ -464,7 +463,7 @@ async fn connect_and_launch(
     }
 
     if let Err(err) = adb_connect(runner, &serial, link).await {
-        record_error(status, err.to_string()).await;
+        failed(config, status, link, "televízor neodpovedá", &err).await;
         return Err(err);
     }
 
@@ -479,7 +478,14 @@ async fn connect_and_launch(
     let launch_pkg = launch_package(&config.launch_component);
 
     if let Err(err) = prepare_our_stage_app(runner, &serial, launch_pkg, apk_path, link).await {
-        record_error(status, err.to_string()).await;
+        failed(
+            config,
+            status,
+            link,
+            "aplikácia pódia sa nenainštalovala",
+            &err,
+        )
+        .await;
         return Err(err);
     }
 
@@ -490,6 +496,7 @@ async fn connect_and_launch(
     // endpoint, a dead page #990) bypass the gate and always relaunch.
     if !force_launch && stage_already_foreground(runner, &serial, launch_pkg, config, status).await
     {
+        link.failing = None;
         return Ok(false);
     }
 
@@ -499,10 +506,11 @@ async fn connect_and_launch(
     }
 
     if let Err(err) = adb_launch(runner, &serial, &launch_args).await {
-        record_error(status, err.to_string()).await;
+        failed(config, status, link, "stránka pódia sa nespustila", &err).await;
         return Err(err);
     }
 
+    link.failing = None;
     let success = Utc::now();
     let mut guard = status.write().await;
     guard.state = AndroidStageDisplayState::Running;
@@ -670,29 +678,20 @@ async fn mark_disabled(status: &Arc<RwLock<AndroidStageDisplayStatusSnapshot>>) 
     guard.last_error = None;
 }
 
-async fn record_error(status: &Arc<RwLock<AndroidStageDisplayStatusSnapshot>>, message: String) {
+/// The page is told in plain words, the journal why.
+async fn failed(
+    config: &AndroidStageDisplay,
+    status: &Arc<RwLock<AndroidStageDisplayStatusSnapshot>>,
+    link: &mut AdbLinkState,
+    words: &'static str,
+    err: &anyhow::Error,
+) {
+    if link.failing.replace(words) != Some(words) {
+        warn!(display = %config.label, words, error = %err, "android stage display failed");
+    }
     let mut guard = status.write().await;
     guard.state = AndroidStageDisplayState::Error;
-    guard.last_error = Some(truncate_error(&message));
-}
-
-fn truncate_error(message: &str) -> String {
-    const MAX_LEN: usize = 280;
-    if message.len() <= MAX_LEN {
-        message.to_string()
-    } else {
-        // Accumulate whole chars until the next one would exceed the byte budget,
-        // so multi-byte codepoints in adb output are never split (no panic) and
-        // there is no decrement loop to mutate into an infinite loop.
-        let mut truncated = String::new();
-        for c in message.chars() {
-            if truncated.len() + c.len_utf8() > MAX_LEN - 1 {
-                break;
-            }
-            truncated.push(c);
-        }
-        format!("{truncated}…")
-    }
+    guard.last_error = Some(words.to_string());
 }
 
 #[cfg(test)]
@@ -718,13 +717,7 @@ mod tests {
         let registry = AndroidStageRegistry::new(&AndroidStageConfig::read(&Env::of(&[])));
         let unknown = AndroidStageDisplayId::from_uuid(Uuid::new_v4());
         let err = registry.launch_now(unknown).await;
-        assert!(err.is_err(), "launch_now must error on unknown id");
-        assert!(
-            err.unwrap_err()
-                .to_string()
-                .contains("unknown android stage display"),
-            "error message should identify the unknown-id case",
-        );
+        assert_eq!(err.unwrap_err().to_string(), missing::DISPLAY);
     }
 
     #[test]
@@ -1525,36 +1518,6 @@ mod tests {
             parse_version_code("versionCode= notanumber"),
             None,
             "non-numeric versionCode must yield None",
-        );
-    }
-
-    #[test]
-    fn truncate_error_is_utf8_safe_at_boundary() {
-        // 'č' (2 bytes) occupies bytes 278-279; the cut index MAX_LEN-1 = 279
-        // lands MID-codepoint. Correct code walks DOWN to byte 278 (the char
-        // boundary at the start of 'č'), so the result is exactly the 278 'x's
-        // plus the ellipsis — 'č' is dropped, never split. Asserting the EXACT
-        // string kills the boundary-walk mutants (end += 1 would instead keep
-        // 'č'; && → || would walk all the way to 0).
-        let message = "x".repeat(278) + "č" + &"y".repeat(20);
-        let out = truncate_error(&message);
-        assert_eq!(
-            out,
-            format!("{}…", "x".repeat(278)),
-            "must cut on the char boundary below the limit (drop the split 'č')",
-        );
-        // Short messages pass through unchanged.
-        assert_eq!(truncate_error("short"), "short");
-        // A message exactly at the cap passes through unchanged (boundary of the
-        // len() <= MAX_LEN branch).
-        assert_eq!(truncate_error(&"a".repeat(280)), "a".repeat(280));
-        // All single-byte chars: the budget cut lands EXACTLY at MAX_LEN-1 = 279,
-        // so the result is exactly 279 'a's + ellipsis. This pins the budget
-        // comparison precisely — `> → >=` would keep 278, `+ → *` would keep 280.
-        assert_eq!(
-            truncate_error(&"a".repeat(400)),
-            format!("{}…", "a".repeat(279)),
-            "byte budget must keep exactly MAX_LEN-1 single-byte chars",
         );
     }
 

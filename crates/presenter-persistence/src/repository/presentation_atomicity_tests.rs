@@ -4,6 +4,7 @@
 //! playbook.
 use crate::entities::presentation as presentation_entity;
 use crate::Repository;
+use presenter_core::missing;
 use presenter_core::SongCopy;
 use presenter_core::{PresentationId, Slide, SlideContent, SlideText};
 use sea_orm::EntityTrait;
@@ -110,7 +111,7 @@ async fn slide_edit_and_touch_are_atomic_against_a_concurrent_sync_apply() {
         if let Err(err) = edit_result.expect("edit task panicked") {
             let msg = err.to_string();
             assert!(
-                msg.contains("not found"),
+                msg.contains(missing::SLIDE) || msg.contains(missing::SONG),
                 "trial {trial}: unexpected edit error: {msg}"
             );
         }

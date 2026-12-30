@@ -326,7 +326,7 @@ wall bible-translate-reference
 
 == a verse that does not exist
 > POST /bible/trigger {"book":"Nehemiah","bookCode":"NEH","bookNumber":16,"chapter":4,"translation":"eng-kjv","verseStart":99}
-< 404 {"message":"passage not found"}
+< 404 {"message":"Taký verš v preklade nie je"}
 
 == a slide from the composer
 > POST /bible/trigger-slide {"book":"Nehemiah","bookCode":"NEH","bookNumber":16,"chapter":4,"mainReference":"Neh 4:1 KJV","mainText":"The first line\nthe second line","secondaryReference":"Neh 4:1 SEB","secondaryText":"Prvý riadok","translationCode":"eng-kjv","verseEnd":1,"verseStart":1}

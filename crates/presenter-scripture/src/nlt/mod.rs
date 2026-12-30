@@ -17,7 +17,7 @@ mod tests;
 
 use std::time::Duration;
 
-use presenter_core::bible::{BibleBookCanonical, BibleBookChapterSummary};
+use presenter_core::bible::{is_remote, BibleBookCanonical, BibleBookChapterSummary, NLT};
 use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
 
 pub(crate) use client::NltClient;
@@ -27,18 +27,9 @@ pub(crate) use parse::NltVerse;
 /// Its lines in the log.
 pub(crate) const LOG_TARGET: &str = "presenter::bible::nlt";
 
-/// The NLT's code.
-pub const NLT: &str = "eng-nlt";
-
 /// The KJV: the NLT has its books and chapters, and the study's tables (the
 /// words, the places, the cross-references) number like it.
 pub const KJV: &str = "eng-kjv";
-
-/// Read over the internet: its text is never stored, so it cannot be searched,
-/// read aloud or be the text of a sermon.
-pub fn is_remote(code: &str) -> bool {
-    code.trim().eq_ignore_ascii_case(NLT)
-}
 
 /// Its short code (`NLT`, the end of the code) is the "(NLT)" that Tyndale
 /// requires after every quotation.
@@ -112,29 +103,29 @@ pub(crate) fn passages(
 #[derive(Debug, thiserror::Error)]
 pub enum RemoteBibleError {
     /// No answer within the request timeout.
-    #[error("NLT nedostupné — API/internet: {reference} neodpovedalo do {timeout:?}")]
+    #[error("NLT {reference}: no answer within {timeout:?}")]
     Timeout {
         reference: String,
         timeout: Duration,
     },
     /// The request got no HTTP answer at all (DNS, refused connection, TLS).
-    #[error("NLT nedostupné — API/internet: {reference}: {detail}")]
+    #[error("NLT {reference}: {detail}")]
     Network { reference: String, detail: String },
     /// The API answered with a non-success HTTP status.
-    #[error("NLT nedostupné — API/internet: {reference} vrátilo HTTP {status}")]
+    #[error("NLT {reference}: answered HTTP {status}")]
     Status { reference: String, status: u16 },
     /// The API answered 200, but the page held no verse at all.
-    #[error("NLT nedostupné — API/internet: {reference} nevrátilo žiadny verš")]
+    #[error("NLT {reference}: the page has no verse")]
     NoVerses { reference: String },
     /// The API was unreachable a moment ago; not asked again yet.
-    #[error(
-        "NLT nedostupné — API/internet: {reference}: posledný pokus zlyhal, \
-         ďalší o {retry_secs} s"
-    )]
+    #[error("NLT {reference}: failed a moment ago, asked again in {retry_secs} s")]
     Backoff { reference: String, retry_secs: u64 },
 }
 
 impl RemoteBibleError {
+    /// What a person is told; what exactly happened is in `Display`, for the log.
+    pub const TOLD: &str = "NLT nedostupné, skús to o chvíľu";
+
     /// `true` when the API could not be reached (→ 503); `false` when it
     /// answered with something unusable (→ 502).
     pub fn is_unreachable(&self) -> bool {

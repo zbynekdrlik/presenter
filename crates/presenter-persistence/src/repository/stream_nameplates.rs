@@ -14,7 +14,9 @@ use super::util::RepositoryError;
 use super::Repository;
 use crate::entities::{stream_nameplate, stream_output};
 use chrono::Utc;
+use presenter_core::missing;
 use presenter_core::stream::{Nameplate, NameplateKind};
+use presenter_core::words::LIST_CHANGED;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, NotSet,
     QueryFilter, QueryOrder, Set, TransactionTrait,
@@ -47,8 +49,8 @@ impl Repository {
         primary_text: &str,
         secondary_text: &str,
     ) -> anyhow::Result<Nameplate> {
-        let primary = validate_nameplate_text("primary_text", primary_text, false)?;
-        let secondary = validate_nameplate_text("secondary_text", secondary_text, true)?;
+        let primary = validate_nameplate_text(primary_text, false)?;
+        let secondary = validate_nameplate_text(secondary_text, true)?;
         let txn = self.db.begin().await?;
         let output_id = Self::nameplate_output_id_by_slug(&txn, slug).await?;
         let position = Self::next_nameplate_position(&txn, output_id).await?;
@@ -76,8 +78,8 @@ impl Repository {
         primary_text: &str,
         secondary_text: &str,
     ) -> anyhow::Result<Nameplate> {
-        let primary = validate_nameplate_text("primary_text", primary_text, false)?;
-        let secondary = validate_nameplate_text("secondary_text", secondary_text, true)?;
+        let primary = validate_nameplate_text(primary_text, false)?;
+        let secondary = validate_nameplate_text(secondary_text, true)?;
         let txn = self.db.begin().await?;
         let plate = Self::nameplate_by_id(&txn, nameplate_id).await?;
         let mut active = plate.into_active_model();
@@ -114,7 +116,7 @@ impl Repository {
         let output = stream_output::Entity::find_by_id(plate.output_id)
             .one(&self.db)
             .await?
-            .ok_or(RepositoryError::NotFound("stream output not found"))?;
+            .ok_or(RepositoryError::NotFound(missing::OUTPUT))?;
         Ok(output.slug)
     }
 
@@ -131,17 +133,8 @@ impl Repository {
             .await?;
         let existing: HashSet<i64> = plates.iter().map(|p| p.id as i64).collect();
         let requested: HashSet<i64> = ids.iter().copied().collect();
-        if requested.len() != ids.len() {
-            return Err(RepositoryError::Invalid(
-                "nameplate order contains duplicate ids".to_string(),
-            )
-            .into());
-        }
-        if existing != requested {
-            return Err(RepositoryError::Invalid(
-                "nameplate order id set does not match".to_string(),
-            )
-            .into());
+        if requested.len() != ids.len() || existing != requested {
+            return Err(RepositoryError::Invalid(LIST_CHANGED.to_string()).into());
         }
         let by_id: HashMap<i64, &stream_nameplate::Model> =
             plates.iter().map(|p| (p.id as i64, p)).collect();
@@ -168,7 +161,7 @@ impl Repository {
             .filter(stream_output::Column::Slug.eq(slug))
             .one(conn)
             .await?
-            .ok_or(RepositoryError::NotFound("stream output not found"))?;
+            .ok_or(RepositoryError::NotFound(missing::OUTPUT))?;
         Ok(output.id)
     }
 
@@ -179,11 +172,11 @@ impl Repository {
         // An out-of-i32-range id can never be a real row — refuse rather than
         // wrap-truncate into a wrong id (stream-graphics.md i32/i64 rule).
         let id = i32::try_from(nameplate_id)
-            .map_err(|_| RepositoryError::NotFound("stream nameplate not found"))?;
+            .map_err(|_| RepositoryError::NotFound(missing::NAMEPLATE))?;
         stream_nameplate::Entity::find_by_id(id)
             .one(conn)
             .await?
-            .ok_or(RepositoryError::NotFound("stream nameplate not found").into())
+            .ok_or(RepositoryError::NotFound(missing::NAMEPLATE).into())
     }
 
     async fn next_nameplate_position<C: ConnectionTrait>(
@@ -211,19 +204,16 @@ fn nameplate_from_model(model: stream_nameplate::Model) -> Nameplate {
 
 /// Trim + bound a plate text. `allow_empty` is true for the secondary (role) —
 /// a person plate may carry only a name. A blank primary is `Invalid` (422).
-fn validate_nameplate_text(
-    field: &'static str,
-    value: &str,
-    allow_empty: bool,
-) -> anyhow::Result<String> {
+fn validate_nameplate_text(value: &str, allow_empty: bool) -> anyhow::Result<String> {
     let trimmed = value.trim();
     if !allow_empty && trimmed.is_empty() {
-        return Err(RepositoryError::Invalid(format!("{field} must be non-empty")).into());
+        return Err(RepositoryError::Invalid("Menovka potrebuje meno".to_string()).into());
     }
     if trimmed.chars().count() > NAMEPLATE_TEXT_MAX {
-        return Err(
-            RepositoryError::Invalid(format!("{field} must be at most 200 characters")).into(),
-        );
+        return Err(RepositoryError::Invalid(format!(
+            "Riadok menovky môže mať najviac {NAMEPLATE_TEXT_MAX} znakov"
+        ))
+        .into());
     }
     Ok(trimmed.to_string())
 }

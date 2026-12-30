@@ -9,9 +9,8 @@ use presenter_api::library::libraries::{
 use presenter_core::{Library, LibrarySummary, SearchResult};
 use tracing::instrument;
 
+use super::super::app_error::{typed_name, AppError};
 use super::super::contract::{Call, Serve};
-use super::super::AppError;
-use super::name;
 use crate::state::AppState;
 
 pub(super) fn routes() -> Router<AppState> {
@@ -50,13 +49,13 @@ async fn read_all(
 
 #[instrument(skip_all)]
 async fn add(State(state): State<AppState>, call: Call<AddLibrary>) -> Result<Library, AppError> {
-    let name = name(&call.ask.name)?;
+    let name = typed_name(&call.ask.name)?;
     Ok(state.songbook().libraries.add(name).await?)
 }
 
 #[instrument(skip_all)]
 async fn rename(State(state): State<AppState>, call: Call<RenameLibrary>) -> Result<(), AppError> {
-    let name = name(&call.ask.name)?;
+    let name = typed_name(&call.ask.name)?;
     Ok(state.songbook().libraries.rename(call.at, name).await?)
 }
 

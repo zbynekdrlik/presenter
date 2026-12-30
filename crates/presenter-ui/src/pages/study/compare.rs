@@ -14,9 +14,10 @@ use super::markup_view::{NumbersChip, VerseBody};
 use super::reader::chapter_settled_untracked;
 use super::scroll::{self, ScrollPlan};
 use super::swipe::SwipeTracker;
-use super::{nav, study_error, ChapterPlace, Study};
+use super::{nav, ChapterPlace, Study};
 use crate::api::chapter::load_chapter;
 use crate::components::icon::{self, icon};
+use crate::state::read::{if_there, Read};
 use crate::state::study::{chapter_key, step_chapter, visible_favourites, StudyRoute, StudyView};
 use crate::state::study_compare::{
     fitted, listed_translations, switch_column, verse_numbers, CompareLayout, MISSING_VERSE,
@@ -24,12 +25,7 @@ use crate::state::study_compare::{
 use crate::state::study_word::{has_numbers, STRONGS_TRANSLATION};
 
 /// One translation's chapter in the compare view.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum CompareCell {
-    Loading,
-    Ready(ChapterText),
-    Failed(String),
-}
+type CompareCell = Read<ChapterText>;
 
 /// The verse the compare view is on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,12 +102,12 @@ pub(super) fn numbered_text(s: Study) -> NumberedText {
     }
     let key = chapter_key(STRONGS_TRANSLATION, &at.book, at.chapter);
     s.compare.with(|cells| match cells.get(&key) {
-        Some(CompareCell::Ready(chapter)) => NumberedText::Here {
+        Some(Read::Here(chapter)) => NumberedText::Here {
             verses: chapter.verses.clone(),
             only: (layout(s) == CompareLayout::Stacked).then_some(at.verse),
         },
-        Some(CompareCell::Failed(_)) => NumberedText::Failed,
-        Some(CompareCell::Loading) | None => NumberedText::Waiting,
+        Some(Read::Failed(_)) => NumberedText::Failed,
+        Some(Read::Underway) | None => NumberedText::Waiting,
     })
 }
 
@@ -139,22 +135,19 @@ fn load(s: Study, places: Vec<ChapterPlace>) {
     for place in places {
         let key = place.key();
         let holds = s.compare.with_untracked(|cells| {
-            matches!(
-                cells.get(&key),
-                Some(CompareCell::Ready(_) | CompareCell::Loading)
-            )
+            matches!(cells.get(&key), Some(Read::Here(_) | Read::Underway))
         });
         if holds {
             continue;
         }
         if let Some(text) = s.cache.try_update_value(|cache| cache.get(&key)).flatten() {
             s.compare.update(|cells| {
-                cells.insert(key, CompareCell::Ready(text));
+                cells.insert(key, Read::Here(text));
             });
             continue;
         }
         s.compare.update(|cells| {
-            cells.insert(key.clone(), CompareCell::Loading);
+            cells.insert(key.clone(), Read::Underway);
         });
         leptos::task::spawn_local(fetch(s, place, key));
     }
@@ -171,15 +164,11 @@ async fn fetch(s: Study, place: ChapterPlace, key: String) {
     }
     let waiting = s
         .compare
-        .with_untracked(|cells| cells.get(&key) == Some(&CompareCell::Loading));
+        .with_untracked(|cells| cells.get(&key) == Some(&Read::Underway));
     if !waiting {
         return;
     }
-    let cell = match answer {
-        Ok(text) => CompareCell::Ready(text),
-        Err(err) if err.is_not_found() => CompareCell::Ready(ChapterText::default()),
-        Err(err) => CompareCell::Failed(study_error(&err)),
-    };
+    let cell = Read::of(if_there(answer).map(Option::unwrap_or_default));
     s.compare.update(|cells| {
         cells.insert(key, cell);
     });
@@ -373,7 +362,7 @@ fn row(
 ) -> AnyView {
     let key = place_of(at, code).key();
     let held = match cells.get(&key) {
-        Some(CompareCell::Failed(message)) => {
+        Some(Read::Failed(message)) => {
             let message = message.clone();
             return view! {
                 <div class="study-compare__text" data-kind="failed" data-role="compare-failed">
@@ -390,14 +379,14 @@ fn row(
             }
             .into_any();
         }
-        Some(CompareCell::Ready(chapter)) => chapter
+        Some(Read::Here(chapter)) => chapter
             .verses
             .iter()
             .find(|held| held.verse == verse)
             .cloned(),
-        Some(CompareCell::Loading) | None => {
+        Some(Read::Underway) | None => {
             return view! {
-                <p class="study-compare__text" data-kind="loading">"Načítava sa\u{2026}"</p>
+                <p class="study-compare__text" data-kind="loading">"Načítavam…"</p>
             }
             .into_any();
         }
@@ -499,7 +488,7 @@ fn columns(s: Study, codes: &[String], at: &Spot) -> AnyView {
         let numbers =
             verse_numbers(codes.iter().filter_map(
                 |code| match cells.get(&place_of(at, code).key()) {
-                    Some(CompareCell::Ready(chapter)) => Some(chapter.verses.as_slice()),
+                    Some(Read::Here(chapter)) => Some(chapter.verses.as_slice()),
                     _ => None,
                 },
             ));
@@ -527,9 +516,7 @@ fn title_parts(s: Study, at: &Spot, codes: &[String]) -> (String, String) {
         codes
             .iter()
             .find_map(|code| match cells.get(&place_of(at, code).key()) {
-                Some(CompareCell::Ready(chapter)) if !chapter.book.is_empty() => {
-                    Some(chapter.book.clone())
-                }
+                Some(Read::Here(chapter)) if !chapter.book.is_empty() => Some(chapter.book.clone()),
                 _ => None,
             })
     });
@@ -557,7 +544,7 @@ pub(super) fn CompareView(s: Study) -> impl IntoView {
                 codes.iter().all(|code| {
                     matches!(
                         cells.get(&place_of(&at, code).key()),
-                        Some(CompareCell::Ready(_) | CompareCell::Failed(_))
+                        Some(Read::Here(_) | Read::Failed(_))
                     )
                 })
             });

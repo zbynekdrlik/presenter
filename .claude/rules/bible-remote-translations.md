@@ -99,8 +99,8 @@ whitespace collapsed. No HTML-parser crate: the markup is flat and generated.
 
 `RemoteBibleError` (`nlt/mod.rs`) is mapped in the router's central
 `From<anyhow::Error> for AppError`: `Timeout`/`Network`/`Backoff` → 503,
-`Status`/`NoVerses` → 502, with the Slovak "NLT nedostupné — API/internet: …" message. `call(ResolvePassage, …)`
-turns a refusal into `ApiError::Refused`, so the page shows that message.
+`Status`/`NoVerses` → 502. The page is told one sentence (`RemoteBibleError::TOLD`); what happened is in
+the answer's `detail` and in the log.
 
 That hard failure is only for the NLT as MAIN translation (nothing to show).
 An unavailable SECONDARY translation (any `RemoteBibleError`: unreachable, or an

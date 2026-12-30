@@ -8,8 +8,10 @@ use super::catalog_open::open_library;
 use super::icon::{icon, STAR};
 use super::modal::{first_on_a_computer, submit, ticked, Dialog, DialogBox};
 use crate::api::call::call;
+use crate::components::list_head::unread;
 use crate::state::app_context::AppContext;
 use crate::state::operator::OperatorState;
+use crate::state::read::Read;
 use crate::utils::dom_attr::bool_attr;
 
 /// The dialog with all libraries, and the one that makes or changes a library.
@@ -21,14 +23,21 @@ pub fn LibraryModals() -> impl IntoView {
     let dialog = op.dialog;
 
     let name = RwSignal::new(String::new());
-    let favorite = RwSignal::new(false);
+    // The star somebody set here; None = the stored one, which may come later.
+    let set_star = RwSignal::new(None::<bool>);
+    let stored_star = move || match dialog.get() {
+        Some(Dialog::Library(id)) => catalog
+            .favorites
+            .with(|read| read.here().map(|favorites| favorites.contains(&id))),
+        _ => Some(false),
+    };
 
     let lists = move || dialog.get() == Some(Dialog::Libraries);
     let edits = move || matches!(dialog.get(), Some(Dialog::Library(_) | Dialog::NewLibrary));
     let is_new = move || dialog.get() == Some(Dialog::NewLibrary);
     let name_of = move |id: LibraryId| {
         catalog.libraries.with_untracked(|libraries| {
-            let library = libraries.iter().find(|library| library.id == id)?;
+            let library = libraries.rows().iter().find(|library| library.id == id)?;
             Some(library.name.clone())
         })
     };
@@ -37,12 +46,12 @@ pub fn LibraryModals() -> impl IntoView {
         Some(Dialog::Library(id)) => {
             if let Some(now) = name_of(id) {
                 name.set(now);
-                favorite.set(catalog.favorites.with_untracked(|all| all.contains(&id)));
+                set_star.set(None);
             }
         }
         Some(Dialog::NewLibrary) => {
             name.set(String::new());
-            favorite.set(false);
+            set_star.set(None);
         }
         _ => {}
     });
@@ -53,12 +62,12 @@ pub fn LibraryModals() -> impl IntoView {
         if name.is_empty() {
             return;
         }
-        let favorite = favorite.get_untracked();
+        let star = set_star.get_untracked();
         let edited = match dialog.get_untracked() {
             Some(Dialog::Library(id)) => Some(id),
             _ => None,
         };
-        submit(ctx, op, "Chyba", async move {
+        submit(ctx, op, "Knižnica sa neuložila", async move {
             let id = match edited {
                 Some(id) => {
                     call(RenameLibrary, id, Name { name }).await?;
@@ -72,7 +81,9 @@ pub fn LibraryModals() -> impl IntoView {
                     made
                 }
             };
-            call(SetFavorite, id, Favorite { favorite }).await?;
+            if let Some(favorite) = star {
+                call(SetFavorite, id, Favorite { favorite }).await?;
+            }
             catalog.read_again().await;
             Ok("Knižnica uložená".to_string())
         });
@@ -100,7 +111,7 @@ pub fn LibraryModals() -> impl IntoView {
         leptos::task::spawn_local(async move {
             match call(SetFavorite, id, Favorite { favorite }).await {
                 Ok(()) => catalog.read_again().await,
-                Err(err) => ctx.talk.bad(format!("Chyba: {err}")),
+                Err(err) => ctx.talk.failed("Hviezdička sa neuložila", &err),
             }
         });
     };
@@ -113,12 +124,25 @@ pub fn LibraryModals() -> impl IntoView {
             close_role="library-modal-close"
             beside_closes=true
         >
+            {move || {
+                let is_here = catalog.libraries.with(|read| read.here().is_some());
+                let words = catalog.favorites.with(|read| read.failed().map(str::to_string));
+                words
+                    .filter(|_| is_here)
+                    .map(|words| unread(catalog, "library-modal-stars-unread", words))
+            }}
             <div class="ask-list" data-role="library-modal-list">
                 {move || {
                     let favorites = catalog.favorites.get();
-                    catalog.libraries.get().into_iter().map(|library| {
+                    let libraries = match catalog.libraries.get() {
+                        Read::Underway => return ().into_any(),
+                        Read::Failed(words) => return unread(catalog, "library-modal-unread", words),
+                        Read::Here(libraries) => libraries,
+                    };
+                    libraries.into_iter().map(|library| {
                         let id = library.id;
-                        let is_favorite = favorites.contains(&id);
+                        let known = favorites.here().map(|favorites| favorites.contains(&id));
+                        let is_favorite = known.unwrap_or_default();
                         view! {
                             <div class="ask-row" data-role="library-row" data-library-id=id.to_string()>
                                 <button
@@ -127,6 +151,7 @@ pub fn LibraryModals() -> impl IntoView {
                                     data-role="library-row-favorite"
                                     aria-label="V zozname vľavo"
                                     aria-pressed=bool_attr(is_favorite)
+                                    disabled=known.is_none()
                                     on:click=move |_| star(id, !is_favorite)
                                 >
                                     {icon(STAR)}
@@ -145,7 +170,7 @@ pub fn LibraryModals() -> impl IntoView {
                                 </button>
                             </div>
                         }
-                    }).collect::<Vec<_>>()
+                    }).collect_view().into_any()
                 }}
             </div>
         </DialogBox>
@@ -175,8 +200,9 @@ pub fn LibraryModals() -> impl IntoView {
                     <input
                         type="checkbox"
                         data-role="library-edit-favorite"
-                        prop:checked=move || favorite.get()
-                        on:change=move |ev| favorite.set(ticked(&ev))
+                        prop:checked=move || set_star.get().or_else(stored_star).unwrap_or_default()
+                        prop:disabled=move || stored_star().is_none()
+                        on:change=move |ev| set_star.set(Some(ticked(&ev)))
                     />
                     <span>"Zobraziť v zozname vľavo"</span>
                 </label>

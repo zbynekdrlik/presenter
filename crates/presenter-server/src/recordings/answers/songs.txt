@@ -49,19 +49,17 @@
 == POST /libraries/<library Hymns>/presentations
 {"name":" "}
 < 400
-{"message":"name cannot be empty"}
+{"message":"Zadaj názov"}
 
 == POST /libraries/<library Hymns>/presentations
 {"slides":[]}
 < 400
-{"message":"name cannot be empty"}
+{"message":"Zadaj názov"}
 
 == POST /libraries/<id 6>/presentations
 {"name":"Nowhere"}
-< 500
-{
-  "message": "Execution Error: error returned from database: (code: 787) FOREIGN KEY constraint failed"
-}
+< 404
+{"message":"Knižnica už neexistuje"}
 
 == POST /libraries/<library Hymns>/presentations/import
 (a file as "file")
@@ -95,12 +93,18 @@
 == POST /libraries/<library Hymns>/presentations/import
 (a file as "file")
 < 400
-{"message":"failed to decode ProPresenter protobuf data"}
+{
+  "detail": "failed to decode ProPresenter protobuf data: failed to decode Protobuf message: invalid wire type value: 6",
+  "message": "Súbor sa nedá prečítať ako pieseň z ProPresentera"
+}
 
 == POST /libraries/<library Hymns>/presentations/import
 (a file as "other")
 < 400
-{"message":"missing file field"}
+{
+  "detail": "the form has no field `file`",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
+}
 
 == GET /presentations/<id 1>
 < 200
@@ -137,30 +141,32 @@
 
 == GET /presentations/<id 6>
 < 404
-{"message":"presentation <id 6> not found"}
+{"message":"Pieseň už neexistuje"}
 
 == PATCH /presentations/<id 6>
 {"name":"003 Renamed"}
 < 404
-{"message":"presentation not found"}
+{"message":"Pieseň už neexistuje"}
 
 == GET /presentations/wrong
 < 400
 {
-  "message": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+  "detail": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == PATCH /presentations/wrong
 {"name":"003 Renamed"}
 < 400
 {
-  "message": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+  "detail": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == PATCH /presentations/<id 1>
 {"name":" "}
 < 400
-{"message":"name cannot be empty"}
+{"message":"Zadaj názov"}
 
 == GET /libraries/summary?q=joy
 < 200
@@ -170,7 +176,8 @@
 {"targetLibraryId":null}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: targetLibraryId: invalid type: null, expected a formatted UUID string at line 1 column 23"
+  "detail": "Failed to deserialize the JSON body into the target type: targetLibraryId: invalid type: null, expected a formatted UUID string at line 1 column 23",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == POST /presentations/<id 1>/copy
@@ -206,13 +213,14 @@
 == POST /presentations/<id 1>/copy
 {"targetLibraryId":"<id 6>"}
 < 422
-{"message":"target library not found"}
+{"message":"Knižnica už neexistuje"}
 
 == POST /presentations/<id 1>/copy
 {"targetLibraryId":"wrong"}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: targetLibraryId: UUID parsing failed: invalid character: found `w` at 1 at line 1 column 26"
+  "detail": "Failed to deserialize the JSON body into the target type: targetLibraryId: UUID parsing failed: invalid character: found `w` at 1 at line 1 column 26",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == PATCH /presentations/<001 Amazing Grace>/slides/<001 Amazing Grace, slide 1>
@@ -232,13 +240,14 @@
 == PATCH /presentations/<001 Amazing Grace>/slides/<id 6>
 {"group":"Verse 1","main":"Amazing","stage":"","translation":"Úžasná"}
 < 404
-{"message":"slide not found"}
+{"message":"Slajd už neexistuje"}
 
 == PATCH /presentations/<001 Amazing Grace>/slides/wrong
 {"group":"Verse 1","main":"Amazing","stage":"","translation":"Úžasná"}
 < 400
 {
-  "message": "Invalid URL: Cannot parse `slide_id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+  "detail": "Invalid URL: Cannot parse `slide_id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == PATCH /presentations/<001 Amazing Grace>/slides/<001 Amazing Grace, slide 1>
@@ -254,7 +263,8 @@
 {"main":"Only this"}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: missing field `translation` at line 1 column 20"
+  "detail": "Failed to deserialize the JSON body into the target type: missing field `translation` at line 1 column 20",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == PUT /presentations/<001 Amazing Grace>/slides/<001 Amazing Grace, slide 2>/stage-layout
@@ -264,7 +274,7 @@
 == PUT /presentations/<001 Amazing Grace>/slides/<001 Amazing Grace, slide 2>/stage-layout
 {"layoutCode":"no-such-layout"}
 < 400
-{"message":"unknown stage layout: no-such-layout"}
+{"message":"Rozloženie „no-such-layout“ neexistuje"}
 
 == PUT /presentations/<001 Amazing Grace>/slides/<001 Amazing Grace, slide 2>/stage-layout
 {"layoutCode":null}
@@ -277,7 +287,7 @@
 == PUT /presentations/<001 Amazing Grace>/slides/<id 6>/stage-layout
 {"layoutCode":"timer"}
 < 404
-{"message":"slide not found"}
+{"message":"Slajd už neexistuje"}
 
 == GET /presentations/<001 Amazing Grace>/slide-stage-layouts
 < 200
@@ -285,12 +295,13 @@
 
 == GET /presentations/<id 6>/slide-stage-layouts
 < 404
-{"message":"presentation not found"}
+{"message":"Pieseň už neexistuje"}
 
 == GET /presentations/wrong/slide-stage-layouts
 < 400
 {
-  "message": "Invalid URL: Cannot parse `presentation_id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+  "detail": "Invalid URL: Cannot parse `presentation_id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == POST /presentations/<001 Amazing Grace>/slides
@@ -419,7 +430,7 @@
 == POST /presentations/<001 Amazing Grace>/slides/<id 6>/duplicate
 {}
 < 404
-{"message":"slide not found"}
+{"message":"Slajd už neexistuje"}
 
 == POST /presentations/<001 Amazing Grace>/slides/paste
 {"anchorSlideId":"<001 Amazing Grace, slide 1>","slideIds":["<001 Amazing Grace, slide 3>"]}
@@ -546,18 +557,19 @@
 == POST /presentations/<001 Amazing Grace>/slides/paste
 {"anchorSlideId":null,"slideIds":["<id 6>"]}
 < 422
-{"message":"one or more slides no longer exist"}
+{"message":"Niektorý zo slajdov už neexistuje"}
 
 == POST /presentations/<001 Amazing Grace>/slides/paste
 {"anchorSlideId":"<id 6>","slideIds":["<001 Amazing Grace, slide 3>"]}
 < 409
-{"message":"the paste position no longer exists — refresh and try again"}
+{"message":"Miesto, kam sa má vložiť, sa medzitým zmenilo, skús to znova"}
 
 == POST /presentations/<001 Amazing Grace>/slides/paste
 {"position":1,"slideIds":["<001 Amazing Grace, slide 1>"]}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: position: unknown field `position`, expected `slideIds` or `anchorSlideId` at line 1 column 11"
+  "detail": "Failed to deserialize the JSON body into the target type: position: unknown field `position`, expected `slideIds` or `anchorSlideId` at line 1 column 11",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == DELETE /presentations/<001 Amazing Grace>/slides/<001 Amazing Grace, slide 1>
@@ -622,7 +634,7 @@
 
 == DELETE /presentations/<001 Amazing Grace>/slides/<001 Amazing Grace, slide 1>
 < 404
-{"message":"slide not found"}
+{"message":"Slajd už neexistuje"}
 
 == POST /presentations/<001 Amazing Grace>/slides/reorder
 {"slideIds":["<id 18>","<id 15>","<001 Amazing Grace, slide 3>","<001 Amazing Grace, slide 2>","<id 14>","<id 16>","<id 17>"]}
@@ -688,19 +700,20 @@
 == POST /presentations/<001 Amazing Grace>/slides/reorder
 {"slideIds":["<001 Amazing Grace, slide 2>"]}
 < 409
-{"message":"slide order length mismatch"}
+{"message":"Zoznam sa medzitým zmenil, načítaj stránku znova"}
 
 == DELETE /presentations/<id 1>
 < 204
 
 == DELETE /presentations/<id 6>
 < 404
-{"message":"presentation not found"}
+{"message":"Pieseň už neexistuje"}
 
 == DELETE /presentations/wrong
 < 400
 {
-  "message": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+  "detail": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == GET /presentations/trash
@@ -712,10 +725,11 @@
 
 == POST /presentations/<id 6>/restore
 < 404
-{"message":"no trashed presentation to restore"}
+{"message":"V koši už táto pieseň nie je"}
 
 == POST /presentations/wrong/restore
 < 400
 {
-  "message": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1"
+  "detail": "Invalid URL: Cannot parse `id` with value `wrong`: UUID parsing failed: invalid character: found `w` at 1",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }

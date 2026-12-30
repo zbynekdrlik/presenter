@@ -109,7 +109,7 @@ pub(super) fn setup_auto_preview(c: Console) {
                         }
                     }
                     Ok(_) => failed(ctx, key, "Pre tento odkaz preklad nemá text".to_string()),
-                    Err(e) => failed(ctx, key, format!("Náhľad sa nenačítal: {e}")),
+                    Err(e) => failed(ctx, key, e.told("Náhľad sa nenačítal")),
                 });
             });
         });

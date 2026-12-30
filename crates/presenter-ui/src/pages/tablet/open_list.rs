@@ -6,18 +6,22 @@ use presenter_api::bible::prepared::PreparedRow;
 
 use super::load_presentation_slides;
 use crate::components::icon::{icon, CROSS};
+use crate::components::unread::Unread;
+use crate::state::read::Read;
 use crate::state::sermon_list::sermon_badge;
-use crate::state::tablet::{Reading, TabletContext};
+use crate::state::tablet::TabletContext;
 use crate::utils::dom_attr::bool_attr;
 
 #[component]
 pub(super) fn OpenList() -> impl IntoView {
     let ctx = use_ctx!(TabletContext);
     let (is_open, all, read) = (ctx.sidebar_open, ctx.presentations, ctx.list_read);
-    let nothing = move || match read.get() {
-        Reading::Underway => "Načítavam…",
-        Reading::Done => "Zatiaľ nie je pripravená žiadna prezentácia.",
-        Reading::Failed => "Zoznam sa nepodarilo načítať, skúšam to znova.",
+    let nothing = move || {
+        nothing(
+            &read,
+            "list-unread",
+            "Zatiaľ nie je pripravená žiadna prezentácia.",
+        )
     };
     view! {
         <aside
@@ -42,13 +46,27 @@ pub(super) fn OpenList() -> impl IntoView {
                 {move || {
                     let all = all.get();
                     if all.is_empty() {
-                        return view! { <p class="tablet-empty">{nothing}</p> }.into_any();
+                        return nothing();
                     }
                     all.into_iter().map(|one| view! { <Row one=one /> }).collect_view().into_any()
                 }}
             </div>
         </aside>
     }
+}
+
+/// Why there is nothing here.
+pub(super) fn nothing(
+    read: &RwSignal<Read<()>>,
+    unread: &'static str,
+    empty: &'static str,
+) -> AnyView {
+    let words = match read.get() {
+        Read::Underway => "Načítavam…",
+        Read::Here(()) => empty,
+        Read::Failed(words) => return view! { <Unread role=unread words=words /> }.into_any(),
+    };
+    view! { <p class="tablet-empty">{words}</p> }.into_any()
 }
 
 #[component]

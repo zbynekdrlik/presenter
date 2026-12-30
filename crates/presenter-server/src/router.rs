@@ -2,6 +2,7 @@ mod access_identity;
 mod ai;
 mod ai_spend;
 mod ai_tips;
+mod app_error;
 #[cfg(test)]
 pub(crate) mod asked;
 mod bible;
@@ -33,10 +34,11 @@ mod wasm_ui;
 use self::wasm_ui::Program;
 use crate::live::{self, Page};
 use crate::state::AppState;
+use app_error::AppError;
 use axum::{
     extract::{ws::WebSocketUpgrade, ConnectInfo, Query, State},
     http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
+    response::IntoResponse,
     routing::{get, post},
     Extension, Json, Router,
 };
@@ -50,7 +52,6 @@ use presenter_api::live::{HearEvents, Listener};
 use presenter_api::pages::ReadNetwork;
 use presenter_api::picture::{ReadClock, ReportConnection, ReportPicture};
 use presenter_api::Endpoint;
-use presenter_kit::{Refusal, Why};
 use std::net::SocketAddr;
 use tracing::instrument;
 
@@ -295,206 +296,12 @@ async fn live_websocket(
     })
 }
 
-#[derive(Debug)]
-struct AppError {
-    status: StatusCode,
-    error: anyhow::Error,
-    /// When set, a `Retry-After: <N>` header is added to the response.
-    /// Used for 503 consumer-cap rejections (Task 6 / #336).
-    retry_after: Option<u64>,
-}
-
-impl AppError {
-    fn new(status: StatusCode, error: anyhow::Error) -> Self {
-        Self {
-            status,
-            error,
-            retry_after: None,
-        }
-    }
-
-    fn bad_request<E>(error: E) -> Self
-    where
-        E: Into<anyhow::Error>,
-    {
-        Self::new(StatusCode::BAD_REQUEST, error.into())
-    }
-
-    fn bad_request_message(message: impl Into<String>) -> Self {
-        Self::new(StatusCode::BAD_REQUEST, anyhow::anyhow!(message.into()))
-    }
-
-    fn not_found(message: impl Into<String>) -> Self {
-        Self::new(StatusCode::NOT_FOUND, anyhow::anyhow!(message.into()))
-    }
-
-    fn unprocessable(message: impl Into<String>) -> Self {
-        Self::new(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            anyhow::anyhow!(message.into()),
-        )
-    }
-
-    /// A broken rule `R` of the core is said in its own words (422); anything
-    /// else by the conversion below.
-    fn by_rule<R>(err: anyhow::Error) -> Self
-    where
-        R: std::fmt::Display + std::fmt::Debug + Send + Sync + 'static,
-    {
-        match err.downcast_ref::<R>() {
-            Some(rule) => Self::unprocessable(rule.to_string()),
-            None => Self::from(err),
-        }
-    }
-
-    /// 409: the request targeted state that changed underneath it (#558 V8 —
-    /// a paste's `anchorSlideId` no longer exists because a concurrent
-    /// structural edit removed it). The client should refresh and retry,
-    /// never blindly resubmit the same stale anchor.
-    fn conflict(message: impl Into<String>) -> Self {
-        Self::new(StatusCode::CONFLICT, anyhow::anyhow!(message.into()))
-    }
-
-    fn internal(message: impl Into<String>) -> Self {
-        Self::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            anyhow::anyhow!(message.into()),
-        )
-    }
-
-    fn service_unavailable(message: impl Into<String>) -> Self {
-        Self::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            anyhow::anyhow!(message.into()),
-        )
-    }
-
-    /// #826: a failed remote Bible fetch — 503 when the API could not be
-    /// reached, 502 when it answered unusably. The message is the error's own
-    /// text, never an outer `.context(...)` layer.
-    fn remote_bible(err: &presenter_scripture::RemoteBibleError) -> Self {
-        let status = if err.is_unreachable() {
-            StatusCode::SERVICE_UNAVAILABLE
-        } else {
-            StatusCode::BAD_GATEWAY
-        };
-        Self::new(status, anyhow::anyhow!(err.to_string()))
-    }
-
-    /// What a part of the server does not do, in its own words (#1142).
-    fn refused(refusal: &Refusal) -> Self {
-        let status = match refusal.why {
-            Why::NotThere => StatusCode::NOT_FOUND,
-            Why::Unfit => StatusCode::UNPROCESSABLE_ENTITY,
-            Why::Off | Why::Stale => StatusCode::CONFLICT,
-            Why::Spent => StatusCode::TOO_MANY_REQUESTS,
-            Why::Provider => StatusCode::BAD_GATEWAY,
-            Why::Store => StatusCode::INTERNAL_SERVER_ERROR,
-        };
-        Self::new(status, anyhow::anyhow!(refusal.words.clone()))
-    }
-
-    /// 429 with `Retry-After`: who asks so often waits.
-    fn too_many_requests(message: impl Into<String>, retry_after_secs: u64) -> Self {
-        Self {
-            retry_after: Some(retry_after_secs),
-            ..Self::new(
-                StatusCode::TOO_MANY_REQUESTS,
-                anyhow::anyhow!(message.into()),
-            )
-        }
-    }
-
-    /// 503 with `Retry-After: <retry_after_secs>` header.
-    ///
-    /// Used by the WHEP shim when the per-source consumer cap is hit so
-    /// browsers back off and retry instead of hammering the pipeline.
-    fn service_unavailable_with_retry(message: impl Into<String>, retry_after_secs: u64) -> Self {
-        Self {
-            status: StatusCode::SERVICE_UNAVAILABLE,
-            error: anyhow::anyhow!(message.into()),
-            retry_after: Some(retry_after_secs),
-        }
-    }
-}
-
-/// #633: a repository/state refusal carries a TYPED `RepositoryError`
-/// variant (`crates/presenter-persistence/src/repository/util.rs`), so this
-/// blanket conversion — the one every bare `?` in a handler already routes
-/// through — downcasts it itself instead of leaving that to a per-file
-/// helper a new call site can forget to wire. `NotFound` -> 404,
-/// `TargetNotFound` -> 422 (the URL resource is fine; a resource named in
-/// the request BODY is missing), `Conflict` -> 409 (resource exists, current
-/// state forbids the operation). Every other case — including OTHER
-/// `RepositoryError` variants, which are genuine internal/data-integrity
-/// faults, not refusals — falls through to the existing 500 mapping, same
-/// as before.
-///
-/// `downcast_ref` walks the WHOLE `.context(...)` chain (not just the
-/// outermost layer), so this stays correct no matter how much context gets
-/// added between the repository and the router — see
-/// `.claude/rules/repository-error-pattern.md` for the anyhow-internals
-/// citation.
-///
-/// #826: a remote Bible translation (the NLT API) that cannot serve a passage
-/// carries a typed `presenter_scripture::RemoteBibleError`. It can surface from any
-/// handler that reads verses (resolve, passage lookup, trigger), so it is
-/// mapped HERE too: 503 when the API is unreachable, 502 when it answered
-/// unusably — with the error's own Slovak message for the operator's toast.
-impl From<anyhow::Error> for AppError {
-    fn from(err: anyhow::Error) -> Self {
-        if let Some(remote) = err.downcast_ref::<presenter_scripture::RemoteBibleError>() {
-            return Self::remote_bible(remote);
-        }
-        if let Some(refusal) = err.downcast_ref::<Refusal>() {
-            return Self::refused(refusal);
-        }
-        if let Some(refusal) = err.downcast_ref::<presenter_core::StageLayoutRefusal>() {
-            return Self::bad_request_message(refusal.to_string());
-        }
-        match err.downcast_ref::<presenter_persistence::RepositoryError>() {
-            Some(presenter_persistence::RepositoryError::NotFound(msg)) => Self::not_found(*msg),
-            Some(presenter_persistence::RepositoryError::TargetNotFound(msg)) => {
-                Self::unprocessable(*msg)
-            }
-            Some(presenter_persistence::RepositoryError::Conflict(msg)) => Self::conflict(*msg),
-            // #705: owned-message variants — same status as their static-str
-            // siblings, mapped here so a new stream repository refusal gets the
-            // right status by construction (never a silent 500 in the router PR).
-            Some(presenter_persistence::RepositoryError::ConflictDetail(msg)) => {
-                Self::conflict(msg.clone())
-            }
-            Some(presenter_persistence::RepositoryError::Invalid(msg)) => {
-                Self::unprocessable(msg.clone())
-            }
-            _ => Self::new(StatusCode::INTERNAL_SERVER_ERROR, err),
-        }
-    }
-}
-
-impl IntoResponse for AppError {
-    fn into_response(self) -> Response {
-        let body = Json(presenter_api::Refusal {
-            message: self.error.to_string(),
-        });
-        let mut resp = (self.status, body).into_response();
-        if let Some(secs) = self.retry_after {
-            let value = axum::http::HeaderValue::from(secs);
-            resp.headers_mut()
-                .insert(axum::http::header::RETRY_AFTER, value);
-        }
-        resp
-    }
-}
-
 #[cfg(test)]
 mod ai_conversation_tests;
 #[cfg(test)]
 mod ai_status_tests;
 #[cfg(test)]
 mod ai_tests;
-#[cfg(test)]
-mod app_error_from_anyhow_tests;
 #[cfg(test)]
 mod sync_tests;
 #[cfg(test)]

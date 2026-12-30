@@ -2,12 +2,13 @@ use leptos::prelude::*;
 use presenter_core::LibrarySummary;
 
 use super::icon::{icon, DOTS_DOWN};
-use super::list_head::{list_head, Kind};
+use super::list_head::{list_head, unread, Kind};
 use crate::components::catalog_open::open_library;
 use crate::components::modal::{self, Dialog};
 use crate::state::app_context::AppContext;
 use crate::state::catalog::Opened;
 use crate::state::operator::OperatorState;
+use crate::state::read::Read;
 use crate::utils::dom_attr::bool_attr;
 
 const KIND: Kind = Kind {
@@ -28,18 +29,18 @@ pub fn LibraryList() -> impl IntoView {
     let catalog = ctx.catalog;
 
     let rows = move || {
-        let mut libraries = catalog.libraries.get();
+        let mut libraries = match catalog.libraries.get() {
+            Read::Here(libraries) if libraries.is_empty() => return none("Žiadne knižnice."),
+            Read::Here(libraries) => libraries,
+            Read::Underway => return none("Načítavam knižnice…"),
+            Read::Failed(words) => {
+                let view = unread(catalog, "library-list-unread", words);
+                return view! { <li>{view}</li> }.into_any();
+            }
+        };
         let favorites = catalog.favorites.get();
+        let favorites = favorites.here().cloned().unwrap_or_default();
         let opened = catalog.opened.get().and_then(Opened::library);
-        if libraries.is_empty() {
-            // Not read yet: never claim there are none.
-            let is_read = catalog.libraries_read.get();
-            return none(if is_read {
-                "Žiadne knižnice."
-            } else {
-                "Načítavam knižnice…"
-            });
-        }
         if favorites.is_empty() {
             libraries.sort_by_key(|library| library.name.to_lowercase());
         } else {
@@ -54,7 +55,7 @@ pub fn LibraryList() -> impl IntoView {
     };
 
     view! {
-        {list_head(op, KIND, move || catalog.libraries.with(Vec::len))}
+        {list_head(op, KIND, move || catalog.libraries.with(|read| read.here().map(Vec::len)))}
         <ul class="list" data-role="library-list">{rows}</ul>
     }
 }

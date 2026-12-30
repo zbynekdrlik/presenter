@@ -15,8 +15,7 @@ use crate::components::version_label::VersionLabel;
 use crate::live;
 use crate::live::line::LineState;
 use crate::state::interpreter::{
-    failure_status, note_counter, optional_text, row_states, sepkar_error_text, sepkar_notice,
-    tip_meta, tip_pair, SepkarRowState,
+    note_counter, optional_text, row_states, sepkar_notice, tip_meta, tip_pair, SepkarRowState,
 };
 use crate::state::newest::Newest;
 use crate::state::session;
@@ -183,7 +182,8 @@ impl SepkarForm {
     /// to the console only).
     fn fail(self, err: &ApiError) {
         leptos::logging::log!("sepkar: send failed: {err:?}");
-        self.error.set(Some(sepkar_error_text(failure_status(err))));
+        let failed = "Tip sa neodoslal, zostal v poliach";
+        self.error.set(Some(err.told(failed)));
     }
 }
 

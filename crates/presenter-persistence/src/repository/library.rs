@@ -2,20 +2,22 @@ use crate::entities::{
     library, library_favorite, presentation as presentation_entity, slide as slide_entity,
 };
 use chrono::{DateTime, FixedOffset, Utc};
+use presenter_core::missing;
 use presenter_core::{
     search::fold_query, Library, LibraryId, LibrarySummary, Presentation, PresentationId,
     PresentationSummary,
 };
 use sea_orm::{
     sea_query::{Expr, OnConflict},
-    ColumnTrait, DatabaseTransaction, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
-    TransactionTrait,
+    ColumnTrait, ConnectionTrait, DatabaseTransaction, DbErr, EntityTrait, PaginatorTrait,
+    QueryFilter, QueryOrder, QuerySelect, Set, TransactionTrait,
 };
 use std::collections::{HashMap, HashSet};
 use tracing::instrument;
 
 use super::util::{
-    build_slide_active_model, parse_uuid, sanitize_like_input, to_domain_slide, RepositoryError,
+    build_slide_active_model, name_taken, parse_uuid, sanitize_like_input, to_domain_slide,
+    RepositoryError,
 };
 use super::Repository;
 
@@ -73,6 +75,17 @@ type OldPresentationRow = (
 /// `empty()`/`take()`) was a pass-through with no behavior beyond what
 /// `HashMap` already provides; callers use `.remove(&sync_id)` directly.
 type OldTrashState = HashMap<String, RowState>;
+
+const LIBRARY_NAME_TAKEN: &str = "Knižnica s týmto názvom už existuje";
+
+/// One in the bin is not there: what is put into it would be in no list.
+pub(super) async fn library_is_there(conn: &impl ConnectionTrait, id: &str) -> Result<bool, DbErr> {
+    let there = library::Entity::find_by_id(id)
+        .filter(library::Column::DeletedAt.is_null())
+        .count(conn)
+        .await?;
+    Ok(there > 0)
+}
 
 impl Repository {
     #[instrument(skip_all)]
@@ -165,7 +178,10 @@ impl Repository {
             deleted_at: Set(None),
         };
 
-        library::Entity::insert(model).exec(&txn).await?;
+        library::Entity::insert(model)
+            .exec(&txn)
+            .await
+            .map_err(|err| name_taken(err, LIBRARY_NAME_TAKEN))?;
         txn.commit().await?;
 
         let library = Library::new(name.to_string(), Vec::new()).with_id(id);
@@ -189,11 +205,12 @@ impl Repository {
             .filter(library::Column::Id.eq(id))
             .filter(library::Column::DeletedAt.is_null())
             .exec(&self.db)
-            .await?;
+            .await
+            .map_err(|err| name_taken(err, LIBRARY_NAME_TAKEN))?;
         if result.rows_affected == 0 {
             // #584: typed refusal — the router downcasts to `RepositoryError`
             // and maps `NotFound` to 404 instead of matching this string.
-            return Err(RepositoryError::NotFound("library not found").into());
+            return Err(RepositoryError::NotFound(missing::LIBRARY).into());
         }
         Ok(())
     }
@@ -223,7 +240,7 @@ impl Repository {
             // Missing (or already-deleted) library → NotFound; the router
             // downcasts to `RepositoryError::NotFound` and maps it to 404
             // instead of a 500 (#578, typed via #584).
-            return Err(RepositoryError::NotFound("library not found").into());
+            return Err(RepositoryError::NotFound(missing::LIBRARY).into());
         }
 
         // The ids of the LIVE presentations we're about to tombstone — needed
@@ -338,7 +355,7 @@ impl Repository {
         // 500 instead of a typed refusal.
         if library_name_taken_by_a_live_row(&txn, &name, &id).await? {
             return Err(RepositoryError::Conflict(
-                "a live library already has this name — rename it before restoring",
+                "Knižnica s týmto názvom už existuje, najprv ju premenuj",
             )
             .into());
         }
@@ -357,7 +374,7 @@ impl Repository {
         if lib_result.rows_affected == 0 {
             // Raced with a concurrent restore/prune between the read above
             // and this write.
-            return Err(RepositoryError::NotFound("no trashed library to restore").into());
+            return Err(RepositoryError::NotFound("V koši už táto knižnica nie je").into());
         }
 
         restore_cascaded_presentations(&txn, &id, tombstoned_at, &now).await?;
@@ -477,6 +494,9 @@ impl Repository {
         let id_string = library_id.to_string();
 
         if favorite {
+            if !library_is_there(&txn, &id_string).await? {
+                return Err(RepositoryError::NotFound(missing::LIBRARY).into());
+            }
             library_favorite::Entity::insert(library_favorite::ActiveModel {
                 library_id: Set(id_string.clone()),
             })
@@ -582,9 +602,9 @@ fn classify_restore(
     existing: Option<&library::Model>,
 ) -> Result<(&library::Model, DateTime<FixedOffset>), RepositoryError> {
     match existing {
-        None => Err(RepositoryError::NotFound("library not found")),
+        None => Err(RepositoryError::NotFound(missing::LIBRARY)),
         Some(lib) => match lib.deleted_at {
-            None => Err(RepositoryError::Conflict("library is not trashed")),
+            None => Err(RepositoryError::Conflict("Táto knižnica nie je v koši")),
             Some(tombstoned_at) => Ok((lib, tombstoned_at)),
         },
     }

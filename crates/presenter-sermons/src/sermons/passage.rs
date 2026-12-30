@@ -3,10 +3,10 @@
 
 use presenter_api::bible::sermons::SermonPassage;
 use presenter_core::bible::canonical_book_by_code;
+use presenter_core::bible::is_remote;
 use presenter_core::bible::sermon::{translation_short_code, Place, SourceVerse, MAX_ITEM_VERSES};
 use presenter_core::BibleTranslation;
 use presenter_kit::Refusal;
-use presenter_scripture::is_remote;
 
 use super::Sermons;
 

@@ -11,9 +11,10 @@ use leptos::prelude::*;
 use presenter_api::bible::console::BibleSlide;
 use presenter_core::BibleSlideId;
 
+use super::open_list::nothing;
 use super::wall_sender::WallSender;
 use super::{html_escape_multiline, trigger_slide};
-use crate::state::tablet::{Reading, TabletContext};
+use crate::state::tablet::TabletContext;
 use crate::state::wall_tap::TapAction;
 
 /// #693: per-row striping metadata derived once from the ordered slide list.
@@ -99,10 +100,12 @@ pub(super) fn SlideList() -> impl IntoView {
     let current_pid = ctx.current_presentation_id;
     let row_meta = Memo::new(move |_| compute_row_meta(&slides.get()));
     let read = ctx.slides_read;
-    let nothing = move || match read.get() {
-        Reading::Underway => "Načítavam…",
-        Reading::Done => "V tejto prezentácii zatiaľ nič nie je.",
-        Reading::Failed => "Slajdy sa nepodarilo načítať, skúšam to znova.",
+    let nothing = move || {
+        nothing(
+            &read,
+            "slides-unread",
+            "V tejto prezentácii zatiaľ nič nie je.",
+        )
     };
 
     view! {
@@ -114,7 +117,7 @@ pub(super) fn SlideList() -> impl IntoView {
         >
             <Show
                 when=move || !row_meta.get().is_empty()
-                fallback=move || view! { <p class="tablet-empty">{nothing}</p> }
+                fallback=move || nothing
             >
                 <For
                     each=move || row_meta.get()
