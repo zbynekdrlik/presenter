@@ -81,6 +81,8 @@ that OBS shows (`/stream/{slug}`) is `components/stream/` (`stream-output-page.m
   so for both. The order is that of the one who changed it, and ours when both did.
 - A mouse drags any file of the list; a finger only the chosen one, or the page could not be scrolled. The
   drag holds only from where and to where, so a file that arrives meanwhile is not lost.
+- The line with the name lies over the end of the list. `scrollIntoView({block: "nearest"})` does not look
+  at `scroll-margin` when the row is whole in the window, so `keep_in_sight` compares the two itself.
 - The pointer is captured by the list, not by the file: a keyed `<For>` moves a row with `insertBefore`,
   which takes its capture and its focus away.
 - A file dropped beside its place must not open instead of the page (`utils/file_drop.rs`).

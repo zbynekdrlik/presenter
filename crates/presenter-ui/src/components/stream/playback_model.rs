@@ -16,6 +16,8 @@ use presenter_core::{ContentTransition, PlaybackItem, PlaybackItemKind};
 /// Extra wait after a fade before a leaving layer is dropped, so the opacity
 /// transition has fully finished (same as the text crossfade).
 pub(super) const FADE_REMOVE_BUFFER_MS: u32 = 80;
+/// How long the last picture of a film stays under the same film begun anew.
+const RESTART_MS: u32 = 400;
 /// Playlist refetch period while it has items / while it is empty (a fresh
 /// link or a first sync shows up within seconds).
 const REFETCH_MS: u32 = 60_000;
@@ -128,6 +130,12 @@ pub(super) fn next_position<T>(
     Some(next)
 }
 
+/// Whether the video at `url` goes round by itself: it is the only item. One that
+/// was replaced ends, and the other one comes.
+pub(super) fn goes_round(items: &[PlaybackItem], url: &str) -> bool {
+    matches!(items, [only] if only.url == url)
+}
+
 /// Where the loop is.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Cursor {
@@ -146,19 +154,21 @@ impl Cursor {
         self.current.is_some() && self.ticket == ticket
     }
 
-    /// Step to the next item (the first when idle) and take a new ticket.
+    /// What comes next (the first item when idle), and its place.
+    pub(super) fn next<'a>(&self, items: &'a [PlaybackItem]) -> Option<(usize, &'a PlaybackItem)> {
+        let current = self.current.as_ref().map(|(p, id)| (*p, id.as_str()));
+        let next = next_position(current, items, |item| &item.file_id)?;
+        Some((next, items.get(next)?))
+    }
+
+    /// Step to the next item and take a new ticket.
     /// `None` — and idle — when the playlist is empty.
     pub(super) fn advance(&mut self, items: &[PlaybackItem]) -> Option<(PlaybackItem, u64)> {
         self.ticket = self.ticket.wrapping_add(1);
-        let current = self.current.as_ref().map(|(p, id)| (*p, id.as_str()));
-        let item = next_position(current, items, |item| &item.file_id).and_then(|next| {
-            let item = items.get(next)?.clone();
-            Some((next, item))
-        });
-        match item {
+        match self.next(items) {
             Some((next, item)) => {
                 self.current = Some((next, item.file_id.clone()));
-                Some((item, self.ticket))
+                Some((item.clone(), self.ticket))
             }
             None => {
                 self.current = None;
@@ -261,9 +271,21 @@ pub(super) enum Replay {
     New,
     /// The same photo is visible: keep it (a crossfade onto itself would dip).
     KeepImage,
-    /// The same video ended: mount it again with a hard cut, so it restarts
-    /// without fading through itself.
+    /// The same video ended: mount it again over its last picture, which stays
+    /// [`RESTART_MS`] (#1206), so nothing shines through until the new one has its
+    /// first.
     RestartVideo,
+}
+
+impl Replay {
+    /// How the layers change, and whether the new one fades in.
+    pub(super) fn change(self, of_element: Change) -> (Change, bool) {
+        match self {
+            Self::New => (of_element, of_element.fades()),
+            Self::KeepImage => (Change::Cut, false),
+            Self::RestartVideo => (Change::Fade(RESTART_MS), false),
+        }
+    }
 }
 
 pub(super) fn replay_of(layers: &[MediaLayer], item: &PlaybackItem) -> Replay {

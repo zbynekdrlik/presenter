@@ -16,6 +16,7 @@ use presenter_core::{
     parse_drive_folder_url, DriveFolder, PlaybackPlaylist, PLAYBACK_UPLOADED_MAX,
 };
 use presenter_graphics::Version;
+use std::time::Duration;
 use tracing::instrument;
 
 use super::super::contract::{Call, Reply, Serve, Upload};
@@ -25,6 +26,11 @@ use crate::state::AppState;
 
 /// The form around a piece takes some room too.
 const BODY_LIMIT: usize = PIECE_BYTES as usize + 64 * 1024;
+
+/// A file goes to the computer of the stream beside the live picture. At the full
+/// speed of the cable it pushed the picture out (#1206); with this rest it takes
+/// about 130 megabits a second.
+const REST: Duration = Duration::from_millis(4);
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
@@ -155,7 +161,7 @@ async fn serve(
     let range = headers
         .get(header::RANGE)
         .and_then(|value| value.to_str().ok());
-    file_response(&file.path, &file.mime, range).await
+    file_response(&file.path, &file.mime, range, REST).await
 }
 
 #[cfg(test)]

@@ -34,6 +34,9 @@
  *   `m4a` play from the server's `webm` copies, to their end and round again.
  *   The same page in Chrome (`@video-codec`) goes on with the originals.
  *
+ * - #1206, one fetch: a film that comes round again plays from the page's memory
+ *   and asks the server for nothing; the editor's preview keeps none.
+ *
  * Every test asserts a clean browser console last.
  */
 
@@ -101,6 +104,8 @@ let baseURL = "";
 let listingRequests = 0;
 /** The blue photo was removed from the mock folder (the Obnoviť step). */
 let blueRemoved = false;
+/** Another film lies in the folder of the film. */
+let filmReplaced = false;
 
 /** One entry of the listing, in Drive's `flip-entry` markup. */
 function fileEntry(id: string, mime: string, name: string): string {
@@ -151,7 +156,8 @@ function musicListingPage(): string {
 
 /** #1188: the folder of the film and its song. */
 function filmListingPage(): string {
-  return listingHtml(fileEntry(FILM, "video/mp4", "film.mp4") + fileEntry(SONG, "audio/x-m4a", "song.m4a"));
+  const film = filmReplaced ? CLIP : FILM;
+  return listingHtml(fileEntry(film, "video/mp4", "film.mp4") + fileEntry(SONG, "audio/x-m4a", "song.m4a"));
 }
 
 function startMockDrive(): Promise<http.Server> {
@@ -485,10 +491,10 @@ async function seedLoopOutput(
 }
 
 /** Record, from the first byte of the page: every playback layer mounted (by
- *  file id, in order) and every media `ended` / `error`. */
+ *  file id, in order), whence each film came and every media `ended` / `error`. */
 async function installLoopRecorder(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    const rec = { shown: [] as string[], ended: [] as string[], errors: [] as string[] };
+    const rec: LoopRecord = { shown: [], films: [], ended: [], errors: [] };
     (window as unknown as { __playback: typeof rec }).__playback = rec;
     const LAYER = '[data-role="stream-playback-layer"]';
     new MutationObserver((records) => {
@@ -497,6 +503,9 @@ async function installLoopRecorder(page: Page): Promise<void> {
           if (!(node instanceof Element)) return;
           const layers = node.matches(LAYER) ? [node] : Array.from(node.querySelectorAll(LAYER));
           for (const layer of layers) rec.shown.push((layer as HTMLElement).dataset.fileId ?? "");
+          for (const film of Array.from(node.querySelectorAll("video"))) {
+            rec.films.push(new URL(film.src).protocol === "blob:" ? "memory" : "server");
+          }
         });
       }
     }).observe(document, { childList: true, subtree: true });
@@ -515,7 +524,12 @@ async function installLoopRecorder(page: Page): Promise<void> {
   });
 }
 
-type LoopRecord = { shown: string[]; ended: string[]; errors: string[] };
+type LoopRecord = {
+  shown: string[];
+  films: ("server" | "memory")[];
+  ended: string[];
+  errors: string[];
+};
 
 async function loopRecord(page: Page): Promise<LoopRecord> {
   return page.evaluate(
@@ -721,6 +735,80 @@ test("#868 output: a video layer that left the page has no source and no media r
   expect(errors).toEqual([]);
 });
 
+// ── #1206: a film is fetched once ────────────────────────────────────────────
+
+/** The requests for the film `id`, as they leave the page. */
+function requestsFor(page: Page, id: string): string[] {
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    const { protocol, pathname } = new URL(request.url());
+    if (protocol === "http:" && pathname.includes(id)) asked.push(pathname);
+  });
+  return asked;
+}
+
+test("#1206 output: a film that comes round again is played from memory @video-codec", async ({ page }) => {
+  const errors: string[] = [];
+  attachConsoleErrorCollector(page, errors);
+  await seedLoopOutput(page.request, { slug: "t1206-list", link: FOLDER_LINK, items: 3 });
+  await installLoopRecorder(page);
+  const asked = requestsFor(page, CLIP);
+
+  await page.goto(`${baseURL}/stream/t1206-list`);
+  const films = async () => (await loopRecord(page)).films;
+  await expect.poll(async () => (await films()).length, { timeout: 60_000 }).toBe(2);
+  const before = asked.length;
+  await expect.poll(async () => (await films()).length, { timeout: 60_000 }).toBe(4);
+  expect(asked.length, "a film in memory asks the server for nothing").toBe(before);
+  // Only the first time it may be too early.
+  expect((await films()).slice(1)).toEqual(["memory", "memory", "memory"]);
+  const { ended, errors: failed } = await loopRecord(page);
+  expect(ended.filter((id) => id === CLIP).length).toBeGreaterThanOrEqual(3);
+  expect(failed).toEqual([]);
+
+  // The editor may be a phone on its own data: its preview fetches no film whole.
+  await page.goto(`${baseURL}/stream/t1206-list?preview=1`);
+  await expect.poll(async () => (await films()).length, { timeout: 60_000 }).toBe(2);
+  expect(await films()).toEqual(["server", "server"]);
+  expect(errors).toEqual([]);
+});
+
+test("#1206 output: the only film of a folder gives way to the one that replaced it @video-codec", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  attachConsoleErrorCollector(page, errors);
+  await seedLoopOutput(page.request, { slug: "t1206-only", link: FILM_LINK, items: 1 });
+  const putIntoFolder = async (film: string) => {
+    filmReplaced = film === CLIP;
+    const refresh = await page.request.post(`${baseURL}/stream/api/playback/refresh`, {
+      data: { url: FILM_LINK },
+    });
+    expect(refresh.status()).toBe(202);
+    const inFolder = async () => (await playlist(page.request, FILM_LINK)).items.map((item) => item.fileId);
+    await expect.poll(inFolder, { timeout: 60_000 }).toEqual([film]);
+  };
+  await installLoopRecorder(page);
+  // The page reads its list once in a minute.
+  await page.clock.install();
+  try {
+    await page.goto(`${baseURL}/stream/t1206-only`);
+    const films = async () => (await loopRecord(page)).films;
+    await expect.poll(films, { timeout: 60_000 }).toEqual(["server", "memory"]);
+
+    await putIntoFolder(CLIP);
+    await page.clock.fastForward(61_000);
+    const shown = async () => (await loopRecord(page)).shown;
+    await expect.poll(shown, { timeout: 20_000 }).toContain(CLIP);
+    expect((await shown()).slice(0, 3)).toEqual([FILM, FILM, CLIP]);
+    await expect(page.locator('video[data-role="stream-playback-media"]')).toHaveCount(1);
+    expect((await loopRecord(page)).errors).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally {
+    await putIntoFolder(FILM);
+  }
+});
+
 // ── #1185: music under the photographs ───────────────────────────────────────
 
 /** What the page's player is doing. `mine` is a mark this test puts on it: a
@@ -862,6 +950,7 @@ async function filmPlays(page: Page, slug: string, from: "original" | "copy"): P
   };
   await expect.poll(copies, { timeout: 60_000 }).toEqual(["ready", "ready"]);
   await installLoopRecorder(page);
+  const asked = requestsFor(page, FILM);
 
   await page.goto(`${baseURL}/stream/${slug}`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
@@ -870,9 +959,15 @@ async function filmPlays(page: Page, slug: string, from: "original" | "copy"): P
   // A browser may refuse sound until somebody clicks; the click starts it.
   await page.mouse.click(5, 5);
   await expect.poll(async () => (await musicNow(page)).at, { timeout: 10_000 }).toBeGreaterThan(0.2);
-  // The only film of a folder goes round by itself: it is not put on the page
-  // anew, and never says that it ended.
+  // The only film of a folder begins at once, over the network, and at its end goes
+  // over to memory (#1206). From then on it goes round by itself: it is not put on
+  // the page anew and never says that it ended.
+  await expect
+    .poll(async () => (await loopRecord(page)).films, { timeout: 30_000 })
+    .toEqual(["server", "memory"]);
   const film = page.locator('video[data-role="stream-playback-media"]');
+  await expect(film).toHaveCount(1);
+  const before = asked.length;
   const laps = film.evaluate(
     (video: HTMLVideoElement) =>
       new Promise<number>((resolve) => {
@@ -885,8 +980,9 @@ async function filmPlays(page: Page, slug: string, from: "original" | "copy"): P
       }),
   );
   expect(await laps).toBeCloseTo(2, 0);
+  expect(asked.length).toBe(before);
   const { shown, ended } = await loopRecord(page);
-  expect({ shown, ended }).toEqual({ shown: [FILM], ended: [] });
+  expect({ shown, ended }).toEqual({ shown: [FILM, FILM], ended: [FILM] });
 
   const isCopy = from === "copy";
   const played = await page.evaluate(() =>

@@ -39,6 +39,14 @@ Each file says at its top what it draws and why. The server's side is in `stream
   (`resolve_transition_ms`). When only the kind is known (a scene that leaves): `kind_transition_ms`.
 - **The page may be hidden for hours** (OBS hides a source that no view shows, #868): the loop of photographs
   rests, and a removed film lets its media go at once, or the browser of the strih grows by gigabytes.
+- **Films belong to the page too (#1206):** it fetches each film of its lists once, whole, and plays it from
+  memory (`kept_films.rs`, at most 512 MB together). The browser's own cache does not keep a film: at Poprad
+  each round was 14 MB at the full speed of the cable, and the card of the stream computer lost packets of
+  the live picture. The server therefore also sends the files of Playback slowly (`REST` in
+  `router/stream/playback.rs`). The editor's preview keeps nothing, it may be a phone on its own data.
+  The photograph that comes next is loaded while this one is seen, because it too comes slowly.
+- The only film of a list goes round with `loop`; at the end of the round in which it came into memory it is
+  put on the page anew, over its last picture.
 - **Music belongs to the page (#1185):** an element is built anew at each change of the output. A player goes
   on when its songs changed (#1202): the song that plays stays, unless it was an uploaded one that is not in
   the list any more. `components/stream/music.rs::players` decides which player is whose.
