@@ -45,6 +45,12 @@ impl Turns {
         self.answers.ask()
     }
 
+    /// After a change: what was asked before it is no news.
+    fn ask_anew(&mut self) -> u64 {
+        self.answers.outdate();
+        self.ask()
+    }
+
     fn heard(&mut self, number: u64, answered: bool) -> Heard {
         self.open = self.open.saturating_sub(1);
         if !self.answers.is_newest(number) {
@@ -117,9 +123,8 @@ impl<S: StateOf> Poll<S> {
         StoredValue::new_local(Interval::new(ms, tick));
     }
 
-    /// Asks at once, as after a change: what was asked before it is no news.
+    /// Asks at once, as after a change.
     pub fn ask(self) {
-        self.turns.try_update_value(|turns| turns.answers.outdate());
         leptos::task::spawn_local(async move {
             let _ = self.read().await;
         });
@@ -127,7 +132,7 @@ impl<S: StateOf> Poll<S> {
 
     /// [`Self::ask`], and says how it went.
     pub async fn read(self) -> Result<(), ApiError> {
-        let Some(number) = self.turns.try_update_value(Turns::ask) else {
+        let Some(number) = self.turns.try_update_value(Turns::ask_anew) else {
             return Ok(());
         };
         let answer = call_within(self.question, (), (), ANSWER_WITHIN_MS).await;
@@ -204,6 +209,17 @@ mod tests {
             assert_eq!(turns.heard(after_it, true), Heard::Known);
             assert_eq!(turns.heard(before_the_change, answered), Heard::TooLate);
             assert_eq!(turns.failures, 0);
+        }
+    }
+
+    #[test]
+    fn what_was_asked_before_a_change_is_no_news() {
+        for answered in [true, false] {
+            let mut turns = Turns::default();
+            let before = turns.ask();
+            let after = turns.ask_anew();
+            assert_eq!(turns.heard(before, answered), Heard::TooLate);
+            assert_eq!(turns.heard(after, true), Heard::Known);
         }
     }
 

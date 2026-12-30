@@ -7,9 +7,10 @@ use super::row_status::state_label;
 use super::{format_timestamp, parse_port_in_range, STATUS_REFRESH_MS};
 use crate::api::call::call;
 use crate::components::until_read::UntilRead;
+use crate::state::ableton::Ableton;
 use crate::state::poll::Poll;
 use crate::state::read::{renew, Read};
-use presenter_api::devices::ableton::{ReadAbleSet, ReadLastNote, ReadSongPlayed, SetAbleSet};
+use presenter_api::devices::ableton::{ReadAbleSet, ReadLastNote, SetAbleSet};
 use presenter_core::{AbleSetSettings, AbleSetSettingsDraft, AbleSetStatusSnapshot};
 
 /// The setting as it stands in the form.
@@ -78,9 +79,8 @@ pub fn AbletonCard() -> impl IntoView {
     let form_state = RwSignal::new(String::from("idle"));
     let busy = RwSignal::new(false);
 
-    let song = Poll::of(ReadSongPlayed);
-    song.every(STATUS_REFRESH_MS);
-    let ableset_status = song.known;
+    let ableton = use_ctx!(Ableton);
+    let ableset_status = ableton.now.known;
     let note = Poll::of(ReadLastNote);
     note.every(STATUS_REFRESH_MS);
     let osc_status = note.known;
@@ -136,7 +136,7 @@ pub fn AbletonCard() -> impl IntoView {
                     form_state.set("success".to_string());
                     form_status.set("Nastavenia Abletonu sú uložené.".to_string());
                     talk.good("Nastavenia Abletonu sú uložené.");
-                    song.ask();
+                    ableton.now.ask();
                     note.ask();
                 }
                 Err(err) => {

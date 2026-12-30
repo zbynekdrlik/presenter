@@ -351,8 +351,15 @@ async fn the_previous_songs_text_never_returns_after_a_wait_without_a_slide() {
 
         let now = stage_now(&rig);
         assert_eq!(current_text(&now), "", "{known_owner}: {}", describe(&now));
+        // A frame from before the note, AbleSet's name over the old slide, may
+        // still be on its way when the note is sent.
+        let mut frames = rig.frames_since(sent);
+        let gone = frames
+            .iter()
+            .position(|frame| current_text(frame).is_empty());
+        let since_it_is_gone = frames.split_off(gone.expect("the wait empties the stage"));
         assert_eq!(
-            frames_of_other_songs(&rig.frames_since(sent), "no song"),
+            frames_of_other_songs(&since_it_is_gone, "no song"),
             NONE,
             "owner known: {known_owner}"
         );

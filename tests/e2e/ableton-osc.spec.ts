@@ -190,11 +190,12 @@ test('a page that stays open follows the switch', async ({ page }) => {
   await openView(page, 'worship');
   await expect(key).toHaveAttribute('data-state', 'off');
 
-  // On with the key: the form is still open under the songs.
+  // On with the key: the form is still open under the songs. It has what the key
+  // has, also for whoever saves at once.
   await key.click();
   await expect(key).toHaveAttribute('data-state', 'on');
   await openView(page, 'settings');
-  await expect(tick).toBeChecked();
+  expect(await tick.isChecked()).toBe(true);
 
   // Another tablet switches it off while somebody writes here: the text stays,
   // the tick follows, and the save changes only what was written.

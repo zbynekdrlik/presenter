@@ -62,7 +62,8 @@ async fn song_played(
 #[instrument(skip_all)]
 async fn follow_song(
     State(state): State<AppState>,
+    ClientIp(actor): ClientIp,
     Call { ask, .. }: Call<FollowSong>,
 ) -> Result<AbleSetStatusSnapshot, AppError> {
-    Ok(state.set_ableset_follow(ask.enabled).await)
+    Ok(state.set_ableset_follow(ask.enabled, &actor).await?)
 }
