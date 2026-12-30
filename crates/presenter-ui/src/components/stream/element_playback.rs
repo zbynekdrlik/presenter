@@ -308,15 +308,18 @@ fn PlaybackVideo(
         }
     });
     // A stalled video fires neither `ended` nor `error`: skip it after its own
-    // duration plus a margin (a natively looping only item is left alone).
+    // duration plus a margin (the only item goes round and is left alone).
+    let watched = url.clone();
     let on_metadata = move |_| {
         let _ = metadata_seen.try_set_value(true);
         let duration = video_ref
             .get_untracked()
             .map(|video| video.duration())
             .unwrap_or(f64::NAN);
+        let watched = watched.clone();
         Timeout::new(video_watchdog_ms(duration), move || {
-            if !player.single_item() {
+            let goes_round = |items: &Vec<PlaybackItem>| goes_round(items, &watched);
+            if player.items.try_with_untracked(goes_round) == Some(false) {
                 item_done(player, ticket);
             }
         })

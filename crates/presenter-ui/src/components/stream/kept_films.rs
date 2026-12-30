@@ -146,7 +146,9 @@ impl Shelf {
     /// Over the network from now on. Returns what goes out of memory.
     fn leave(&mut self, url: &str) -> Option<String> {
         let film = self.film(url)?;
-        std::mem::replace(&mut film.state, State::Broken).address()
+        let address = std::mem::replace(&mut film.state, State::Broken).address()?;
+        self.await_again(&State::TooLarge);
+        Some(address)
     }
 
     fn give_back(&mut self, url: &str) -> Vec<String> {
@@ -349,6 +351,16 @@ mod tests {
         assert!(shelf.give_back("a").is_empty(), "the other one plays on");
         assert_eq!(shelf.give_back("a"), ["blob:a"]);
         assert!(shelf.give_back("a").is_empty());
+    }
+
+    #[test]
+    fn a_film_that_did_not_play_makes_room_for_another() {
+        let mut shelf = Shelf::default();
+        shelf.want(1, urls(&["a", "b"]));
+        shelf.set("a", here("blob:a", ROOM));
+        shelf.set("b", State::TooLarge);
+        assert_eq!(shelf.leave("a").as_deref(), Some("blob:a"));
+        assert_eq!(shelf.next(), Some(("b".to_string(), ROOM)));
     }
 
     #[test]
