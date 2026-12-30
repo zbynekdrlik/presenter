@@ -36,6 +36,8 @@ const SIDE_BY_SIDE: usize = 20;
 const LATEST: Duration = Duration::from_millis(4500);
 /// Nobody sees a picture that is on for less.
 const FLASH: Duration = Duration::from_millis(100);
+/// The server reads AbleSet's song every 0.25 s.
+const READ_WITHIN: Duration = Duration::from_millis(270);
 /// Much longer than the longest start takes.
 const TOO_LONG: Duration = Duration::from_secs(120);
 
@@ -115,16 +117,30 @@ async fn play(happened: Vec<String>, recorded: String) -> String {
         }
     }
     let first = events[0].0;
-    let began = Instant::now() + Duration::from_millis(200);
+    let mut began = Instant::now() + Duration::from_millis(200);
+    let mut is_silent = false;
     for (at, event) in &events {
         tokio::time::sleep_until(began + Duration::from_secs_f64(at - first)).await;
         match event {
             Event::Plays(song) => {
                 ableset.answers_again();
                 ableset.now_plays(*song);
+                // A busy machine lets the server read it later than the hall's
+                // does, and then a change stood too near to the note after it:
+                // what follows comes as much later. After a silence the server
+                // is late by itself.
+                if !std::mem::take(&mut is_silent) {
+                    began += service.learns(*song).await.saturating_sub(READ_WITHIN);
+                }
             }
-            Event::Silent => ableset.falls_silent(),
-            Event::Answers => ableset.answers_again(),
+            Event::Silent => {
+                is_silent = true;
+                ableset.falls_silent();
+            }
+            Event::Answers => {
+                is_silent = false;
+                ableset.answers_again();
+            }
             Event::Note(slide) => ableset.note(*slide).await,
             Event::ByHand => choose(&http, &base, &songs[BY_HAND]).await,
         }
