@@ -779,6 +779,15 @@ test("#1206 output: the only film of a folder gives way to the one that replaced
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
   await seedLoopOutput(page.request, { slug: "t1206-only", link: FILM_LINK, items: 1 });
+  const putIntoFolder = async (film: string) => {
+    filmReplaced = film === CLIP;
+    const refresh = await page.request.post(`${baseURL}/stream/api/playback/refresh`, {
+      data: { url: FILM_LINK },
+    });
+    expect(refresh.status()).toBe(202);
+    const inFolder = async () => (await playlist(page.request, FILM_LINK)).items.map((item) => item.fileId);
+    await expect.poll(inFolder, { timeout: 60_000 }).toEqual([film]);
+  };
   await installLoopRecorder(page);
   // The page reads its list once in a minute.
   await page.clock.install();
@@ -787,22 +796,16 @@ test("#1206 output: the only film of a folder gives way to the one that replaced
     const films = async () => (await loopRecord(page)).films;
     await expect.poll(films, { timeout: 60_000 }).toEqual(["server", "memory"]);
 
-    filmReplaced = true;
-    const refresh = await page.request.post(`${baseURL}/stream/api/playback/refresh`, {
-      data: { url: FILM_LINK },
-    });
-    expect(refresh.status()).toBe(202);
-    const inFolder = async () => (await playlist(page.request, FILM_LINK)).items.map((item) => item.fileId);
-    await expect.poll(inFolder, { timeout: 60_000 }).toEqual([CLIP]);
+    await putIntoFolder(CLIP);
     await page.clock.fastForward(61_000);
-    await expect
-      .poll(async () => (await loopRecord(page)).shown.slice(2, 4), { timeout: 20_000 })
-      .toEqual([CLIP, CLIP]);
+    const shown = async () => (await loopRecord(page)).shown;
+    await expect.poll(shown, { timeout: 20_000 }).toContain(CLIP);
+    expect((await shown()).slice(0, 3)).toEqual([FILM, FILM, CLIP]);
     await expect(page.locator('video[data-role="stream-playback-media"]')).toHaveCount(1);
     expect((await loopRecord(page)).errors).toEqual([]);
     expect(errors).toEqual([]);
   } finally {
-    filmReplaced = false;
+    await putIntoFolder(FILM);
   }
 });
 
