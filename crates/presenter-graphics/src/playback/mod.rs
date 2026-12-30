@@ -16,6 +16,9 @@
 //!   folders asked for by a refresh before any element names them, and the
 //!   per-folder failure streaks of the #484 log gate.
 //!
+//! Files that somebody uploads for the element (#1202) lie beside the mirrored
+//! folders, in one of their own ([`uploads`]).
+//!
 //! The mirror is not the uploaded pictures (`assets.rs`): those the operator
 //! manages; these files belong to the sync, which prunes them.
 
@@ -27,6 +30,9 @@ pub mod stand_in;
 mod sync;
 #[cfg(test)]
 mod tests;
+mod uploads;
+#[cfg(test)]
+mod uploads_tests;
 mod worker;
 #[cfg(test)]
 mod worker_tests;
@@ -44,6 +50,7 @@ use presenter_persistence::Repository;
 
 use self::manifest::Manifest;
 use self::plain::Converter;
+use self::uploads::Uploads;
 use crate::drive::{DriveClient, DriveConfig};
 use presenter_kit::Env;
 
@@ -115,7 +122,8 @@ fn retry_backoff(streak: u32) -> Duration {
     retry_pause(FILE_RETRY_BASE, streak, FILE_RETRY_MAX)
 }
 
-/// Default byte budget of the whole mirror (all folders together), in GiB.
+/// Default byte budget of the whole mirror (all folders and the uploads
+/// together), in GiB.
 const DEFAULT_BUDGET_GIB: u64 = 20;
 const GIB: u64 = 1024 * 1024 * 1024;
 
@@ -158,13 +166,15 @@ impl Budget {
     }
 }
 
-/// The films, pictures and songs of the Drive folders that the elements name.
+/// The films, pictures and songs that the elements name: of folders of Drive, and
+/// uploaded ones.
 #[derive(Clone)]
 pub struct Playback {
     repository: Repository,
-    /// One folder in it per folder of Drive.
+    /// One folder in it per folder of Drive, and the one of the uploads.
     root: PathBuf,
     sync: PlaybackSync,
+    uploads: Uploads,
 }
 
 /// A mirrored file, to be sent.
@@ -177,6 +187,7 @@ impl Playback {
     pub(crate) fn new(repository: Repository, root: PathBuf, config: &PlaybackConfig) -> Self {
         Self {
             repository,
+            uploads: Uploads::new(&root),
             root,
             sync: PlaybackSync::new(config),
         }

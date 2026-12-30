@@ -1,7 +1,7 @@
 //! The stream graphics (#718, ADR 0009): what the outputs for OBS show over the
 //! picture. The outputs with their scenes and elements, which of them are on air,
 //! the names of guests, the presets, and the files that the elements draw:
-//! pictures, fonts, and the films, photographs and songs of a Drive folder.
+//! pictures, fonts, and the films, photographs and songs that Playback plays.
 //!
 //! This is the one place that changes any of it (#1142). A change is stored
 //! whole or not at all, and the open pages are told of one change after another
@@ -14,6 +14,7 @@ mod files;
 #[cfg(test)]
 mod fixture;
 mod fonts;
+mod kinds;
 mod nameplates;
 mod on_air;
 mod outputs;

@@ -1,6 +1,6 @@
 //! The on-disk record of one mirrored Drive folder (#843):
 //! `<stream-assets>/playback/<folder_id>/manifest.json` next to the cached
-//! files `<file_id>.<ext>`.
+//! files `<file_id>.<ext>`. The folder of the uploaded files (#1202) has the same.
 //!
 //! The manifest is the playlist: the playable items in Drive's listing order,
 //! each with the size + last-modified the download HEAD reported (the change
@@ -61,6 +61,13 @@ pub(super) struct ManifestItem {
     /// `None` = not made yet, or not needed ([`Self::needs_copy`]).
     #[serde(default)]
     pub(super) copy: Option<ItemCopy>,
+    /// A film that no Chromium plays, with the licensed codecs or without (#1202:
+    /// HEVC, as an iPhone films). Every page plays its copy.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) only_copy: bool,
+    /// Of an uploaded file: since when no element names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) unused_since: Option<DateTime<Utc>>,
 }
 
 /// What became of an item's copy (#1188).
@@ -86,7 +93,7 @@ pub(super) enum ItemCopy {
 impl ManifestItem {
     /// `true` for a file that only a browser with the licensed codecs plays.
     pub(super) fn needs_copy(&self) -> bool {
-        matches!(self.ext.as_str(), "mp4" | "m4a")
+        matches!(self.ext.as_str(), "mp4" | "m4a" | "mov")
     }
 
     /// `true` when a copy should be made now.
@@ -319,8 +326,12 @@ pub(super) fn version_token(item: &ManifestItem) -> String {
     hash
 }
 
-/// The id-addressed URL the output page loads an item from.
+/// The id-addressed URL the output page loads an item from. Empty when only its
+/// copy can be played ([`PlainCopy::address`]).
 pub(super) fn item_url(folder_id: &str, item: &ManifestItem) -> String {
+    if item.only_copy {
+        return String::new();
+    }
     format!(
         "/stream/playback/{folder_id}/{}?v={}",
         item.file_id,
@@ -385,25 +396,23 @@ pub(super) fn to_playlist(
     }
 }
 
-/// Read a folder's manifest. `None` when there is none yet; a corrupt manifest
-/// is logged and treated as none (the next sync rewrites it).
+/// Read a folder's manifest. `None` when there is none yet; one that cannot be
+/// read is logged and treated as none (the next sync rewrites it).
 pub(super) async fn read_manifest(dir: &Path) -> Option<Manifest> {
-    let path = dir.join(MANIFEST_FILE);
-    let bytes = match tokio::fs::read(&path).await {
+    read_stored_manifest(dir).await.unwrap_or_else(|err| {
+        tracing::warn!(dir = %dir.display(), error = %err, "playback: manifest unreadable");
+        None
+    })
+}
+
+/// The same for who must not take one that cannot be read for none.
+pub(super) async fn read_stored_manifest(dir: &Path) -> std::io::Result<Option<Manifest>> {
+    let bytes = match tokio::fs::read(dir.join(MANIFEST_FILE)).await {
         Ok(bytes) => bytes,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return None,
-        Err(err) => {
-            tracing::warn!(path = %path.display(), error = %err, "playback: manifest unreadable");
-            return None;
-        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(err),
     };
-    match serde_json::from_slice::<Manifest>(&bytes) {
-        Ok(manifest) => Some(manifest),
-        Err(err) => {
-            tracing::warn!(path = %path.display(), error = %err, "playback: manifest corrupt — resyncing");
-            None
-        }
-    }
+    Ok(Some(serde_json::from_slice(&bytes)?))
 }
 
 /// Write a folder's manifest atomically: a unique tmp file, flushed to disk

@@ -192,6 +192,8 @@ impl FolderSync<'_> {
                         size: retired.size,
                         last_modified: retired.last_modified.clone(),
                         copy: None,
+                        only_copy: false,
+                        unused_since: None,
                     })
             });
         if let Some(item) = previous.as_mut().filter(|_| self.force) {
@@ -296,6 +298,8 @@ impl FolderSync<'_> {
             last_modified: remote.last_modified.or(written.last_modified),
             // The copy of the version before is no copy of this one.
             copy: None,
+            only_copy: false,
+            unused_since: None,
         }))
     }
 

@@ -30,6 +30,8 @@ impl StandIn<'_> {
             size: Some(size(self.bytes)),
             last_modified: None,
             copy: self.copy.map(|copy| ItemCopy::Ready { size: size(copy) }),
+            only_copy: false,
+            unused_since: None,
         };
         std::fs::write(dir.join(item.file_name()), self.bytes)?;
         if let Some(copy) = self.copy {

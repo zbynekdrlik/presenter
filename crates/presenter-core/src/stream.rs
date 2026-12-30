@@ -24,10 +24,11 @@ mod preset;
 mod slug;
 mod song_plate;
 pub use playback::{
-    is_valid_drive_file_id, is_valid_drive_folder_id, parse_drive_folder_url, DriveFolder,
-    DriveLinkError, PlainCopy, PlaybackItem, PlaybackItemKind, PlaybackMusic, PlaybackPlaylist,
-    PlaybackSong, STREAM_PLAYBACK_DEFAULT_IMAGE_SECONDS, STREAM_PLAYBACK_IMAGE_SECONDS_MAX,
-    STREAM_PLAYBACK_IMAGE_SECONDS_MIN,
+    is_valid_drive_file_id, is_valid_drive_folder_id, is_valid_upload_id, parse_drive_folder_url,
+    DriveFolder, DriveLinkError, PlainCopy, PlaybackFiles, PlaybackItem, PlaybackItemKind,
+    PlaybackMusic, PlaybackPart, PlaybackPlaylist, PlaybackSong, PlaybackSource,
+    PLAYBACK_UPLOADED_MAX, STREAM_PLAYBACK_DEFAULT_IMAGE_SECONDS,
+    STREAM_PLAYBACK_IMAGE_SECONDS_MAX, STREAM_PLAYBACK_IMAGE_SECONDS_MIN, UPLOAD_ID_LEN,
 };
 pub use preset::{preset_name, StreamPresetRef, StreamPresetSummary, STREAM_PRESET_NAME_MAX};
 pub use slug::slug_from_name;
@@ -126,6 +127,13 @@ pub enum StreamValidationError {
     InvalidRef { ref_kind: &'static str, value: i64 },
     #[error("{reason}")]
     InvalidDriveLink { reason: DriveLinkError },
+    #[error(
+        "Naraz môže hrať najviac {} súborov, je ich {count}",
+        PLAYBACK_UPLOADED_MAX
+    )]
+    TooManyUploads { count: usize },
+    #[error("Jeden z nahratých súborov tu nie je, nahraj ho znova")]
+    NoUpload { id: String },
     #[error("Fotka má svietiť 1 až 600 s, je {value}")]
     ImageSecondsOutOfRange { value: u32 },
     #[error("Hlasitosť má byť 0 až 100 %")]
@@ -424,14 +432,14 @@ pub enum StreamElementProps {
         out_ms: u32,
         auto_hide_s: u32,
     },
-    /// A Google Drive folder of photos and videos played in a loop (#843).
-    /// `source_url` is the pasted folder link (empty = plays nothing yet; see
-    /// [`parse_drive_folder_url`]). Photos stay `image_seconds`, videos play
-    /// to their end (`muted` by default); `content_transition` animates the
-    /// change between items. `music` plays under them (#1185). The server
-    /// mirrors both folders (`playback` sync).
+    /// Photos and videos played in a loop (#843): those of a Google Drive folder,
+    /// or uploaded ones (#1202, [`PlaybackFiles`]). Photos stay `image_seconds`,
+    /// videos play to their end (`muted` by default); `content_transition`
+    /// animates the change between items. `music` plays under them (#1185). The
+    /// server mirrors the folders (`playback` sync).
     Playback {
-        source_url: String,
+        #[serde(flatten)]
+        files: PlaybackFiles,
         fit: ImageFit,
         frame: Frame,
         opacity: f32,

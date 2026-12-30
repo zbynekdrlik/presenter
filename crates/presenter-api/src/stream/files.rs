@@ -1,9 +1,11 @@
-//! What an element draws from a file: uploaded pictures and fonts, and the
-//! films of a Google Drive folder the server keeps a copy of (#843).
+//! What an element draws from a file: uploaded pictures and fonts, and what
+//! Playback plays, from a Google Drive folder the server keeps a copy of (#843) or
+//! uploaded (#1202).
 
 use presenter_core::stream::{StreamAsset, StreamFont};
-use presenter_core::PlaybackPlaylist;
+use presenter_core::{PlaybackPart, PlaybackPlaylist};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use crate::OneFile;
 
@@ -19,12 +21,61 @@ crate::endpoints! {
     ReadPlayback = Get "/stream/api/playback" (ask: Folder) => PlaybackPlaylist;
     /// 202: the folder is read again in the background.
     RefreshPlayback = Post "/stream/api/playback/refresh" (ask: AnyFolder);
+    /// Those of the named files that are there, in the order of their names.
+    ReadUploaded = Get "/stream/api/playback/uploaded" (ask: Uploaded) => PlaybackPlaylist;
+    /// A file for Playback will come. The answer is what its pieces name.
+    BeginUpload = Post "/stream/api/playback/uploads" (ask: NewUpload) => Uuid;
+    /// The piece that begins at this byte. A film may be larger than one request
+    /// through the tunnel. The same piece again changes nothing: a page that did
+    /// not hear the answer simply sends it once more.
+    SendPiece = Post "/stream/api/playback/uploads/{id}/{from}" (at: (Uuid, u64), ask: OneFile) => Arrived;
+    /// It will not be finished.
+    StopUpload = Delete "/stream/api/playback/uploads/{id}" (at: Uuid);
 }
+
+/// The most one piece of an upload has.
+pub const PIECE_BYTES: u64 = 4 * 1024 * 1024;
 
 /// The link of a Google Drive folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Folder {
     pub url: String,
+}
+
+/// Uploaded files by their ids, which have only letters and digits: `<id>.<id>`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Uploaded {
+    ids: String,
+}
+
+impl Uploaded {
+    #[must_use]
+    pub fn of(ids: &[String]) -> Self {
+        Self { ids: ids.join(".") }
+    }
+
+    pub fn ids(&self) -> impl Iterator<Item = &str> {
+        self.ids.split('.').filter(|id| !id.is_empty())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewUpload {
+    /// As it is called where it comes from.
+    pub name: String,
+    /// In bytes.
+    pub size: u64,
+    pub part: PlaybackPart,
+}
+
+/// How far an upload is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Arrived {
+    /// From here on the next piece.
+    pub bytes: u64,
+    /// The file, once all of it is here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_id: Option<String>,
 }
 
 /// None = only the folders the elements name.
