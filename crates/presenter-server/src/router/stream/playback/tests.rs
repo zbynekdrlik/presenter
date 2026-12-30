@@ -124,7 +124,10 @@ async fn a_film_leaves_the_cable_room_for_the_live_picture() {
         // 200 megabits a second at the most, and nobody waits for long.
         let (least, most) = (bytes as u64 / 25_000, bytes as u64 / 8_000);
         let took = begun.elapsed().as_millis() as u64;
-        assert!((least..most).contains(&took), "{address} {range}: {took} ms");
+        assert!(
+            (least..most).contains(&took),
+            "{address} {range}: {took} ms"
+        );
     }
 }
 
