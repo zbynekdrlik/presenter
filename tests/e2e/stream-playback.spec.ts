@@ -104,6 +104,8 @@ let baseURL = "";
 let listingRequests = 0;
 /** The blue photo was removed from the mock folder (the Obnoviť step). */
 let blueRemoved = false;
+/** Another film lies in the folder of the film. */
+let filmReplaced = false;
 
 /** One entry of the listing, in Drive's `flip-entry` markup. */
 function fileEntry(id: string, mime: string, name: string): string {
@@ -154,7 +156,8 @@ function musicListingPage(): string {
 
 /** #1188: the folder of the film and its song. */
 function filmListingPage(): string {
-  return listingHtml(fileEntry(FILM, "video/mp4", "film.mp4") + fileEntry(SONG, "audio/x-m4a", "song.m4a"));
+  const film = filmReplaced ? CLIP : FILM;
+  return listingHtml(fileEntry(film, "video/mp4", "film.mp4") + fileEntry(SONG, "audio/x-m4a", "song.m4a"));
 }
 
 function startMockDrive(): Promise<http.Server> {
@@ -768,6 +771,39 @@ test("#1206 output: a film that comes round again is played from memory @video-c
   await expect.poll(async () => (await films()).length, { timeout: 60_000 }).toBe(2);
   expect(await films()).toEqual(["server", "server"]);
   expect(errors).toEqual([]);
+});
+
+test("#1206 output: the only film of a folder gives way to the one that replaced it @video-codec", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  attachConsoleErrorCollector(page, errors);
+  await seedLoopOutput(page.request, { slug: "t1206-only", link: FILM_LINK, items: 1 });
+  await installLoopRecorder(page);
+  // The page reads its list once in a minute.
+  await page.clock.install();
+  try {
+    await page.goto(`${baseURL}/stream/t1206-only`);
+    const films = async () => (await loopRecord(page)).films;
+    await expect.poll(films, { timeout: 60_000 }).toEqual(["server", "memory"]);
+
+    filmReplaced = true;
+    const refresh = await page.request.post(`${baseURL}/stream/api/playback/refresh`, {
+      data: { url: FILM_LINK },
+    });
+    expect(refresh.status()).toBe(202);
+    const inFolder = async () => (await playlist(page.request, FILM_LINK)).items.map((item) => item.fileId);
+    await expect.poll(inFolder, { timeout: 60_000 }).toEqual([CLIP]);
+    await page.clock.fastForward(61_000);
+    await expect
+      .poll(async () => (await loopRecord(page)).shown.slice(2, 4), { timeout: 20_000 })
+      .toEqual([CLIP, CLIP]);
+    await expect(page.locator('video[data-role="stream-playback-media"]')).toHaveCount(1);
+    expect((await loopRecord(page)).errors).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally {
+    filmReplaced = false;
+  }
 });
 
 // ── #1185: music under the photographs ───────────────────────────────────────
