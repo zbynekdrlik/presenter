@@ -8,6 +8,7 @@
 //! language. NLT is fetched on demand from Tyndale (#826) and is never the
 //! console's main translation.
 
+use presenter_core::bible::is_remote;
 use presenter_core::BibleTranslation;
 
 /// The known translations, in the order a list shows them.
@@ -15,8 +16,6 @@ const ORDER: [&str; 10] = [
     "slk-seb", "slk-roh", "slk-sevp", "slk-ssv", "slk-bot", "slk-mil", "ces-csp", "eng-kjv",
     "eng-ampc", "eng-nlt",
 ];
-/// Remote translations: never offered as the console's main one.
-pub const REMOTE: [&str; 1] = ["eng-nlt"];
 
 /// One of the console's two translation rows (`data-kind`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -180,7 +179,7 @@ pub fn study_chip_cap(narrow: bool) -> usize {
 /// The console's main row and list leave out a remote translation unless it
 /// is the selected main one (a stored preference keeps its chip).
 pub fn offered_as_main(code: &str, selected_main: Option<&str>) -> bool {
-    !REMOTE.contains(&code) || selected_main == Some(code)
+    !is_remote(code) || selected_main == Some(code)
 }
 
 /// Where the ▾ list of every translation goes (#1027): `position: fixed`

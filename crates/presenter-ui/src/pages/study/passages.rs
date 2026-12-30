@@ -14,6 +14,7 @@
 //! `/ui/usage` counts each list's controls on their own.
 
 use presenter_api::study::reading::Verse;
+use presenter_core::bible::is_remote;
 use std::collections::HashMap;
 
 use leptos::prelude::*;
@@ -27,10 +28,10 @@ use super::audio::{
 };
 use super::long_press::LongPress;
 use super::scroll::ScrollPlan;
-use super::{nav, study_error, Study};
+use super::{nav, Study};
 use crate::api::chapter::load_chapter;
 use crate::components::icon::{self, icon};
-use crate::state::bible_translations::REMOTE;
+use crate::state::read::Read;
 use crate::state::reading_plan::{readable_items, PlayItem};
 use crate::state::study::{chapter_key, StudyRoute, StudySheet};
 
@@ -51,12 +52,7 @@ impl ListCopy {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Text {
-    Loading,
-    Ready(Vec<Verse>),
-    Failed(String),
-}
+type Text = Read<Vec<Verse>>;
 
 type Place = (String, String, u16);
 
@@ -102,12 +98,12 @@ impl Texts {
                 let states: Vec<_> = keys.iter().map(|key| map.get(key)).collect();
                 if states
                     .iter()
-                    .any(|text| matches!(text, Some(Text::Failed(_))))
+                    .any(|text| matches!(text, Some(Read::Failed(_))))
                 {
                     "error"
                 } else if states
                     .iter()
-                    .all(|text| matches!(text, Some(Text::Ready(_))))
+                    .all(|text| matches!(text, Some(Read::Here(_))))
                 {
                     "ready"
                 } else {
@@ -128,7 +124,7 @@ impl Texts {
             let key = chapter_key(&place.0, &place.1, place.2);
             if self
                 .map
-                .with_untracked(|map| matches!(map.get(&key), Some(Text::Failed(_))))
+                .with_untracked(|map| matches!(map.get(&key), Some(Read::Failed(_))))
             {
                 fetch(s, self.map, place);
             }
@@ -141,25 +137,22 @@ fn fetch(s: Study, texts: RwSignal<HashMap<String, Text>>, place: Place) {
     let key = chapter_key(&translation, &book, chapter);
     if let Some(text) = s.cache.try_update_value(|cache| cache.get(&key)).flatten() {
         texts.update(|map| {
-            map.insert(key, Text::Ready(text.verses));
+            map.insert(key, Read::Here(text.verses));
         });
         return;
     }
     texts.update(|map| {
-        map.insert(key.clone(), Text::Loading);
+        map.insert(key.clone(), Read::Underway);
     });
     leptos::task::spawn_local(async move {
         let answer = load_chapter(&translation, &book, chapter).await;
-        let text = match answer {
-            Ok(text) => {
-                if !text.verses.is_empty() {
-                    s.cache
-                        .update_value(|cache| cache.put(key.clone(), text.clone()));
-                }
-                Text::Ready(text.verses)
+        let text = Read::of(answer.map(|text| {
+            if !text.verses.is_empty() {
+                s.cache
+                    .update_value(|cache| cache.put(key.clone(), text.clone()));
             }
-            Err(err) => Text::Failed(study_error(&err)),
-        };
+            text.verses
+        }));
         // The list may be gone (another day, another view): nothing to land on.
         let _ = texts.try_update(|map| map.insert(key, text));
     });
@@ -181,7 +174,7 @@ pub(super) fn listenable(
     let kept = readable_items(items, |code| {
         let why = translation_unavailable(s, code);
         let readable = why.is_none();
-        if why.is_some() && (reason.is_none() || !REMOTE.contains(&code)) {
+        if why.is_some() && (reason.is_none() || !is_remote(code)) {
             reason = why;
         }
         readable
@@ -334,7 +327,7 @@ impl PassagePlace {
     fn read_from(&self, translation: &str, chapter: u16, verse: u16) {
         // A tap that cannot read says why (no silent dead tap).
         if let Some(why) = translation_unavailable(self.s, translation) {
-            self.s.tell(why);
+            self.s.talk.plain(why);
             return;
         }
         let items = match self
@@ -343,7 +336,7 @@ impl PassagePlace {
         {
             Ok(items) => items,
             Err(why) => {
-                self.s.tell(why);
+                self.s.talk.plain(why);
                 return;
             }
         };
@@ -450,7 +443,7 @@ fn Passage(
                 let (place, translation, book) = (place.clone(), translation.clone(), book.clone());
                 let verses = move || {
                     texts.map.with(|map| match map.get(&key) {
-                        Some(Text::Ready(verses)) => verses
+                        Some(Read::Here(verses)) => verses
                             .iter()
                             .filter(|v| (range.verse_start..=range.verse_end).contains(&v.verse))
                             .map(|v| {
@@ -466,7 +459,7 @@ fn Passage(
                             })
                             .collect_view()
                             .into_any(),
-                        Some(Text::Failed(_)) => ().into_any(),
+                        Some(Read::Failed(_)) => ().into_any(),
                         _ => view! { <p class="study-plan__note">"Načítavam…"</p> }.into_any(),
                     })
                 };

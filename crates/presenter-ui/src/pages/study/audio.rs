@@ -199,7 +199,7 @@ fn load_config(s: Study) {
     leptos::task::spawn_local(async move {
         let answer = call(ReadAudio, (), ())
             .await
-            .map_err(|err| err.user_text("Čítanie nahlas"));
+            .map_err(|err| err.told("Čítanie nahlas zlyhalo"));
         s.audio.config.set(Some(answer));
     });
 }
@@ -387,7 +387,7 @@ fn start(s: Study, place: ChapterPlace, verse: u16) {
                     return s
                         .audio
                         .track
-                        .set(Track::Failed(place, err.user_text("Čítanie nahlas")))
+                        .set(Track::Failed(place, err.told("Čítanie nahlas zlyhalo")))
                 }
             }
         }

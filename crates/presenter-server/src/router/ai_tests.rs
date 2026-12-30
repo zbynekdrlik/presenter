@@ -293,8 +293,8 @@ async fn post_ai_chat_never_leaks_prompt_is_too_long_when_the_budget_is_exceeded
         "the raw provider rejection text must never reach the SSE stream, got: {body_text}"
     );
     assert!(
-        body_text.contains("conversation grew too large"),
-        "the friendly Click-Clear message must be shown instead, got: {body_text}"
+        body_text.contains("Rozhovor je už pridlhý"),
+        "our own sentence must be shown instead, got: {body_text}"
     );
 
     let requests = mock_server.received_requests().await.unwrap();

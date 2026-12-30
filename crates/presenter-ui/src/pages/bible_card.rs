@@ -110,7 +110,7 @@ pub(super) fn face(text: Memo<SlideText>) -> impl IntoView {
 }
 
 /// How many characters its two texts have; more than the limit warns (#828).
-pub(super) fn counts(text: Memo<SlideText>, limit: RwSignal<u32>) -> impl IntoView {
+pub(super) fn counts(text: Memo<SlideText>, limit: RwSignal<Option<u32>>) -> impl IntoView {
     let count = move |field: &'static str, of: fn(&SlideText) -> &str| {
         count(
             field,
@@ -161,14 +161,17 @@ pub(super) fn live_tag() -> impl IntoView {
     view! { <span class="slide-live" data-role="slide-live-tag">"Na stene"</span> }
 }
 
-fn count(field: &'static str, now: Memo<(usize, bool)>, limit: RwSignal<u32>) -> impl IntoView {
+fn count(
+    field: &'static str,
+    now: Memo<(usize, bool)>,
+    limit: RwSignal<Option<u32>>,
+) -> impl IntoView {
     let title = move || {
         let (count, is_over) = now.get();
-        let limit = limit.get();
-        if is_over {
-            format!("{count} znakov, viac ako limit {limit}")
-        } else {
-            format!("{count} znakov (limit {limit})")
+        match limit.get() {
+            Some(limit) if is_over => format!("{count} znakov, viac ako limit {limit}"),
+            Some(limit) => format!("{count} znakov (limit {limit})"),
+            None => format!("{count} znakov"),
         }
     };
     view! {

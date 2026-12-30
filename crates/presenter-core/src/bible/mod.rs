@@ -36,9 +36,9 @@ pub use search::normalise_book_key;
 pub use search_order::SearchOrder;
 pub use study_sources::{CrossReference, LexiconEntry, StudySource};
 pub use translation::{
-    BibleBookChapterSummary, BibleBroadcast, BibleIngestionBatch, BibleIngestionError,
+    is_remote, BibleBookChapterSummary, BibleBroadcast, BibleIngestionBatch, BibleIngestionError,
     BiblePassage, BiblePreferences, BiblePreferencesDraft, BibleSlideOutput, BibleTranslation,
-    CHARACTER_LIMIT_RANGE,
+    CHARACTER_LIMIT_RANGE, NLT,
 };
 
 #[cfg(test)]

@@ -2,7 +2,6 @@
 //! host-tested with `cargo test --lib` in `crates/presenter-ui`. No clock and
 //! no DOM here: `js_sys::Date::now()` panics on the host.
 
-use crate::api::ApiError;
 use chrono::TimeZone;
 use presenter_core::interpreter_tips::{TipDto, TIP_LIVE_LIST_CAP, TIP_NOTE_MAX_CHARS};
 use std::collections::HashSet;
@@ -150,19 +149,6 @@ pub fn row_states(tips: &[TipDto], active_ids: &[i64]) -> Vec<SepkarRowState> {
         .collect()
 }
 
-/// The HTTP outcome of a failed tips call for the error-text helpers below:
-/// `Some((status, text))` when the server answered, with `text` set ONLY when
-/// it is the server's own JSON `message` ([`ApiError::Refused`]) — a proxy or
-/// gateway page ([`ApiError::Status`]) gets an empty text, so it is never
-/// shown to the user. `None` when no HTTP answer came at all.
-pub fn failure_status(err: &ApiError) -> Option<(u16, &str)> {
-    match err {
-        ApiError::Refused(code, message) => Some((*code, message.as_str())),
-        ApiError::Status(code, _) => Some((*code, "")),
-        _ => None,
-    }
-}
-
 /// The list the tips area shows: tips whose dismiss POST is still in flight
 /// stay hidden (a list that was published before the dismiss landed must not
 /// bring them back for a moment), and at most [`TIP_LIVE_LIST_CAP`] remain,
@@ -171,41 +157,6 @@ pub fn visible_tips(mut tips: Vec<TipDto>, pending_dismiss: &HashSet<i64>) -> Ve
     tips.retain(|tip| !pending_dismiss.contains(&tip.id));
     tips.truncate(TIP_LIVE_LIST_CAP);
     tips
-}
-
-/// The Slovak error line of a failed tips write (`what` = "Tip sa nepodarilo
-/// skryť"). The server's own message is shown only for its refusals (404 / 409
-/// / 422 / 429, Slovak by construction); anything else is a fixed Slovak line,
-/// never raw network or proxy text. `status` comes from [`failure_status`]
-/// (its text is empty unless the server's JSON `message` carried it, so a
-/// proxy page on a 429 gets the fixed line too); `None` when no HTTP answer
-/// came at all.
-pub fn tip_error_text(what: &str, status: Option<(u16, &str)>) -> String {
-    match status {
-        Some((404 | 409 | 422 | 429, detail)) if !detail.trim().is_empty() => {
-            format!("{what}: {detail}")
-        }
-        Some((code, _)) => format!("{what} — server odpovedal chybou {code}."),
-        None => format!("{what} — server je nedostupný."),
-    }
-}
-
-/// The Slovak error line of a refused or failed tip SEND (the šepkár page).
-/// The server's own message is shown verbatim only for its two refusals —
-/// 422 (the rule that was broken) and 429 (how long to wait), Slovak by
-/// construction; anything else is a fixed Slovak line, never raw network or
-/// proxy text. `status` comes from [`failure_status`] (its text is empty unless
-/// the server's JSON `message` carried it, so a proxy page on a 429 gets the
-/// fixed line too); `None` when no usable HTTP answer came at all. Every line
-/// says the tip stayed in the fields, because it did.
-pub fn sepkar_error_text(status: Option<(u16, &str)>) -> String {
-    match status {
-        Some((422 | 429, detail)) if !detail.trim().is_empty() => detail.to_string(),
-        Some((code, _)) => {
-            format!("Server odpovedal chybou {code} — tip zostal v poliach, skús znova.")
-        }
-        None => "Server je nedostupný — tip zostal v poliach, skús znova.".to_string(),
-    }
 }
 
 /// The line after an accepted send: "Odoslané 19:42" in `zone` (the pages pass
@@ -390,71 +341,6 @@ mod tests {
     }
 
     #[test]
-    fn only_a_json_refusal_keeps_its_text_a_proxy_page_gets_the_fixed_line() {
-        let refused = ApiError::Refused(
-            429,
-            "Pomaly — najviac 5 tipov za minútu. Skús znova o 12 s.".to_string(),
-        );
-        let proxy = ApiError::Status(429, "<html>429 Too Many Requests</html>".to_string());
-        assert_eq!(failure_status(&refused).map(|(code, _)| code), Some(429));
-        assert_eq!(
-            sepkar_error_text(failure_status(&refused)),
-            "Pomaly — najviac 5 tipov za minútu. Skús znova o 12 s."
-        );
-        assert_eq!(
-            sepkar_error_text(failure_status(&proxy)),
-            "Server odpovedal chybou 429 — tip zostal v poliach, skús znova.",
-            "the proxy page's text is never shown"
-        );
-        // The tablet's lines follow the same rule.
-        let conflict = ApiError::Refused(409, "Tento tip už nie je z dnešnej bohoslužby.".into());
-        let gateway = ApiError::Status(409, "<html>Conflict</html>".to_string());
-        assert_eq!(
-            tip_error_text("Tip sa nepodarilo vrátiť", failure_status(&conflict)),
-            "Tip sa nepodarilo vrátiť: Tento tip už nie je z dnešnej bohoslužby."
-        );
-        assert_eq!(
-            tip_error_text("Tip sa nepodarilo vrátiť", failure_status(&gateway)),
-            "Tip sa nepodarilo vrátiť — server odpovedal chybou 409."
-        );
-        // No HTTP answer at all: the "server je nedostupný" lines.
-        let none = ApiError::NotFound("x".to_string());
-        assert_eq!(failure_status(&none), None);
-        assert_eq!(
-            sepkar_error_text(failure_status(&none)),
-            "Server je nedostupný — tip zostal v poliach, skús znova."
-        );
-    }
-
-    #[test]
-    fn a_send_error_keeps_the_servers_two_refusals_and_is_otherwise_a_fixed_slovak_line() {
-        assert_eq!(
-            sepkar_error_text(Some((422, "Poznámka môže mať najviac 200 znakov."))),
-            "Poznámka môže mať najviac 200 znakov."
-        );
-        assert_eq!(
-            sepkar_error_text(Some((
-                429,
-                "Pomaly — najviac 5 tipov za minútu. Skús znova o 12 s."
-            ))),
-            "Pomaly — najviac 5 tipov za minútu. Skús znova o 12 s."
-        );
-        assert_eq!(
-            sepkar_error_text(Some((502, "<html>Bad Gateway</html>"))),
-            "Server odpovedal chybou 502 — tip zostal v poliach, skús znova."
-        );
-        assert_eq!(
-            sepkar_error_text(Some((422, "  "))),
-            "Server odpovedal chybou 422 — tip zostal v poliach, skús znova.",
-            "an empty refusal body is no message to show"
-        );
-        assert_eq!(
-            sepkar_error_text(None),
-            "Server je nedostupný — tip zostal v poliach, skús znova."
-        );
-    }
-
-    #[test]
     fn the_notice_after_a_send_says_the_time_or_that_the_tip_was_already_there() {
         let sent = tip(1, Some(("atonement", "zmierenie")), None);
         let bratislava = FixedOffset::east_opt(2 * 3600).unwrap();
@@ -503,35 +389,5 @@ mod tests {
         assert_eq!(shown[1].id, 3);
         let few = visible_tips(vec![tip(7, None, Some("n"))], &HashSet::new());
         assert_eq!(few.len(), 1);
-    }
-
-    #[test]
-    fn error_text_is_slovak_and_only_the_servers_refusals_keep_their_message() {
-        assert_eq!(
-            tip_error_text(
-                "Tip sa nepodarilo vrátiť",
-                Some((409, "Tento tip už nie je z dnešnej bohoslužby."))
-            ),
-            "Tip sa nepodarilo vrátiť: Tento tip už nie je z dnešnej bohoslužby."
-        );
-        assert_eq!(
-            tip_error_text("Tip sa nepodarilo skryť", Some((404, "Tip neexistuje."))),
-            "Tip sa nepodarilo skryť: Tip neexistuje."
-        );
-        assert_eq!(
-            tip_error_text(
-                "Tip sa nepodarilo skryť",
-                Some((502, "<html>Bad Gateway</html>"))
-            ),
-            "Tip sa nepodarilo skryť — server odpovedal chybou 502."
-        );
-        assert_eq!(
-            tip_error_text("Tip sa nepodarilo skryť", Some((404, "  "))),
-            "Tip sa nepodarilo skryť — server odpovedal chybou 404."
-        );
-        assert_eq!(
-            tip_error_text("Tip sa nepodarilo skryť", None),
-            "Tip sa nepodarilo skryť — server je nedostupný."
-        );
     }
 }

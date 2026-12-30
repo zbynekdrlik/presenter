@@ -10,6 +10,7 @@ use presenter_core::bible::place_story::{photo_caption, PlaceArticle};
 
 use super::sheet_story::Held;
 use super::subject::Subject;
+use crate::state::read::Read;
 use crate::state::study_place_story::{poll_delay_ms, MAX_POLLS};
 
 /// The source text → Slovak, as far as it is known.
@@ -54,10 +55,10 @@ pub(super) fn slovak_texts(subject: Subject, article: Held<PlaceArticle>) -> Slo
     // `None` while the article is being made or remade.
     let settled = Memo::new(move |_| {
         article.with(|held| match held {
-            None => None,
-            Some(Ok(view)) if view.running() => None,
-            Some(Ok(view)) => Some(view.ready_at.clone().unwrap_or_default()),
-            Some(Err(_)) => Some(String::new()),
+            Read::Underway => None,
+            Read::Here(view) if view.running() => None,
+            Read::Here(view) => Some(view.ready_at.clone().unwrap_or_default()),
+            Read::Failed(_) => Some(String::new()),
         })
     });
     let texts = SlovakTexts(RwSignal::new(BTreeMap::new()));

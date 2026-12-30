@@ -36,6 +36,7 @@ use chrono::Utc;
 use presenter_api::bible::wall::ShownVerse;
 use presenter_api::stage::{SlideOnStage, Texts};
 use presenter_core::bible::wall_tap::{WallState, WallTap};
+use presenter_core::missing;
 use presenter_core::{
     PresentationId, SlideId, StageDisplayLayout, StageLayoutRefusal, StageTextMode, TimerCommand,
     TimersOverview,
@@ -334,11 +335,11 @@ fn version_of(stage: &OnStage) -> Option<u64> {
 }
 
 fn no_song() -> Refusal {
-    Refusal::not_there("presentation not found")
+    Refusal::not_there(missing::SONG)
 }
 
 fn no_slide() -> Refusal {
-    Refusal::unfit("current slide not found in presentation")
+    Refusal::unfit(missing::SLIDE)
 }
 
 fn elapsed_ms(since: std::time::Instant) -> f64 {

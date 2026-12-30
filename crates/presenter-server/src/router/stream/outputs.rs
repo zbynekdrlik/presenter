@@ -2,6 +2,7 @@
 //! of the configuration tells the open pages (`stream_config_write_notify`).
 
 use axum::extract::State;
+use axum::http::StatusCode;
 use axum::Router;
 use presenter_api::stream::outputs::{
     AddOutput, ClearOutput, DeleteOutput, EditOutput, ListOutputs, ReadOutput, ShowOverlay,
@@ -64,7 +65,8 @@ async fn edit(
         edited = Some(set.await?);
     }
     let edited = edited.ok_or_else(|| {
-        AppError::bad_request_message(
+        AppError::not_understood(
+            StatusCode::BAD_REQUEST,
             "patch requires name, defaultTransitionMs, baseTransitionMs, or overlayTransitionMs",
         )
     })?;

@@ -9,6 +9,7 @@ use tracing::instrument;
 use uuid::Uuid;
 
 use crate::entities::{bible_presentation, bible_sermon, bible_slide};
+use presenter_core::missing;
 use presenter_core::{
     slide::BibleSlideMetadata, BiblePresentation, BiblePresentationId, BiblePresentationSlide,
     BiblePresentationSummary, BibleSlideId, SlideText,
@@ -159,7 +160,7 @@ impl Repository {
             .exec(&txn)
             .await?;
         if result.rows_affected == 0 {
-            return Err(RepositoryError::NotFound("bible presentation not found").into());
+            return Err(RepositoryError::NotFound(missing::PRESENTATION).into());
         }
         // A sermon's title is its presentation's name: a write loaded before
         // this rename must get its 409, not restore the old title.
@@ -181,7 +182,7 @@ impl Repository {
             .exec(&self.db)
             .await?;
         if result.rows_affected == 0 {
-            return Err(RepositoryError::NotFound("bible presentation not found").into());
+            return Err(RepositoryError::NotFound(missing::PRESENTATION).into());
         }
         Ok(())
     }
@@ -200,7 +201,7 @@ impl Repository {
             .await?
             .is_none()
         {
-            return Err(RepositoryError::NotFound("bible presentation not found").into());
+            return Err(RepositoryError::NotFound(missing::PRESENTATION).into());
         }
 
         bible_slide::Entity::delete_many()

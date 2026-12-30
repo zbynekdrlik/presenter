@@ -108,7 +108,7 @@ impl StreamEditorCtx {
                         }
                     }
                 }
-                Err(e) => self.talk.bad(format!("Načítanie predvolieb zlyhalo: {e}")),
+                Err(e) => self.talk.failed("Načítanie predvolieb zlyhalo", &e),
             }
         });
     }
@@ -147,7 +147,7 @@ impl StreamEditorCtx {
                     self.talk
                         .good(format!("Všetky výstupy ukazujú „{}“.", preset.name));
                 }
-                Err(e) => self.talk.bad(format!("Prepnutie zlyhalo: {e}")),
+                Err(e) => self.talk.failed("Prepnutie zlyhalo", &e),
             }
         });
     }
@@ -179,7 +179,7 @@ impl StreamEditorCtx {
                         false => "Predvoľba vytvorená, otvoríš ju v zozname predvolieb.",
                     });
                 }
-                Err(e) => self.talk.bad(format!("Vytvorenie zlyhalo: {e}")),
+                Err(e) => self.talk.failed("Vytvorenie zlyhalo", &e),
             }
         });
     }
@@ -203,7 +203,7 @@ impl StreamEditorCtx {
                     self.reload_presets();
                     self.talk.good("Predvoľba premenovaná.");
                 }
-                Err(e) => self.talk.bad(format!("Premenovanie zlyhalo: {e}")),
+                Err(e) => self.talk.failed("Premenovanie zlyhalo", &e),
             }
         });
     }
@@ -234,7 +234,7 @@ impl StreamEditorCtx {
                     self.reload_presets();
                     self.talk.good("Predvoľba zmazaná.");
                 }
-                Err(e) => self.talk.bad(format!("Zmazanie zlyhalo: {e}")),
+                Err(e) => self.talk.failed("Zmazanie zlyhalo", &e),
             }
         });
     }
@@ -258,7 +258,7 @@ impl StreamEditorCtx {
                     self.talk
                         .good("Scéna je teraz vlastná kópia tejto predvoľby.");
                 }
-                Err(e) => self.talk.bad(format!("Kópia zlyhala: {e}")),
+                Err(e) => self.talk.failed("Kópia zlyhala", &e),
             }
         });
     }
@@ -284,7 +284,7 @@ impl StreamEditorCtx {
                     self.refresh();
                     self.talk.good("Scéna je znova zdieľaná.");
                 }
-                Err(e) => self.talk.bad(format!("Zdieľanie zlyhalo: {e}")),
+                Err(e) => self.talk.failed("Zdieľanie zlyhalo", &e),
             }
         });
     }
@@ -311,7 +311,7 @@ impl StreamEditorCtx {
                     self.refresh();
                     self.talk.good("Scéna odobratá z predvoľby.");
                 }
-                Err(e) => self.talk.bad(format!("Odobratie zlyhalo: {e}")),
+                Err(e) => self.talk.failed("Odobratie zlyhalo", &e),
             }
         });
     }

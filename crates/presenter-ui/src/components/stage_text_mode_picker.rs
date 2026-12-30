@@ -39,7 +39,7 @@ pub fn StageTextModePicker() -> impl IntoView {
                 Err(err) => {
                     // The displays still show the one before.
                     text_mode.refused();
-                    ctx.talk.bad(format!("Text na pódiu sa nezmenil: {err}"));
+                    ctx.talk.failed("Text na pódiu sa nezmenil", &err);
                 }
             }
         });

@@ -5,15 +5,18 @@
 
 use leptos::prelude::*;
 use presenter_api::bible::console::{SearchAsk, SearchBible};
+use presenter_core::bible::is_remote;
 use presenter_core::bible::sermon::translation_short_code;
 use presenter_core::bible::SearchOrder;
 
 use super::favourites::switch;
 use super::hit::Hit;
 use super::scroll::{self, ScrollPlan};
-use super::{nav, study_error, Chapter, Search, Study, REMOTE_TRANSLATION};
+use super::{nav, Chapter, Search, Study};
 use crate::api::call::call;
 use crate::components::icon::{self, icon};
+use crate::components::unread::Unread;
+use crate::state::read::NOT_READ;
 use crate::state::study::{search_marker, visible_favourites, StudySheet, StudyView};
 use crate::state::study_search::search_translation_row;
 use crate::state::study_word::{search_scopes, SCOPE_ALL};
@@ -41,7 +44,7 @@ pub(super) fn fetch_search(s: Study, translation: String, query: String, scope: 
             Ok(hits) => Search::Ready { key, hits },
             Err(err) => Search::Failed {
                 key,
-                message: study_error(&err),
+                message: err.told(NOT_READ),
             },
         });
         scroll::settle(s);
@@ -85,7 +88,7 @@ fn translation_row(s: Study, favourites: Memo<Vec<(usize, String)>>) -> impl Int
     let chips = move || {
         let open = s.route.with(|route| route.translation.clone());
         search_translation_row(favourites.get(), open.as_deref(), usize::MAX, |code| {
-            code != REMOTE_TRANSLATION
+            !is_remote(code)
         })
     };
     view! {
@@ -200,7 +203,7 @@ pub(super) fn SearchResults(s: Study) -> impl IntoView {
             _ => String::new(),
         })
     };
-    let remote = move || s.translation().as_deref() == Some(REMOTE_TRANSLATION);
+    let remote = move || s.translation().as_deref().is_some_and(is_remote);
     let loaded_for = move || {
         s.search.with(|search| match search {
             Search::Ready { key, .. } | Search::Failed { key, .. } => Some(key.clone()),
@@ -281,17 +284,7 @@ pub(super) fn SearchResults(s: Study) -> impl IntoView {
                     failure()
                         .map(|message| {
                             view! {
-                                <div class="study-error" data-role="search-error" role="alert">
-                                    <p>{message}</p>
-                                    <button
-                                        type="button"
-                                        class="ws-button"
-                                        data-role="study-retry"
-                                        on:click=move |_| s.retry.update(|n| *n = n.wrapping_add(1))
-                                    >
-                                        "Skúsiť znova"
-                                    </button>
-                                </div>
+                                <Unread role="search-error" words=message key_role="study-retry" again=move |()| s.read_again() />
                             }
                         })
                 }}

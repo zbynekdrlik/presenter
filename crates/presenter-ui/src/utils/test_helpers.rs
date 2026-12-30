@@ -120,7 +120,7 @@ fn create_test_helpers(ctx: &AppContext, op: &OperatorState) {
     playlist_helpers(&helpers, ctx);
     slide_helpers(&helpers, ctx);
     stage_monitor_helpers(&helpers, ctx);
-    search_helpers(&helpers, ctx, op);
+    search_helpers(&helpers, op);
     let _ = js_sys::Reflect::set(
         &window,
         &JsValue::from_str("__presenterOperatorTestHelpers"),
@@ -153,6 +153,7 @@ fn playlist_helpers(helpers: &js_sys::Object, ctx: &AppContext) {
     let count = move |id: String| -> JsValue {
         let count = catalog.playlists.with_untracked(|playlists| {
             let playlist = playlists
+                .rows()
                 .iter()
                 .find(|playlist| playlist.id.to_string() == id);
             playlist.map_or(0, songs_in)
@@ -239,12 +240,10 @@ fn stage_monitor_helpers(helpers: &js_sys::Object, ctx: &AppContext) {
 }
 
 /// `clearSearch()`, `parseSongText(text)`
-fn search_helpers(helpers: &js_sys::Object, ctx: &AppContext, op: &OperatorState) {
-    let (query, open, results) = (op.search_query, op.search_open, ctx.search_results);
+fn search_helpers(helpers: &js_sys::Object, op: &OperatorState) {
+    let op = *op;
     let clear = move || -> JsValue {
-        query.set(String::new());
-        open.set(false);
-        results.set(Vec::new());
+        op.close_search();
         JsValue::TRUE
     };
     let clear: Box<dyn Fn() -> JsValue> = Box::new(clear);

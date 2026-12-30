@@ -8,6 +8,7 @@ use presenter_core::{BiblePresentationId, BibleSlideId, BibleTranslation};
 
 use crate::state::newest::Newest;
 use crate::state::prepared_saves::{PreparedAt, Unsent};
+use crate::state::read::Read;
 use crate::state::save_note::Notes;
 use crate::state::saves::Saves;
 
@@ -71,7 +72,16 @@ pub struct BibleState {
     pub prepared_waits_until: StoredValue<Option<Timeout>, LocalStorage>,
 
     // -- Preferences --
-    pub character_limit: RwSignal<u32>,
+    /// None until the server has said it. A question without it is answered with
+    /// the stored one.
+    pub character_limit: RwSignal<Option<u32>>,
+    /// The translations to choose from and the books of the main one.
+    pub choice_read: RwSignal<Read<()>>,
+    /// Asked for them again.
+    pub choice_asked: RwSignal<u32>,
+    /// The prepared presentations, and those in the archive.
+    pub prepared_read: RwSignal<Read<()>>,
+    pub archive_read: RwSignal<Read<()>>,
 }
 
 /// One presentation-card drag in progress (#874): the dragged card and the
@@ -119,7 +129,11 @@ impl BibleState {
             prepared_waits: RwSignal::new(None),
             prepared_waits_until: StoredValue::new_local(None),
 
-            character_limit: RwSignal::new(320),
+            character_limit: RwSignal::new(None),
+            choice_read: RwSignal::new(Read::Underway),
+            choice_asked: RwSignal::new(0),
+            prepared_read: RwSignal::new(Read::Underway),
+            archive_read: RwSignal::new(Read::Underway),
         }
     }
 }
@@ -133,9 +147,9 @@ impl Default for BibleState {
 /// #828: a slide text's character count (never bytes — a Slovak diacritic is
 /// one character, as the server's split counts it) and whether it is over the
 /// Bible character limit. Drives the slide card's count badge.
-pub fn slide_char_count(text: &str, limit: u32) -> (usize, bool) {
+pub fn slide_char_count(text: &str, limit: Option<u32>) -> (usize, bool) {
     let count = text.chars().count();
-    (count, count > limit as usize)
+    (count, limit.is_some_and(|limit| count > limit as usize))
 }
 
 #[cfg(test)]
@@ -145,13 +159,14 @@ mod tests {
     #[test]
     fn slide_char_count_counts_characters_not_bytes() {
         // #828: "čšž" is 3 characters but 6 UTF-8 bytes.
-        assert_eq!(slide_char_count("čšž", 320), (3, false));
-        assert_eq!(slide_char_count("", 320), (0, false));
+        assert_eq!(slide_char_count("čšž", Some(320)), (3, false));
+        assert_eq!(slide_char_count("", Some(320)), (0, false));
     }
 
     #[test]
     fn slide_char_count_flags_only_a_count_over_the_limit() {
-        assert_eq!(slide_char_count("abcd", 4), (4, false));
-        assert_eq!(slide_char_count("abcde", 4), (5, true));
+        assert_eq!(slide_char_count("abcd", Some(4)), (4, false));
+        assert_eq!(slide_char_count("abcde", Some(4)), (5, true));
+        assert_eq!(slide_char_count("abcde", None), (5, false), "not known yet");
     }
 }

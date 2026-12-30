@@ -5,6 +5,7 @@
 
 use leptos::prelude::*;
 use presenter_api::bible::sermons::{ChangePlace, PlaceChange, PlaceEdit, SermonPlace};
+use presenter_core::bible::is_remote;
 use presenter_core::bible::running_text::{capitals, Side};
 use presenter_core::bible::sermon::{Document, Place};
 use presenter_core::BiblePresentationId;
@@ -168,7 +169,7 @@ fn TranslationChoice(row: PlaceRow) -> impl IntoView {
         move || {
             e.s.translations.with(|all| {
                 all.iter()
-                    .filter(|t| t.code != crate::pages::study::REMOTE_TRANSLATION)
+                    .filter(|t| !is_remote(&t.code))
                     .map(|t| {
                         view! {
                             <option value=t.code.clone() prop:selected=t.code == held>

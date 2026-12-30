@@ -1,8 +1,10 @@
 use crate::api::call::call;
 use crate::components::catalog_open::{open_library, open_library_of_song};
 use crate::components::presentation_list_drag::drag_song;
+use crate::components::unread::Unread;
 use crate::state::app_context::AppContext;
 use crate::state::operator::OperatorState;
+use crate::state::read::Read;
 use crate::state::{song_load, view_nav};
 use crate::utils::dom_attr::bool_attr;
 use leptos::prelude::*;
@@ -21,46 +23,46 @@ pub fn SearchResults() -> impl IntoView {
     // Debounced library / song search (Biblia has no header search, #850 B2c).
     let timeout_handle: Rc<RefCell<Option<gloo_timers::callback::Timeout>>> =
         Rc::new(RefCell::new(None));
-
-    Effect::new({
-        let timeout_handle = Rc::clone(&timeout_handle);
-        move || {
-            let query = op.search_query.get();
-            let trimmed = query.trim().to_string();
-
-            // Cancel existing timer
-            timeout_handle.borrow_mut().take();
-
-            if trimmed.is_empty() {
-                ctx.search_results.set(Vec::new());
-                ctx.search_loading.set(false);
-                return;
+    let found = RwSignal::new(Read::Here(Vec::<SearchResult>::new()));
+    let look = move |query: String| {
+        leptos::task::spawn_local(async move {
+            let ask = SearchAsk {
+                query: query.clone(),
+                limit: Some(30),
+            };
+            let answer = Read::told(call(Search, (), ask).await, "Nepodarilo sa hľadať");
+            // Else it answers a text that the field no longer holds.
+            if op.search_query.with_untracked(|now| now.trim() == query) {
+                found.set(answer);
             }
+        });
+    };
 
-            ctx.search_loading.set(true);
-
-            let timer = gloo_timers::callback::Timeout::new(200, move || {
-                leptos::task::spawn_local(async move {
-                    let ask = SearchAsk {
-                        query: trimmed.clone(),
-                        limit: Some(30),
-                    };
-                    let results = call(Search, (), ask).await.unwrap_or_default();
-                    // The answer to a text the field no longer holds.
-                    let asked = op.search_query.with_untracked(|now| now.trim() == trimmed);
-                    if asked {
-                        ctx.search_results.set(results);
-                        ctx.search_loading.set(false);
-                    }
-                });
-            });
-            *timeout_handle.borrow_mut() = Some(timer);
+    Effect::new(move || {
+        let query = op.search_query.with(|query| query.trim().to_string());
+        // Cancel existing timer
+        timeout_handle.borrow_mut().take();
+        if query.is_empty() {
+            found.set(Read::Here(Vec::new()));
+            return;
         }
+        // What was found for the letters before stays until the new answer.
+        if found.with_untracked(|found| found.rows().is_empty()) {
+            found.set(Read::Underway);
+        }
+        let timer = gloo_timers::callback::Timeout::new(200, move || look(query));
+        *timeout_handle.borrow_mut() = Some(timer);
     });
+    let look_again = move |()| {
+        found.set(Read::Underway);
+        look(
+            op.search_query
+                .with_untracked(|query| query.trim().to_string()),
+        );
+    };
 
     // Outside-click handler to close search results
     {
-        let search_results_close = ctx.search_results;
         let handler = wasm_bindgen::closure::Closure::<dyn Fn(web_sys::MouseEvent)>::new(
             move |ev: web_sys::MouseEvent| {
                 if !op.search_open.get_untracked() {
@@ -85,9 +87,7 @@ pub fn SearchResults() -> impl IntoView {
                         .map(|res| res.contains(Some(&el)))
                         .unwrap_or(false);
                     if !in_search && !in_results {
-                        op.search_open.set(false);
-                        op.search_query.set(String::new());
-                        search_results_close.set(Vec::new());
+                        op.close_search();
                     }
                 }
             },
@@ -99,9 +99,7 @@ pub fn SearchResults() -> impl IntoView {
     }
 
     let pick = move |found: &SearchResult| {
-        op.search_open.set(false);
-        op.search_query.set(String::new());
-        ctx.search_results.set(Vec::new());
+        op.close_search();
         // A song picked from the header search on another section (desktop
         // Biblia, mockup v3) is shown on Piesne.
         view_nav::set_view(ctx.view, "worship");
@@ -128,11 +126,23 @@ pub fn SearchResults() -> impl IntoView {
                 }
             >
                 {move || {
-                    let results = ctx.search_results.get();
-                    if results.is_empty() {
-                        let words = if ctx.search_loading.get() { "Hľadám\u{2026}" } else { "Nič sa nenašlo" };
-                        return view! { <p class="found-none">{words}</p> }.into_any();
-                    }
+                    let none = |words| view! { <p class="found-none">{words}</p> }.into_any();
+                    let results = match found.get() {
+                        Read::Here(results) if results.is_empty() => return none("Nič sa nenašlo"),
+                        Read::Here(results) => results,
+                        Read::Underway => return none("Hľadám…"),
+                        Read::Failed(words) => {
+                            let view = view! {
+                                <Unread
+                                    role="search-unread"
+                                    key_role="search-again"
+                                    words=words
+                                    again=look_again
+                                />
+                            };
+                            return view.into_any();
+                        }
+                    };
                     let (libraries, songs): (Vec<_>, Vec<_>) = results
                         .into_iter()
                         .partition(|found| matches!(found.kind, SearchResultKind::Library));

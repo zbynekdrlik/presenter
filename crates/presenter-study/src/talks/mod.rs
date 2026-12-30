@@ -28,6 +28,7 @@ use std::time::{Duration, Instant};
 
 use presenter_ai::{Ai, AiInUse, Limits};
 use presenter_core::bible::resolver::Versification;
+use presenter_core::missing;
 use presenter_core::talk_summary::{
     bind_answer, video_id, SummaryBody, SummaryStatus, TalkSummary, TalkSummaryList,
 };
@@ -160,7 +161,7 @@ impl Talks {
     pub async fn read(&self, id: i64) -> anyhow::Result<TalkSummary> {
         let watch = self.jobs.watch();
         let row = self.repository.talk_summary(id).await?;
-        let row = row.ok_or_else(|| Refusal::not_there("Zhrnutie neexistuje"))?;
+        let row = row.ok_or_else(|| Refusal::not_there(missing::SUMMARY))?;
         Ok(present(row, &watch))
     }
 

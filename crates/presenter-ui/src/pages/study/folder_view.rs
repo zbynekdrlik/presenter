@@ -17,10 +17,11 @@ use presenter_api::study::bookmarks::{Bookmark, InFolder, ListBookmarks};
 use super::audio::stop_if_stale;
 use super::bookmark_folders::{folder_by_id, load_folders};
 use super::passages::{follow_reading, ListCopy, ListenButton, PassageList, Texts};
-use super::{nav, study_error, Study};
+use super::{nav, Study};
 use crate::api::call::call;
-use crate::api::ApiError;
 use crate::components::icon::{self, icon};
+use crate::components::unread::Unread;
+use crate::state::read::Read;
 use crate::state::reading_plan::play_items;
 use crate::state::study::{StudySheet, StudyView};
 use crate::state::study_bookmarks::{
@@ -34,18 +35,11 @@ const COPY: ListCopy = ListCopy {
     nothing: "Priečinok sa nedá čítať nahlas",
 };
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Load {
-    Loading,
-    Ready(Vec<Bookmark>),
-    Failed(String),
-}
-
 /// The folder's reads: only the newest one asked may land.
 #[derive(Clone, Copy)]
 struct Reads {
     folder: Option<i64>,
-    list: RwSignal<Load>,
+    list: RwSignal<Read<Vec<Bookmark>>>,
     asked: StoredValue<u64>,
 }
 
@@ -71,14 +65,7 @@ impl Reads {
             if self.asked.try_get_value() != Some(read) {
                 return;
             }
-            let next = match answer {
-                Ok(rows) => Load::Ready(rows),
-                Err(ApiError::Refused(404, _) | ApiError::Status(404, _)) => {
-                    Load::Failed("Taký priečinok už nemáš.".to_string())
-                }
-                Err(err) => Load::Failed(study_error(&err)),
-            };
-            let _ = self.list.try_set(next);
+            let _ = self.list.try_set(Read::of(answer));
         });
     }
 }
@@ -113,7 +100,7 @@ fn reload_on_edits(s: Study, reads: Reads) {
 
 #[component]
 pub(super) fn FolderView(s: Study, folder: Option<i64>) -> impl IntoView {
-    let list = RwSignal::new(Load::Loading);
+    let list = RwSignal::new(Read::Underway);
     let reads = Reads {
         folder,
         list,
@@ -136,25 +123,9 @@ pub(super) fn FolderView(s: Study, folder: Option<i64>) -> impl IntoView {
                 .map(|f| f.name.as_str()),
         )
     };
-    let state = move || {
-        list.with(|load| match load {
-            Load::Loading => "loading",
-            Load::Failed(_) => "error",
-            Load::Ready(_) => "ready",
-        })
-    };
-    let rows = Memo::new(move |_| {
-        list.with(|load| match load {
-            Load::Ready(rows) => Some(rows.clone()),
-            _ => None,
-        })
-    });
-    let failure = move || {
-        list.with(|load| match load {
-            Load::Failed(message) => Some(message.clone()),
-            _ => None,
-        })
-    };
+    let state = move || list.with(Read::marker);
+    let rows = Memo::new(move |_| list.with(|read| read.here().cloned()));
+    let failure = move || list.with(|read| read.failed().map(str::to_string));
     view! {
         <main
             class="study-plan"
@@ -184,21 +155,11 @@ pub(super) fn FolderView(s: Study, folder: Option<i64>) -> impl IntoView {
                     failure()
                         .map(|message| {
                             view! {
-                                <div class="study-error" role="alert" data-role="folder-error">
-                                    <p>{message}</p>
-                                    <button
-                                        type="button"
-                                        class="ws-button"
-                                        data-role="folder-retry"
-                                        on:click=move |_| {
-                                            list.set(Load::Loading);
+                                <Unread role="folder-error" words=message key_role="folder-retry" again=move |()| {
+                                            list.set(Read::Underway);
                                             reads.load();
                                             load_names();
-                                        }
-                                    >
-                                        "Skúsiť znova"
-                                    </button>
-                                </div>
+                                        } />
                             }
                         })
                 }}
@@ -244,12 +205,7 @@ fn FolderBody(s: Study, folder: Option<i64>, rows: Vec<Bookmark>) -> impl IntoVi
                 failed()
                     .then(|| {
                         view! {
-                            <div class="study-error" role="alert">
-                                <p>"Text sa nepodarilo načítať."</p>
-                                <button type="button" class="ws-button" data-role="folder-text-retry" on:click=move |_| texts.retry(s)>
-                                    "Skúsiť znova"
-                                </button>
-                            </div>
+                            <Unread role="folder-text-unread" words="Text sa nepodarilo načítať." key_role="folder-text-retry" again=move |()| texts.retry(s) />
                         }
                     })
             }}

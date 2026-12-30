@@ -13,6 +13,7 @@ use super::util::RepositoryError;
 use super::Repository;
 use crate::entities::{stream_element, stream_font, stream_scene};
 use chrono::Utc;
+use presenter_core::missing;
 use presenter_core::stream::{StreamElementProps, StreamFont};
 use sea_orm::{
     sea_query::Expr, ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, NotSet,
@@ -45,11 +46,7 @@ impl Repository {
         font: NewStreamFont,
     ) -> anyhow::Result<StreamFont> {
         if font.size_bytes < 0 || font.size_bytes > i64::from(i32::MAX) {
-            return Err(RepositoryError::Invalid(format!(
-                "font size {} out of range",
-                font.size_bytes
-            ))
-            .into());
+            return Err(RepositoryError::Invalid("Písmo je priveľké".to_string()).into());
         }
         if let Some(existing) = stream_font::Entity::find()
             .filter(stream_font::Column::Sha256.eq(font.sha256.as_str()))
@@ -89,12 +86,11 @@ impl Repository {
     pub async fn get_stream_font(&self, id: i64) -> anyhow::Result<StreamFont> {
         // Refuse an out-of-i32-range id rather than wrap-truncate into a wrong
         // row (the #705 IDOR guard).
-        let id =
-            i32::try_from(id).map_err(|_| RepositoryError::NotFound("stream font not found"))?;
+        let id = i32::try_from(id).map_err(|_| RepositoryError::NotFound(missing::FONT))?;
         let model = stream_font::Entity::find_by_id(id)
             .one(&self.db)
             .await?
-            .ok_or(RepositoryError::NotFound("stream font not found"))?;
+            .ok_or(RepositoryError::NotFound(missing::FONT))?;
         Ok(font_from_model(model))
     }
 
@@ -152,13 +148,12 @@ impl Repository {
     /// the delete proceeds.
     #[instrument(skip_all)]
     pub async fn delete_stream_font(&self, id: i64) -> anyhow::Result<()> {
-        let id =
-            i32::try_from(id).map_err(|_| RepositoryError::NotFound("stream font not found"))?;
+        let id = i32::try_from(id).map_err(|_| RepositoryError::NotFound(missing::FONT))?;
         let txn = self.db.begin().await?;
         let font = stream_font::Entity::find_by_id(id)
             .one(&txn)
             .await?
-            .ok_or(RepositoryError::NotFound("stream font not found"))?;
+            .ok_or(RepositoryError::NotFound(missing::FONT))?;
 
         // Any OTHER face of the same family left after this delete?
         let remaining_faces = stream_font::Entity::find()
@@ -172,7 +167,7 @@ impl Repository {
             if !referencing.is_empty() {
                 tracing::warn!(id = font.id, family = %font.family, scenes = ?referencing, "stream font delete refused: last face of a family still in use");
                 return Err(RepositoryError::ConflictDetail(format!(
-                    "font family {:?} is still used by scene(s): {}",
+                    "Písmo „{}“ používajú scény: {}",
                     font.family,
                     referencing.join(", ")
                 ))

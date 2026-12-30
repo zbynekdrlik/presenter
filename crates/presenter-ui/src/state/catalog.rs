@@ -12,6 +12,7 @@ use presenter_api::library::playlists::{
 use presenter_core::playlist::PlaylistEntryKind;
 use presenter_core::{LibraryId, LibrarySummary, Playlist, PlaylistEntry, PlaylistId};
 
+use super::read::{ask_again, renew, Read};
 use super::session;
 use crate::api::call::call;
 use crate::api::ApiError;
@@ -51,16 +52,10 @@ pub enum Listed {
 
 #[derive(Clone, Copy)]
 pub struct Catalog {
-    pub libraries: ReadSignal<Vec<LibrarySummary>>,
-    set_libraries: WriteSignal<Vec<LibrarySummary>>,
-    /// The libraries have been read at least once ("Načítavam…" until then).
-    pub libraries_read: ReadSignal<bool>,
-    set_libraries_read: WriteSignal<bool>,
+    pub libraries: RwSignal<Read<Vec<LibrarySummary>>>,
     /// The libraries with a star.
-    pub favorites: ReadSignal<HashSet<LibraryId>>,
-    set_favorites: WriteSignal<HashSet<LibraryId>>,
-    pub playlists: ReadSignal<Vec<Playlist>>,
-    set_playlists: WriteSignal<Vec<Playlist>>,
+    pub favorites: RwSignal<Read<HashSet<LibraryId>>>,
+    pub playlists: RwSignal<Read<Vec<Playlist>>>,
     pub opened: ReadSignal<Option<Opened>>,
     set_opened: WriteSignal<Option<Opened>>,
     /// The content of what is open; `None` = nothing is, or it is not read yet.
@@ -77,30 +72,23 @@ impl Catalog {
             .map(Opened::Playlist)
             .or(library.map(Opened::Library));
 
-        let (libraries, set_libraries) = signal(Vec::new());
-        let (libraries_read, set_libraries_read) = signal(false);
-        let (favorites, set_favorites) = signal(HashSet::new());
-        let (playlists, set_playlists) = signal(Vec::new());
+        let libraries = RwSignal::new(Read::<Vec<LibrarySummary>>::Underway);
+        let playlists = RwSignal::new(Read::<Vec<Playlist>>::Underway);
         let (opened, set_opened) = signal(opened);
         let listed = Memo::new(move |_| match opened.get()? {
-            Opened::Library(id) => libraries.with(|libraries: &Vec<LibrarySummary>| {
-                let library = libraries.iter().find(|library| library.id == id)?;
+            Opened::Library(id) => libraries.with(|libraries| {
+                let library = libraries.rows().iter().find(|library| library.id == id)?;
                 Some(Listed::Library(library.clone()))
             }),
-            Opened::Playlist(id) => playlists.with(|playlists: &Vec<Playlist>| {
-                let playlist = playlists.iter().find(|playlist| playlist.id == id)?;
+            Opened::Playlist(id) => playlists.with(|playlists| {
+                let playlist = playlists.rows().iter().find(|playlist| playlist.id == id)?;
                 Some(Listed::Playlist(playlist.clone()))
             }),
         });
         Self {
             libraries,
-            set_libraries,
-            libraries_read,
-            set_libraries_read,
-            favorites,
-            set_favorites,
+            favorites: RwSignal::new(Read::Underway),
             playlists,
-            set_playlists,
             opened,
             set_opened,
             listed,
@@ -125,6 +113,14 @@ impl Catalog {
         self.opened.get() == Some(what)
     }
 
+    /// Its list could not be read; the list itself says why.
+    pub fn is_unread(self, what: Opened) -> bool {
+        match what {
+            Opened::Library(_) => self.libraries.with(|read| read.failed().is_some()),
+            Opened::Playlist(_) => self.playlists.with(|read| read.failed().is_some()),
+        }
+    }
+
     /// The playlist that is open, for a request about its songs.
     pub fn playlist_id(self) -> Option<PlaylistId> {
         self.opened.get_untracked().and_then(Opened::playlist)
@@ -144,40 +140,57 @@ impl Catalog {
         })
     }
 
+    /// Does it have a star? None = not known.
+    pub fn is_favorite(self, id: LibraryId) -> Option<bool> {
+        self.favorites
+            .with_untracked(|read| read.here().map(|favorites| favorites.contains(&id)))
+    }
+
     pub async fn read_libraries(self) -> Result<(), ApiError> {
         let opened = self.opened.get_untracked();
-        let libraries = call(ListLibraries, (), Filter::default()).await?;
-        let known = |id| libraries.iter().any(|library| library.id == id);
-        if opened
-            .and_then(Opened::library)
-            .is_some_and(|id| !known(id))
-        {
+        let libraries = call(ListLibraries, (), Filter::default()).await;
+        let is_gone = |id| {
+            let known = |libraries: &Vec<LibrarySummary>| libraries.iter().any(|one| one.id == id);
+            libraries.as_ref().is_ok_and(|libraries| !known(libraries))
+        };
+        if opened.and_then(Opened::library).is_some_and(is_gone) {
             self.close(opened);
         }
-        set_if_new(self.libraries, self.set_libraries, libraries);
-        self.set_libraries_read.set(true);
-        Ok(())
+        renew(self.libraries, libraries)
     }
 
     pub async fn read_favorites(self) -> Result<(), ApiError> {
-        let favorites = call(ReadFavorites, (), ()).await?;
-        let favorites = favorites.ids.into_iter().collect();
-        set_if_new(self.favorites, self.set_favorites, favorites);
-        Ok(())
+        let favorites = call(ReadFavorites, (), ()).await;
+        let favorites = favorites.map(|favorites| favorites.ids.into_iter().collect());
+        renew(self.favorites, favorites)
     }
 
     pub async fn read_playlists(self) -> Result<(), ApiError> {
         let opened = self.opened.get_untracked();
-        let playlists = call(ListPlaylists, (), ()).await?;
-        let known = |id| playlists.iter().any(|playlist| playlist.id == id);
-        if opened
-            .and_then(Opened::playlist)
-            .is_some_and(|id| !known(id))
-        {
+        let playlists = call(ListPlaylists, (), ()).await;
+        let is_gone = |id| {
+            let known = |playlists: &Vec<Playlist>| playlists.iter().any(|one| one.id == id);
+            playlists.as_ref().is_ok_and(|playlists| !known(playlists))
+        };
+        if opened.and_then(Opened::playlist).is_some_and(is_gone) {
             self.close(opened);
         }
-        set_if_new(self.playlists, self.set_playlists, playlists);
-        Ok(())
+        renew(self.playlists, playlists)
+    }
+
+    /// All of them: the page has just opened, or somebody asked for them again.
+    pub fn read_all(self) {
+        ask_again(self.libraries);
+        ask_again(self.playlists);
+        leptos::task::spawn_local(async move {
+            let _ = self.read_libraries().await;
+        });
+        leptos::task::spawn_local(async move {
+            let _ = self.read_favorites().await;
+        });
+        leptos::task::spawn_local(async move {
+            let _ = self.read_playlists().await;
+        });
     }
 
     /// The lists again after a change made here. The change is done also when a
@@ -209,7 +222,10 @@ impl Catalog {
         let mut entries: Vec<Entry> = playlist.entries.iter().map(Entry::from).collect();
         change(&mut entries);
         let written = call(WriteEntries, id, Entries { entries }).await?;
-        self.set_playlists.update(|playlists| {
+        self.playlists.update(|playlists| {
+            let Read::Here(playlists) = playlists else {
+                return;
+            };
             if let Some(playlist) = playlists.iter_mut().find(|playlist| playlist.id == id) {
                 *playlist = written;
             }
@@ -222,15 +238,4 @@ pub fn songs_in(playlist: &Playlist) -> usize {
     let is_song =
         |entry: &&PlaylistEntry| matches!(entry.kind, PlaylistEntryKind::Presentation { .. });
     playlist.entries.iter().filter(is_song).count()
-}
-
-/// The lists are read again and again; one that is the same redraws nothing.
-fn set_if_new<T: PartialEq + Send + Sync + 'static>(
-    now: ReadSignal<T>,
-    set: WriteSignal<T>,
-    read: T,
-) {
-    if now.with_untracked(|now| *now != read) {
-        set.set(read);
-    }
 }

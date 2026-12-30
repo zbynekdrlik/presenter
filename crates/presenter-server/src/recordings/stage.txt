@@ -465,7 +465,7 @@ stage layout
 
 == a layout nobody knows
 > POST /stage/layout {"code":"nonsense"}
-< 404 {"message":"unknown stage layout: nonsense"}
+< 404 {"message":"Rozloženie „nonsense“ neexistuje"}
 
 == the broadcast is switched on
 > PATCH /stage/broadcast-live {"enabled":true}

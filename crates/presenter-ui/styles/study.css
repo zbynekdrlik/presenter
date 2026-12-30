@@ -617,20 +617,12 @@ body[data-shell="phone"] .study-verse__number {
   font-size: 17px;
 }
 
-.study-error {
-  margin: 16px;
-  padding: 14px;
-  border-radius: 12px;
-  background: var(--live-soft);
-}
-
-.study-error p {
-  margin: 0 0 12px;
-  overflow-wrap: anywhere;
-}
-
-.study-error--strip {
+/* It does not take the place of the text: a line over it. */
+.study-strip {
   flex: none;
+}
+
+.study-strip .unread {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -639,11 +631,11 @@ body[data-shell="phone"] .study-verse__number {
   font-size: 15px;
 }
 
-.study-error--strip p {
+.study-strip .unread p {
   margin: 0 12px 0 0;
 }
 
-.study-error--strip .ws-button {
+.study-strip .unread .ws-button {
   flex: none;
 }
 
@@ -702,7 +694,7 @@ body[data-shell="phone"] .study-verse__number {
   margin: 24px 10px;
 }
 
-.study-results .study-error {
+.study-results .unread {
   margin: 8px 0;
 }
 
@@ -1003,41 +995,9 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
   cursor: default;
 }
 
-/* What has just been done, with the way back from it. */
-.study-notice {
-  position: fixed;
-  z-index: 10;
-  bottom: calc(76px + env(safe-area-inset-bottom));
-  left: 50%;
-  display: flex;
-  align-items: center;
-  width: max-content;
-  max-width: calc(100% - 24px);
-  min-height: 44px;
-  padding: 4px 16px;
-  border-radius: 11px;
-  background: var(--line);
-  box-shadow: var(--lifted);
-  font-weight: 500;
-  font-size: 15px;
-  opacity: 0;
-  pointer-events: none;
-  transform: translateX(-50%);
-}
-
-/* It goes at once: its words are gone with it. */
-.study-notice[data-visible="true"] {
-  opacity: 1;
-  transition: opacity 0.15s linear;
-}
-
-.study-notice[data-visible="true"][data-undo="true"] {
-  pointer-events: auto;
-}
-
-.study-notice > .ws-button {
-  flex: none;
-  margin: 0 -10px 0 8px;
+/* A message stands above the keys of the chapter and above the player. */
+.study ~ .ws-message.ws-message {
+  bottom: calc(76px + var(--ws-below, 0px) + env(safe-area-inset-bottom));
 }
 
 /* ── Verses beside each other (spec §6.5): a grid by the verse's number keeps the columns
@@ -1332,7 +1292,7 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
     min-width: 48px;
   }
 
-  body[data-shell="phone"] .study-error--strip,
+  body[data-shell="phone"] .study-strip,
   body[data-shell="phone"] .study-scroll,
   body[data-shell="phone"] .sermon-view,
   body[data-shell="phone"] .study-player,
@@ -1340,7 +1300,7 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
     grid-column: 1 / -1;
   }
 
-  body[data-shell="phone"] .study-error--strip {
+  body[data-shell="phone"] .study-strip {
     grid-row: 2;
   }
 
@@ -1375,6 +1335,14 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
     width: 100%;
     max-width: 744px;
     margin: 0 auto;
+  }
+
+  .study > .unread,
+  .study-strip .unread {
+    width: 100%;
+    max-width: 720px;
+    margin-right: auto;
+    margin-left: auto;
   }
 
   .study-bar {
@@ -1481,8 +1449,7 @@ body[data-shell="phone"] .study-hit-tools > .ws-quiet > svg {
 
 @media (prefers-reduced-motion: reduce) {
   .study-chapter,
-  .study-verse,
-  .study-notice {
+  .study-verse {
     transition: none;
   }
 }

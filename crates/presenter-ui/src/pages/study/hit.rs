@@ -9,9 +9,10 @@ use presenter_core::bible::sermon::translation_short_code;
 use presenter_core::BiblePassage;
 
 use super::scroll::ScrollPlan;
-use super::{add_to_sermon, compare, nav, study_error, Study};
+use super::{add_to_sermon, compare, nav, Study};
 use crate::api::chapter::load_chapter;
 use crate::components::icon::{self, icon};
+use crate::state::read::NOT_READ;
 use crate::state::study::{chapter_key, mark_matches, StudyRoute};
 use crate::state::study_search::{hit_translations, passage_text};
 
@@ -98,7 +99,7 @@ fn show_in(
             Err(err) if err.is_not_found() => Shown::Missing(code),
             Err(err) => {
                 leptos::logging::log!("study hit: {code} {book} {chapter} not read");
-                Shown::Failed(code, study_error(&err))
+                Shown::Failed(code, err.told(NOT_READ))
             }
         };
         shown.try_set(next);

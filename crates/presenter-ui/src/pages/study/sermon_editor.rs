@@ -22,6 +22,7 @@ use super::sermon_state::{
 use super::sermon_text::{SermonText, WritingBar};
 use super::{ensure_structure, nav, Study};
 use crate::components::icon::{self, icon};
+use crate::components::unread::Unread;
 use crate::state::sermon_edit::SaveState;
 use crate::state::sermon_list::count_text;
 use crate::state::study::{StudyRoute, StudySheet};
@@ -91,7 +92,7 @@ fn to_list(s: Study) {
 fn finish(e: Editor) {
     leptos::task::spawn_local(async move {
         if !settle_saves(e).await {
-            e.s.tell(SAVE_FIRST.to_string());
+            e.s.talk.bad(SAVE_FIRST);
             return;
         }
         if open_editor(e.s).is_none_or(|open| open.id() != e.id()) {
@@ -99,9 +100,8 @@ fn finish(e: Editor) {
         }
         e.editing.set(false);
         to_list(e.s);
-        e.s.tell(
-            "Kázeň je uložená · u operátora v „Pripravené kazateľom“ v deň bohoslužby a na tablete"
-                .to_string(),
+        e.s.talk.good(
+            "Kázeň je uložená · u operátora v „Pripravené kazateľom“ v deň bohoslužby a na tablete",
         );
     });
 }
@@ -210,35 +210,22 @@ fn Head(
 /// A sermon that is not here, and why.
 fn not_here(e: Editor) -> impl IntoView {
     let s = e.s;
-    move || match e.loaded.get() {
+    move || {
+        match e.loaded.get() {
         Loaded::Missing => Some(
             view! {
-                <div class="study-error" data-role="sermon-missing" role="alert">
-                    <p>"Nenašlo sa"</p>
-                    <button type="button" class="ws-button" on:click=move |_| to_list(s)>
-                        "Späť na zoznam"
-                    </button>
-                </div>
+                <Unread role="sermon-missing" words="Nenašlo sa" key="Späť na zoznam" key_role="sermon-leave" again=move |()| to_list(s) />
             }
             .into_any(),
         ),
         Loaded::Failed(message) => Some(
             view! {
-                <div class="study-error" data-role="sermon-error" role="alert">
-                    <p>{message}</p>
-                    <button
-                        type="button"
-                        class="ws-button"
-                        data-role="study-retry"
-                        on:click=move |_| reload(e)
-                    >
-                        "Skúsiť znova"
-                    </button>
-                </div>
+                <Unread role="sermon-error" words=message key_role="study-retry" again=move |()| reload(e) />
             }
             .into_any(),
         ),
         Loaded::Waiting | Loaded::Ready => None,
+    }
     }
 }
 

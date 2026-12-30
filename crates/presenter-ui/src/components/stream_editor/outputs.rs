@@ -28,25 +28,6 @@ const DELETE_EFFECTS: &str = "Zmažú sa jeho scény, prvky a menovky a prehliad
 /// Where this browser remembers the edited output.
 const STORED_OUTPUT: &str = "stream-editor-output";
 
-/// What is asked of the server.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Asked {
-    New,
-    Rename,
-    Delete,
-}
-
-impl Asked {
-    /// The noun for a failed request („Vytvorenie zlyhalo“).
-    fn action(self) -> &'static str {
-        match self {
-            Asked::New => "Vytvorenie",
-            Asked::Rename => "Premenovanie",
-            Asked::Delete => "Zmazanie",
-        }
-    }
-}
-
 /// Whose name is being written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Naming {
@@ -212,24 +193,6 @@ pub(super) fn obs_url(origin: &str, slug: &str) -> String {
     format!("{origin}/stream/{slug}")
 }
 
-/// The words for a refused create or rename (said in the dialog) or delete (a
-/// message): the 409 and 422 texts are about names and addresses, so a delete
-/// gets the generic status line instead.
-fn refusal_message(asked: Asked, err: &ApiError) -> String {
-    let action = asked.action();
-    let (code, detail) = match err {
-        ApiError::Status(code, detail) | ApiError::Refused(code, detail) => (*code, detail),
-        ApiError::Network(_) => return "Server nie je dostupný, skús to znova.".to_string(),
-        other => return format!("{action} zlyhalo: {other}"),
-    };
-    match code {
-        404 => "Výstup už neexistuje.".to_string(),
-        409 if asked != Asked::Delete => "Výstup s touto adresou už existuje.".to_string(),
-        422 if asked != Asked::Delete => format!("Server názov odmietol ({detail})."),
-        _ => format!("{action} zlyhalo (HTTP {code})."),
-    }
-}
-
 /// The address of output `slug` on this server.
 pub(super) fn address_for_obs(slug: &str) -> String {
     let origin = crate::utils::window::window().location().origin();
@@ -342,7 +305,7 @@ impl StreamEditorCtx {
                     }
                     self.reload_outputs();
                 }
-                Err(err) => self.refused_name(refusal_message(Asked::New, &err), is_awaited),
+                Err(err) => self.refused_name("Vytvorenie zlyhalo", &err, is_awaited),
             }
         });
     }
@@ -378,18 +341,18 @@ impl StreamEditorCtx {
                     self.talk
                         .good(format!("Výstup premenovaný na {}.", renamed.name));
                 }
-                Err(err) => self.refused_name(refusal_message(Asked::Rename, &err), is_awaited),
+                Err(err) => self.refused_name("Premenovanie zlyhalo", &err, is_awaited),
             }
         });
     }
 
     /// Said in the dialog, or as a message when nobody waits there any more.
-    fn refused_name(self, message: String, is_awaited: bool) {
-        leptos::logging::log!("stream editor: output request refused: {message}");
+    fn refused_name(self, what: &str, err: &ApiError, is_awaited: bool) {
         if is_awaited {
-            self.output_form.error.set(Some(message));
+            leptos::logging::log!("stream editor: {what}: {err:?}");
+            self.output_form.error.set(Some(err.told(what)));
         } else {
-            self.talk.bad(message);
+            self.talk.failed(what, err);
         }
     }
 
@@ -434,11 +397,7 @@ impl StreamEditorCtx {
                     self.drop_output(&slug);
                 }
                 Err(err) => {
-                    let message = refusal_message(Asked::Delete, &err);
-                    leptos::logging::log!(
-                        "stream editor: deleting output {slug:?} refused: {message}"
-                    );
-                    self.talk.bad(message);
+                    self.talk.failed("Zmazanie zlyhalo", &err);
                     // Somebody else was first.
                     if err.is_not_found() {
                         self.drop_output(&slug);
@@ -496,7 +455,7 @@ impl StreamEditorCtx {
                         self.enter_output(slug);
                     }
                 }
-                Err(e) => self.talk.bad(format!("Načítanie výstupov zlyhalo: {e}")),
+                Err(e) => self.talk.failed("Načítanie výstupov zlyhalo", &e),
             }
         });
     }
@@ -614,56 +573,6 @@ mod tests {
         assert_eq!(
             obs_url("http://10.77.9.205", "stream"),
             "http://10.77.9.205/stream/stream"
-        );
-    }
-
-    #[test]
-    fn refusals_read_in_slovak_for_each_action() {
-        let status = |code: u16, detail: &str| ApiError::Refused(code, detail.to_string());
-        assert_eq!(
-            refusal_message(Asked::New, &status(409, "exists")),
-            "Výstup s touto adresou už existuje."
-        );
-        assert_eq!(
-            refusal_message(Asked::Rename, &status(404, "stream output not found")),
-            "Výstup už neexistuje."
-        );
-        assert_eq!(
-            refusal_message(
-                Asked::Rename,
-                &status(422, "output name must be 1..=100 characters")
-            ),
-            "Server názov odmietol (output name must be 1..=100 characters)."
-        );
-        assert_eq!(
-            refusal_message(Asked::New, &status(500, "boom")),
-            "Vytvorenie zlyhalo (HTTP 500)."
-        );
-        assert_eq!(
-            refusal_message(Asked::Rename, &status(503, "busy")),
-            "Premenovanie zlyhalo (HTTP 503)."
-        );
-    }
-
-    #[test]
-    fn a_refused_delete_never_reads_like_a_refused_create_or_rename() {
-        let status = |code: u16, detail: &str| ApiError::Refused(code, detail.to_string());
-        let refused = |code: u16| refusal_message(Asked::Delete, &status(code, "detail"));
-        assert_eq!(
-            refused(404),
-            "Výstup už neexistuje.",
-            "another operator was first"
-        );
-        assert_eq!(refused(500), "Zmazanie zlyhalo (HTTP 500).");
-        assert_eq!(
-            refused(409),
-            "Zmazanie zlyhalo (HTTP 409).",
-            "not the create message about an existing address"
-        );
-        assert_eq!(
-            refused(422),
-            "Zmazanie zlyhalo (HTTP 422).",
-            "not the rename message about a rejected name"
         );
     }
 

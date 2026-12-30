@@ -3,6 +3,7 @@
 
 use anyhow::Context;
 use axum::extract::State;
+use axum::http::StatusCode;
 use axum::Router;
 use chrono::Utc;
 use presenter_api::bible::console::BibleSlide;
@@ -12,6 +13,7 @@ use presenter_api::bible::wall::{
 };
 use presenter_core::bible::wall_tap::{TapAnswer, WallState};
 use presenter_core::listen::detect::suggestions::SuggestionDto;
+use presenter_core::missing;
 use presenter_core::{BibleBroadcast, BibleReference, BibleSlideOutput};
 use tracing::instrument;
 
@@ -141,12 +143,12 @@ async fn show_prepared_slide(
 ) -> Result<ShownPrepared, AppError> {
     let (presentation, slide) = at;
     let presentation = state.preparation().presentations.find(presentation).await?;
-    let presentation = presentation.ok_or_else(|| AppError::not_found("Presentation not found"))?;
+    let presentation = presentation.ok_or_else(|| AppError::not_found(missing::PRESENTATION))?;
     let slides = &presentation.slides;
     let slide = slides
         .iter()
         .find(|one| one.id == slide)
-        .ok_or_else(|| AppError::not_found("Slide not found in presentation"))?;
+        .ok_or_else(|| AppError::not_found(missing::SLIDE))?;
     let output = BibleSlideOutput::new(
         slide.bible_main.as_str(),
         slide.bible_main_reference.clone(),
@@ -223,7 +225,10 @@ fn tapped(ask: TapAsk, client_ip: String) -> Result<Option<TappedRequest>, AppEr
         return Ok(None);
     };
     if !tap.is_valid() {
-        return Err(AppError::bad_request_message("Invalid tap"));
+        return Err(AppError::not_understood(
+            StatusCode::BAD_REQUEST,
+            "Invalid tap",
+        ));
     }
     let measured = ask.previous_tap.is_some();
     let previous = ask.previous_tap;

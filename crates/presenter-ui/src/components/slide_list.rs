@@ -27,7 +27,7 @@ use super::slide_selection::{
     render_insertion_bar, setup_clipboard_keyboard, setup_paste_chooser_clear_on_live,
     setup_selection_clear_on_switch, SlideSelectionPanel,
 };
-use super::slide_stage_layout_picker::use_slide_stage_markers;
+use super::slide_stage_layout_picker::{use_slide_stage_markers, Markers};
 use super::song_map::SongMap;
 
 /// What the parts of the open song share.
@@ -41,7 +41,7 @@ pub(super) struct SongView {
     /// building the list of the slides again (`groups_version`, #556).
     pub groups: Memo<HashMap<SlideId, GroupDisplay>>,
     /// The layout a slide switches the displays to, if any (#515).
-    pub markers: RwSignal<HashMap<SlideId, String>>,
+    pub markers: RwSignal<Markers>,
     /// The slide that is on the wall.
     pub on_stage: Memo<Option<SlideId>>,
 }
@@ -70,7 +70,7 @@ impl SongView {
         let Self { ctx, op, .. } = self;
         leptos::task::spawn_local(async move {
             if let Err(err) = change_slides(ctx, op, song, sent).await {
-                ctx.talk.bad(format!("Slajdy sa nezmenili: {err}"));
+                ctx.talk.failed("Slajdy sa nezmenili", &err);
             }
         });
     }

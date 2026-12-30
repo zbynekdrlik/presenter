@@ -13,6 +13,7 @@ use wasm_bindgen::JsCast;
 
 use crate::api::call::call;
 use crate::state::app_context::AppContext;
+use crate::state::read::Read;
 
 /// Badge / option label for a layout code: the layout's display name when the
 /// picker list knows it, otherwise the uppercased code (stale marker whose
@@ -25,6 +26,13 @@ pub fn marker_label(code: &str, layouts: &[presenter_core::StageDisplayLayout]) 
         .unwrap_or_else(|| code.to_uppercase())
 }
 
+/// The marked slides of the open song.
+pub type Markers = Read<HashMap<SlideId, String>>;
+
+fn marker_of(markers: RwSignal<Markers>, slide: SlideId) -> Option<String> {
+    markers.with(|read| read.here()?.get(&slide).cloned())
+}
+
 /// Fetch + maintain the stage-layout marker map (`slide_id → layout_code`)
 /// of the currently selected presentation.
 ///
@@ -33,16 +41,23 @@ pub fn marker_label(code: &str, layouts: &[presenter_core::StageDisplayLayout]) 
 /// fetch is applied only when its presentation is STILL the selected one —
 /// otherwise a slow response for presentation A could clobber the map after
 /// the operator already switched to presentation B (out-of-order responses).
-/// A failed fetch leaves the map empty — the honest pessimistic state.
-pub fn use_slide_stage_markers(ctx: AppContext) -> RwSignal<HashMap<SlideId, String>> {
-    let markers = RwSignal::new(HashMap::new());
+/// Without an answer the slides say that it is not known, and it is read again
+/// once the server is back.
+pub fn use_slide_stage_markers(ctx: AppContext) -> RwSignal<Markers> {
+    let markers = RwSignal::new(Read::Underway);
     let selected_presentation_id = ctx.selected_presentation_id;
-    Effect::new(move |_| {
-        let Some(pres_id) = selected_presentation_id.get() else {
-            markers.set(HashMap::new());
-            return;
+    Effect::new(move |before: Option<Option<PresentationId>>| {
+        let before = before.flatten();
+        let is_connected = ctx.ws_connected.get();
+        let of = selected_presentation_id.get();
+        if of == before && !(is_connected && markers.with_untracked(|read| read.failed().is_some()))
+        {
+            return of;
+        }
+        markers.set(Read::Underway);
+        let Some(pres_id) = of else {
+            return of;
         };
-        markers.set(HashMap::new());
         leptos::task::spawn_local(async move {
             let result = call(ReadSlideLayouts, pres_id, ()).await;
             // Stale-response guard: only the still-open presentation may
@@ -50,10 +65,9 @@ pub fn use_slide_stage_markers(ctx: AppContext) -> RwSignal<HashMap<SlideId, Str
             if selected_presentation_id.get_untracked() != Some(pres_id) {
                 return;
             }
-            if let Ok(map) = result {
-                markers.set(map);
-            }
+            markers.set(Read::of(result));
         });
+        of
     });
     markers
 }
@@ -63,12 +77,13 @@ pub fn SlideStageLayoutControl(
     pres_id: PresentationId,
     slide_id: SlideId,
     is_edit: bool,
-    markers: RwSignal<HashMap<SlideId, String>>,
+    markers: RwSignal<Markers>,
 ) -> impl IntoView {
     let ctx = use_ctx!(AppContext);
     let layouts = ctx.stage_layouts;
 
-    let current_code = Memo::new(move |_| markers.with(|codes| codes.get(&slide_id).cloned()));
+    let current_code = Memo::new(move |_| marker_of(markers, slide_id));
+    let is_known = Memo::new(move |_| markers.with(|read| read.here().is_some()));
 
     if is_edit {
         // Options carry per-<option> prop:selected (the header layout picker's
@@ -94,7 +109,9 @@ pub fn SlideStageLayoutControl(
                 })
                 .collect_view();
             view! {
-                <option value="" prop:selected=selected.is_empty()>"Pódium: —"</option>
+                <option value="" prop:selected=selected.is_empty()>
+                    {if is_known.get() { "Pódium: —" } else { "Pódium: ?" }}
+                </option>
                 {layout_options}
             }
         };
@@ -110,13 +127,12 @@ pub fn SlideStageLayoutControl(
             leptos::task::spawn_local(async move {
                 match call(SetSlideLayout, (pres_id, slide_id), ask).await {
                     Ok(()) => {
-                        markers.update(|map| match code {
-                            Some(code) => {
-                                map.insert(slide_id, code);
-                            }
-                            None => {
-                                map.remove(&slide_id);
-                            }
+                        markers.update(|read| {
+                            let Read::Here(map) = read else { return };
+                            match code {
+                                Some(code) => map.insert(slide_id, code),
+                                None => map.remove(&slide_id),
+                            };
                         });
                     }
                     Err(err) => {
@@ -124,17 +140,12 @@ pub fn SlideStageLayoutControl(
                         // select — snap it back to the server truth so a
                         // failed save can't silently look saved (the marker
                         // map did not change, so no re-render fixes it).
-                        let server_code = markers
-                            .get_untracked()
-                            .get(&slide_id)
-                            .cloned()
-                            .unwrap_or_default();
+                        let server_code =
+                            untrack(|| marker_of(markers, slide_id)).unwrap_or_default();
                         if let Some(select) = select {
                             select.set_value(&server_code);
                         }
-                        leptos::logging::warn!(
-                            "stage-layout marker save failed for slide {slide_id}: {err:?}"
-                        );
+                        ctx.talk.failed("Rozloženie pre slajd sa neuložilo", &err);
                     }
                 }
             });
@@ -144,7 +155,13 @@ pub fn SlideStageLayoutControl(
                 class="slide-layout"
                 data-role="slide-stage-layout-select"
                 aria-label="Rozloženie pódia pre tento slajd"
-                title="Rozloženie pódia pre tento slajd (prepne sa, keď sa slajd zobrazí)"
+                title=move || {
+                    let why = markers.with(|read| read.failed().map(str::to_string));
+                    why.unwrap_or_else(|| {
+                        "Rozloženie pódia pre tento slajd (prepne sa, keď sa slajd zobrazí)".into()
+                    })
+                }
+                prop:disabled=move || !is_known.get()
                 on:change=on_change
             >
                 {options}

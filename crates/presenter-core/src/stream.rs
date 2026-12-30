@@ -78,55 +78,78 @@ pub const STREAM_LETTER_SPACING_MAX_EM: f32 = 1.0;
 /// [`crate`]-external `RepositoryError::Invalid` (#705).
 #[derive(Debug, Clone, PartialEq, Error)]
 pub enum StreamValidationError {
-    #[error("invalid slug {slug:?}: must match ^[a-z0-9-]{{1,64}}$")]
+    #[error("Adresa „{slug}“ sa použiť nedá: môže mať len malé písmená bez diakritiky, číslice a pomlčky, najviac 64")]
     InvalidSlug { slug: String },
-    #[error("reserved slug {slug:?}: not allowed")]
+    #[error("Adresa „{slug}“ je vyhradená, zvoľ inú")]
     ReservedSlug { slug: String },
-    #[error("scene name must be non-empty and at most 100 characters")]
+    #[error("Názov scény má mať 1 až {STREAM_SCENE_NAME_MAX} znakov")]
     InvalidSceneName,
-    #[error("{field} percentage {value} out of range (expected 0..=100)")]
+    #[error("{}: má byť 0 až 100 %, je {value}", label_of(field))]
     PctOutOfRange { field: &'static str, value: f32 },
-    #[error("{field} {value} out of range (expected {min}..={max})")]
+    #[error("{}: má byť {min} až {max} %, je {value}", label_of(field))]
     FramePosOutOfRange {
         field: &'static str,
         value: f32,
         min: f32,
         max: f32,
     },
-    #[error("{field} must be greater than 0 (got {value})")]
+    #[error("{}: má byť viac ako 0 %, je {value}", label_of(field))]
     NonPositiveFrameSize { field: &'static str, value: f32 },
-    #[error("{field} {value} exceeds maximum {max}")]
+    #[error("{}: má byť najviac {max} %, je {value}", label_of(field))]
     FrameSizeTooLarge {
         field: &'static str,
         value: f32,
         max: f32,
     },
-    #[error("opacity {value} out of range (expected 0.0..=1.0)")]
+    #[error("Krytie má byť 0 až 100 %")]
     OpacityOutOfRange { value: f32 },
-    #[error("invalid color {color:?}: expected #rrggbb or #rrggbbaa")]
+    #[error("„{color}“ nie je farba v tvare #rrggbb")]
     InvalidColor { color: String },
-    #[error("font weight {value} out of range (expected 1..=1000)")]
+    #[error("Hrúbka písma má byť 1 až 1000, je {value}")]
     WeightOutOfRange { value: u16 },
-    #[error("line height {value} out of range (expected 0.5..=3.0)")]
+    #[error("Riadky majú byť od seba 0,5 až 3, je {value}")]
     LineHeightOutOfRange { value: f32 },
-    #[error("letter spacing {value}em out of range (expected -0.2..=1.0)")]
+    #[error("Rozostup písmen má byť -0,2 až 1, je {value}")]
     LetterSpacingOutOfRange { value: f32 },
-    #[error("transition duration {value}ms out of range (expected <=10000)")]
+    #[error("Prechod má trvať najviac {STREAM_TRANSITION_MAX_MS} ms, je {value}")]
     TransitionTooLong { value: u32 },
-    #[error("{field} {value}ms out of range (expected <=10000)")]
+    #[error(
+        "{}: má byť najviac {STREAM_TRANSITION_MAX_MS} ms, je {value}",
+        label_of(field)
+    )]
     AnimationDurationTooLong { field: &'static str, value: u32 },
-    #[error("auto-hide {value}s out of range (expected 0..=120)")]
+    #[error("Skryť sa má najviac po {STREAM_NAMEPLATE_AUTO_HIDE_MAX_S} s, je {value}")]
     AutoHideTooLong { value: u32 },
-    #[error("unknown font family {family:?}")]
+    #[error("Písmo „{family}“ tu nie je")]
     UnknownFontFamily { family: String },
-    #[error("{ref_kind} reference must be a positive id (got {value})")]
+    #[error("{} nie je vybraný", label_of(ref_kind))]
     InvalidRef { ref_kind: &'static str, value: i64 },
-    #[error("invalid Google Drive folder link: {reason}")]
+    #[error("{reason}")]
     InvalidDriveLink { reason: DriveLinkError },
-    #[error("photo duration {value}s out of range (expected 1..=600)")]
+    #[error("Fotka má svietiť 1 až 600 s, je {value}")]
     ImageSecondsOutOfRange { value: u32 },
-    #[error("music volume must be between 0 and 1, got {value}")]
+    #[error("Hlasitosť má byť 0 až 100 %")]
     VolumeOutOfRange { value: f32 },
+}
+
+/// What the editor calls a field of an element.
+fn label_of(field: &str) -> &str {
+    match field {
+        "frame.x_pct" => "Zľava",
+        "frame.y_pct" => "Zhora",
+        "frame.w_pct" => "Šírka",
+        "frame.h_pct" => "Výška",
+        "size_pct" => "Veľkosť písma",
+        "accent_width_pct" => "Šírka prúžku",
+        "padding_pct" => "Okraj textu",
+        "box.padding_pct" => "Okraj",
+        "box.radius_pct" => "Zaoblenie",
+        "in_ms" => "Príde za",
+        "out_ms" => "Odíde za",
+        "asset" => "Obrázok",
+        "timer" => "Čas",
+        other => other,
+    }
 }
 
 /// Horizontal text alignment.

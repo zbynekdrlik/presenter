@@ -5,16 +5,19 @@
 == POST /stream/assets
 (a file as "file")
 < 422
-{"message":"unsupported image type (only PNG, JPEG and WebP are accepted)"}
+{"message":"Obrázok musí byť PNG, JPEG alebo WebP"}
 
 == POST /stream/assets
 (a file as "wrong")
 < 400
-{"message":"missing file field"}
+{
+  "detail": "the form has no field `file`",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
+}
 
 == DELETE /stream/assets/99999
 < 404
-{"message":"stream asset not found"}
+{"message":"Obrázok už neexistuje"}
 
 == GET /stream/api/fonts
 < 200
@@ -23,16 +26,19 @@
 == POST /stream/fonts
 (a file as "file")
 < 422
-{"message":"unsupported font type (only raw TTF and OTF are accepted; .ttc / woff / woff2 are not)"}
+{"message":"Písmo musí byť súbor TTF alebo OTF"}
 
 == POST /stream/fonts
 (a file as "wrong")
 < 400
-{"message":"missing file field"}
+{
+  "detail": "the form has no field `file`",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
+}
 
 == DELETE /stream/fonts/99999
 < 404
-{"message":"stream font not found"}
+{"message":"Písmo už neexistuje"}
 
 == GET /stream/api/playback?url=https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWx
 < 200
@@ -47,16 +53,19 @@
 
 == GET /stream/api/playback?url=https://example.org/films
 < 422
-{"message":"neplatný odkaz na priečinok Google Drive: not a drive.google.com link"}
+{"message":"Toto nie je odkaz na Google Drive"}
 
 == GET /stream/api/playback
 < 400
-{"message":"Failed to deserialize query string: missing field `url`"}
+{
+  "detail": "Failed to deserialize query string: missing field `url`",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
+}
 
 == POST /stream/api/playback/refresh
 {"url":"https://example.org/films"}
 < 422
-{"message":"neplatný odkaz na priečinok Google Drive: not a drive.google.com link"}
+{"message":"Toto nie je odkaz na Google Drive"}
 
 == POST /stream/api/playback/refresh
 {"url":""}

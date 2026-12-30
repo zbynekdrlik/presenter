@@ -106,13 +106,8 @@ paths:
   would retarget that click). A hide is optimistic: `pending_dismiss` keeps the tip out of every list
   until its POST answered, and a Späť pressed meanwhile waits for it (`restore_after`). The undo
   offer is a ticketed 5 s `Timeout` (`try_` signal calls inside timers).
-- **Errors:** `call` makes a non-2xx whose body IS the server's JSON error body
-  `ApiError::Refused(code, message)`, any other body (a proxy / gateway page) stays
-  `ApiError::Status`. `state::interpreter::failure_status` maps that to the helpers'
-  input (the text is empty for a `Status`), so the tablet's `tip_error_text` (server text only for a
-  404 / 409 / 422 / 429 refusal) and the šepkár page's `sepkar_error_text` (verbatim for a 422 / 429
-  refusal only; the fields are kept) show a fixed Slovak line for a proxy page, never its text. The
-  other `*_detail` helpers and their `ApiError::Status` callers are unchanged.
+- **Errors** are said as everywhere (`ApiError::told`, `api-contract.md`); a tip that was not sent
+  stays in the fields, and the line says so.
 - **Šepkár page:** never blocks a send. The page's ROOT element is `.sepkar__root` — the `<body>` itself
   carries the class `sepkar` (like `interpreter`), so a bare `.sepkar` rule would also style the body.
   A success clears only the fields still holding what was sent (the šepkár may have typed on) and

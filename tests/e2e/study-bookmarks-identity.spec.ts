@@ -127,7 +127,7 @@ test("a bookmark saved at home is on the same phone at church, and nobody else's
   const add = home.page.locator('[data-role="bookmarks"] [data-role="bookmarks-add"]');
   await expect(add).toHaveText(`Pridať ${name}`);
   await add.tap();
-  await expect(home.page.locator('[data-role="study-notice"]')).toContainText(`Záložka pridaná: ${name}`);
+  await expect(home.page.locator('[data-role="toast"]')).toContainText(`Záložka pridaná: ${name}`);
 
   // The server remembered this phone: an httpOnly cookie, not readable by the page.
   const cookies = await home.context.cookies(baseURL);
@@ -163,6 +163,6 @@ test("a bookmark saved at home is on the same phone at church, and nobody else's
   await sheet(church.page).locator('[data-role="bookmarks-edit"]').tap();
   await bookmark(church.page, name).locator('[data-role="bookmark-delete"]').tap();
   await expect(bookmark(church.page, name)).toHaveCount(0);
-  await expect(church.page.locator('[data-role="study-notice"]')).toContainText(`Zmazané: ${name}`);
+  await expect(church.page.locator('[data-role="toast"]')).toContainText(`Zmazané: ${name}`);
   await finish(church);
 });

@@ -37,7 +37,7 @@ impl StreamEditorCtx {
                         }
                         self.talk.good("Prvok pridaný.");
                     }
-                    Err(e) => self.talk.bad(format!("Pridanie prvku zlyhalo: {e}")),
+                    Err(e) => self.talk.failed("Pridanie prvku zlyhalo", &e),
                 }
             });
         });
@@ -54,7 +54,7 @@ impl StreamEditorCtx {
                         self.reload_def().await;
                         self.talk.good("Prvok zmazaný.");
                     }
-                    Err(e) => self.talk.bad(format!("Zmazanie prvku zlyhalo: {e}")),
+                    Err(e) => self.talk.failed("Zmazanie prvku zlyhalo", &e),
                 }
             });
         });
@@ -77,7 +77,7 @@ impl StreamEditorCtx {
         leptos::task::spawn_local(async move {
             match call(OrderElements, scene_id, Order { ids }).await {
                 Ok(()) => self.refresh(),
-                Err(e) => self.talk.bad(format!("Zmena poradia prvku zlyhala: {e}")),
+                Err(e) => self.talk.failed("Zmena poradia prvku zlyhala", &e),
             }
         });
     }

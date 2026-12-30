@@ -8,8 +8,10 @@ use super::catalog_open::open_playlist;
 use super::icon::{icon, STAR};
 use super::modal::{first_on_a_computer, submit, ticked, Dialog, DialogBox};
 use crate::api::call::call;
+use crate::components::list_head::unread;
 use crate::state::app_context::AppContext;
 use crate::state::operator::OperatorState;
+use crate::state::read::Read;
 use crate::utils::dom_attr::bool_attr;
 
 /// The dialog with all playlists, and the one that makes or changes a playlist.
@@ -34,7 +36,7 @@ pub fn PlaylistModals() -> impl IntoView {
     // Its name and whether it is in the list on the left.
     let now = move |id: PlaylistId| {
         catalog.playlists.with_untracked(|playlists| {
-            let playlist = playlists.iter().find(|playlist| playlist.id == id)?;
+            let playlist = playlists.rows().iter().find(|playlist| playlist.id == id)?;
             Some((playlist.name.clone(), playlist.show_in_dashboard))
         })
     };
@@ -64,7 +66,7 @@ pub fn PlaylistModals() -> impl IntoView {
             Some(Dialog::Playlist(id)) => Some(id),
             _ => None,
         };
-        submit(ctx, op, "Chyba", async move {
+        submit(ctx, op, "Playlist sa neuložil", async move {
             if let Some(id) = edited {
                 let edit = PlaylistEdit {
                     name: Some(name),
@@ -109,7 +111,7 @@ pub fn PlaylistModals() -> impl IntoView {
         leptos::task::spawn_local(async move {
             match call(EditPlaylist, id, edit).await {
                 Ok(_) => catalog.read_again().await,
-                Err(err) => ctx.talk.bad(format!("Chyba: {err}")),
+                Err(err) => ctx.talk.failed("Hviezdička sa neuložila", &err),
             }
         });
     };
@@ -124,7 +126,12 @@ pub fn PlaylistModals() -> impl IntoView {
         >
             <div class="ask-list" data-role="playlist-modal-list">
                 {move || {
-                    catalog.playlists.get().into_iter().map(|playlist| {
+                    let playlists = match catalog.playlists.get() {
+                        Read::Underway => return ().into_any(),
+                        Read::Failed(words) => return unread(catalog, "playlist-modal-unread", words),
+                        Read::Here(playlists) => playlists,
+                    };
+                    playlists.into_iter().map(|playlist| {
                         let id = playlist.id;
                         let is_shown = playlist.show_in_dashboard;
                         view! {
@@ -153,7 +160,7 @@ pub fn PlaylistModals() -> impl IntoView {
                                 </button>
                             </div>
                         }
-                    }).collect::<Vec<_>>()
+                    }).collect_view().into_any()
                 }}
             </div>
         </DialogBox>

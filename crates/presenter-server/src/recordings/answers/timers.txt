@@ -81,12 +81,12 @@
 == POST /timers/command
 {"command":"set_countdown_target_local","hours":25,"minutes":0}
 < 400
-{"message":"invalid timer command: invalid hours/minutes"}
+{"message":"Taký čas na hodinách nie je"}
 
 == POST /timers/command
 {"command":"set_countdown_target","target":"<time>"}
 < 400
-{"message":"cannot start countdown without a future target time"}
+{"message":"Odpočet potrebuje čas, ktorý ešte len príde"}
 
 == POST /timers/command
 {"command":"set_preach_limit","seconds":1800}
@@ -131,26 +131,32 @@
 == POST /timers/command
 {"command":"set_preach_limit"}
 < 422
-{"message":"Failed to deserialize the JSON body into the target type: missing field `seconds`"}
+{
+  "detail": "Failed to deserialize the JSON body into the target type: missing field `seconds`",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
+}
 
 == POST /timers/command
 {"command":"wrong"}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: command: unknown variant `wrong`, expected one of `set_countdown_target`, `set_countdown_target_local`, `adjust_countdown_target`, `start_countdown`, `pause_countdown`, `reset_countdown`, `start_preach`, `pause_preach`, `reset_preach`, `set_preach_limit`, `clear_preach_limit` at line 1 column 18"
+  "detail": "Failed to deserialize the JSON body into the target type: command: unknown variant `wrong`, expected one of `set_countdown_target`, `set_countdown_target_local`, `adjust_countdown_target`, `start_countdown`, `pause_countdown`, `reset_countdown`, `start_preach`, `pause_preach`, `reset_preach`, `set_preach_limit`, `clear_preach_limit` at line 1 column 18",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == POST /timers/command
 {}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: missing field `command` at line 1 column 2"
+  "detail": "Failed to deserialize the JSON body into the target type: missing field `command` at line 1 column 2",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == POST /timers/command
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: missing field `command` at line 1 column 2"
+  "detail": "Failed to deserialize the JSON body into the target type: missing field `command` at line 1 column 2",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == GET /timers/overview

@@ -21,4 +21,4 @@ pub mod stream;
 pub mod study;
 pub mod timers;
 
-pub use endpoint::{address, Endpoint, Method, OneFile, Refusal, Wire};
+pub use endpoint::{address, Endpoint, Method, OneFile, Refusal, Wire, FAULT};

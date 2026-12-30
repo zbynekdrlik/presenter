@@ -1,3 +1,4 @@
+use super::library::library_is_there;
 use super::util::{
     build_slide_active_model, parse_uuid, to_domain_slide, to_domain_slide_wire, RepositoryError,
 };
@@ -5,6 +6,7 @@ use super::Repository;
 use crate::entities::{presentation as presentation_entity, slide as slide_entity};
 use anyhow::anyhow;
 use chrono::Utc;
+use presenter_core::missing;
 use presenter_core::{
     search::fold_query, LibraryId, Presentation, PresentationId, Slide, SlideContent, SlideId,
 };
@@ -73,11 +75,7 @@ async fn update_slide_worship_columns<C: sea_orm::ConnectionTrait>(
         .await?;
 
     if result.rows_affected == 0 {
-        return Err(anyhow!(
-            "slide {} not found in presentation {}",
-            slide_id,
-            presentation_id
-        ));
+        return Err(RepositoryError::NotFound(missing::SLIDE).into());
     }
     Ok(())
 }
@@ -93,6 +91,9 @@ impl Repository {
         let presentation_uuid = uuid::Uuid::new_v4();
         let library_uuid = library_id.to_string();
         let txn = self.db.begin().await?;
+        if !library_is_there(&txn, &library_uuid).await? {
+            return Err(RepositoryError::NotFound(missing::LIBRARY).into());
+        }
 
         presentation_entity::Entity::insert(presentation_entity::ActiveModel {
             id: Set(presentation_uuid.to_string()),
@@ -155,15 +156,11 @@ impl Repository {
         // concurrent edit/sync changes the source between snapshot and copy.
         let txn = self.db.begin().await?;
 
-        if crate::entities::library::Entity::find_by_id(target_lib.clone())
-            .one(&txn)
-            .await?
-            .is_none()
-        {
+        if !library_is_there(&txn, &target_lib).await? {
             // #584: typed refusal — a body-referenced target that vanished,
             // distinct from `NotFound` because the router maps it to 422
             // (unprocessable request), not 404.
-            return Err(RepositoryError::TargetNotFound("target library not found").into());
+            return Err(RepositoryError::TargetNotFound(missing::LIBRARY).into());
         }
 
         let source = presentation_entity::Entity::find()
@@ -171,7 +168,7 @@ impl Repository {
             .filter(presentation_entity::Column::DeletedAt.is_null())
             .one(&txn)
             .await?
-            .ok_or(RepositoryError::NotFound("presentation not found"))?;
+            .ok_or(RepositoryError::NotFound(missing::SONG))?;
 
         let source_slides = slide_entity::Entity::find()
             .filter(slide_entity::Column::PresentationId.eq(source_id.clone()))
@@ -261,7 +258,7 @@ impl Repository {
         if result.rows_affected == 0 {
             // #584: typed refusal — the router downcasts to `RepositoryError`
             // and maps `NotFound` to 404 (previously a bare 500).
-            return Err(RepositoryError::NotFound("presentation not found").into());
+            return Err(RepositoryError::NotFound(missing::SONG).into());
         }
         touch_presentation(&txn, &id).await?;
         txn.commit().await?;
@@ -292,7 +289,7 @@ impl Repository {
         if result.rows_affected == 0 {
             // #584: typed refusal — the router downcasts to `RepositoryError`
             // and maps `NotFound` to 404 (previously a bare 500).
-            return Err(RepositoryError::NotFound("presentation not found").into());
+            return Err(RepositoryError::NotFound(missing::SONG).into());
         }
 
         // Preserve today's behavior: a deleted song leaves every playlist.

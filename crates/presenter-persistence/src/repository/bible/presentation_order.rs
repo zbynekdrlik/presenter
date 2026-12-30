@@ -18,13 +18,9 @@ use tracing::instrument;
 use crate::entities::bible_presentation;
 use crate::repository::util::RepositoryError;
 use crate::repository::Repository;
+use presenter_core::missing;
+use presenter_core::words::LIST_CHANGED;
 use presenter_core::{BiblePresentationId, BiblePresentationSummary};
-
-/// A reorder named a different set than the active list holds now.
-pub const PRESENTATION_ORDER_CONFLICT: &str =
-    "zoznam prezentácií sa medzitým zmenil — obnovte stránku a skúste znova";
-
-const NOT_FOUND: &str = "bible presentation not found";
 
 /// One above the smallest position of the OTHER active presentations (0 when
 /// there is none), computed by SQLite inside the UPDATE itself.
@@ -78,8 +74,7 @@ impl Repository {
         ids: &[BiblePresentationId],
     ) -> anyhow::Result<()> {
         let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
-        let conflict =
-            || anyhow::Error::from(RepositoryError::Conflict(PRESENTATION_ORDER_CONFLICT));
+        let conflict = || anyhow::Error::from(RepositoryError::Conflict(LIST_CHANGED));
         if !distinct(&ids) {
             return Err(conflict());
         }
@@ -153,7 +148,7 @@ impl Repository {
         bible_presentation::Entity::find_by_id(id.to_string())
             .one(&self.db)
             .await?
-            .ok_or(RepositoryError::NotFound(NOT_FOUND))?;
+            .ok_or(RepositoryError::NotFound(missing::PRESENTATION))?;
         Ok(())
     }
 }
@@ -177,9 +172,9 @@ mod tests {
 
 #[cfg(test)]
 mod repository_tests {
-    use super::PRESENTATION_ORDER_CONFLICT;
     use crate::repository::util::RepositoryError;
     use crate::repository::Repository;
+    use presenter_core::words::LIST_CHANGED;
     use presenter_core::BiblePresentationId;
 
     async fn repo() -> Repository {
@@ -237,7 +232,7 @@ mod repository_tests {
             assert!(
                 matches!(
                     err.downcast_ref::<RepositoryError>(),
-                    Some(RepositoryError::Conflict(PRESENTATION_ORDER_CONFLICT))
+                    Some(RepositoryError::Conflict(LIST_CHANGED))
                 ),
                 "{err}"
             );

@@ -47,11 +47,12 @@ pub fn chapter_key(
     target: &PreviewTarget,
     main: &str,
     second: Option<&str>,
-    character_limit: u32,
+    character_limit: Option<u32>,
 ) -> String {
     let (book, chapter) = (&target.book.code, target.segment.chapter);
     let second = second.unwrap_or_default();
-    format!("{book}:{chapter}|{main}|{second}|{character_limit}")
+    let limit = character_limit.unwrap_or_default();
+    format!("{book}:{chapter}|{main}|{second}|{limit}")
 }
 
 /// One card.
@@ -472,7 +473,7 @@ mod tests {
         assert_eq!(asked.query, None);
         assert_eq!(asked.character_limit, Some(200));
 
-        let key = |segment, second| chapter_key(&aim(segment), "slk-seb", second, 200);
+        let key = |segment, second| chapter_key(&aim(segment), "slk-seb", second, Some(200));
         let verse = key(Segment::verses(121, 3, 3), None);
         assert_eq!(verse, key(Segment::whole(121), None));
         assert_ne!(verse, key(Segment::whole(122), None));

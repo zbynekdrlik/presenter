@@ -21,7 +21,7 @@ impl StreamEditorCtx {
         leptos::task::spawn_local(async move {
             match call(ListFonts, (), ()).await {
                 Ok(list) => self.fonts.set(list),
-                Err(e) => self.talk.bad(format!("Načítanie písiem zlyhalo: {e}")),
+                Err(e) => self.talk.failed("Načítanie písiem zlyhalo", &e),
             }
             refresh_font_css().await;
         });
@@ -38,7 +38,7 @@ impl StreamEditorCtx {
                             self.reload_fonts();
                             self.talk.good("Písmo zmazané.");
                         }
-                        Err(e) => self.talk.bad(format!("Zmazanie zlyhalo: {e}")),
+                        Err(e) => self.talk.failed("Zmazanie zlyhalo", &e),
                     }
                 });
             },
@@ -55,7 +55,9 @@ impl StreamEditorCtx {
             for file in &files {
                 match upload(AddFont, (), file).await {
                     Ok(_) => taken += 1,
-                    Err(e) => refused.update(|all| all.push(format!("{}: {e}", file.name()))),
+                    Err(e) => {
+                        refused.update(|all| all.push(format!("{}: {}", file.name(), e.why())))
+                    }
                 }
             }
             busy.set(false);

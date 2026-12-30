@@ -163,7 +163,7 @@ test("adding a reference leaves the list open for the next one", async ({ browse
   await items(page).first().locator('[data-role="crossref-add"]').tap();
   // #936: the sheet asks which sermon, then the list comes back.
   await page.locator(`[data-role="add-to-sermon-row"][data-sermon-id="${id}"]`).tap();
-  await expect(page.locator('[data-role="study-notice"]')).toContainText("Pridané do kázne „Odkazy“");
+  await expect(page.locator('[data-role="toast"]')).toContainText("Pridané do kázne „Odkazy“");
   await expect(page.locator('[data-role="add-to-sermon"]')).toHaveCount(0);
   await expect(items(page)).toHaveCount(10);
   await expect(page).toHaveURL(/s=odkazy/);

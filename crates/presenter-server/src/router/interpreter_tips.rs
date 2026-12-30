@@ -2,6 +2,7 @@
 //! or because its sender sends too many (429 with `Retry-After`).
 
 use axum::extract::State;
+use axum::http::StatusCode;
 use axum::Router;
 use presenter_api::interpreter::{AddTip, DismissAllTips, DismissTip, ListTips, RestoreTip};
 use presenter_core::interpreter_tips::{CreateTipResponse, DismissAllResponse, TipDto, TipsList};
@@ -25,7 +26,7 @@ pub(super) fn routes() -> Router<AppState> {
 fn refused(err: anyhow::Error) -> AppError {
     let rule = err.downcast_ref::<TipRefusal>();
     match rule.and_then(TipRefusal::retry_after_secs) {
-        Some(wait) => AppError::too_many_requests(err.to_string(), wait),
+        Some(wait) => AppError::new(StatusCode::TOO_MANY_REQUESTS, err.to_string()).after(wait),
         None => AppError::by_rule::<TipRefusal>(err),
     }
 }
@@ -432,7 +433,7 @@ mod tests {
                 )
                 .await;
                 assert_eq!(reply.status, StatusCode::NOT_FOUND, "{action} {id}");
-                assert_eq!(reply.body["message"], json!("Tip neexistuje."));
+                assert_eq!(reply.body["message"], json!(presenter_core::missing::TIP));
             }
         }
     }

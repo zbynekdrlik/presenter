@@ -11,7 +11,7 @@ mod read;
 #[cfg(test)]
 mod tests;
 
-pub use nlt::{is_remote, structure_source, NltConfig, RemoteBibleError, KJV, NLT};
+pub use nlt::{structure_source, NltConfig, RemoteBibleError, KJV};
 pub use numbering::Numbering;
 pub use preferences::slide_limit;
 

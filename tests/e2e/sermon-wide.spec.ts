@@ -43,7 +43,7 @@ test("the sermon sits beside the last place, and a verse goes across", async ({ 
   await role(page, "verse-add-to-sermon").click();
   // #936: even with the sermon beside the text, the sheet asks.
   await page.locator(`[data-role="add-to-sermon-row"][data-sermon-id="${id}"]`).click();
-  await expect(role(page, "study-notice")).toContainText("Pridané do kázne");
+  await expect(role(page, "toast")).toContainText("Pridané do kázne");
   const item = role(page, "study-sermon-pane").locator('[data-role="sermon-item"]');
   await expect(item).toHaveAttribute("data-label", "Hebrejom 11:1 (SEB)");
   await expect(item).toBeVisible();
@@ -164,7 +164,7 @@ test("an unsaved text survives a rotation, and ✕ names it", async ({ browser }
   await expect(role(page, "study-sermon-pane")).toHaveCount(0);
   await expect(text(page)).toHaveValue("moje slová");
   await role(page, "sermon-done").click();
-  await expect(role(page, "study-notice")).toContainText("Najprv sa musí uložiť úprava");
+  await expect(role(page, "toast")).toContainText("Najprv sa musí uložiť úprava");
   await expect(role(page, "sermon-list")).toHaveCount(0);
 
   await page.unroute(writes);
@@ -185,7 +185,7 @@ test("a sermon deleted elsewhere leaves the pane, and the reader stays", async (
   await expect(role(page, "study-sermon-pane")).toHaveCount(0);
   expect(new URL(page.url()).searchParams.get("pane")).toBeNull();
   await expectChapter(page, "slk-seb:HEB.11");
-  await expect(role(page, "study-notice")).toContainText("Kázeň už neexistuje");
+  await expect(role(page, "toast")).toContainText("Kázeň už neexistuje");
   dropDeliberate(opened, "404");
   await finish(opened);
 });

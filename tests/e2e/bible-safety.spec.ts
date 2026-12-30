@@ -191,7 +191,7 @@ test("a server that does not answer gives the keys back, and says so until anoth
   await showKey(page).click();
   await expect(showKey(page)).toHaveText("Zobrazujem…");
   const error = role(page, "console-show-error");
-  await expect(error).toContainText("server neodpovedal", { timeout: 9_000 });
+  await expect(error).toContainText("server neodpovedá", { timeout: 9_000 });
   await expect(showKey(page)).toHaveText("Zobraziť");
   await page.locator('[data-role="chapter-verse"][data-verse="18"]').click();
   await expect(error).toHaveCount(0);
@@ -324,7 +324,7 @@ test("Pripravené never shows the slides of another presentation, and says that 
   await expect(slides(page)).toHaveText("Načítavam…");
   isDown = true;
   release();
-  await expect(slides(page)).toContainText("Slajdy sa nenačítali");
+  await expect(slides(page)).toContainText("Nepodarilo sa načítať");
   isDown = false;
   held = Promise.resolve();
   await page

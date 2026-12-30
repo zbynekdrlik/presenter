@@ -65,7 +65,7 @@ test("a verse goes from the reader to a new sermon and is cut into a truthful sl
 
   await expect(role(page, "add-to-sermon")).toBeVisible();
   await role(page, "add-to-new-sermon").tap();
-  await expect(role(page, "study-notice")).toContainText("Pridané do kázne");
+  await expect(role(page, "toast")).toContainText("Pridané do kázne");
 
   await role(page, "study-sermons").tap();
   await expect(role(page, "sermon-list")).toHaveAttribute("data-state", "ready");
@@ -135,7 +135,7 @@ test("a selected range goes into a new sermon as one place, and the next add ask
   );
   await role(page, "add-to-new-sermon").tap();
   const id = ((await (await created).json()) as { id: string }).id;
-  await expect(role(page, "study-notice")).toContainText("Pridané do kázne");
+  await expect(role(page, "toast")).toContainText("Pridané do kázne");
   await expect(sheet).toHaveCount(0);
   const fresh = await sermons.read(id);
   expect(fresh.places.map((place) => place.label)).toEqual(["Hebrejom 11:1-11 (SEB)"]);
@@ -151,7 +151,7 @@ test("a selected range goes into a new sermon as one place, and the next add ask
   await expect(sheet).toBeVisible();
   await expect(addRow(page, id)).toContainText("naposledy");
   await addRow(page, id).tap();
-  await expect(role(page, "study-notice")).toContainText("Pridané do kázne");
+  await expect(role(page, "toast")).toContainText("Pridané do kázne");
   // The first add's notice may still stand there: the sermon itself tells.
   await expect.poll(async () => (await sermons.read(id)).places.length).toBe(2);
   expect((await sermons.read(older)).places).toHaveLength(1);
@@ -168,7 +168,7 @@ test("a sermon deleted while the sheet is open: the tap says so and its row goes
   await sermons.remove(gone);
 
   await addRow(page, gone).tap();
-  await expect(role(page, "study-notice")).toContainText("Kázeň už neexistuje");
+  await expect(role(page, "toast")).toContainText("Kázeň už neexistuje");
   await expect(addRow(page, gone)).toHaveCount(0);
   await expect(role(page, "add-to-sermon")).toBeVisible();
   // The deliberate 404 of the deleted sermon's own read.
@@ -236,11 +236,11 @@ test("the last sermon is only marked in the sheet, never chosen, and Späť take
   await expect(addRow(page, id)).toContainText("naposledy");
   expect(await sermons.order(id)).toEqual([3]);
   await addRow(page, id).tap();
-  await expect(role(page, "study-notice")).toContainText("Pridané do kázne „Aktívna“");
+  await expect(role(page, "toast")).toContainText("Pridané do kázne „Aktívna“");
   expect(await sermons.order(id)).toEqual([3, 2]);
 
-  await role(page, "study-notice-undo").tap();
-  await expect(role(page, "study-notice")).toContainText("Vrátené späť");
+  await role(page, "undo").tap();
+  await expect(role(page, "toast")).toContainText("Vrátené späť");
   expect(await sermons.order(id)).toEqual([3]);
   await finish(opened);
 });
@@ -261,7 +261,7 @@ test("a search hit adds to the sermon picked in the sheet, words from the editor
   await role(page, "search-hit-add").first().tap();
   await expect(addRow(page, id)).toContainText("naposledy");
   await addRow(page, id).tap();
-  await expect(role(page, "study-notice")).toContainText("Pridané do kázne „Hľadanie“");
+  await expect(role(page, "toast")).toContainText("Pridané do kázne „Hľadanie“");
   expect((await sermons.read(id)).places).toHaveLength(2);
   await expect(field(page)).toBeVisible();
   await finish(opened);
@@ -422,7 +422,7 @@ test("a read that never answers does not hold the text back", async ({ browser }
 
   // Another device was first, and the read of its text stands still.
   await page.route(WRITES, (route) =>
-    route.fulfill({ status: 409, json: { message: "sermon changed on another device" } }),
+    route.fulfill({ status: 409, json: { message: "Kázeň sa medzitým zmenila na inom zariadení" } }),
   );
   const read = new RegExp(`/bible/sermons/${id}$`);
   await page.route(read, () => undefined);
@@ -535,7 +535,7 @@ test("a server with an older sermon than the page is not asked without end", asy
   let sent = 0;
   await page.route(WRITES, async (route) => {
     sent += 1;
-    await route.fulfill({ status: 409, json: { message: "sermon changed on another device" } });
+    await route.fulfill({ status: 409, json: { message: "Kázeň sa medzitým zmenila na inom zariadení" } });
   });
   await page.route(new RegExp(`/bible/sermons/${id}$`), (route) => route.fulfill({ json: older }));
   await text(page).fill(SHORT);
@@ -617,7 +617,7 @@ test("Späť of a delete keeps what was typed since", async ({ browser }) => {
   await expect(text(page)).toHaveValue("Hebrejom 11:2 (SEB)\ndruhý");
   await text(page).press("Control+End");
   await text(page).pressSequentially(" verš");
-  await role(page, "study-notice-undo").tap();
+  await role(page, "undo").tap();
   const whole = `${SHORT}\n\nHebrejom 11:2 (SEB)\ndruhý verš`;
   await expect(text(page)).toHaveValue(whole);
   await saved(page);
@@ -662,7 +662,7 @@ test("a double tap creates one sermon and adds one verse", async ({ browser }) =
   await expect(role(page, "search-results")).toHaveAttribute("data-state", "ready");
   await role(page, "search-hit-add").first().tap();
   await addRow(page, id).dblclick();
-  await expect(role(page, "study-notice")).toContainText("Pridané do kázne „Dvojité“");
+  await expect(role(page, "toast")).toContainText("Pridané do kázne „Dvojité“");
   await written(/\/passages$/, 2);
   expect((await sermons.read(id)).places).toHaveLength(2);
   await finish(opened);
@@ -686,7 +686,7 @@ test("an edit survives another device's write, and both are kept", async ({ brow
   });
   await startEditing(page);
   await text(page).fill((await text(page).inputValue()).replace(HEB_11_1, "je zárukou"));
-  await expect(role(page, "study-notice")).toContainText("Pridali sa zmeny z iného zariadenia");
+  await expect(role(page, "toast")).toContainText("Pridali sa zmeny z iného zariadenia");
   await expect(text(page)).toHaveValue(/Hebrejom 11:3 \(SEB\)/);
   await saved(page);
   const stored = await sermons.read(id);
@@ -704,12 +704,12 @@ test("Späť on an added verse reaches the open editor", async ({ browser }) => 
   await openVerseSheet(page, 2);
   await role(page, "verse-add-to-sermon").tap();
   await addRow(page, id).tap();
-  await expect(role(page, "study-notice-undo")).toBeVisible();
+  await expect(role(page, "undo")).toBeVisible();
   await role(page, "study-sermons").tap();
   await openRow(page, id);
   await expect(role(page, "sermon-item")).toHaveCount(1);
 
-  await role(page, "study-notice-undo").tap();
+  await role(page, "undo").tap();
   await expect(role(page, "sermon-item")).toHaveCount(0);
   await expect(role(page, "sermon-empty")).toBeVisible();
   await expect.poll(async () => (await sermons.read(id)).text).toBe("");

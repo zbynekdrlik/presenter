@@ -701,7 +701,7 @@ async fn load_bible_verses_resolves_rohacek_book_name_against_ecumenical_transla
 #[tokio::test]
 async fn load_bible_verses_handler_is_registered() {
     // The in-memory state seeds no bible translations, so we expect
-    // "translation not found" error. This proves the tool is registered
+    // "translation not found", as the model is told it. This proves the tool is registered
     // and the handler exists (not the "unknown tool" fallthrough).
     let state = AppState::in_memory().await.unwrap();
     let args = json!({
@@ -718,9 +718,8 @@ async fn load_bible_verses_handler_is_registered() {
                 !body.contains("unknown tool"),
                 "tool must be registered, got body: {body}"
             );
-            // Expected: "translation not found" error JSON
             assert!(
-                body.contains("translation not found") || body.contains("not found"),
+                body.contains("translation not found"),
                 "expected translation-not-found error, got: {body}"
             );
         }

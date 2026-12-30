@@ -19,10 +19,12 @@ use super::show;
 use crate::api;
 use crate::api::call::call;
 use crate::components::icon::{icon, BACK, FORWARD};
+use crate::components::unread::Unread;
 use crate::state::interpreter_places::{
     main_first, new_place_banner, newest_key, reader_subtitle, translation_chip, verse_at_top,
     Reading,
 };
+use crate::state::read::Read;
 use leptos::html::Div;
 use leptos::prelude::*;
 use presenter_api::bible::console::ListTranslations;
@@ -33,30 +35,18 @@ use wasm_bindgen::JsCast;
 /// A gap above a landed verse, so it never sits flush on the frame.
 const LAND_GAP_PX: i32 = 8;
 
-#[derive(Debug, Clone, PartialEq)]
-enum Chapter {
-    Loading,
-    Ready(ChapterText),
-    /// The translation has no such chapter (an empty answer).
-    Missing,
-    Failed(String),
-}
-
-impl Chapter {
-    fn state(&self) -> &'static str {
-        match self {
-            Self::Loading => "loading",
-            Self::Ready(_) => "ready",
-            Self::Missing => "missing",
-            Self::Failed(_) => "error",
-        }
+/// A chapter without verses: the translation does not have it.
+fn state(chapter: &Read<ChapterText>) -> &'static str {
+    match chapter {
+        Read::Here(text) if text.verses.is_empty() => "missing",
+        read => read.marker(),
     }
 }
 
 /// The reader's own signals.
 #[derive(Clone, Copy)]
 struct ReaderView {
-    chapter: RwSignal<Chapter>,
+    chapter: RwSignal<Read<ChapterText>>,
     /// The key of the chapter on screen / being read.
     loaded_for: RwSignal<String>,
     /// Only the newest read may land.
@@ -109,14 +99,14 @@ impl ReaderView {
     fn load(self, reading: Reading) {
         let key = reading.key();
         if self.loaded_for.get_untracked() == key
-            && matches!(self.chapter.get_untracked(), Chapter::Ready(_))
+            && self.chapter.with_untracked(|now| state(now) == "ready")
         {
             self.land(reading.land_on);
             return;
         }
         self.pending.set_value(key.clone());
         self.loaded_for.set(key.clone());
-        self.chapter.set(Chapter::Loading);
+        self.chapter.set(Read::Underway);
         leptos::task::spawn_local(async move {
             let answer = api::chapter::load_chapter(
                 &reading.translation,
@@ -127,12 +117,8 @@ impl ReaderView {
             if self.pending.try_get_value().as_deref() != Some(key.as_str()) {
                 return;
             }
-            let chapter = match answer {
-                Ok(chapter) if chapter.verses.is_empty() => Chapter::Missing,
-                Ok(chapter) => Chapter::Ready(chapter),
-                Err(err) => Chapter::Failed(err.to_string()),
-            };
-            let ready = matches!(chapter, Chapter::Ready(_));
+            let chapter = Read::told(answer, "Kapitolu sa nepodarilo načítať");
+            let ready = state(&chapter) == "ready";
             let _ = self.chapter.try_set(chapter);
             if ready {
                 self.land(reading.land_on);
@@ -155,7 +141,7 @@ fn neighbour_book(place: &ChapterPlace, reading: &Reading, book: &str) -> String
 #[component]
 pub fn PlaceReader(model: PlacesModel) -> impl IntoView {
     let view_state = ReaderView {
-        chapter: RwSignal::new(Chapter::Loading),
+        chapter: RwSignal::new(Read::Underway),
         loaded_for: RwSignal::new(String::new()),
         pending: StoredValue::new(String::new()),
         translations: RwSignal::new(Vec::new()),
@@ -235,10 +221,10 @@ fn NewPlaceBar(model: PlacesModel) -> impl IntoView {
 fn ReaderTitle(model: PlacesModel, view_state: ReaderView) -> impl IntoView {
     let title = move || {
         let reading = model.reading.get()?;
-        let book = view_state.chapter.with(|chapter| match chapter {
-            Chapter::Ready(text) => Some(text.book.clone()),
-            _ => None,
-        });
+        let book = view_state
+            .chapter
+            .with(|chapter| Some(chapter.here()?.book.clone()))
+            .filter(|book| !book.is_empty());
         Some(match book {
             Some(book) => format!("{book} {}", reading.chapter),
             None => reading.place_label.clone(),
@@ -299,7 +285,10 @@ fn ReaderText(model: PlacesModel, view_state: ReaderView) -> impl IntoView {
     let verses = move || {
         let reading = model.reading.get()?;
         view_state.chapter.with(|chapter| match chapter {
-            Chapter::Ready(text) => Some(
+            Read::Here(text) if text.verses.is_empty() => Some(view! {
+                <p class="interpreter-reader__note">"Tento preklad túto kapitolu nemá."</p>
+            }.into_any()),
+            Read::Here(text) => Some(
                 text.verses
                     .iter()
                     .map(|verse| {
@@ -314,19 +303,19 @@ fn ReaderText(model: PlacesModel, view_state: ReaderView) -> impl IntoView {
                     .collect_view()
                     .into_any(),
             ),
-            Chapter::Loading => Some(view! { <p class="interpreter-reader__note">"Načítavam…"</p> }.into_any()),
-            Chapter::Missing => Some(view! {
-                <p class="interpreter-reader__note">"Tento preklad túto kapitolu nemá."</p>
-            }.into_any()),
-            Chapter::Failed(message) => Some(view! {
-                <p class="interpreter-reader__note">{format!("Kapitolu sa nepodarilo načítať: {message}")}</p>
-            }.into_any()),
+            Read::Underway => Some(view! { <p class="interpreter-reader__note">"Načítavam…"</p> }.into_any()),
+            Read::Failed(words) => {
+                let again = move |()| view_state.load(reading.clone());
+                Some(view! {
+                    <Unread role="interpreter-reader-unread" words=words.clone() again=again />
+                }.into_any())
+            }
         })
     };
     view! {
         <div class="interpreter-reader__text" data-role="interpreter-reader-text" node_ref=view_state.body
             data-loaded-for=move || view_state.loaded_for.get()
-            data-state=move || view_state.chapter.with(Chapter::state)>
+            data-state=move || view_state.chapter.with(state)>
             {verses}
         </div>
     }
@@ -337,7 +326,7 @@ fn ReaderText(model: PlacesModel, view_state: ReaderView) -> impl IntoView {
 fn ChapterBar(model: PlacesModel, view_state: ReaderView) -> impl IntoView {
     let neighbours = Memo::new(move |_| {
         view_state.chapter.with(|chapter| match chapter {
-            Chapter::Ready(text) => (text.prev.clone(), text.next.clone(), text.book.clone()),
+            Read::Here(text) => (text.prev.clone(), text.next.clone(), text.book.clone()),
             _ => (None, None, String::new()),
         })
     });

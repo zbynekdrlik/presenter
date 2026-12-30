@@ -12,7 +12,7 @@ use thiserror::Error;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum VideoSourceValidationError {
-    #[error("NDI name cannot be empty")]
+    #[error("Zadaj názov zdroja NDI")]
     EmptyNdiName,
 }
 

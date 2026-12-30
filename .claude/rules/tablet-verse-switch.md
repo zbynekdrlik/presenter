@@ -157,6 +157,7 @@ with another device's.
   shrink the cover too (`position: fixed` is measured by it), so this key keeps its size. A test of a
   cover waits until the shield is gone; otherwise it only sees the shield. A finger that came down on
   the shield makes no click also when it rises after the 350 ms (`components/talk.rs::Shield`).
+  A tap on the message about a failure puts it away and raises the shield too: a verse lies under it.
 - **A live event or a read of the wall confirms a tap too**, also one already reported as a failure:
   its mark and message go. Otherwise a failure stays until the next tap. Clear works like a show.
 - **Every read that can repeat has a limit (8 s), and one list refresh runs at a time.** Over plain

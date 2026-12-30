@@ -52,6 +52,7 @@ pub fn PresentationModals() -> impl IntoView {
             // #570: a copy is mostly wanted in another library than this one.
             let here = catalog.library_id();
             copy_target.set(catalog.libraries.with_untracked(|libraries| {
+                let libraries = libraries.rows();
                 let mut ids = libraries.iter().map(|library| library.id);
                 let first = libraries.first().map(|library| library.id);
                 ids.find(|id| Some(*id) != here).or(first)
@@ -71,7 +72,7 @@ pub fn PresentationModals() -> impl IntoView {
         let (Some(id), false) = (edited(), name.is_empty()) else {
             return;
         };
-        submit(ctx, op, "Chyba", async move {
+        submit(ctx, op, "Pieseň sa nepremenovala", async move {
             call(RenameSong, id, Name { name }).await?;
             catalog.read_again().await;
             Ok("Pieseň premenovaná".to_string())
@@ -100,12 +101,16 @@ pub fn PresentationModals() -> impl IntoView {
         // the first one is what the list shows as chosen.
         let first = move || {
             let libraries = catalog.libraries.read_untracked();
-            libraries.first().map(|library| library.id)
+            libraries.rows().first().map(|library| library.id)
         };
         let (Some(id), Some(target_library_id)) =
             (edited(), copy_target.get_untracked().or_else(first))
         else {
-            ctx.talk.bad("Nie je kam kopírovať: žiadna iná knižnica");
+            let unread = catalog
+                .libraries
+                .with_untracked(|read| read.failed().map(str::to_string));
+            let nowhere = || "Nie je kam kopírovať: žiadna iná knižnica".to_string();
+            ctx.talk.bad(unread.unwrap_or_else(nowhere));
             return;
         };
         submit(ctx, op, "Kopírovanie zlyhalo", async move {
@@ -208,7 +213,7 @@ pub fn PresentationModals() -> impl IntoView {
                                 on:change=move |ev| copy_target.set(event_target_value(&ev).parse().ok())
                             >
                                 <For
-                                    each=move || catalog.libraries.get()
+                                    each=move || catalog.libraries.with(|read| read.rows().to_vec())
                                     key=|library| (library.id, library.name.clone())
                                     children=move |library| {
                                         view! { <option value=library.id.to_string()>{library.name}</option> }
@@ -366,7 +371,10 @@ pub fn PresentationModals() -> impl IntoView {
 /// The name of a song, wherever it is listed.
 fn name_of(catalog: Catalog, song: PresentationId) -> Option<String> {
     catalog.libraries.with_untracked(|libraries| {
-        let mut songs = libraries.iter().flat_map(|library| &library.presentations);
+        let mut songs = libraries
+            .rows()
+            .iter()
+            .flat_map(|library| &library.presentations);
         Some(songs.find(|summary| summary.id == song)?.name.clone())
     })
 }

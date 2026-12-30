@@ -471,16 +471,6 @@ body.tablet {
 
 /* ── A narrow page: the list and the verses take turns, the time has a row ── */
 
-/* It goes at once: its words are gone with it. */
-body.tablet .ws-message:not(.ws-seen) {
-  transition: none;
-}
-
-/* A tap on the message about a failure puts it away, and is not one on the verse. */
-body.tablet .ws-message.ws-bad.ws-seen {
-  pointer-events: auto;
-}
-
 @media (max-width: 720px) {
   .tablet-bar {
     display: grid;

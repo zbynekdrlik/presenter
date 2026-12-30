@@ -21,6 +21,9 @@ pub struct TrashedPresentation {
     pub deleted_at: DateTime<Utc>,
 }
 
+/// Restored or thrown away meanwhile.
+const NO_SUCH_SONG_IN_THE_BIN: &str = "V koši už táto pieseň nie je";
+
 impl Repository {
     #[instrument(skip_all)]
     pub async fn list_sync_manifest(&self) -> anyhow::Result<Vec<SongMark>> {
@@ -121,9 +124,7 @@ impl Repository {
             .filter(Column::DeletedAt.is_not_null())
             .one(&txn)
             .await?
-            .ok_or(RepositoryError::NotFound(
-                "no trashed presentation to restore",
-            ))?;
+            .ok_or(RepositoryError::NotFound(NO_SUCH_SONG_IN_THE_BIN))?;
 
         // #636/#646: a restore that leaves the song under a STILL-tombstoned
         // library accomplishes nothing durable -- the library's own
@@ -148,7 +149,7 @@ impl Repository {
         if result.rows_affected == 0 {
             // #587: typed refusal (#584 pattern) — the router downcasts to
             // `RepositoryError` and maps `NotFound` to 404 instead of a bare 500.
-            return Err(RepositoryError::NotFound("no trashed presentation to restore").into());
+            return Err(RepositoryError::NotFound(NO_SUCH_SONG_IN_THE_BIN).into());
         }
         txn.commit().await?;
         Ok(())
@@ -182,10 +183,10 @@ impl Repository {
 fn classify_restore_library(library: Option<&library::Model>) -> Result<(), RepositoryError> {
     match library {
         None => Err(RepositoryError::NotFound(
-            "the presentation's library no longer exists",
+            "Knižnica tejto piesne už neexistuje",
         )),
         Some(lib) if lib.deleted_at.is_some() => Err(RepositoryError::Conflict(
-            "the presentation's library is still trashed — restore the library first",
+            "Knižnica tejto piesne je tiež v koši, obnov najprv ju",
         )),
         Some(_) => Ok(()),
     }

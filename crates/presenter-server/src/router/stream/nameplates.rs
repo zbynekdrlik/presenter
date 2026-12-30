@@ -4,6 +4,7 @@
 //! hides it after its time.
 
 use axum::extract::State;
+use axum::http::StatusCode;
 use axum::Router;
 use presenter_api::stream::nameplates::{
     AddNameplate, DeleteNameplate, EditNameplate, ListNameplates, OrderNameplates, ReadSample,
@@ -124,8 +125,9 @@ async fn show(
             let shown = state.stream_nameplate_show_person(&slug, id).await;
             shown.map_err(unshowable)
         }
-        (Some(NameplateSource::Person), None) => {
-            Err(AppError::unprocessable("source \"person\" requires an id"))
-        }
+        (Some(NameplateSource::Person), None) => Err(AppError::not_understood(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "source `person` needs an id",
+        )),
     }
 }

@@ -205,7 +205,7 @@ test("an order that failed to go out waits for its retry, and ✕ says so", asyn
   await expect(role(page, "sermon-problem")).toBeVisible();
 
   await role(page, "sermon-done").click();
-  await expect(role(page, "study-notice")).toContainText("Najprv sa musí uložiť úprava");
+  await expect(role(page, "toast")).toContainText("Najprv sa musí uložiť úprava");
   await expect(role(page, "sermon-editor")).toBeVisible();
 
   await page.unroute(WRITES);
@@ -295,7 +295,7 @@ test("✕ returns to the list and says where the sermon went", async ({ browser 
   await text(page).fill(SHORT);
   await role(page, "sermon-done").tap();
   await expect(role(page, "sermon-list")).toHaveAttribute("data-state", "ready");
-  await expect(role(page, "study-notice")).toContainText("Pripravené kazateľom");
+  await expect(role(page, "toast")).toContainText("Pripravené kazateľom");
   expect((await sermons.read(id)).text, "saved before it said so").toBe(SHORT);
   await finish(opened);
 });

@@ -46,7 +46,7 @@ pub(super) async fn chat(
 ) -> Result<impl IntoResponse, AppError> {
     let (message, id) = (said.message, said.conversation_id);
     if message.trim().is_empty() {
-        return Err(AppError::bad_request_message("message cannot be empty"));
+        return Err(AppError::bad_request("Napíš, čo má AI urobiť"));
     }
 
     let mut ai = state.ai().await?;
@@ -104,7 +104,8 @@ pub(super) async fn chat(
             }
             Err(e) => {
                 error!(error = %e, "AI chat request task panicked or was cancelled");
-                yield Ok(event_of("error", &Step::Error { message: e.to_string() }));
+                let message = presenter_api::FAULT.to_string();
+                yield Ok(event_of("error", &Step::Error { message }));
             }
         }
     };

@@ -9,6 +9,7 @@ use axum::http::{Method, StatusCode};
 use presenter_core::bible::BibleIngestionBatch;
 use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
 use presenter_kit::local_today;
+use presenter_persistence::SERMON_CONFLICT;
 use serde_json::{json, Value};
 use std::net::SocketAddr;
 use uuid::Uuid;
@@ -305,7 +306,7 @@ async fn refusals_are_422_409_and_404() {
     let uri = format!("/bible/sermons/{id}/text");
     let (status, body) = raw(&state, Method::PUT, &uri, Some(stale)).await;
     assert_eq!(status, StatusCode::CONFLICT);
-    assert_eq!(body["message"], "sermon changed on another device");
+    assert_eq!(body["message"], SERMON_CONFLICT);
     let bible = json!({ "expectedRevision": 0,
         "change": { "bibleText": { "translation": null } } });
     let uri = format!("/bible/sermons/{id}/places/0");

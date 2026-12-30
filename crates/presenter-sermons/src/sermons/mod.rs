@@ -20,8 +20,9 @@ use std::sync::Arc;
 use chrono::NaiveDate;
 use presenter_api::bible::sermons::{Sermon, SermonRow, Sermons as SermonList};
 use presenter_core::bible::sermon::{default_service_date, Document, Place};
+use presenter_core::missing;
 use presenter_core::BiblePresentationId;
-use presenter_persistence::{Repository, RepositoryError, SermonRecord, SERMON_NOT_FOUND};
+use presenter_persistence::{Repository, RepositoryError, SermonRecord};
 use presenter_scripture::Scripture;
 use tokio::sync::Mutex;
 
@@ -109,7 +110,7 @@ impl Sermons {
 
     async fn load(&self, id: BiblePresentationId) -> anyhow::Result<SermonRecord> {
         let sermon = self.repository.fetch_sermon(id).await?;
-        Ok(sermon.ok_or(RepositoryError::NotFound(SERMON_NOT_FOUND))?)
+        Ok(sermon.ok_or(RepositoryError::NotFound(missing::SERMON))?)
     }
 }
 

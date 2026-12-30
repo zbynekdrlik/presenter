@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use presenter_api::devices::displays::AndroidStageDisplayStatusSnapshot;
+use presenter_core::missing;
 use presenter_core::{
     AndroidStageDisplay, AndroidStageDisplayDraft, AndroidStageDisplayId, ResolumeHost,
     ResolumeHostDraft, ResolumeHostId,
@@ -55,7 +56,7 @@ impl AppState {
             // `RepositoryError` and maps `NotFound` to 404 instead of a bare 500.
             .ok_or_else(|| {
                 anyhow::Error::from(presenter_persistence::RepositoryError::NotFound(
-                    "resolume host not found",
+                    missing::WALL,
                 ))
             })
     }

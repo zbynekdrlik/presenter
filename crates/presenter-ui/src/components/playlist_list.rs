@@ -4,13 +4,14 @@ use presenter_core::Playlist;
 use wasm_bindgen::JsCast;
 
 use super::icon::{icon, DOTS_DOWN};
-use super::list_head::{list_head, Kind};
+use super::list_head::{list_head, unread, Kind};
 use crate::components::catalog_open::open_playlist;
 use crate::components::modal::{self, Dialog};
 use crate::components::presentation_list_drag::{carries_song, dragged_song};
 use crate::state::app_context::AppContext;
 use crate::state::catalog::Opened;
 use crate::state::operator::OperatorState;
+use crate::state::read::Read;
 use crate::utils::dom_attr::bool_attr;
 
 const KIND: Kind = Kind {
@@ -31,12 +32,18 @@ pub fn PlaylistList() -> impl IntoView {
     let catalog = ctx.catalog;
 
     let rows = move || {
-        let mut playlists = catalog.playlists.get();
+        let mut playlists = match catalog.playlists.get() {
+            Read::Here(playlists) if playlists.is_empty() => {
+                return none("Zatiaľ žiadny playlist. Vytvor si poradie bohoslužby.");
+            }
+            Read::Here(playlists) => playlists,
+            Read::Underway => return none("Načítavam playlisty…"),
+            Read::Failed(words) => {
+                let view = unread(catalog, "playlist-list-unread", words);
+                return view! { <li>{view}</li> }.into_any();
+            }
+        };
         let opened = catalog.opened.get().and_then(Opened::playlist);
-        if playlists.is_empty() {
-            let words = "Zatiaľ žiadny playlist. Vytvor si poradie bohoslužby.";
-            return view! { <li class="list-none">{words}</li> }.into_any();
-        }
         let is_picked =
             |playlist: &Playlist| playlist.show_in_dashboard || opened == Some(playlist.id);
         if playlists.iter().any(is_picked) {
@@ -49,9 +56,13 @@ pub fn PlaylistList() -> impl IntoView {
     };
 
     view! {
-        {list_head(op, KIND, move || catalog.playlists.with(Vec::len))}
+        {list_head(op, KIND, move || catalog.playlists.with(|read| read.here().map(Vec::len)))}
         <ul class="list" data-role="playlist-list">{rows}</ul>
     }
+}
+
+fn none(words: &'static str) -> AnyView {
+    view! { <li class="list-none">{words}</li> }.into_any()
 }
 
 /// A song dropped on the row is added at the end of the playlist.

@@ -7,6 +7,7 @@ use std::time::Duration;
 use chrono::{Days, Utc};
 use presenter_api::bible::sermons::{NewPassage, SermonEdit, SermonPassage};
 use presenter_core::bible::running_text::Side;
+use presenter_core::bible::NLT;
 use presenter_core::{
     BiblePreferencesDraft, BiblePresentationId, BiblePresentationSlide, BibleSlideId,
     BibleTranslation,
@@ -14,7 +15,6 @@ use presenter_core::{
 use presenter_kit::capture::{quoted, Capture};
 use presenter_kit::Why;
 use presenter_persistence::{NewSermon as Decided, SermonWrite, StoredSetting};
-use presenter_scripture::NLT;
 use tokio::time::{sleep, timeout};
 use wiremock::matchers::any;
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -303,8 +303,7 @@ async fn an_unavailable_nlt_gives_slides_without_the_line_and_a_warning() {
     assert_eq!(made.slides.len(), 1);
     assert_eq!(made.slides[0].secondary.value(), "");
     assert_eq!(made.slides[0].secondary_reference, "");
-    assert_eq!(made.warnings.len(), 1, "{:?}", made.warnings);
-    assert!(made.warnings[0].ends_with("sekundárny preklad vynechaný"));
+    assert_eq!(made.warnings, ["NLT nedostupné, druhý preklad chýba"]);
 }
 
 #[tokio::test]

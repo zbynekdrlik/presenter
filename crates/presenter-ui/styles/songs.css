@@ -103,6 +103,29 @@
   flex: 1 1 0;
 }
 
+/* Both lists fail together when the server is away: the key beside the words, so that both
+   have room for theirs. */
+.lists-top .unread {
+  display: flex;
+  align-items: center;
+  margin: 4px 0 8px;
+  padding: 10px 12px;
+}
+
+.lists-top .unread p {
+  flex: 1;
+  margin: 0 10px 0 0;
+}
+
+.lists-top .unread .ws-button {
+  flex: none;
+}
+
+.lists-top .list[data-role]:has(.unread) {
+  flex-shrink: 0;
+  max-height: none;
+}
+
 .list .ws-row {
   -webkit-user-select: none;
   user-select: none;

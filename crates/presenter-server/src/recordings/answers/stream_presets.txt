@@ -10,23 +10,24 @@
 == POST /stream/api/presets
 {"name":"Youth"}
 < 409
-{"message":"a preset with this name already exists"}
+{"message":"Predvoľba s týmto názvom už existuje"}
 
 == POST /stream/api/presets
 {"name":" "}
 < 422
-{"message":"preset name must be 1..=100 characters"}
+{"message":"Názov predvoľby má mať 1 až 100 znakov"}
 
 == POST /stream/api/presets
 {"fromPresetId":99999,"name":"Kids"}
 < 422
-{"message":"stream preset not found"}
+{"message":"Predvoľba už neexistuje"}
 
 == POST /stream/api/presets
 {}
 < 422
 {
-  "message": "Failed to deserialize the JSON body into the target type: missing field `name` at line 1 column 2"
+  "detail": "Failed to deserialize the JSON body into the target type: missing field `name` at line 1 column 2",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
 }
 
 == PATCH /stream/api/presets/2
@@ -37,7 +38,7 @@
 == PATCH /stream/api/presets/99999
 {"name":"x"}
 < 404
-{"message":"stream preset not found"}
+{"message":"Predvoľba už neexistuje"}
 
 == POST /stream/api/presets/2/scenes/2/fork
 < 200
@@ -53,21 +54,21 @@
 
 == POST /stream/api/presets/2/scenes/2/fork
 < 404
-{"message":"scene not in this preset"}
+{"message":"Scéna už v tejto predvoľbe nie je"}
 
 == POST /stream/api/presets/2/scenes/5/reshare
 < 204
 
 == POST /stream/api/presets/2/scenes/5/reshare
 < 404
-{"message":"scene not in this preset"}
+{"message":"Scéna už v tejto predvoľbe nie je"}
 
 == DELETE /stream/api/presets/2/scenes/2
 < 204
 
 == DELETE /stream/api/presets/2/scenes/2
 < 404
-{"message":"scene not in this preset"}
+{"message":"Scéna už v tejto predvoľbe nie je"}
 
 == POST /stream/api/presets/2/switch
 < 200
@@ -75,7 +76,7 @@
 
 == POST /stream/api/presets/99999/switch
 < 404
-{"message":"stream preset not found"}
+{"message":"Predvoľba už neexistuje"}
 
 == GET /stream/api/outputs/stream/def?preset=1
 < 200
@@ -112,7 +113,7 @@
 
 == DELETE /stream/api/presets/2
 < 409
-{"message":"the active preset cannot be deleted"}
+{"message":"Predvoľba je naživo, najprv prepni výstupy na inú"}
 
 == POST /stream/api/presets/1/switch
 < 200
@@ -123,7 +124,7 @@
 
 == DELETE /stream/api/presets/2
 < 404
-{"message":"stream preset not found"}
+{"message":"Predvoľba už neexistuje"}
 
 == GET /stream/api/presets
 < 200

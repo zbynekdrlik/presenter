@@ -128,7 +128,7 @@ impl<E: Endpoint> Call<E> {
         let Path(at) = Path::from_request_parts(&mut head, state).await?;
         let ask = if is_nothing::<E::Ask>() {
             serde_json::from_value(serde_json::Value::Null)
-                .map_err(|err| AppError::internal(err.to_string()))?
+                .map_err(|err| AppError::fault(&err.into()))?
         } else if E::METHOD.asks_in_the_address() {
             Query::from_request_parts(&mut head, state).await?.0
         } else {
@@ -162,7 +162,10 @@ impl<E: Endpoint<Ask = OneFile>> Upload<E> {
                 return Ok(Self { at, name, bytes });
             }
         }
-        Err(AppError::bad_request_message("missing file field"))
+        Err(AppError::not_understood(
+            StatusCode::BAD_REQUEST,
+            "the form has no field `file`",
+        ))
     }
 }
 
@@ -252,12 +255,12 @@ impl<E: Endpoint> FromRequest<AppState> for Call<E> {
     }
 }
 
-/// A request that does not have the contract's form is refused in its words too.
+/// A request that does not have the contract's form.
 macro_rules! refused {
     ($($rejection:ty),*) => {$(
         impl From<$rejection> for AppError {
             fn from(rejection: $rejection) -> Self {
-                Self::new(rejection.status(), anyhow::anyhow!(rejection.body_text()))
+                Self::not_understood(rejection.status(), rejection.body_text())
             }
         }
     )*};

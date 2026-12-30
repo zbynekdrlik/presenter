@@ -401,7 +401,10 @@ async fn stream_scene_set_on_overlay_name_is_refused() {
         json!({ "scene": "Verse", "output": "t711-wrongkind" }),
     )
     .await;
-    assert!(message.contains("not a base scene"), "got: {message}");
+    assert!(
+        message.contains("Toto nie je základná scéna"),
+        "got: {message}"
+    );
     assert_eq!(
         state
             .stream_show_state("t711-wrongkind")

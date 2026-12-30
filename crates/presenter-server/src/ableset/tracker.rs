@@ -140,7 +140,7 @@ impl Tracker {
     }
 
     async fn take_failure(&mut self, requested_at: Instant, err: &ReadError) {
-        self.inner.status.write().await.last_error = Some(err.to_string());
+        self.inner.status.write().await.last_error = Some(err.words());
         self.inner.watch.failed(requested_at);
         let no_answer = err.is_no_answer();
         // The quick reads of a song start must not push the back-off of the
@@ -385,8 +385,7 @@ fn update_active_song_status(
                 found = true;
             } else {
                 status.last_error = Some(format!(
-                    "unable to extract prefix of length {} from song '{name}'",
-                    song_prefix_length
+                    "Pieseň „{name}“ nemá na začiatku číslo ({song_prefix_length} miesta)"
                 ));
             }
             break;

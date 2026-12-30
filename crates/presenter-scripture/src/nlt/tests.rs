@@ -392,7 +392,7 @@ async fn an_http_error_status_is_a_typed_bad_gateway_error() {
         "{err:?}"
     );
     assert!(!err.is_unreachable());
-    assert!(err.to_string().starts_with("NLT nedostupné"), "{err}");
+    assert!(err.to_string().ends_with("answered HTTP 500"), "{err}");
 }
 
 #[tokio::test]
@@ -500,7 +500,7 @@ async fn after_an_unreachable_api_later_requests_fail_fast_without_asking() {
         "{second:?}"
     );
     assert!(second.is_unreachable());
-    assert!(second.to_string().starts_with("NLT nedostupné"), "{second}");
+    assert!(second.to_string().contains("asked again in"), "{second}");
     let requests = server.received_requests().await.expect("recorded requests");
     assert_eq!(requests.len(), 1, "the second fetch must not ask the API");
 }

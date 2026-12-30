@@ -4,8 +4,9 @@
 
 use crate::state::AppState;
 use presenter_core::bible::BibleIngestionBatch;
+use presenter_core::bible::NLT;
 use presenter_core::{BiblePassage, BiblePreferencesDraft, BibleReference, BibleTranslation};
-use presenter_scripture::{NltConfig, NLT};
+use presenter_scripture::NltConfig;
 use std::time::Duration;
 use wiremock::matchers::{path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};

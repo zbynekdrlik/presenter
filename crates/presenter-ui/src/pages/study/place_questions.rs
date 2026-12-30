@@ -15,7 +15,6 @@ use presenter_core::bible::place_story::{
 use presenter_core::bible::text_refs::TextLink;
 
 use super::place_article::{paragraphs, sources_view};
-use super::study_error;
 use crate::api::call::call;
 use crate::api::ApiError;
 use crate::state::study_place_story::{poll_delay_ms, MAX_POLLS};
@@ -141,7 +140,12 @@ impl Questions {
     }
 
     /// Send a change; its answer is the new list, or why it was refused.
-    async fn send(self, change: impl Future<Output = Result<QuestionList, ApiError>>) -> bool {
+    /// `failed` says what was not done.
+    async fn send(
+        self,
+        failed: &str,
+        change: impl Future<Output = Result<QuestionList, ApiError>>,
+    ) -> bool {
         self.change();
         let _ = self.sending.try_set(true);
         let _ = self.moved.try_set(false);
@@ -159,7 +163,7 @@ impl Questions {
                 true
             }
             Err(err) => {
-                let _ = self.refusal.try_set(Some(study_error(&err)));
+                let _ = self.refusal.try_set(Some(err.told(failed)));
                 false
             }
         }
@@ -176,7 +180,9 @@ impl Questions {
                 replaces,
                 translation: Some(reader),
             };
-            let sent = self.send(call(AskQuestion, place, ask)).await;
+            let sent = self
+                .send("Otázka sa neodoslala", call(AskQuestion, place, ask))
+                .await;
             // Only what was sent goes: the reader may have typed on meanwhile.
             let same = self.draft.try_with_untracked(|draft| *draft == question);
             if sent && same == Some(true) {
@@ -194,7 +200,9 @@ impl Questions {
                 kept,
                 translation: Some(reader),
             };
-            let done = self.send(call(KeepQuestion, (place, id), ask)).await;
+            let done = self
+                .send("Odpoveď sa neuložila", call(KeepQuestion, (place, id), ask))
+                .await;
             let _ = self.moved.try_set(done && kept);
         });
     }
@@ -205,7 +213,8 @@ impl Questions {
         };
         leptos::task::spawn_local(async move {
             let ask = Reader::of(&reader);
-            self.send(call(DropQuestion, (place, id), ask)).await;
+            self.send("Otázka sa nezmazala", call(DropQuestion, (place, id), ask))
+                .await;
         });
     }
 

@@ -14,36 +14,28 @@ use wasm_bindgen::JsCast;
 
 use super::person_tree::{tree_view, TreeActions};
 use super::place_article::paragraphs;
-use super::sheet::Sheet;
 use super::sheet_left::{self, open_verse};
+use super::sheet_of::{sheet_of, Named};
 use super::sheet_story::{follow, stored_line, Ask, Held};
 use super::verses_by_book::{books_view, reader_translation, Opened};
-use super::{nav, place_sheet, study_error, Study};
+use super::{nav, place_sheet, Study};
 use crate::api::call::call;
 use crate::components::icon::{self, icon};
+use crate::components::unread::Unread;
+use crate::state::read::Read;
 use crate::state::study::StudySheet;
 use crate::state::study_people::{years_words, TableId};
 
 const PERSON: &str = "[data-role=\"bible-person\"]";
 
-#[derive(Debug, Clone, PartialEq)]
-enum Loaded {
-    Loading,
-    Ready(Box<Person>),
-    Missing,
-    Failed(String),
-}
-
-impl Loaded {
-    fn marker(&self) -> &'static str {
-        match self {
-            Self::Loading => "loading",
-            Self::Ready(_) => "ready",
-            Self::Missing => "missing",
-            Self::Failed(_) => "error",
-        }
-    }
-}
+const NAMED: Named = Named {
+    role: "person-sheet",
+    of: "data-person",
+    title: "Osoba",
+    loading: "person-loading",
+    missing: ("person-missing", "Táto osoba sa nenašla."),
+    error: "person-error",
+};
 
 /// The person an event landed on.
 pub(super) fn tapped_person(ev: &web_sys::Event) -> Option<TableId> {
@@ -104,24 +96,14 @@ fn story_view(story: Held<PersonStory>, ask: Callback<Ask>, open: Callback<TextL
     };
     let failed = move |message: String| {
         view! {
-            <div class="study-error" data-role="person-story-error" role="alert">
-                <p>{message}</p>
-                <button
-                    type="button"
-                    class="ws-button"
-                    data-role="person-story-retry"
-                    on:click=move |_| ask.run(Ask::Retry)
-                >
-                    "Skúsiť znova"
-                </button>
-            </div>
+            <Unread role="person-story-error" words=message key_role="person-story-retry" again=move |()| ask.run(Ask::Retry) />
         }
     };
     let body = move || {
         story.with(|held| match held {
-            None => making().into_any(),
-            Some(Err(message)) => failed(message.clone()).into_any(),
-            Some(Ok(view)) => match &view.body {
+            Read::Underway => making().into_any(),
+            Read::Failed(message) => failed(message.clone()).into_any(),
+            Read::Here(view) => match &view.body {
                 Some(told) => {
                     let links = view.links.as_ref().and_then(|links| links.sections.first());
                     let links = links.cloned().unwrap_or_default();
@@ -177,7 +159,7 @@ fn story_view(story: Held<PersonStory>, ask: Callback<Ask>, open: Callback<TextL
 
 fn detail_view(s: Study, id: TableId, person: &Person) -> AnyView {
     let opened = Opened::new();
-    let story: Held<PersonStory> = RwSignal::new(None);
+    let story: Held<PersonStory> = RwSignal::new(Read::Underway);
     let ask = Callback::new(move |ask: Ask| {
         let translation = reader_translation(s);
         leptos::task::spawn_local(async move {
@@ -200,7 +182,7 @@ fn detail_view(s: Study, id: TableId, person: &Person) -> AnyView {
     if named {
         ask.run(Ask::Open);
     }
-    if let Some(left) = sheet_left::restore(s, move || !named || story.with(Option::is_some)) {
+    if let Some(left) = sheet_left::restore(s, move || !named || story.with(Read::is_settled)) {
         opened.restore(left);
     }
     let open_ref = Callback::new(move |link: TextLink| {
@@ -257,66 +239,7 @@ fn detail_view(s: Study, id: TableId, person: &Person) -> AnyView {
 
 #[component]
 pub(super) fn PersonSheet(s: Study, id: TableId) -> impl IntoView {
-    let loaded = RwSignal::new(Loaded::Loading);
-    // The verses come numbered as the translation being read does.
-    let translation = Memo::new(move |_| {
-        s.route
-            .with(|route| route.translation.clone())
-            .unwrap_or_default()
-    });
-    Effect::new(move |_| {
-        s.retry.track();
-        let asked = translation.get();
-        loaded.set(Loaded::Loading);
-        leptos::task::spawn_local(async move {
-            let answer = match call(ReadPerson, id.as_str().to_string(), Reader::of(&asked)).await {
-                Ok(person) => Loaded::Ready(Box::new(person)),
-                Err(err) if err.is_not_found() => Loaded::Missing,
-                Err(err) => Loaded::Failed(study_error(&err)),
-            };
-            // The sheet may be gone, or another translation read by now.
-            if translation.try_get_untracked().as_deref() == Some(asked.as_str()) {
-                let _ = loaded.try_set(answer);
-            }
-        });
-    });
-    let title = Signal::derive(move || {
-        loaded.with(|held| match held {
-            Loaded::Ready(person) => person.name.clone(),
-            _ => "Osoba".to_string(),
-        })
-    });
-    let state = Signal::derive(move || loaded.with(Loaded::marker));
-    let body = move || {
-        loaded.with(|held| match held {
-            Loaded::Loading => view! {
-                <p class="study-sheet__hint" data-role="person-loading">"Načítava sa\u{2026}"</p>
-            }
-            .into_any(),
-            Loaded::Missing => view! {
-                <p class="study-sheet__hint" data-role="person-missing">"Táto osoba sa nenašla."</p>
-            }
-            .into_any(),
-            Loaded::Failed(message) => view! {
-                <div class="study-error" data-role="person-error" role="alert">
-                    <p>{message.clone()}</p>
-                    <button
-                        type="button"
-                        class="ws-button"
-                        data-role="study-retry"
-                        on:click=move |_| s.retry.update(|n| *n = n.wrapping_add(1))
-                    >
-                        "Skúsiť znova"
-                    </button>
-                </div>
-            }
-            .into_any(),
-            Loaded::Ready(person) => detail_view(s, id, person),
-        })
-    };
-    view! {
-        <Sheet s=s role="person-sheet" title=title modal=true state=state>
-            <div class="study-place" data-person=id.as_str().to_string()>{body}</div>
-        </Sheet>
-    }
+    let detail = move |person: &Person| detail_view(s, id, person);
+    let of = id.as_str().to_string();
+    sheet_of(s, ReadPerson, of, NAMED, |person| &person.name, detail)
 }

@@ -7,11 +7,13 @@ use presenter_core::bible::resolver::{
 };
 use presenter_core::bible::running_text::Side;
 use presenter_core::bible::{BibleBookChapterSummary, BookScope, SearchOrder};
+use presenter_core::missing;
 use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
 use presenter_persistence::{NeighbourVerse, RepositoryError};
 
-use crate::nlt::{self, is_remote, structure_source, KJV, LOG_TARGET, NLT};
+use crate::nlt::{self, structure_source, KJV, LOG_TARGET};
 use crate::Scripture;
+use presenter_core::bible::{is_remote, NLT};
 
 /// A typed name in a log line is cut here: it is client input.
 const TYPED_NAME_MAX_CHARS: usize = 120;
@@ -44,7 +46,7 @@ impl Scripture {
     /// The same for who cannot go on without it: `NotFound` (404).
     pub async fn translation(&self, named: &str) -> anyhow::Result<BibleTranslation> {
         let found = self.find_translation(named).await?;
-        Ok(found.ok_or(RepositoryError::NotFound("bible translation not found"))?)
+        Ok(found.ok_or(RepositoryError::NotFound(missing::TRANSLATION))?)
     }
 
     /// The verses of `at`, one passage each, in order. A book code wins over

@@ -1,13 +1,44 @@
-//! #633: proves the centralized `From<anyhow::Error> for AppError` mapping
-//! is correct BY DEFAULT for a bare `?` — no `.map_err(...)` opt-in at the
-//! call site. Deliberately calls `AppError::from` directly rather than going
-//! through the HTTP router: a test that only exercises a handler which
-//! still happens to have explicit wiring would prove nothing about the
-//! default (the whole point of this ticket). See
-//! `.claude/rules/repository-error-pattern.md`.
+//! What a bare `?` in a handler becomes, with no wiring at the call (#633): the
+//! conversion is called directly, so no route can hide a gap in it.
 
 use super::*;
-use presenter_persistence::RepositoryError;
+use axum::body::to_bytes;
+use presenter_kit::capture::Capture;
+
+async fn told(err: anyhow::Error) -> (StatusCode, presenter_api::Refusal) {
+    let response = AppError::from(err).into_response();
+    let status = response.status();
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    (status, serde_json::from_slice(&body).unwrap())
+}
+
+/// Until 1.19.0 a page showed "UNIQUE constraint failed: libraries.name", and
+/// the log had nothing.
+#[tokio::test]
+async fn what_broke_inside_is_in_the_log_and_not_on_the_page() {
+    let log = Capture::install();
+    let broken = anyhow::anyhow!("disk I/O error").context("reading the songs");
+    let (status, told) = told(broken).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!((told.message.as_str(), told.detail), (FAULT, None));
+    let written = log.events("presenter::fault");
+    assert_eq!(written.len(), 1);
+    let error = written[0].field("error").unwrap();
+    assert!(
+        error.contains("reading the songs: disk I/O error"),
+        "{error}"
+    );
+}
+
+/// "Obnov stránku" helps nobody whose file is too large.
+#[test]
+fn what_is_too_large_is_said_so() {
+    let detail = "length limit exceeded";
+    let large = AppError::not_understood(StatusCode::PAYLOAD_TOO_LARGE, detail);
+    assert_eq!(large.words, "Je to priveľké, server to neprijme.");
+    let other = AppError::not_understood(StatusCode::BAD_REQUEST, detail);
+    assert_eq!(other.words, NOT_UNDERSTOOD);
+}
 
 #[test]
 fn not_found_maps_to_404_with_no_call_site_wiring() {
@@ -61,7 +92,7 @@ fn non_repository_error_still_defaults_to_500() {
 // --- #826: a remote Bible translation (the NLT API) that cannot serve ---
 
 #[test]
-fn unreachable_remote_bible_maps_to_503_with_its_slovak_message() {
+fn unreachable_remote_bible_maps_to_503_and_the_page_is_told_one_sentence() {
     let err: anyhow::Error = presenter_scripture::RemoteBibleError::Timeout {
         reference: "1Jn.1.1-3".to_string(),
         timeout: std::time::Duration::from_secs(10),
@@ -69,11 +100,9 @@ fn unreachable_remote_bible_maps_to_503_with_its_slovak_message() {
     .into();
     let app_err: AppError = err.into();
     assert_eq!(app_err.status, StatusCode::SERVICE_UNAVAILABLE);
-    assert!(
-        app_err.error.to_string().starts_with("NLT nedostupné"),
-        "{}",
-        app_err.error
-    );
+    assert_eq!(app_err.words, "NLT nedostupné, skús to o chvíľu");
+    let detail = app_err.detail.unwrap();
+    assert_eq!(detail, "NLT 1Jn.1.1-3: no answer within 10s");
 }
 
 #[test]
@@ -85,12 +114,8 @@ fn unusable_remote_bible_answer_maps_to_502_even_under_context() {
     .context("while resolving slides");
     let app_err: AppError = err.into();
     assert_eq!(app_err.status, StatusCode::BAD_GATEWAY);
-    // The operator sees the NLT message, not the outer context.
-    assert!(
-        app_err.error.to_string().contains("HTTP 500"),
-        "{}",
-        app_err.error
-    );
+    let detail = app_err.detail.unwrap();
+    assert_eq!(detail, "NLT 1Jn.1.1-3: answered HTTP 500");
 }
 
 #[test]
@@ -109,6 +134,6 @@ fn each_refusal_of_the_study_has_its_status_and_keeps_its_words() {
         let err = anyhow::Error::from(Refusal::new(why, words));
         let app_err: AppError = err.context("while reading a place").into();
         assert_eq!(app_err.status, status, "{why:?}");
-        assert_eq!(app_err.error.to_string(), "Miesto neexistuje");
+        assert_eq!(app_err.words, "Miesto neexistuje");
     }
 }

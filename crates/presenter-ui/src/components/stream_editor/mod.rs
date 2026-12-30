@@ -56,6 +56,7 @@ use crate::api::call::call;
 use crate::components::nameplates::NameplateStore;
 use crate::components::talk::Talk;
 use crate::state::on_now::OnNow;
+use crate::state::read::NOT_READ;
 
 /// The output that is opened when neither the address nor this browser names one.
 pub const DEFAULT_OUTPUT_SLUG: &str = "stream";
@@ -110,6 +111,8 @@ pub struct StreamEditorCtx {
     pub preset: RwSignal<Option<i64>>,
 
     pub def: RwSignal<Option<StreamOutputDef>>,
+    /// Why the def could not be read, while there is none.
+    pub def_failed: RwSignal<Option<String>>,
     pub active: RwSignal<StreamShowState>,
     /// The large picture shows what is on the stream instead of the scene.
     pub watches: RwSignal<bool>,
@@ -148,6 +151,7 @@ impl StreamEditorCtx {
             presets: RwSignal::new(Vec::new()),
             preset: RwSignal::new(None),
             def: RwSignal::new(None),
+            def_failed: RwSignal::new(None),
             active: RwSignal::new(empty_show_state()),
             watches: RwSignal::new(false),
             selected_scene: RwSignal::new(None),
@@ -182,6 +186,7 @@ impl StreamEditorCtx {
     async fn reload_def(self) -> bool {
         let slug = self.output_slug.get_untracked();
         let preset = self.preset.get_untracked();
+        self.def_failed.set(None);
         let result = call(ReadOutput, slug.clone(), InPreset { preset }).await;
         // #787, #1022: another output or another preset is edited by now.
         let current = self.output_slug.get_untracked();
@@ -215,7 +220,11 @@ impl StreamEditorCtx {
                 true
             }
             Err(e) => {
-                self.talk.bad(format!("Načítanie zlyhalo: {e}"));
+                if self.def.with_untracked(Option::is_some) {
+                    self.talk.failed("Načítanie zlyhalo", &e);
+                } else {
+                    self.def_failed.set(Some(e.told(NOT_READ)));
+                }
                 false
             }
         }

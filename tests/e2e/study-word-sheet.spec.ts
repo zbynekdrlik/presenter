@@ -588,7 +588,7 @@ test("a copy of a tagged verse stays the plain text", async ({ browser }) => {
   await expect(word(page, 1, 2).locator('[data-role="study-strongs-badge"]')).toBeVisible();
   await openVerseSheet(page, 1);
   await role(page, "verse-copy").tap();
-  await expect(role(page, "study-notice")).toHaveText("Skopírované");
+  await expect(role(page, "toast")).toHaveText("Skopírované");
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   expect(copied.startsWith("Now faith is the substance")).toBe(true);
   expect(copied).not.toContain("G4102");

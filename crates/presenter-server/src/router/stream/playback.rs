@@ -10,6 +10,7 @@ use axum::response::Response;
 use axum::routing::get;
 use axum::Router;
 use presenter_api::stream::files::{ReadPlayback, RefreshPlayback};
+use presenter_core::missing;
 use presenter_core::{
     is_valid_drive_file_id, is_valid_drive_folder_id, parse_drive_folder_url, DriveFolder,
     PlaybackPlaylist,
@@ -33,9 +34,7 @@ pub(super) fn routes() -> Router<AppState> {
 }
 
 fn folder_of(url: &str) -> Result<DriveFolder, AppError> {
-    parse_drive_folder_url(url).map_err(|err| {
-        AppError::unprocessable(format!("neplatný odkaz na priečinok Google Drive: {err}"))
-    })
+    parse_drive_folder_url(url).map_err(|err| AppError::unprocessable(err.to_string()))
 }
 
 #[instrument(skip_all)]
@@ -89,12 +88,12 @@ async fn serve(
     copy: bool,
 ) -> Result<Response, AppError> {
     if !is_valid_drive_folder_id(&folder_id) || !is_valid_drive_file_id(&file_id) {
-        return Err(AppError::not_found("playback file not found"));
+        return Err(AppError::not_found(missing::FILE));
     }
     let (path, mime) = state
         .playback_file(&folder_id, &file_id, copy)
         .await
-        .ok_or_else(|| AppError::not_found("playback file not found"))?;
+        .ok_or_else(|| AppError::not_found(missing::FILE))?;
     let range = headers
         .get(header::RANGE)
         .and_then(|value| value.to_str().ok());

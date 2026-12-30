@@ -17,7 +17,6 @@ use presenter_core::listen::transcription::{
     TranscriptionStatus, DAILY_CAP_MINUTES_RANGE,
 };
 
-use super::list_card::failure_text;
 use super::row_status::state_label;
 use crate::api::call::call;
 use crate::api::ApiError;
@@ -177,7 +176,7 @@ impl Section {
             Ok(answer) => self.apply(answer),
             Err(err) => {
                 self.restore();
-                self.talk.bad(failure_text(failed, &err));
+                self.talk.failed(failed, &err);
             }
         }
         self.busy.set(false);
@@ -196,7 +195,7 @@ impl Section {
             if answer.is_ok() {
                 self.talk.good("Prepis mikrofónov je uložený.");
             }
-            self.finish(answer, "Prepis mikrofónov sa nepodarilo uložiť.");
+            self.finish(answer, "Prepis mikrofónov sa nepodarilo uložiť");
         });
     }
 
@@ -213,7 +212,7 @@ impl Section {
                 };
                 self.talk.good(text);
             }
-            self.finish(answer, "Voľbu prepisu sa nepodarilo uložiť.");
+            self.finish(answer, "Voľbu prepisu sa nepodarilo uložiť");
         });
     }
 

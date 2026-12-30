@@ -17,10 +17,11 @@ use presenter_api::study::bookmarks::{
     InFolder, ListBookmarks, NewBookmark, OwnText, RewriteBookmark, Side,
 };
 
-use super::bookmarks::{keep_folder, load, scroll_to_top, update_row, BookmarkList};
-use super::{end_undo_toast, sermon_error, Study, Undo};
+use super::bookmarks::{keep_folder, load, scroll_to_top, update_row};
+use super::Study;
 use crate::api::call::{call_within, send};
 use crate::api::ApiError;
+use crate::state::read::Read;
 use crate::state::saves::page::look_after;
 use crate::state::saves::run::{self, go, Kept, Looked, SavesOf, LOOK_WITHIN_MS};
 use crate::state::saves::{End, Saves, Step};
@@ -135,7 +136,7 @@ impl Kept for Texts {
             tell_once(s);
         }
         if step.is_overtaken {
-            s.tell(OVERTAKEN.to_string());
+            s.talk.bad(OVERTAKEN);
         }
         match step.end {
             None => return,
@@ -148,7 +149,10 @@ impl Kept for Texts {
             // Deleted on another device, or a text the server does not take:
             // the list as stored.
             Some(_) => {
-                s.tell(error.map_or_else(|| DELETED.to_string(), sermon_error));
+                s.talk.bad(error.map_or_else(
+                    || DELETED.to_string(),
+                    |err| err.told("Záložka sa neuložila"),
+                ));
                 edited(s);
                 load(s, at.folder);
             }
@@ -162,7 +166,7 @@ fn tell_once(s: Study) {
         .bookmark_writes
         .try_update_value(|writes| std::mem::replace(&mut writes.told, true));
     if told == Some(false) {
-        s.tell("Úprava sa zatiaľ neuložila, skúšam znova".to_string());
+        s.talk.bad("Úprava sa zatiaľ neuložila, skúšam znova");
     }
 }
 
@@ -193,7 +197,7 @@ pub(super) fn with_unsent(s: Study, folder: Option<i64>, rows: &mut [Bookmark]) 
 pub(super) fn write_text(s: Study, folder: Option<i64>, id: i64, text: Option<String>) {
     keep_folder(folder);
     let saved = s.bookmarks.with_untracked(|list| match list {
-        BookmarkList::Ready(rows) => {
+        Read::Here(rows) => {
             let row = rows.iter().find(|row| row.id == id)?;
             Some(row.edited.clone())
         }
@@ -256,11 +260,9 @@ pub(super) fn delete(s: Study, folder: Option<i64>, id: i64, busy: RwSignal<bool
 /// "+ verš N", after the texts typed before it: the server adds the verse to
 /// the text it holds. A Späť of "Pôvodný" would bring back a text without it.
 pub(super) fn extend(s: Study, folder: Option<i64>, id: i64, side: Side, busy: RwSignal<bool>) {
-    let stale = s.undo.with_untracked(
-        |undo| matches!(undo, Some(Undo::BookmarkText { id: held, .. }) if *held == id),
-    );
-    if stale {
-        end_undo_toast(s);
+    match s.original_undo.get_value() {
+        Some((of, undo)) if of == id => s.talk.withdraw(undo),
+        _ => {}
     }
     keep_folder(folder);
     busy.set(true);
@@ -324,13 +326,14 @@ async fn write_out(s: Study, write: Write) {
             edited(s);
             match answer {
                 Ok(made) => {
-                    s.tell(added_notice(&made.name, folder_name.as_deref()));
+                    s.talk
+                        .good(added_notice(&made.name, folder_name.as_deref()));
                     load(s, folder);
                     scroll_to_top();
                 }
                 // A lost answer: the place may be stored all the same.
                 Err(err) => {
-                    s.tell(sermon_error(&err));
+                    s.talk.failed("Záložka sa nepridala", &err);
                     load(s, folder);
                 }
             }
@@ -355,18 +358,14 @@ async fn write_out(s: Study, write: Write) {
                     s.talk.shield.raise();
                     super::bookmarks::remove_row(s, id);
                     if let Some(gone) = gone.into_iter().next() {
-                        s.tell_undo(
-                            format!("Zmazané: {}", label(&gone.bookmark)),
-                            Undo::Bookmark {
-                                folder,
-                                bookmark: Box::new(gone.bookmark),
-                                index: gone.index,
-                            },
-                        );
+                        let told = format!("Zmazané: {}", label(&gone.bookmark));
+                        s.talk.undoable(told, move || {
+                            undo_delete(s, folder, gone.bookmark.clone(), gone.index);
+                        });
                     }
                 }
                 Err(err) => {
-                    s.tell(sermon_error(&err));
+                    s.talk.failed("Záložku sa nepodarilo zmazať", &err);
                     load(s, folder);
                     // Only here: on a row on its way out a write wakes readers
                     // that run after their signals are gone (a WASM panic).
@@ -381,7 +380,7 @@ async fn write_out(s: Study, write: Write) {
             match answer {
                 Ok(grown) => update_row(s, id, |row| *row = grown),
                 Err(err) => {
-                    s.tell(sermon_error(&err));
+                    s.talk.failed("Verš sa nepridal", &err);
                     // A lost answer: the verse may be stored all the same.
                     load(s, folder);
                 }
@@ -392,7 +391,7 @@ async fn write_out(s: Study, write: Write) {
 }
 
 /// Späť on "Zmazané …": the place comes back where it stood, with its text.
-pub(super) fn undo_delete(s: Study, folder: Option<i64>, bookmark: Bookmark, index: usize) {
+fn undo_delete(s: Study, folder: Option<i64>, bookmark: Bookmark, index: usize) {
     leptos::task::spawn_local(async move {
         let place = BookmarkPlace {
             translation: bookmark.translation.clone(),
@@ -415,21 +414,19 @@ pub(super) fn undo_delete(s: Study, folder: Option<i64>, bookmark: Bookmark, ind
         .await;
         edited(s);
         match back {
-            Ok(_) => s.tell("Záložka je späť".to_string()),
+            Ok(_) => s.talk.good("Záložka je späť"),
             // The folder itself is gone (deleted meanwhile): another Späť would
             // fail the same way.
             Err(err @ (ApiError::Refused(404, _) | ApiError::Status(404, _))) => {
-                s.tell(sermon_error(&err));
+                s.talk.failed("Záložku sa nepodarilo vrátiť", &err);
                 return;
             }
-            Err(err) => s.tell_undo(
-                sermon_error(&err),
-                Undo::Bookmark {
-                    folder,
-                    bookmark: Box::new(bookmark),
-                    index,
-                },
-            ),
+            Err(err) => {
+                let told = err.told("Záložku sa nepodarilo vrátiť");
+                s.talk.undo_failed(told, move || {
+                    undo_delete(s, folder, bookmark.clone(), index);
+                });
+            }
         }
         load(s, folder);
     });

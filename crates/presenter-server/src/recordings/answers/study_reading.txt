@@ -82,7 +82,10 @@
 
 == GET /bible/study/chapter?translation=eng-kjv&book_code=1KI
 < 400
-{"message":"Failed to deserialize query string: missing field `chapter`"}
+{
+  "detail": "Failed to deserialize query string: missing field `chapter`",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
+}
 
 == GET /bible/study/lexicon/H2438
 < 200
@@ -349,7 +352,7 @@
 
 == GET /study/talk-summaries/99
 < 404
-{"message":"Zhrnutie neexistuje"}
+{"message":"Zhrnutie už neexistuje"}
 
 == POST /bible/study/audio/chapter
 {"bookCode":"1KI","chapter":7,"translation":"slk-seb"}

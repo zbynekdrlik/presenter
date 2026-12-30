@@ -21,6 +21,7 @@ use crate::entities::{
     stream_element, stream_output, stream_preset, stream_preset_scene, stream_scene,
 };
 use chrono::Utc;
+use presenter_core::missing;
 use presenter_core::stream::{
     preset_name, SceneKind, StreamElementProps, StreamPresetRef, StreamPresetSummary,
     StreamSceneDef, STREAM_PRESET_NAME_MAX,
@@ -34,6 +35,8 @@ use tracing::instrument;
 
 /// One scene as a preset shows it: the reference row + the scene row.
 pub(super) type PresetScene = (stream_preset_scene::Model, stream_scene::Model);
+
+const SCENE_NAME_TAKEN: &str = "Scéna s týmto názvom už vo výstupe je";
 
 impl Repository {
     // ---- Preset CRUD ------------------------------------------------------
@@ -128,7 +131,10 @@ impl Repository {
         let txn = self.db.begin().await?;
         let preset = Self::preset_by_id(&txn, preset_id, false).await?;
         if preset.is_active != 0 {
-            return Err(RepositoryError::Conflict("the active preset cannot be deleted").into());
+            return Err(RepositoryError::Conflict(
+                "Predvoľba je naživo, najprv prepni výstupy na inú",
+            )
+            .into());
         }
         let owned: Vec<i32> = stream_scene::Entity::find()
             .filter(stream_scene::Column::PresetId.eq(preset.id))
@@ -140,7 +146,7 @@ impl Repository {
         let users = Self::other_presets_linking(&txn, &owned, preset.id).await?;
         if !users.is_empty() {
             return Err(RepositoryError::ConflictDetail(format!(
-                "its scenes are still shared by: {}",
+                "Scény z nej používajú aj predvoľby: {}",
                 users.join(", ")
             ))
             .into());
@@ -212,10 +218,9 @@ impl Repository {
         let preset = Self::preset_by_id(&txn, preset_id, false).await?;
         let (reference, scene) = Self::preset_reference(&txn, preset.id, scene_id).await?;
         if scene.preset_id == Some(preset.id) {
-            return Err(RepositoryError::Invalid(
-                "the scene already belongs to this preset".to_string(),
-            )
-            .into());
+            return Err(
+                RepositoryError::Invalid("Scéna už patrí tejto predvoľbe".to_string()).into(),
+            );
         }
         let now = Utc::now();
         let copy = stream_scene::ActiveModel {
@@ -276,7 +281,7 @@ impl Repository {
         let users = Self::other_presets_linking(&txn, &[copy.id], preset.id).await?;
         if !users.is_empty() {
             return Err(RepositoryError::ConflictDetail(format!(
-                "the copy is still shared by: {}",
+                "Túto kópiu používajú aj predvoľby: {}",
                 users.join(", ")
             ))
             .into());
@@ -284,14 +289,12 @@ impl Repository {
         let origin_id = reference
             .forked_from_scene_id
             .ok_or(RepositoryError::Conflict(
-                "the scene is not a copy of a shared scene",
+                "Scéna nie je kópia zdieľanej scény",
             ))?;
         let origin = stream_scene::Entity::find_by_id(origin_id)
             .one(&txn)
             .await?
-            .ok_or(RepositoryError::Conflict(
-                "the shared scene no longer exists",
-            ))?;
+            .ok_or(RepositoryError::Conflict("Zdieľaná scéna už neexistuje"))?;
         let names: Vec<String> = Self::preset_scenes(&txn, preset.id, Some(copy.output_id))
             .await?
             .into_iter()
@@ -302,9 +305,7 @@ impl Repository {
             .iter()
             .any(|n| n.to_lowercase() == origin.name.to_lowercase())
         {
-            return Err(
-                RepositoryError::Conflict("scene name already exists in this output").into(),
-            );
+            return Err(RepositoryError::Conflict(SCENE_NAME_TAKEN).into());
         }
         let mut swapped = reference.into_active_model();
         swapped.scene_id = Set(origin.id);
@@ -342,7 +343,7 @@ impl Repository {
         let (reference, scene) = Self::preset_reference(&txn, preset.id, scene_id).await?;
         if scene.preset_id == Some(preset.id) {
             return Err(RepositoryError::Invalid(
-                "an own scene is deleted, not unlinked".to_string(),
+                "Scéna patrí tejto predvoľbe, dá sa z nej len zmazať".to_string(),
             )
             .into());
         }
@@ -400,7 +401,7 @@ impl Repository {
             .into_iter()
             .find(|p| p.is_active != 0)
             .or(fallback)
-            .ok_or(RepositoryError::NotFound("stream preset not found"))?)
+            .ok_or(RepositoryError::NotFound(missing::PRESET))?)
     }
 
     /// `None` = the active preset. `body` picks the refusal of a missing id:
@@ -411,9 +412,9 @@ impl Repository {
         body: bool,
     ) -> anyhow::Result<stream_preset::Model> {
         let missing = if body {
-            RepositoryError::TargetNotFound("stream preset not found")
+            RepositoryError::TargetNotFound(missing::PRESET)
         } else {
-            RepositoryError::NotFound("stream preset not found")
+            RepositoryError::NotFound(missing::PRESET)
         };
         let Ok(id) = i32::try_from(preset_id) else {
             return Err(missing.into());
@@ -494,9 +495,7 @@ impl Repository {
                 .iter()
                 .any(|(_, s)| Some(s.id) != exclude && s.name.to_lowercase() == target);
             if clash {
-                return Err(
-                    RepositoryError::Conflict("scene name already exists in this output").into(),
-                );
+                return Err(RepositoryError::Conflict(SCENE_NAME_TAKEN).into());
             }
         }
         Ok(())
@@ -627,17 +626,19 @@ impl Repository {
         scene_id: i64,
     ) -> anyhow::Result<PresetScene> {
         let id = i32::try_from(scene_id)
-            .map_err(|_| RepositoryError::NotFound("scene not in this preset"))?;
+            .map_err(|_| RepositoryError::NotFound("Scéna už v tejto predvoľbe nie je"))?;
         let reference = stream_preset_scene::Entity::find()
             .filter(stream_preset_scene::Column::PresetId.eq(preset_id))
             .filter(stream_preset_scene::Column::SceneId.eq(id))
             .one(conn)
             .await?
-            .ok_or(RepositoryError::NotFound("scene not in this preset"))?;
+            .ok_or(RepositoryError::NotFound(
+                "Scéna už v tejto predvoľbe nie je",
+            ))?;
         let scene = stream_scene::Entity::find_by_id(id)
             .one(conn)
             .await?
-            .ok_or(RepositoryError::NotFound("stream scene not found"))?;
+            .ok_or(RepositoryError::NotFound(missing::SCENE))?;
         Ok((reference, scene))
     }
 
@@ -827,7 +828,7 @@ fn preset_summary(model: stream_preset::Model) -> StreamPresetSummary {
 fn checked_preset_name(name: &str) -> anyhow::Result<String> {
     preset_name(name).ok_or_else(|| {
         RepositoryError::Invalid(format!(
-            "preset name must be 1..={STREAM_PRESET_NAME_MAX} characters"
+            "Názov predvoľby má mať 1 až {STREAM_PRESET_NAME_MAX} znakov"
         ))
         .into()
     })
@@ -843,7 +844,7 @@ fn ensure_preset_name_free(
         .iter()
         .any(|p| Some(p.id) != exclude && p.name.to_lowercase() == target)
     {
-        return Err(RepositoryError::Conflict("a preset with this name already exists").into());
+        return Err(RepositoryError::Conflict("Predvoľba s týmto názvom už existuje").into());
     }
     Ok(())
 }

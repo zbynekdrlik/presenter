@@ -545,6 +545,12 @@ jobs:
           python3 -m unittest discover -s scripts/ci -p 'test_check_env_reads.py' -v
           python3 scripts/ci/check_env_reads.py
 
+      - name: Check that what the server refuses is a Slovak sentence (#1142)
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts/ci -p 'test_check_refusals.py' -v
+          python3 scripts/ci/check_refusals.py
+
       # quality-check.sh hung on a stdin that never closes (an rg without a path).
       - name: Test that quality-check.sh never reads its stdin
         run: |

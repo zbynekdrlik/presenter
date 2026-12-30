@@ -50,12 +50,19 @@ impl OneFile {
     pub const FIELD: &'static str = "file";
 }
 
-/// The body of every refusal; `message` is a sentence for the reader.
+/// The body of every refusal.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Refusal {
+    /// A sentence for the person at the page; [`FAULT`] when something broke.
     #[serde(default)]
     pub message: String,
+    /// For who writes a program that asks: what was wrong with the request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
+
+/// Something broke in the server; what it was is in its log.
+pub const FAULT: &str = "server má problém";
 
 /// What stays as it is in a part of an address (RFC 3986, unreserved).
 const KEPT: &AsciiSet = &NON_ALPHANUMERIC

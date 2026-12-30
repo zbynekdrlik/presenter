@@ -7,6 +7,7 @@ use presenter_api::bible::sermons::{
     AddPassage, AddSermon, ChangePlace, DeleteSermon, EditSermon, Identity, ListSermons,
     ReadIdentity, ReadSermon, ReadTodaysSermons, RemakeSlides, Sermon, Sermons, WriteSermon,
 };
+use presenter_core::missing;
 use presenter_kit::local_today;
 use tracing::instrument;
 
@@ -71,7 +72,7 @@ async fn todays(
 async fn read(State(state): State<AppState>, call: Call<ReadSermon>) -> Result<Sermon, AppError> {
     let sermon = state.preparation().sermons.find(call.at).await;
     let sermon = sermon.map_err(sermon_error)?;
-    sermon.ok_or_else(|| AppError::not_found("sermon not found"))
+    sermon.ok_or_else(|| AppError::not_found(missing::SERMON))
 }
 
 #[instrument(skip_all)]

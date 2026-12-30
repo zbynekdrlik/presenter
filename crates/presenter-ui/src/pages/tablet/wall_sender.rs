@@ -56,7 +56,7 @@ impl WallSender {
             .try_update_value(|taps| taps.begin(action, page_time()));
         self.cancel_requests();
         ctx.failed_tap.set(None);
-        ctx.hide_toast();
+        ctx.talk.hush();
         self.show_pending(ctx);
         let Some(seq) = seq else { return };
         self.send(ctx, seq, 0);
@@ -202,7 +202,7 @@ impl WallSender {
             TapAction::Clear => outgoing(ClearWall, &(), &ask),
         };
         let (Ok(request), Ok(abort)) = (request, AbortController::new()) else {
-            return AttemptEnd::Rejected("cannot build the request".to_string());
+            return AttemptEnd::Rejected("požiadavka sa nedá odoslať".to_string());
         };
         self.requests
             .update_value(|requests| requests.push(abort.clone()));
@@ -294,7 +294,7 @@ fn show_confirmation(ctx: &TabletContext, action: &TapAction) {
         TapAction::Show { .. } => "Na stene",
         TapAction::Clear => "Verš je zo steny preč",
     };
-    ctx.show_toast(text, "success");
+    ctx.talk.good(text);
 }
 
 /// Stays until the next tap, or until a late event shows that the change was
@@ -314,5 +314,5 @@ fn show_failure(ctx: &TabletContext, action: TapAction, failure: &TapFailure) {
         TapFailure::Rejected(message) => message,
     };
     ctx.failed_tap.set(Some(action));
-    ctx.show_lasting_toast(&format!("{what}: {why}"), "error");
+    ctx.talk.bad_until_next(format!("{what}: {why}"));
 }

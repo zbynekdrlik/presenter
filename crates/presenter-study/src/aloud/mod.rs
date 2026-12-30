@@ -23,8 +23,9 @@ use presenter_api::study::audio::{
     Audio, ChapterAudio, PlaceAsk, PlaceAudio, Preparing, ReadAloudAsk, Recording, NO_VOICE,
 };
 use presenter_api::study::reading::{Chapter, ChapterAsk};
+use presenter_core::bible::is_remote;
 use presenter_kit::{Refusal, Why};
-use presenter_scripture::{is_remote, Scripture};
+use presenter_scripture::Scripture;
 use tokio::task::JoinHandle;
 use tracing::Instrument;
 

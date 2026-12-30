@@ -14,8 +14,7 @@ use crate::api::ApiError;
 use crate::components::icon::{icon, CARET, CROSS};
 use crate::components::talk::Talk;
 use crate::state::interpreter::{
-    failure_status, fresh_ids, swipe_decision, swipe_offset, tip_error_text, tip_meta, tip_pair,
-    visible_tips, SwipeDecision,
+    fresh_ids, swipe_decision, swipe_offset, tip_meta, tip_pair, visible_tips, SwipeDecision,
 };
 use crate::state::tap_shield::TapShield;
 use gloo_timers::callback::Timeout;
@@ -202,7 +201,7 @@ impl TipsModel {
     /// tips as the server has them.
     fn fail(self, what: &str, err: &ApiError) {
         leptos::logging::log!("interpreter: {what}: {err:?}");
-        self.show_error(tip_error_text(what, failure_status(err)));
+        self.show_error(err.told(what));
         self.show_told();
     }
 

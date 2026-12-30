@@ -2,6 +2,7 @@
 //! and the programs that put their own texts on it.
 
 use axum::extract::State;
+use axum::http::StatusCode;
 use axum::Router;
 use presenter_api::stage::{
     ClearStage, ReadConnections, ReadLayout, ReadLayouts, ReadSnapshot, ReadTextMode, SelectLayout,
@@ -51,7 +52,10 @@ async fn select_layout(
 ) -> Result<Selected, AppError> {
     let code = call.ask.code.trim();
     if code.is_empty() {
-        return Err(AppError::bad_request_message("code cannot be empty"));
+        return Err(AppError::not_understood(
+            StatusCode::BAD_REQUEST,
+            "code cannot be empty",
+        ));
     }
     let chosen = state.program().choose_layout(code).await;
     chosen
@@ -84,7 +88,7 @@ async fn snapshot(
         Some(code) => shown.picture(&code),
         None => Some(shown.on_the_displays()),
     };
-    picture.ok_or_else(|| AppError::not_found("Stage display unavailable"))
+    picture.ok_or_else(|| AppError::not_found("Také rozloženie obrazoviek nie je"))
 }
 
 #[instrument(skip_all)]
