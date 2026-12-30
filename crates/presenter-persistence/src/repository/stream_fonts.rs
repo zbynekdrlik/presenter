@@ -106,25 +106,24 @@ impl Repository {
 
     /// Set a face's `weight` + `italic` (#830 — re-derived from its bytes).
     /// Only those two columns change; the row's sha256, family and file stay.
-    /// `false` when no such row exists: whoever goes through a whole family skips
-    /// that face.
+    /// A face that is gone is no error.
     #[instrument(skip_all)]
     pub async fn update_stream_font_face(
         &self,
         id: i64,
         weight: u16,
         italic: bool,
-    ) -> anyhow::Result<bool> {
+    ) -> anyhow::Result<()> {
         let Ok(id) = i32::try_from(id) else {
-            return Ok(false);
+            return Ok(());
         };
-        let result = stream_font::Entity::update_many()
+        stream_font::Entity::update_many()
             .col_expr(stream_font::Column::Weight, Expr::value(i32::from(weight)))
             .col_expr(stream_font::Column::Italic, Expr::value(italic))
             .filter(stream_font::Column::Id.eq(id))
             .exec(&self.db)
             .await?;
-        Ok(result.rows_affected > 0)
+        Ok(())
     }
 
     /// The DISTINCT uploaded font families — the extra set unioned with the

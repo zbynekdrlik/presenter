@@ -202,11 +202,12 @@ async fn presets_are_in_the_catalog_and_switch_by_name() {
     assert_eq!(stored["presets"][0]["name"], "Predvolený");
     assert_eq!(stored["presets"][0]["active"], true);
 
+    let presets = &state.graphics().presets;
+    let first = presets.list().await.unwrap()[0].id;
     let concert = NewPreset {
         name: "Vianočný koncert".to_string(),
-        from_preset_id: None,
+        from_preset_id: Some(first),
     };
-    let presets = &state.graphics().presets;
     presets.add(concert).await.unwrap();
     assert!(refresh_catalog(&state, &mut variables).await);
     let stored = serde_json::to_value(variables.catalog()).unwrap();

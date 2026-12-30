@@ -496,7 +496,7 @@ stream stream, nameplate
     active.nameplateId = 1
     active.primary = "Ján Hosť"
     active.secondary = "guest"
-    active.seq = 3
+    active.seq = 2
     active.source = "person"
 message to the button: ack {"command":"stream_nameplate_slot","type":"ack"}
 
@@ -524,7 +524,7 @@ stream stream, nameplate
     active.nameplateId = 1
     active.primary = "Ján Hosť"
     active.secondary = "guest"
-    active.seq = 5
+    active.seq = 3
     active.source = "person"
 message to the button: ack {"command":"stream_nameplate_toggle","type":"ack"}
 

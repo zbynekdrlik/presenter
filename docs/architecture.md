@@ -111,10 +111,11 @@ stays local: settings, playlists, stream scenes, sermons, what is on the screens
 
 Until December 2026 `AppState` did the work of every area and any part could call any other. Now an area that
 has data of its own is a crate from the table above, and whoever wants to change that data asks it.
-`AppState` holds these parts and connects them. What is still written in `state/`: the way of a verse and of a
-note from Ableton to the program, the addresses of the devices, and the interpreter's tips and places with the
-storing of the transcript. What the server keeps about itself (the usage log, the audits, the bill of the AI)
-its handlers still read from the database directly.
+`AppState` holds these parts and connects them. What is still written in `state/`: the way of a verse to the
+program, the addresses of the devices, the switches that a site stores (recorder, transcription, tips of the
+AI, Companion), and the interpreter's tips and places with the storing of the transcript. The way of a note
+from Ableton is in `osc/`. The handlers of the usage log, the audits, the bill of the AI and its settings still
+ask the database directly.
 
 New code keeps to this:
 

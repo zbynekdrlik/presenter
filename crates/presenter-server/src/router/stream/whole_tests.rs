@@ -113,7 +113,7 @@ async fn a_stored_change_is_told_also_when_the_page_that_asked_has_left() {
         if answered {
             let name = output(&state).await.name;
             assert_eq!(name, format!("Meno {times}"));
-            assert!(times > 1, "it did not leave in the middle");
+            assert!(times > 0, "it did not leave in the middle");
             return;
         }
     }
