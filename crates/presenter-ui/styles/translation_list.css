@@ -1,53 +1,59 @@
-/* ── Translation ▾ list (#921, `components::translation_list`): the console
-   bar's popover and Study's `s=preklady` sheet. ── */
+/* ── The list of every translation, under ▾ (#921, `components::translation_list`): over the
+   operator's page (`.verse-all` in `verses.css`) and in the study's sheet `s=preklady`. ── */
 .translation-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
   padding: 6px;
 }
-/* Sentence case like every operator label (#875 H3: no uppercase in
-   .operator__main; operator-labels-h3.spec.ts measures the open list). */
-.translation-list__heading {
-  padding: 6px 8px 2px;
-  color: #94a3b8;
-  font-size: 13px;
-  font-weight: 600;
+
+.translation-list__group + .translation-list__group {
+  margin-top: 8px;
 }
+
+/* Sentence case as every label (#875 H3: operator-labels-h3.spec.ts measures the open
+   list). */
+.translation-list__heading {
+  padding: 6px 10px 2px;
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 13.5px;
+}
+
 .translation-list__option {
   display: flex;
   align-items: center;
-  gap: 10px;
   width: 100%;
   min-height: 44px;
+  margin: 0;
   padding: 0 10px;
-  border: 1px solid transparent;
+  border: 0;
   border-radius: 8px;
-  background: transparent;
-  color: #e2e8f0;
+  background: none;
+  color: var(--text);
   font: inherit;
   font-size: 15px;
   text-align: left;
   cursor: pointer;
 }
+
 .translation-list__option:hover {
-  background: #1e293b;
+  background: var(--hi);
 }
+
 .translation-list__option[aria-pressed="true"] {
-  background: #3b82f6;
-  color: #ffffff;
+  background: var(--chosen);
 }
+
 .translation-list__code {
   flex: none;
   min-width: 3.4em;
-  font-weight: 700;
+  margin-right: 10px;
+  font-weight: 600;
 }
+
 .translation-list__name {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
+  color: var(--soft);
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: inherit;
-  opacity: 0.85;
 }

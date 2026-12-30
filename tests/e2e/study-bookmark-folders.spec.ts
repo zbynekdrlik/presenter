@@ -10,6 +10,7 @@
  */
 import { test, expect, type BrowserContextOptions, type Locator, type Page } from "@playwright/test";
 import {
+  answer,
   assertMinTapTarget,
   assertNoHorizontalOverflow,
   PHONE_390,
@@ -105,6 +106,16 @@ async function pick(page: Page, folder: number | null, touch: boolean): Promise<
   await expect(sheet(page).locator('[data-role="bookmark-folders"]')).toHaveCount(0);
 }
 
+/** The dialog that asks for a folder's name: what it holds, and what is written into it. */
+async function nameIt(page: Page, now: string, name: string, touch: boolean): Promise<void> {
+  const wanted = page.locator('[data-role="name-wanted"]');
+  await expect(wanted).toHaveAttribute("data-open", "true");
+  await expect(wanted.locator('[data-role="name-field"]')).toHaveValue(now);
+  await wanted.locator('[data-role="name-field"]').fill(name);
+  await press(wanted.locator('[data-role="name-yes"]'), touch);
+  await expect(wanted).toHaveAttribute("data-open", "false");
+}
+
 async function shownVerses(page: Page): Promise<string[]> {
   return rows(page).locator(".saved-place__label").allTextContents();
 }
@@ -123,12 +134,9 @@ for (const [label, profile, touch] of PROFILES) {
     await expect(choices(page)).toHaveText(["Kde som skončil0"]);
     await expect(sheet(page).locator('[data-role="bookmark-folder-rename"], [data-role="bookmark-folder-delete"]')).toHaveCount(0);
 
-    // "+ Nový priečinok" asks for a name and shows the new, empty folder.
-    page.once("dialog", (dialog) => {
-      expect(dialog.type()).toBe("prompt");
-      void dialog.accept("Viera");
-    });
+    // "Nový priečinok" asks for a name and shows the new, empty folder.
     await press(sheet(page).locator('[data-role="bookmark-folder-new"]'), touch);
+    await nameIt(page, "", "Viera", touch);
     await expect(notice(page)).toContainText("Priečinok „Viera“ je vytvorený");
     const [viera] = await folders(page);
     expect(viera.name).toBe("Viera");
@@ -169,7 +177,7 @@ for (const [label, profile, touch] of PROFILES) {
     await press(page.locator('[data-role="study-bookmarks"]'), touch);
     await settled(page, viera.id, "Viera");
     const add = sheet(page).locator('[data-role="bookmarks-add"]');
-    await expect(add).toHaveText("+ Pridať Hebrejom 11:3");
+    await expect(add).toHaveText("Pridať Hebrejom 11:3");
     if (touch) await assertMinTapTarget(add, 44);
     await press(add, touch);
     await expect(notice(page)).toContainText("Záložka pridaná do „Viera“: Hebrejom 11:3");
@@ -248,31 +256,44 @@ for (const [label, profile, touch] of PROFILES) {
     await expect.poll(() => shownVerses(page)).toEqual(["Hebrejom 11:2", "Hebrejom 11:1"]);
     await press(edit, touch);
 
-    // Rename: the prompt offers the current name.
-    page.once("dialog", (dialog) => {
-      expect(dialog.defaultValue()).toBe("Modlitba");
-      void dialog.accept("Modlitba a pôst");
-    });
+    // Rename: the field holds the current name.
     await openMenu(page, touch);
     await press(sheet(page).locator('[data-role="bookmark-folder-rename"]'), touch);
+    await nameIt(page, "Modlitba", "Modlitba a pôst", touch);
     await expect(notice(page)).toContainText("Priečinok sa volá „Modlitba a pôst“");
     await expect(folderName(page).locator("span")).toHaveText("Modlitba a pôst");
     expect((await folders(page)).map((folder) => folder.name)).toEqual(["Modlitba a pôst"]);
 
     // Delete asks, naming its bookmarks; "Zrušiť" keeps everything.
-    page.once("dialog", (dialog) => {
-      expect(dialog.type()).toBe("confirm");
-      expect(dialog.message()).toBe("Zmazať priečinok „Modlitba a pôst“ aj s 2 záložkami? Záložky v ňom zmiznú.");
-      void dialog.dismiss();
-    });
+    const question = page.locator('[data-role="question"]');
     await openMenu(page, touch);
     await press(sheet(page).locator('[data-role="bookmark-folder-delete"]'), touch);
+    await expect(question).toContainText(
+      "Zmazať priečinok „Modlitba a pôst“ aj s 2 záložkami? Záložky v ňom zmiznú.",
+    );
+    await answer(page, false);
     await settled(page, id, "Modlitba a pôst");
     expect(await folders(page)).toHaveLength(1);
 
-    page.once("dialog", (dialog) => void dialog.accept());
+    // Asked over the sheet the reader opened, the phone's Back takes the question
+    // away and nothing else.
+    await page.goto("/ui/study?t=slk-seb&p=HEB.11");
+    await page.waitForSelector('body[data-wasm-ready="true"]', { state: "attached", timeout: 30_000 });
+    await press(page.locator('[data-role="study-bookmarks"]'), touch);
+    await settled(page, id, "Modlitba a pôst");
     await openMenu(page, touch);
     await press(sheet(page).locator('[data-role="bookmark-folder-delete"]'), touch);
+    await expect(question).toHaveAttribute("data-open", "true");
+    const asked = page.url();
+    await page.goBack();
+    await expect(question).toHaveAttribute("data-open", "false");
+    await expect(page).toHaveURL(asked);
+    await settled(page, id, "Modlitba a pôst");
+    expect(await folders(page)).toHaveLength(1);
+
+    await openMenu(page, touch);
+    await press(sheet(page).locator('[data-role="bookmark-folder-delete"]'), touch);
+    await answer(page, true);
     await expect(notice(page)).toContainText("Priečinok „Modlitba a pôst“ je zmazaný");
     await settled(page, null);
     await expect.poll(() => shownVerses(page)).toEqual(["Hebrejom 11:5"]);

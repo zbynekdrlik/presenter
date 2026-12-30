@@ -20,6 +20,7 @@ use super::sheet_story::{follow, stored_line, Ask, Held};
 use super::verses_by_book::{books_view, reader_translation, Opened};
 use super::{nav, place_sheet, study_error, Study};
 use crate::api::call::call;
+use crate::components::icon::{self, icon};
 use crate::state::study::StudySheet;
 use crate::state::study_people::{years_words, TableId};
 
@@ -92,7 +93,7 @@ fn who_view(person: &Person) -> AnyView {
 fn story_view(story: Held<PersonStory>, ask: Callback<Ask>, open: Callback<TextLink>) -> AnyView {
     let making = || {
         view! {
-            <div class="study-place__gathering" data-role="person-story-loading">
+            <div data-role="person-story-loading">
                 <p class="study-place__busy">
                     <span class="study-place__spin"></span>"Pripravujem text o osobe\u{2026}"
                 </p>
@@ -107,7 +108,7 @@ fn story_view(story: Held<PersonStory>, ask: Callback<Ask>, open: Callback<TextL
                 <p>{message}</p>
                 <button
                     type="button"
-                    class="study-button"
+                    class="ws-button"
                     data-role="person-story-retry"
                     on:click=move |_| ask.run(Ask::Retry)
                 >
@@ -137,18 +138,18 @@ fn story_view(story: Held<PersonStory>, ask: Callback<Ask>, open: Callback<TextL
                         {warning}
                         <div class="study-place__stored">
                             <span data-role="person-story-note">
-                                "\u{2726} Pripravila AI · môže obsahovať chyby"
+                                "Pripravila AI, môže obsahovať chyby"
                                 {stored_line(view).map(|line| format!(" · {line}"))}
                             </span>
                             <button
                                 type="button"
-                                class="study-button study-person__update"
+                                class="ws-button ws-icon"
                                 data-role="person-story-update"
                                 aria-label="Vytvoriť text znova"
                                 disabled=running
                                 on:click=move |_| ask.run(Ask::Update)
                             >
-                                "\u{21bb}"
+                                {icon(icon::AGAIN)}
                             </button>
                         </div>
                     }
@@ -225,11 +226,12 @@ fn detail_view(s: Study, id: TableId, person: &Person) -> AnyView {
                 <div class="study-tree__chips">
                     <button
                         type="button"
-                        class="study-tree__chip"
+                        class="ws-button"
                         data-role="person-descendant"
                         on:click=move |_| open_relative.run(jesus.id.clone())
                     >
-                        {format!("{} \u{2192}", jesus.name)}
+                        <span>{jesus.name}</span>
+                        {icon(icon::FORWARD)}
                     </button>
                 </div>
             </section>
@@ -300,7 +302,7 @@ pub(super) fn PersonSheet(s: Study, id: TableId) -> impl IntoView {
                     <p>{message.clone()}</p>
                     <button
                         type="button"
-                        class="study-button"
+                        class="ws-button"
                         data-role="study-retry"
                         on:click=move |_| s.retry.update(|n| *n = n.wrapping_add(1))
                     >

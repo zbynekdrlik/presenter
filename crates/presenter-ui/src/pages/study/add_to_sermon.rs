@@ -17,6 +17,7 @@ use super::sheet::Sheet;
 use super::{nav, sermon_error, snapshot_translation, Study};
 use crate::api::call::call;
 use crate::api::ApiError;
+use crate::components::icon::{self, icon};
 use crate::state::sermon_edit::TextChange;
 use crate::state::sermon_list::{add_choices, short_date};
 use crate::state::session;
@@ -39,7 +40,7 @@ pub(super) fn add(s: Study, passage: SermonPassage) {
     ask_where(s, passage);
 }
 
-/// "+ do kázne" of a saved place (#1111): its folder comes back after the add,
+/// "Do kázne" of a saved place (#1111): its folder comes back after the add,
 /// still being edited, at this row.
 pub(super) fn add_bookmark(s: Study, id: i64, passage: SermonPassage) {
     s.bookmark_from.set_value(Some(id));
@@ -206,25 +207,26 @@ pub(super) fn AddToSermonSheet(s: Study) -> impl IntoView {
     let last = move |id: BiblePresentationId| s.active_sermon.get() == Some(id);
     view! {
         <Sheet s=s role="add-to-sermon" title=Signal::derive(|| "Pridať do kázne".to_string())>
-            <p class="study-add__passage" data-role="add-to-sermon-passage">{passage}</p>
+            <p class="study-sheet__hint" data-role="add-to-sermon-passage">{passage}</p>
             {move || {
                 list.get()
                     .map(|answer| match answer {
                         Ok(answer) => {
                             let choices = add_choices(&answer.sermons, answer.today);
                             let new_label = format!(
-                                "+ Nová kázeň ({})",
+                                "Nová kázeň ({})",
                                 short_date(answer.default_service_date),
                             );
                             view! {
                                 <div class="study-list">
                                     <button
                                         type="button"
-                                        class="study-button study-button--primary"
+                                        class="ws-button ws-main"
                                         data-role="add-to-new-sermon"
                                         on:click=on_new
                                     >
-                                        {new_label}
+                                        {icon(icon::PLUS)}
+                                        <span>{new_label}</span>
                                     </button>
                                     {choices
                                         .into_iter()
@@ -238,13 +240,13 @@ pub(super) fn AddToSermonSheet(s: Study) -> impl IntoView {
                                             view! {
                                                 <button
                                                     type="button"
-                                                    class="study-row"
+                                                    class="ws-row study-row"
                                                     data-role="add-to-sermon-row"
                                                     data-sermon-id=id.to_string()
                                                     on:click=move |_| choose(id)
                                                 >
-                                                    <span class="study-row__label">{sermon.title.clone()}</span>
-                                                    <span class="study-row__detail">{detail}</span>
+                                                    <span>{sermon.title.clone()}</span>
+                                                    <span>{detail}</span>
                                                 </button>
                                             }
                                         })

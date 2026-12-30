@@ -43,6 +43,8 @@ struct NameWanted {
     title: &'static str,
     /// So many letters the server takes.
     limit: usize,
+    /// Why the name written before was refused.
+    refused: String,
     then: Then<String>,
 }
 
@@ -111,11 +113,25 @@ impl Talk {
         now: &str,
         then: impl Fn(String) + Send + Sync + 'static,
     ) {
+        self.ask_name_again(limit, title, now, "", then);
+    }
+
+    /// The same after the server refused `now`: the name written before is still
+    /// there, with the reason under it.
+    pub fn ask_name_again(
+        self,
+        limit: usize,
+        title: &'static str,
+        now: &str,
+        refused: &str,
+        then: impl Fn(String) + Send + Sync + 'static,
+    ) {
         self.come_up();
         self.typed.set(now.to_string());
         self.name.set(Some(NameWanted {
             title,
             limit,
+            refused: refused.to_string(),
             then: Arc::new(then),
         }));
     }
@@ -205,6 +221,13 @@ pub fn TalkParts() -> impl IntoView {
     let more =
         move || question.with(|one| one.as_ref().map_or(String::new(), |one| one.more.clone()));
 
+    let refused = move || {
+        name.with(|one| {
+            one.as_ref()
+                .map_or(String::new(), |one| one.refused.clone())
+        })
+    };
+
     view! {
         <Dialog
             name=Signal::derive(move || question.with(|one| one.as_ref().map_or(String::new(), |one| one.words.clone())))
@@ -254,6 +277,7 @@ pub fn TalkParts() -> impl IntoView {
                         data-role="name-field"
                         data-ws-first=""
                         autocomplete="off"
+                        aria-describedby="name-refused"
                         required
                         maxlength=move || {
                             name.with(|one| one.as_ref().map_or(NAME_LIMIT, |one| one.limit)).to_string()
@@ -262,6 +286,7 @@ pub fn TalkParts() -> impl IntoView {
                         on:input=move |ev| typed.set(event_target_value(&ev))
                     />
                 </label>
+                <p id="name-refused" role="alert" hidden=move || refused().is_empty()>{refused}</p>
                 <div class="ws-foot">
                     <button
                         type="button"

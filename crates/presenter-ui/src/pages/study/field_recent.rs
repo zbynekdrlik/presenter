@@ -6,6 +6,7 @@
 use leptos::prelude::*;
 
 use super::field::Field;
+use crate::components::icon::{self, icon};
 use crate::state::session;
 use crate::state::study_recent::{parse, RECENT_KEY};
 
@@ -27,14 +28,14 @@ pub(super) fn RecentButton(f: Field) -> impl IntoView {
     view! {
         <button
             type="button"
-            class="study-field__recent"
+            class="ws-button ws-icon study-field__recent"
             data-role="study-field-recent"
             aria-label="Predtým hľadané"
             aria-expanded=move || f.recent_open.get().to_string()
             on:mousedown=|ev| ev.prevent_default()
             on:click=on_click
         >
-            "\u{25BE}"
+            {icon(icon::CARET)}
         </button>
     }
 }
@@ -71,11 +72,11 @@ pub(super) fn RecentList(f: Field) -> impl IntoView {
                         view! {
                             <button
                                 type="button"
-                                class="study-row"
+                                class="ws-row study-row"
                                 data-role="study-recent-item"
                                 on:click=move |_| pick(picked.clone())
                             >
-                                <span class="study-row__label">{text}</span>
+                                <span>{text}</span>
                             </button>
                         }
                     }

@@ -41,7 +41,7 @@ test("the study stands at the bare address and stays there", async ({ browser })
   const opened = await openStudy(browser, own, PHONE_390, "/?t=eng-kjv&p=HEB.11", "eng-kjv:HEB.11", asPerson);
   const { page } = opened;
   await expectChapter(page, "eng-kjv:HEB.11");
-  await expect(page).toHaveTitle("Štúdium Biblie");
+  await expect(page).toHaveTitle("Študovanie Biblie");
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute("href", "/manifest.json");
 
   await page.locator('[data-role="study-bookmarks"]').tap();

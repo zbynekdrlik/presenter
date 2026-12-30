@@ -4,6 +4,7 @@
 use leptos::prelude::*;
 
 use super::{nav, Study};
+use crate::components::icon::{self, icon};
 
 /// `modal` dims the page. The verse sheet is not modal: the text stays
 /// tappable, so another verse number extends the selection.
@@ -66,12 +67,12 @@ pub(super) fn Sheet(
                 }}
                 <button
                     type="button"
-                    class="study-icon"
+                    class="ws-button ws-icon"
                     data-role="study-sheet-close"
                     aria-label="Zavrieť"
                     on:click=move |_| nav::close_sheet(s)
                 >
-                    "\u{2715}"
+                    {icon(icon::CROSS)}
                 </button>
             </div>
             <div class="study-sheet__body">{children()}</div>

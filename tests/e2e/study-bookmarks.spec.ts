@@ -152,7 +152,7 @@ for (const [label, profile, touch] of PROFILES) {
       await expect(verse(page, at)).toHaveAttribute("data-selected", "true");
       await openList(page, touch);
       const add = sheet(page).locator('[data-role="bookmarks-add"]');
-      await expect(add).toHaveText(`+ Pridať Hebrejom 11:${at}`);
+      await expect(add).toHaveText(`Pridať Hebrejom 11:${at}`);
       if (touch) await assertMinTapTarget(add, 44);
       await press(add, touch);
       await expect(notice(page)).toContainText(`Záložka pridaná: Hebrejom 11:${at}`);
@@ -215,7 +215,7 @@ for (const [label, profile, touch] of PROFILES) {
     await expect(page.locator('[data-role="study-verse"][data-selected="true"]')).toHaveCount(0);
     await openList(page, touch);
     const add = sheet(page).locator('[data-role="bookmarks-add"]');
-    await expect(add).toHaveText("+ Pridať Hebrejom 11:7");
+    await expect(add).toHaveText("Pridať Hebrejom 11:7");
     await press(add, touch);
     await expect(notice(page)).toContainText("Záložka pridaná: Hebrejom 11:7");
     await expect.poll(async () => (await stored(page)).map((item) => item.verse)).toEqual([7]);
@@ -235,13 +235,13 @@ for (const [label, profile, touch] of PROFILES) {
     // Verse 1 on screen is Hebrews 11; an add now would name Hebrews 12.
     const add = sheet(page).locator('[data-role="bookmarks-add"]');
     await expect(add).toBeDisabled();
-    await expect(add).toHaveText("+ Pridať miesto");
+    await expect(add).toHaveText("Pridať miesto");
     await expect(sheet(page).locator('[data-role="bookmarks-add-why"]')).toHaveText("Kapitola sa ešte načítava…");
     release();
     await landed(answer);
     await expectChapter(page, "slk-seb:HEB.12");
     await expect(add).toBeEnabled();
-    await expect(add).toHaveText("+ Pridať Hebrejom 12:1");
+    await expect(add).toHaveText("Pridať Hebrejom 12:1");
     await expect(sheet(page).locator('[data-role="bookmarks-add-why"]')).toHaveCount(0);
     expect(await stored(page)).toEqual([]);
     await finish(opened);
@@ -258,7 +258,7 @@ for (const [label, profile, touch] of PROFILES) {
     await openList(page, touch);
     await expect(control(page, "bookmarks-empty")).toContainText("dole");
     await expect(control(page, "bookmarks-edit")).toHaveCount(0);
-    await expect(control(page, "bookmarks-add")).toHaveText("+ Pridať Hebrejom 11:4–6");
+    await expect(control(page, "bookmarks-add")).toHaveText("Pridať Hebrejom 11:4–6");
     await press(control(page, "bookmarks-add"), touch);
     await expect(rows(page)).toHaveCount(1);
     const [passage] = await stored(page);

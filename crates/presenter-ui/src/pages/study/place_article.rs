@@ -64,7 +64,7 @@ impl ArticleState {
 
 fn gathering(words: ArticleWords) -> impl IntoView {
     view! {
-        <div class="study-place__gathering" data-role="place-article-loading">
+        <div data-role="place-article-loading">
             <p class="study-place__busy"><span class="study-place__spin"></span>{words.gathering}</p>
             <div class="study-place__skeleton" style="width:92%"></div>
             <div class="study-place__skeleton" style="width:84%"></div>
@@ -194,9 +194,9 @@ fn article_body(
         }
     });
     let note = if article.sources.is_empty() {
-        "\u{2726} Pripravila AI · AI nenašla zdroje — text je z vedomostí modelu"
+        "Pripravila AI. Zdroje nenašla, text je z vedomostí modelu."
     } else {
-        "\u{2726} Pripravila AI z webových zdrojov · môže obsahovať chyby"
+        "Pripravila AI z webových zdrojov, môže obsahovať chyby."
     };
     view! {
         {sections}
@@ -271,7 +271,7 @@ fn failed(message: String, retry: Callback<()>) -> impl IntoView {
             <p>{message}</p>
             <button
                 type="button"
-                class="study-button"
+                class="ws-button"
                 data-role="place-retry"
                 on:click=move |_| retry.run(())
             >

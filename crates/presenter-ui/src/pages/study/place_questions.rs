@@ -247,13 +247,13 @@ pub(super) fn added_view(questions: Questions, open: Callback<TextLink>) -> impl
             .map(|question| {
                 let id = question.id;
                 view! {
-                    <div class="study-place__added" data-role="place-added">
+                    <div data-role="place-added">
                         {answer_view(question, open)}
                         <p class="study-place__ai">
-                            {format!("\u{2726} Doplnila AI na otázku: {} ", question.question)}
+                            {format!("Doplnila AI na otázku: {} ", question.question)}
                             <button
                                 type="button"
-                                class="study-place__plain"
+                                class="ws-button ws-quiet study-link"
                                 data-role="place-added-remove"
                                 disabled=move || questions.sending.get()
                                 on:click=move |_| questions.keep(id, false)
@@ -274,7 +274,7 @@ fn card(questions: Questions, question: &PlaceQuestion, open: Callback<TextLink>
     let drop = view! {
         <button
             type="button"
-            class="study-button"
+            class="ws-button"
             data-role="place-question-drop"
             disabled=busy
             on:click=move |_| questions.remove(id)
@@ -291,11 +291,11 @@ fn card(questions: Questions, question: &PlaceQuestion, open: Callback<TextLink>
         .into_any(),
         StoryStatus::Ready => view! {
             {answer_view(question, open)}
-            <p class="study-place__ai">"\u{2726} Odpovedala AI · môže obsahovať chyby"</p>
+            <p class="study-place__ai">"Odpovedala AI, môže obsahovať chyby."</p>
             <div class="study-ask__buttons">
                 <button
                     type="button"
-                    class="study-button study-button--primary"
+                    class="ws-button ws-main"
                     data-role="place-question-keep"
                     disabled=busy
                     on:click=move |_| questions.keep(id, true)
@@ -313,7 +313,7 @@ fn card(questions: Questions, question: &PlaceQuestion, open: Callback<TextLink>
                 <div class="study-ask__buttons">
                     <button
                         type="button"
-                        class="study-button"
+                        class="ws-button"
                         data-role="place-question-retry"
                         disabled=busy
                         on:click=move |_| questions.ask(again.clone(), Some(id))
@@ -367,7 +367,7 @@ pub(super) fn PlaceQuestions(questions: Questions, open: Callback<TextLink>) -> 
             view! {
                 <button
                     type="button"
-                    class="study-place__plain"
+                    class="ws-button ws-quiet study-link"
                     data-role="place-questions-older"
                     on:click=move |_| all.set(true)
                 >
@@ -382,7 +382,7 @@ pub(super) fn PlaceQuestions(questions: Questions, open: Callback<TextLink>) -> 
                 "Otázky k miestu sa nepodarilo načítať. "
                 <button
                     type="button"
-                    class="study-place__plain"
+                    class="ws-button ws-quiet study-link"
                     on:click=move |_| questions.follow()
                 >
                     "Skontrolovať znova"
@@ -390,7 +390,7 @@ pub(super) fn PlaceQuestions(questions: Questions, open: Callback<TextLink>) -> 
             </p>
         </Show>
         <Show when=move || allowed.get()>
-            <section class="study-place__section study-place__article study-ask" data-role="place-ask">
+            <section class="study-place__section study-place__article" data-role="place-ask">
                 <h3 class="study-place__label">"Opýtať sa na toto miesto"</h3>
                 <form
                     class="study-ask__form"
@@ -400,7 +400,7 @@ pub(super) fn PlaceQuestions(questions: Questions, open: Callback<TextLink>) -> 
                     }
                 >
                     <textarea
-                        class="study-ask__text"
+                        class="ws-field study-ask__text"
                         data-role="place-question-text"
                         rows="2"
                         maxlength=MAX_QUESTION.to_string()
@@ -417,7 +417,7 @@ pub(super) fn PlaceQuestions(questions: Questions, open: Callback<TextLink>) -> 
                     ></textarea>
                     <button
                         type="submit"
-                        class="study-button study-button--primary"
+                        class="ws-button ws-main"
                         data-role="place-question-ask"
                         disabled=move || empty() || questions.sending.get()
                     >
@@ -429,7 +429,7 @@ pub(super) fn PlaceQuestions(questions: Questions, open: Callback<TextLink>) -> 
                 })}
                 {move || questions.moved.get().then(|| view! {
                     <p class="study-ask__moved" data-role="place-question-moved" role="status">
-                        "\u{2713} Zapracované \u{2014} nájdeš to vyššie v informáciách o mieste."
+                        "Zapracované, nájdeš to vyššie v informáciách o mieste."
                     </p>
                 })}
                 {cards}

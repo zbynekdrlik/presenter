@@ -12,6 +12,7 @@ use super::scroll::ScrollPlan;
 use super::sermon_state::open_anew;
 use super::{nav, sermon_error, snapshot_translation, Study};
 use crate::api::call::call;
+use crate::components::icon::{self, icon};
 use crate::state::sermon_list::{count_text, only_mine, short_date, split_sermons};
 use crate::state::study::StudyRoute;
 
@@ -39,24 +40,20 @@ fn open_sermon(s: Study, id: BiblePresentationId) {
 
 fn delete_sermon(s: Study, list: RwSignal<Loaded>, sermon: &contract::SermonRow) {
     let question = format!("Zmazať kázeň „{}“?", sermon.title);
-    let confirmed = crate::utils::window::window()
-        .confirm_with_message(&question)
-        .unwrap_or(false);
-    if !confirmed {
-        return;
-    }
     let id = sermon.id;
-    leptos::task::spawn_local(async move {
-        match call(DeleteSermon, id, ()).await {
-            Ok(()) => {
-                if s.active_sermon.get_untracked() == Some(id) {
-                    set_active(s, None);
+    s.talk.ask(question, "Zmazať", move || {
+        leptos::task::spawn_local(async move {
+            match call(DeleteSermon, id, ()).await {
+                Ok(()) => {
+                    if s.active_sermon.get_untracked() == Some(id) {
+                        set_active(s, None);
+                    }
+                    s.tell("Kázeň je zmazaná".to_string());
+                    fetch(list);
                 }
-                s.tell("Kázeň je zmazaná".to_string());
-                fetch(list);
+                Err(err) => s.tell(sermon_error(&err)),
             }
-            Err(err) => s.tell(sermon_error(&err)),
-        }
+        });
     });
 }
 
@@ -92,12 +89,12 @@ fn SermonRow(s: Study, sermon: contract::SermonRow, list: RwSignal<Loaded>) -> i
             </button>
             <button
                 type="button"
-                class="study-icon"
+                class="ws-button ws-icon"
                 data-role="sermon-delete"
                 aria-label="Zmazať kázeň"
                 on:click=move |_| delete_sermon(s, list, &for_delete)
             >
-                "\u{1F5D1}"
+                {icon(icon::BIN)}
             </button>
         </div>
     }
@@ -145,27 +142,27 @@ fn NewSermon(s: Study, answer: Sermons) -> impl IntoView {
     };
     view! {
         <form
-            class="sermon-new"
+            class="study-form"
             data-role="sermon-new"
             on:submit=move |ev| {
                 ev.prevent_default();
                 create();
             }
         >
-            <label class="sermon-new__field">
+            <label class="ws-named">
                 "Dátum"
                 <input
-                    class="study-input"
+                    class="ws-field study-input"
                     data-role="sermon-new-date"
                     type="date"
                     prop:value=move || date_text.get()
                     on:input=move |ev| date_text.set(event_target_value(&ev))
                 />
             </label>
-            <label class="sermon-new__field">
+            <label class="ws-named">
                 "Názov"
                 <input
-                    class="study-input"
+                    class="ws-field study-input"
                     data-role="sermon-new-title"
                     type="text"
                     placeholder=hint
@@ -175,7 +172,7 @@ fn NewSermon(s: Study, answer: Sermons) -> impl IntoView {
             </label>
             <button
                 type="submit"
-                class="study-button study-button--primary"
+                class="ws-button ws-main"
                 data-role="sermon-new-create"
             >
                 "Vytvoriť"
@@ -235,7 +232,7 @@ pub(super) fn SermonListView(s: Study) -> impl IntoView {
                 <p>{message}</p>
                 <button
                     type="button"
-                    class="study-button"
+                    class="ws-button"
                     data-role="study-retry"
                     on:click=move |_| s.retry.update(|n| *n = n.wrapping_add(1))
                 >
@@ -268,16 +265,17 @@ pub(super) fn SermonListView(s: Study) -> impl IntoView {
         }
     };
     view! {
-        <main class="study-scroll study-scroll--results">
+        <main class="study-scroll">
             <section class="sermon-list" data-role="sermon-list" data-state=state>
                 <div class="sermon-list__head">
                     <button
                         type="button"
-                        class="study-button"
+                        class="ws-button"
                         data-role="sermon-new-open"
                         on:click=move |_| creating.update(|open| *open = !*open)
                     >
-                        "+ Nová kázeň"
+                        {icon(icon::PLUS)}
+                        <span>"Nová kázeň"</span>
                     </button>
                     {move || {
                         known_email()
@@ -285,7 +283,7 @@ pub(super) fn SermonListView(s: Study) -> impl IntoView {
                                 view! {
                                     <button
                                         type="button"
-                                        class="study-button"
+                                        class="ws-button"
                                         data-role="sermons-mine"
                                         aria-pressed=move || if mine.get() { "true" } else { "false" }
                                         on:click=move |_| mine.update(|on| *on = !*on)

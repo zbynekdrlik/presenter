@@ -9,6 +9,7 @@ use leptos::prelude::*;
 use super::field_recent::{load_recent, RecentButton, RecentList};
 use super::scroll::ScrollPlan;
 use super::{nav, Study};
+use crate::components::icon::{self, icon};
 use crate::state::bible_console::{ConsoleRow, RowTarget};
 use crate::state::session;
 use crate::state::study::{
@@ -216,7 +217,7 @@ pub(super) fn StudyField(s: Study) -> impl IntoView {
         >
             <input
                 type="text"
-                class="study-field__input"
+                class="ws-field study-field__input"
                 data-role="study-field"
                 node_ref=f.element
                 placeholder=move || {
@@ -248,13 +249,13 @@ pub(super) fn StudyField(s: Study) -> impl IntoView {
             <Show when=move || f.input.with(|text| !text.is_empty())>
                 <button
                     type="button"
-                    class="study-field__clear"
+                    class="ws-button ws-icon study-field__clear"
                     data-role="study-field-clear"
                     aria-label="Vymazať"
                     on:mousedown=|ev| ev.prevent_default()
                     on:click=move |_| f.complete("")
                 >
-                    "\u{2715}"
+                    {icon(icon::CROSS)}
                 </button>
             </Show>
             <RecentButton f=f />
@@ -350,12 +351,12 @@ fn Suggestions(f: Field, suggestions: Memo<StudySuggest>) -> impl IntoView {
                         view! {
                             <button
                                 type="button"
-                                class="study-row"
+                                class="ws-row study-row"
                                 data-role="study-text-search"
                                 on:click=move |_| f.search(&search)
                             >
-                                <span class="study-row__label">"Hľadať v texte"</span>
-                                <small class="study-row__detail">{format!("„{words}“")}</small>
+                                <span>"Hľadať v texte"</span>
+                                <small>{format!("„{words}“")}</small>
                             </button>
                         }
                     })
@@ -371,7 +372,7 @@ fn Suggestions(f: Field, suggestions: Memo<StudySuggest>) -> impl IntoView {
                             view! {
                                 <button
                                     type="button"
-                                    class="study-chip"
+                                    class="ws-button study-chip"
                                     data-role="study-book"
                                     data-book-code=code
                                     on:click=move |_| {
@@ -398,13 +399,13 @@ fn NumberRow(f: Field, offer: StrongsOffer) -> impl IntoView {
     view! {
         <button
             type="button"
-            class="study-row"
+            class="ws-row study-row"
             data-role="study-strongs"
             data-strongs=offer.number.clone()
             on:click=move |_| f.open_number(&number)
         >
-            <span class="study-row__label">{format!("Strongovo číslo {}", offer.number)}</span>
-            <small class="study-row__detail">"Všetky výskyty v KJV"</small>
+            <span>{format!("Strongovo číslo {}", offer.number)}</span>
+            <small>"Všetky výskyty v KJV"</small>
         </button>
     }
 }
@@ -417,7 +418,7 @@ fn NumberChip(f: Field, offer: StrongsOffer) -> impl IntoView {
         <div class="study-chips">
             <button
                 type="button"
-                class="study-chip"
+                class="ws-button study-chip"
                 data-role="study-strongs"
                 data-strongs=offer.number.clone()
                 on:click=move |_| f.open_number(&number)
@@ -442,14 +443,14 @@ fn Row(f: Field, row: ConsoleRow) -> impl IntoView {
     view! {
         <button
             type="button"
-            class="study-row"
+            class="ws-row study-row"
             data-role="study-row"
             data-kind=row.kind
             on:click=move |_| tap(f, &target)
         >
-            <span class="study-row__label">{row.label.clone()}</span>
+            <span>{row.label.clone()}</span>
             {(!row.detail.is_empty())
-                .then(|| view! { <small class="study-row__detail">{row.detail.clone()}</small> })}
+                .then(|| view! { <small>{row.detail.clone()}</small> })}
         </button>
     }
 }
@@ -460,7 +461,7 @@ fn Chip(f: Field, row: ConsoleRow) -> impl IntoView {
     view! {
         <button
             type="button"
-            class="study-chip"
+            class="ws-button study-chip"
             data-role="study-chip"
             data-kind=row.kind
             on:click=move |_| tap(f, &target)
@@ -487,7 +488,7 @@ fn Chapters(f: Field, grid: ChapterGrid) -> impl IntoView {
                     view! {
                         <button
                             type="button"
-                            class="study-grid__cell"
+                            class="ws-button"
                             data-role="study-chapter-cell"
                             data-chapter=chapter
                             on:click=move |_| {

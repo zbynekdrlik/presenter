@@ -303,16 +303,16 @@ pub(super) fn VerseBody(
             (word.verse == number).then_some(word.token)
         })
     });
-    let segments = verse.markup.map(|markup| markup.0).unwrap_or_default();
-    let headings = segments
-        .iter()
-        .filter(|segment| segment.kind == SegmentKind::Heading)
-        .map(|segment| {
-            view! {
-                <h3 class="study-heading" data-role="study-heading">{segment.text.clone()}</h3>
-            }
-        })
-        .collect_view();
+    let markup = verse.markup.unwrap_or_default();
+    let heading = |text: String| {
+        view! { <h3 class="study-heading" data-role="study-heading">{text}</h3> }
+    };
+    let (before, after) = markup.headings();
+    let (before, after) = (
+        before.into_iter().map(heading).collect_view(),
+        after.into_iter().map(heading).collect_view(),
+    );
+    let segments = markup.0;
     let text = verse.text;
     let (joined, from) = line_of(&segments);
     let own = if segments.is_empty() { &text } else { &joined };
@@ -423,8 +423,9 @@ pub(super) fn VerseBody(
     };
     view! {
         <div class=class data-kind=kind on:click=on_click on:keydown=on_key>
-            {headings}
+            {before}
             <p class="study-line">{lead.map(|lead| lead())}{line}</p>
+            {after}
         </div>
     }
 }
@@ -442,7 +443,7 @@ pub(super) fn NumbersChip(s: Study, shown: Memo<bool>) -> impl IntoView {
         <Show when=move || shown.get()>
             <button
                 type="button"
-                class="study-chip"
+                class="ws-button study-chip"
                 data-role="study-numbers"
                 aria-pressed=move || if s.numbers.get() { "true" } else { "false" }
                 on:click=toggle

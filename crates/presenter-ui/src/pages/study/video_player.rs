@@ -158,27 +158,25 @@ pub(super) fn VideoPlayer(
         <div class="study-player-bar">
             <button
                 type="button"
-                class="study-button"
+                class="ws-button"
                 data-role="place-video-text-smaller"
-                aria-label="Menšie titulky"
                 disabled=move || smaller().is_none()
                 on:click=move |_| set_size(smaller())
             >
-                "A\u{2212}"
+                "Menšie titulky"
             </button>
             <button
                 type="button"
-                class="study-button"
+                class="ws-button"
                 data-role="place-video-text-larger"
-                aria-label="Väčšie titulky"
                 disabled=move || larger().is_none()
                 on:click=move |_| set_size(larger())
             >
-                "A+"
+                "Väčšie titulky"
             </button>
             <button
                 type="button"
-                class="study-button"
+                class="ws-button"
                 data-role="place-video-close"
                 on:click=move |_| close.run(())
             >

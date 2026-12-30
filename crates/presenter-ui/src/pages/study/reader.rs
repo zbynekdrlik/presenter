@@ -12,6 +12,7 @@ use super::markup_view::{NumbersChip, VerseBody};
 use super::scroll::{save_after_scroll, ScrollPlan};
 use super::swipe::SwipeTracker;
 use super::{audio, compare, nav, Chapter, ChapterPlace, Study};
+use crate::components::icon::{self, icon};
 use crate::components::version_label::VersionLabel;
 use crate::state::study::{
     extend_selection, missing_text, step_chapter, step_label, StudyRoute, StudySheet, StudyView,
@@ -316,7 +317,7 @@ pub(super) fn Reader(s: Study) -> impl IntoView {
                                     <p>{message}</p>
                                     <button
                                         type="button"
-                                        class="study-button"
+                                        class="ws-button"
                                         data-role="study-retry"
                                         on:click=move |_| s.retry.update(|n| *n = n.wrapping_add(1))
                                     >
@@ -362,17 +363,17 @@ pub(super) fn ChapterBar(s: Study) -> impl IntoView {
         <footer class="study-bar" data-role="study-chapter-bar">
             <button
                 type="button"
-                class="study-button study-bar__step"
+                class="ws-button ws-quiet study-bar__step"
                 data-role="study-prev-chapter"
                 disabled=move || previous.with(Option::is_none)
                 on:click=move |_| turn(s, Step::Prev)
             >
-                <span aria-hidden="true">"\u{25C0}"</span>
+                {icon(icon::BACK)}
                 <span class="study-bar__label">{move || label(previous, "Začiatok")}</span>
             </button>
             <button
                 type="button"
-                class="study-button study-bar__compare"
+                class="ws-button"
                 data-role="study-compare-open"
                 disabled=move || s.place().is_none()
                 on:click=move |_| compare::open_from_reader(s)
@@ -381,13 +382,13 @@ pub(super) fn ChapterBar(s: Study) -> impl IntoView {
             </button>
             <button
                 type="button"
-                class="study-button study-bar__step"
+                class="ws-button ws-quiet study-bar__step"
                 data-role="study-next-chapter"
                 disabled=move || next.with(Option::is_none)
                 on:click=move |_| turn(s, Step::Next)
             >
                 <span class="study-bar__label">{move || label(next, "Koniec")}</span>
-                <span aria-hidden="true">"\u{25B6}"</span>
+                {icon(icon::FORWARD)}
             </button>
         </footer>
     }

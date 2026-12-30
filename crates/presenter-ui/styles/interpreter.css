@@ -73,11 +73,6 @@ body.interpreter {
   width: 44px;
 }
 
-body.interpreter .ws-dialog .ws-button {
-  min-width: 44px;
-  min-height: 44px;
-}
-
 /* ── What the guest says ── */
 
 .interpreter-transcript {

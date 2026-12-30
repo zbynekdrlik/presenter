@@ -15,11 +15,12 @@ use super::scroll::ScrollPlan;
 use super::sermon_state::{run_write, Editor, WriteEnd, ANSWER_WITHIN_MS, CHANGED};
 use crate::api::call::call_within;
 use crate::api::ApiError;
+use crate::components::icon::{self, icon};
 use crate::state::sermon_edit::{known_places, pieces, Piece};
 use crate::state::study::StudyRoute;
 
 /// Asked before the preacher's own words go by a choice in a list.
-const TEXT_GOES: &str = "Tvoj upravený text tejto pasáže sa zruší. Pokračovať?";
+const TEXT_GOES: &str = "Tvoj upravený text tejto pasáže sa zruší. Zmeniť preklad?";
 
 /// What the server knows about a place, while its words are the stored ones.
 type Known = Option<SermonPlace>;
@@ -127,18 +128,21 @@ impl PlaceRow {
     /// The preacher's own words go only with his yes.
     fn translate(&self, select: &web_sys::HtmlSelectElement) {
         let own_words = self.known.as_ref().is_some_and(|known| !known.bible_text) && !self.empty;
-        let agreed = !own_words
-            || crate::utils::window::window()
-                .confirm_with_message(TEXT_GOES)
-                .unwrap_or(false);
-        if agreed {
-            let translation = Some(select.value());
-            self.change(
+        let row = self.clone();
+        let translation = Some(select.value());
+        let change = move || {
+            let translation = translation.clone();
+            row.change(
                 PlaceChange::BibleText { translation },
                 Some("Preklad zmenený"),
             );
-        } else {
+        };
+        if own_words {
+            // Until the answer the list says what holds.
             select.set_value(&self.translation());
+            self.e.s.talk.ask(TEXT_GOES, "Zmeniť preklad", change);
+        } else {
+            change();
         }
     }
 
@@ -210,7 +214,7 @@ fn actions(row: &PlaceRow) -> impl IntoView {
             view! {
                 <button
                     type="button"
-                    class="saved-place__link"
+                    class="ws-button ws-quiet study-link"
                     data-role=role
                     on:click=move |_| row.change(PlaceChange::OneMoreVerse(side), None)
                 >
@@ -230,11 +234,12 @@ fn actions(row: &PlaceRow) -> impl IntoView {
                     view! {
                         <button
                             type="button"
-                            class="saved-place__link"
+                            class="ws-button ws-quiet study-link"
                             data-role="sermon-original"
                             on:click=move |_| original.bible_text()
                         >
-                            "\u{21BA} Text z Biblie"
+                            {icon(icon::UNDO)}
+                            <span>"Text z Biblie"</span>
                         </button>
                     }
                 })}
@@ -247,11 +252,12 @@ fn actions(row: &PlaceRow) -> impl IntoView {
             {known}
             <button
                 type="button"
-                class="saved-place__link sermon-item__delete"
+                class="ws-button ws-quiet study-link study-link--delete"
                 data-role="sermon-item-delete"
                 on:click=move |_| delete.delete()
             >
-                "\u{1F5D1} Zmazať"
+                {icon(icon::BIN)}
+                <span>"Zmazať"</span>
             </button>
         </div>
     }
@@ -278,7 +284,7 @@ fn place_row(row: PlaceRow, first: bool, text: String, open: RwSignal<Option<usi
         view! {
             <button
                 type="button"
-                class="sermon-item__menu"
+                class="ws-button ws-icon sermon-item__menu"
                 data-role="sermon-item-menu"
                 aria-label=format!("Možnosti: {}", row.place.line())
                 aria-expanded=move || is_open().to_string()
@@ -286,7 +292,7 @@ fn place_row(row: PlaceRow, first: bool, text: String, open: RwSignal<Option<usi
                     *held = (*held != Some(index)).then_some(index);
                 })
             >
-                "\u{22EF}"
+                {icon(icon::DOTS)}
             </button>
             {move || is_open().then(|| actions(&menu))}
         }
@@ -298,7 +304,7 @@ fn place_row(row: PlaceRow, first: bool, text: String, open: RwSignal<Option<usi
                 "Text je prázdny, na stene sa nezobrazí"
                 <button
                     type="button"
-                    class="saved-place__link"
+                    class="ws-button ws-quiet study-link"
                     data-role="sermon-item-fill"
                     on:click=move |_| fill.bible_text()
                 >

@@ -170,6 +170,11 @@ test("phone: a photo opens in the app, swipes to the next and shows its author",
   await expect(viewer.locator('[data-role="place-photo-count"]')).toHaveText("2 / 4");
   expect(page.url(), "the photo never leaves the app").toBe(url);
 
+  // The phone on its side: the sheet is narrower than the screen, the photo is not.
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect.poll(() => viewer.boundingBox()).toEqual({ x: 0, y: 0, width: 844, height: 390 });
+  await page.setViewportSize({ width: 390, height: 844 });
+
   await viewer.locator('[data-role="place-photo-close"]').tap();
   await expect(viewer).toHaveCount(0);
   await expect(sheet(page)).toHaveAttribute("data-state", "ready");

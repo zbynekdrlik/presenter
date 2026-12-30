@@ -475,8 +475,17 @@ pub(super) fn install(s: Study) {
         let Some(route) = StudyRoute::parse(&search) else {
             return;
         };
-        scroll::remember_offset(s);
         let index = index_in_list(s, &event.state());
+        if s.talk.take_back() {
+            // Back took the question away and nothing else: to the entry it
+            // was asked at, from where the browser has already gone.
+            if let Some(index) = index {
+                let here = s.history.with_untracked(StudyHistory::position);
+                step_history(here as i32 - index as i32);
+                return;
+            }
+        }
+        scroll::remember_offset(s);
         match index {
             Some(index) => s.history.update(|history| history.moved_to(index)),
             None => start_list(s, &route),

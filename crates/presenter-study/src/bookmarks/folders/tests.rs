@@ -47,9 +47,9 @@ fn a_folder_name_is_trimmed_bounded_and_never_the_default_one() {
         check_folder_name("   ").map_err(|refused| refused.words),
         Err("Priečinok potrebuje názov".to_string())
     );
-    let fits = "ž".repeat(MAX_FOLDER_NAME_CHARS);
+    let fits = "ž".repeat(FOLDER_NAME_MAX);
     assert_eq!(check_folder_name(&fits).as_deref(), Ok(fits.as_str()));
-    let long = "ž".repeat(MAX_FOLDER_NAME_CHARS + 1);
+    let long = "ž".repeat(FOLDER_NAME_MAX + 1);
     assert!(check_folder_name(&long).is_err());
     let reserved = check_folder_name(" kde som SKONČIL ").unwrap_err();
     assert!(

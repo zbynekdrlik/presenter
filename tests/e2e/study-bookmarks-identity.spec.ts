@@ -125,7 +125,7 @@ test("a bookmark saved at home is on the same phone at church, and nobody else's
   await verse(home.page, 3).locator(".study-verse__text").tap();
   await home.page.locator('[data-role="study-bookmarks"]').tap();
   const add = home.page.locator('[data-role="bookmarks"] [data-role="bookmarks-add"]');
-  await expect(add).toHaveText(`+ Pridať ${name}`);
+  await expect(add).toHaveText(`Pridať ${name}`);
   await add.tap();
   await expect(home.page.locator('[data-role="study-notice"]')).toContainText(`Záložka pridaná: ${name}`);
 

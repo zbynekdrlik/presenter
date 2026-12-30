@@ -11,6 +11,7 @@ use web_sys::PointerEvent;
 use super::sermon_state::Editor;
 use super::sheet::Sheet;
 use crate::components::drag_rows;
+use crate::components::icon::{self, icon};
 use crate::components::nameplates::order::{drop_marker, reorder_one_step, reorder_to_slot};
 use crate::state::sermon_edit::pieces;
 
@@ -132,7 +133,7 @@ fn OrderRow(
         >
             <button
                 type="button"
-                class="sermon-order__handle"
+                class="ws-button ws-icon sermon-order__handle"
                 data-role="sermon-drag-handle"
                 aria-label="Presunúť položku"
                 on:pointerdown=on_down
@@ -141,28 +142,28 @@ fn OrderRow(
                 on:pointercancel=move |_| drag.set(None)
                 on:lostpointercapture=move |_| drag.set(None)
             >
-                "\u{2261}"
+                {icon(icon::HANDLE)}
             </button>
             <span class="sermon-order__label">{label}</span>
             <button
                 type="button"
-                class="study-icon"
+                class="ws-button ws-icon"
                 data-role="sermon-order-up"
                 aria-label="Vyššie"
                 disabled=move || position.get() == Some(0)
                 on:click=move |_| step(true)
             >
-                "\u{25B2}"
+                {icon(icon::UP)}
             </button>
             <button
                 type="button"
-                class="study-icon"
+                class="ws-button ws-icon"
                 data-role="sermon-order-down"
                 aria-label="Nižšie"
                 disabled=move || position.get().is_some_and(|at| at + 1 == count.get())
                 on:click=move |_| step(false)
             >
-                "\u{25BC}"
+                {icon(icon::DOWN)}
             </button>
         </div>
     }

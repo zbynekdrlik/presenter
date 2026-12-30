@@ -15,6 +15,7 @@ use super::scroll::ScrollPlan;
 use super::sheet::Sheet;
 use super::{nav, reader, study_error, Chapter, Study};
 use crate::api::call::call;
+use crate::components::icon::{self, icon};
 use crate::state::study::{StudyRoute, StudyView};
 use crate::state::study_word::{
     find_word, first_sentence, linked_parts, neighbour_word, WordInfo, WordPlace, SCOPE_ALL,
@@ -200,7 +201,7 @@ fn entry_view(s: Study, entry: &Word, full: RwSignal<bool>) -> impl IntoView {
     let linked = move || {
         (full.get() && !derivation.is_empty()).then(|| {
             view! {
-                <p class="study-word-entry__derivation" data-role="word-sheet-derivation">
+                <p data-role="word-sheet-derivation">
                     {derivation_view(s, &derivation)}
                 </p>
             }
@@ -215,7 +216,7 @@ fn entry_view(s: Study, entry: &Word, full: RwSignal<bool>) -> impl IntoView {
             <span>{entry.transliteration.clone()}</span>
             <span class="study-word-entry__sound">{entry.pronunciation.clone()}</span>
         </p>
-        <p class="study-word-entry__definition" data-role="word-sheet-definition">{definition}</p>
+        <p data-role="word-sheet-definition">{definition}</p>
         {linked}
         <p class="study-word-entry__kjv" data-role="word-sheet-kjv">
             {format!("V KJV: {}", entry.kjv_renderings)}
@@ -223,7 +224,7 @@ fn entry_view(s: Study, entry: &Word, full: RwSignal<bool>) -> impl IntoView {
         <div class="study-word-entry__actions">
             <button
                 type="button"
-                class="study-button study-button--primary"
+                class="ws-button ws-main"
                 data-role="word-sheet-occurrences"
                 on:click=move |_| open_occurrences(s, &number)
             >
@@ -231,7 +232,7 @@ fn entry_view(s: Study, entry: &Word, full: RwSignal<bool>) -> impl IntoView {
             </button>
             <button
                 type="button"
-                class="study-button"
+                class="ws-button"
                 data-role="word-sheet-full"
                 aria-pressed=move || if full.get() { "true" } else { "false" }
                 on:click=move |_| full.update(|full| *full = !*full)
@@ -260,7 +261,7 @@ fn tabs_view(s: Study, numbers: Vec<String>, current: Memo<String>) -> impl Into
                 view! {
                     <button
                         type="button"
-                        class="study-chip"
+                        class="ws-button study-chip"
                         data-role="word-sheet-tab"
                         data-strongs=number.clone()
                         aria-pressed=move || if current.get() == mine { "true" } else { "false" }
@@ -308,7 +309,7 @@ pub(super) fn WordSheet(s: Study) -> impl IntoView {
                 <p>{message}</p>
                 <button
                     type="button"
-                    class="study-button"
+                    class="ws-button"
                     data-role="study-retry"
                     on:click=move |_| s.retry.update(|n| *n = n.wrapping_add(1))
                 >
@@ -350,7 +351,7 @@ pub(super) fn WordSheet(s: Study) -> impl IntoView {
                     <p>"Text sa nepodarilo načítať."</p>
                     <button
                         type="button"
-                        class="study-button"
+                        class="ws-button"
                         data-role="study-retry"
                         on:click=move |_| s.retry.update(|n| *n = n.wrapping_add(1))
                     >
@@ -363,23 +364,25 @@ pub(super) fn WordSheet(s: Study) -> impl IntoView {
             <div class="study-word-steps">
                 <button
                     type="button"
-                    class="study-button"
+                    class="ws-button"
                     data-role="word-sheet-prev"
                     aria-label="Predchádzajúce slovo"
                     disabled=move || target(Step::Prev).is_none()
                     on:click=move |_| step(Step::Prev)
                 >
-                    "\u{25C0} slovo"
+                    {icon(icon::BACK)}
+                    <span>"slovo"</span>
                 </button>
                 <button
                     type="button"
-                    class="study-button"
+                    class="ws-button"
                     data-role="word-sheet-next"
                     aria-label="Nasledujúce slovo"
                     disabled=move || target(Step::Next).is_none()
                     on:click=move |_| step(Step::Next)
                 >
-                    "slovo \u{25B6}"
+                    <span>"slovo"</span>
+                    {icon(icon::FORWARD)}
                 </button>
             </div>
         </Sheet>
