@@ -127,9 +127,8 @@ pub struct WallStatus {
     pub label: String,
     pub is_enabled: bool,
     pub configured_port: u16,
+    /// The port it answers at when that is another one.
     pub active_port: Option<u16>,
-    #[serde(default)]
-    pub port_drifted: bool,
     pub state: ResolumeConnectionState,
     pub last_success: Option<DateTime<Utc>>,
     pub last_latency_ms: Option<f64>,

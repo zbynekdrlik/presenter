@@ -156,7 +156,6 @@
     "lastSuccess": null,
     "missingClips": [],
     "nextRetryInSecs": null,
-    "portDrifted": false,
     "state": "disabled"
   }
 ]

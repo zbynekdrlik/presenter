@@ -56,7 +56,6 @@ impl Sermons {
             revision: sermon.revision,
             text: sermon.text,
             places,
-            warnings: Vec::new(),
         }))
     }
 

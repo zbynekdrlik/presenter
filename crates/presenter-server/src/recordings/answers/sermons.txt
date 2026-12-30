@@ -24,8 +24,7 @@
   "serviceDate": "2099-01-04",
   "slides": [],
   "text": "",
-  "title": "Múdrosť",
-  "warnings": []
+  "title": "Múdrosť"
 }
 
 == POST /bible/sermons
@@ -68,8 +67,7 @@
     }
   ],
   "text": "1. Kráľov 7:13 (SEB)\nŠalamún poslal po Chírama do Týru.",
-  "title": "Múdrosť",
-  "warnings": []
+  "title": "Múdrosť"
 }
 
 == POST /bible/sermons/<id 2>/passages
@@ -111,8 +109,7 @@
     }
   ],
   "text": "1. Kráľov 7:13 (SEB)\nŠalamún poslal po Chírama do Týru.",
-  "title": "Múdrosť",
-  "warnings": []
+  "title": "Múdrosť"
 }
 
 == POST /bible/sermons/<id 2>/passages
@@ -169,8 +166,7 @@
     }
   ],
   "text": "1. Kráľov 7:13 (SEB)\nŠalamún poslal po Chírama do Týru.\n\n1. Kráľov 7:14 (SEB)\nRobil s #bronzom#.",
-  "title": "Múdrosť",
-  "warnings": []
+  "title": "Múdrosť"
 }
 
 == POST /bible/sermons/<id 2>/passages
@@ -248,8 +244,7 @@
     }
   ],
   "text": "Majster z Týru\n\n\n1. Kráľov 7:14 (SEB)\nRobil s #bronzom#.\n\n1. Kráľov 7:13 (SEB)\nŠalamún poslal po Chírama do Týru.",
-  "title": "Múdrosť",
-  "warnings": []
+  "title": "Múdrosť"
 }
 
 == POST /bible/sermons/<id 2>/places/1
@@ -322,8 +317,7 @@
     }
   ],
   "text": "Majster z Týru\n\n\n1. Kráľov 7:14 (SEB)\nRobil s #bronzom#.\n\n1. Kráľov 7:12-13 (SEB)\n12 Okolo dvora boli tri rady.\n13 Šalamún poslal po Chírama do Týru.",
-  "title": "Múdrosť",
-  "warnings": []
+  "title": "Múdrosť"
 }
 
 == POST /bible/sermons/<id 2>/places/0
@@ -401,8 +395,7 @@
     }
   ],
   "text": "Majster z Týru\n\n\n1 Kings 7:14 (KJV)\nHe worked in brass and cedar, an hundred cubits long.\n\n1. Kráľov 7:12-13 (SEB)\n12 Okolo dvora boli tri rady.\n13 Šalamún poslal po Chírama do Týru.",
-  "title": "Múdrosť",
-  "warnings": []
+  "title": "Múdrosť"
 }
 
 == POST /bible/sermons/<id 2>/places/1
@@ -475,8 +468,7 @@
     }
   ],
   "text": "Majster z Týru\n\n\n1 Kings 7:14 (KJV)\nHe worked in brass and cedar, an hundred cubits long.\n\n1. Kráľov 7:12-13 (SEB)\n12 Okolo dvora boli tri rady.\n13 Šalamún poslal po Chírama do Týru.",
-  "title": "Múdrosť",
-  "warnings": []
+  "title": "Múdrosť"
 }
 
 == POST /bible/sermons/<id 2>/places/9
@@ -554,8 +546,7 @@
     }
   ],
   "text": "Majster z Týru\n\n\n1 Kings 7:14 (KJV)\nHe worked in brass and cedar, an hundred cubits long.\n\n1. Kráľov 7:12-13 (SEB)\n12 Okolo dvora boli tri rady.\n13 Šalamún poslal po Chírama do Týru.",
-  "title": "O múdrosti",
-  "warnings": []
+  "title": "O múdrosti"
 }
 
 == PATCH /bible/sermons/<id 2>
@@ -628,8 +619,7 @@
     }
   ],
   "text": "Majster z Týru\n\n\n1 Kings 7:14 (KJV)\nHe worked in brass and cedar, an hundred cubits long.\n\n1. Kráľov 7:12-13 (SEB)\n12 Okolo dvora boli tri rady.\n13 Šalamún poslal po Chírama do Týru.",
-  "title": "O múdrosti",
-  "warnings": []
+  "title": "O múdrosti"
 }
 
 == POST /bible/sermons/<id 2>/regenerate
@@ -702,8 +692,7 @@
     }
   ],
   "text": "Majster z Týru\n\n\n1 Kings 7:14 (KJV)\nHe worked in brass and cedar, an hundred cubits long.\n\n1. Kráľov 7:12-13 (SEB)\n12 Okolo dvora boli tri rady.\n13 Šalamún poslal po Chírama do Týru.",
-  "title": "O múdrosti",
-  "warnings": []
+  "title": "O múdrosti"
 }
 
 == PATCH /bible/presentations/<id 2>/slides/<id 5>
@@ -928,8 +917,7 @@
     }
   ],
   "text": "\n\n1 Kings 7:14 (KJV)\nHe worked in brass and cedar, an hundred cubits long.\n\n\n1. Kráľov 7:12-13 (SEB)\n12 Okolo dvora boli tri rady.\n13 Šalamún poslal po Chírama do Týru.",
-  "title": "O múdrosti",
-  "warnings": []
+  "title": "O múdrosti"
 }
 
 == GET /bible/sermons

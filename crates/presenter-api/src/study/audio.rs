@@ -26,10 +26,6 @@ pub struct Audio {
     pub reason: Option<String>,
     /// By the language of a translation (`sk`, `en`).
     pub voices: BTreeMap<String, Vec<Voice>>,
-    #[serde(default)]
-    pub used_characters: u64,
-    #[serde(default)]
-    pub monthly_characters: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

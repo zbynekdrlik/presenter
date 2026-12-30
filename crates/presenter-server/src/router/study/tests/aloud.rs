@@ -128,7 +128,6 @@ async fn a_chapter_answers_its_verse_starts_and_a_ranged_file() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(config["enabled"], true);
     assert_eq!(config["voices"]["en"][0]["label"], "Adrian");
-    assert_eq!(config["monthlyCharacters"], 1_000);
 
     let (status, audio) = raw(&state, Method::POST, CHAPTER, Some(matthew_1())).await;
     assert_eq!(status, StatusCode::OK, "{audio}");

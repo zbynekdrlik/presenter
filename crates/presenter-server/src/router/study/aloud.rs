@@ -35,7 +35,7 @@ pub(super) fn routes() -> Router<AppState> {
 
 #[instrument(skip_all)]
 async fn offer(State(state): State<AppState>, _: Call<ReadAudio>) -> Result<Audio, AppError> {
-    Ok(state.study().aloud.offer().await)
+    Ok(state.study().aloud.offer())
 }
 
 #[instrument(skip_all, fields(translation = %ask.translation, book = %ask.book_code, chapter = ask.chapter))]

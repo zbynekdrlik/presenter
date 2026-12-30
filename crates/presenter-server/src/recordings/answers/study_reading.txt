@@ -292,9 +292,7 @@
 < 200
 {
   "enabled": false,
-  "monthlyCharacters": 1000000,
   "reason": "Čítanie nahlas nie je nastavené",
-  "usedCharacters": 0,
   "voices": {}
 }
 

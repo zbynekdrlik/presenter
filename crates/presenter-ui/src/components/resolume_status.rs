@@ -196,7 +196,6 @@ mod tests {
             is_enabled: true,
             configured_port: 8090,
             active_port: None,
-            port_drifted: false,
             state,
             last_success: None,
             last_latency_ms: None,

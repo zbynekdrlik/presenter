@@ -61,10 +61,9 @@ impl Aloud {
         }
     }
 
-    /// Whether this site reads aloud, with which voices, and what is left this
-    /// month.
-    pub async fn offer(&self) -> Audio {
-        self.recordings.offer().await
+    /// Whether this site reads aloud, and with which voices.
+    pub fn offer(&self) -> Audio {
+        self.recordings.offer()
     }
 
     /// The recording of a chapter and of the asked place, or that one is being

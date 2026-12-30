@@ -53,7 +53,6 @@ fn status_of(
         is_enabled: host.is_enabled,
         configured_port: host.port,
         active_port: status.active_port,
-        port_drifted: status.active_port.is_some(),
         next_retry_in_secs: status.next_retry_in_secs(now),
         state: status.state,
         last_success: status.last_success,
@@ -176,8 +175,7 @@ mod tests {
         .with_active_port(active_port)
     }
 
-    /// #564: no drift discovered → `portDrifted` is false and `activePort` is
-    /// `null`, so the operator chip renders the plain "connected" state with
+    /// #564: no drift discovered → `activePort` is `null`, so the operator chip renders the plain "connected" state with
     /// no drift note.
     #[test]
     fn dto_reports_no_drift_when_active_port_is_unset() {
@@ -186,11 +184,10 @@ mod tests {
         let dto = status_of(host, status, Utc::now());
         assert_eq!(dto.configured_port, 8090);
         assert_eq!(dto.active_port, None);
-        assert!(!dto.port_drifted);
     }
 
     /// #564: a discovered drift is a DIFFERENT port from the configured one —
-    /// `portDrifted` must be true and both ports present, so the tooltip can
+    /// both are told, so the tooltip can
     /// render "drifted 8090→8091".
     #[test]
     fn dto_reports_a_drift_when_active_port_differs_from_configured() {
@@ -201,7 +198,6 @@ mod tests {
         let dto = status_of(host, status, Utc::now());
         assert_eq!(dto.configured_port, 8090);
         assert_eq!(dto.active_port, Some(8091));
-        assert!(dto.port_drifted);
     }
 
     /// #563d: `nextRetryInSecs` is derived FRESH at read time from the

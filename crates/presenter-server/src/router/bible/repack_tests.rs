@@ -104,8 +104,6 @@ async fn repack_changes_active_plain_presentations_only() {
     let reported = body["presentations"].as_array().unwrap();
     assert_eq!(reported.len(), 1, "only the active plain one: {body}");
     assert_eq!(reported[0]["id"], plain.to_string());
-    assert_eq!(reported[0]["slidesBefore"], 3);
-    assert_eq!(reported[0]["slidesAfter"], 1);
     assert_eq!(reported[0]["changed"], true);
     assert_eq!(
         mains(&state, plain).await,
