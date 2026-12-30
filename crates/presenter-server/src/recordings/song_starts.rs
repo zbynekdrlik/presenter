@@ -6,7 +6,9 @@
 //! what happened, in seconds from the first slide's note (songs are letters).
 //! The line below them is what the TVs showed one after the other; in brackets
 //! what the next picture replaced at once. A page is told the newest picture
-//! only, so it sees such a flash or it does not.
+//! only, so it sees such a flash or it does not. A busy machine can need longer
+//! for the picture of a wait than the start waited, and then nobody saw it wait:
+//! the slide itself came as late as after a wait.
 //!
 //! Every start has a server of its own and takes the time it took, so they are
 //! played side by side.
@@ -23,6 +25,7 @@ use super::church::{self, Song};
 use super::recorder::messages_to_a_tv;
 use super::service::{free_port, Service};
 use super::text;
+use crate::osc::song_start::SETTLE;
 
 const FILE: &str = "song_starts";
 const SONGS: [&str; 4] = ["001 A", "002 B", "003 C", "004 D"];
@@ -88,6 +91,7 @@ impl<'a> Event<'a> {
 }
 
 const TVS: &str = "TVs: ";
+const WAITS: &str = "waits";
 
 /// The lines of one start with what the TVs showed.
 async fn play(happened: Vec<String>, recorded: String) -> String {
@@ -103,6 +107,7 @@ async fn play(happened: Vec<String>, recorded: String) -> String {
     ableset.note(ON_BEFORE).await;
     let on = format!("A {ON_BEFORE}");
     while shown(&screens.recv().await.unwrap().1).as_deref() != Some(&on) {}
+    let is_on = Instant::now();
 
     let mut events = Vec::new();
     for line in happened.iter().filter_map(|line| line.strip_prefix("> ")) {
@@ -119,6 +124,7 @@ async fn play(happened: Vec<String>, recorded: String) -> String {
     let first = events[0].0;
     let mut began = Instant::now() + Duration::from_millis(200);
     let mut is_silent = false;
+    let mut notes = Vec::new();
     for (index, (at, event)) in events.iter().enumerate() {
         tokio::time::sleep_until(began + Duration::from_secs_f64(at - first)).await;
         match event {
@@ -144,15 +150,18 @@ async fn play(happened: Vec<String>, recorded: String) -> String {
                 is_silent = false;
                 ableset.answers_again();
             }
-            Event::Note(slide) => ableset.note(*slide).await,
+            Event::Note(slide) => {
+                notes.push(Instant::now());
+                ableset.note(*slide).await;
+            }
             Event::ByHand => choose(&http, &base, &songs[BY_HAND]).await,
         }
     }
     tokio::time::sleep(LATEST).await;
 
     let mut lines = happened;
-    let tvs = in_order(on, &mut screens);
-    lines.push(format!("{TVS}{}", as_recorded(&recorded, &tvs)));
+    let tvs = in_order(on, is_on, &mut screens);
+    lines.push(format!("{TVS}{}", as_recorded(&recorded, &tvs, &notes)));
     let now = http.get(format!("{base}/stage/snapshot"));
     let now: Value = now.send().await.unwrap().json().await.unwrap();
     let now = describe(&now);
@@ -180,10 +189,14 @@ struct Picture {
 
 /// What the TVs showed since `on`, without repeating what stayed. The monitor
 /// of the crew always gets the same.
-fn in_order(on: String, screens: &mut UnboundedReceiver<(Instant, Value)>) -> Vec<Picture> {
+fn in_order(
+    on: String,
+    since: Instant,
+    screens: &mut UnboundedReceiver<(Instant, Value)>,
+) -> Vec<Picture> {
     let first = || Picture {
         what: on.clone(),
-        at: Instant::now(),
+        at: since,
         is_flash: false,
     };
     let (mut tvs, mut crew) = (vec![first()], vec![first()]);
@@ -215,10 +228,17 @@ fn in_order(on: String, screens: &mut UnboundedReceiver<(Instant, Value)>) -> Ve
 }
 
 /// The line of what was shown. It is the recorded one when nothing else than
-/// some of its flashes is missing.
-fn as_recorded(recorded: &str, shown: &[Picture]) -> String {
+/// some of its flashes is missing, or one wait that nobody saw.
+fn as_recorded(recorded: &str, shown: &[Picture], notes: &[Instant]) -> String {
     let names: Vec<&str> = shown.iter().map(|one| one.what.as_str()).collect();
-    if without_some_flashes(recorded).contains(&names) {
+    let ways = without_some_flashes(recorded);
+    let with_a_wait = |before: usize| {
+        let mut names = names.clone();
+        names.insert(before, WAITS);
+        names
+    };
+    let mut late = (1..shown.len()).filter(|&index| came_after_a_wait(shown, index, notes));
+    if ways.contains(&names) || late.any(|index| ways.contains(&with_a_wait(index))) {
         return recorded.to_string();
     }
     let line = shown.iter().map(|one| match one.is_flash {
@@ -226,6 +246,13 @@ fn as_recorded(recorded: &str, shown: &[Picture]) -> String {
         false => one.what.clone(),
     });
     line.collect::<Vec<_>>().join(", ")
+}
+
+/// Whether this picture came so long after its note as a start waits.
+fn came_after_a_wait(shown: &[Picture], index: usize, notes: &[Instant]) -> bool {
+    let before = shown[index - 1].at;
+    let note = notes.iter().find(|note| **note > before);
+    note.is_some_and(|note| shown[index].at >= *note + SETTLE)
 }
 
 /// Every way in which a TV can see the recorded line.
@@ -257,6 +284,25 @@ fn a_flash_may_be_missing_and_nothing_else() {
     assert_eq!(without_some_flashes("A 3, B 1"), [vec!["A 3", "B 1"]]);
 }
 
+#[test]
+fn a_wait_nobody_saw_is_known_by_the_late_slide() {
+    let began = Instant::now();
+    let at = |ms| began + Duration::from_millis(ms);
+    let seen = |slide_at| {
+        [("A 3", 0), ("B without a slide", 100), ("B 1", slide_at)].map(|(what, ms)| Picture {
+            what: what.to_string(),
+            at: at(ms),
+            is_flash: false,
+        })
+    };
+    let recorded = "A 3, B without a slide, waits, B 1";
+    let notes = [at(2000)];
+    assert_eq!(as_recorded(recorded, &seen(2400), &notes), recorded);
+    let at_once = "A 3, B without a slide, B 1";
+    assert_eq!(as_recorded(recorded, &seen(2020), &notes), at_once);
+    assert_eq!(as_recorded(at_once, &seen(2400), &notes), at_once);
+}
+
 /// The TVs' slide in a live message; `None` for the crew's monitor.
 fn shown(message: &Value) -> Option<String> {
     let snapshot = &message["snapshot"];
@@ -268,7 +314,7 @@ fn shown(message: &Value) -> Option<String> {
 fn describe(snapshot: &Value) -> String {
     let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
     if snapshot["songStartPending"] == json!(true) {
-        return "waits".to_string();
+        return WAITS.to_string();
     }
     let (name, words) = (
         text(&snapshot["songName"]),

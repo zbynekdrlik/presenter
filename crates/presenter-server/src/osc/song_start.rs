@@ -24,7 +24,7 @@ use crate::ableset::{ReadPace, SongObservation, SONG_PLAYS};
 /// after the first note already named the new song, so AbleSet itself is not
 /// late, and 0.4 s is a wide margin. A song reported later than that corrects
 /// the note ([`Unconfirmed`]).
-pub(super) const SETTLE: Duration = Duration::from_millis(400);
+pub(crate) const SETTLE: Duration = Duration::from_millis(400);
 
 /// How young a song change before the note must be to count as THIS note's
 /// song. AbleSet's change normally comes a moment before the note, but one
