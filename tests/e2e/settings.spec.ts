@@ -141,6 +141,20 @@ test('resolume settings CRUD with status feedback', async ({ page }) => {
   await waitForToast(page, 'Nastavenia Abletonu sú uložené.');
   await expect(page.locator('[data-role="ableset-status-indicator"]').first()).toHaveAttribute('data-state', /(enabled|tracking)/);
 
+  // Nobody says how AbleSet and the notes are: the card says so, and shows no old
+  // state for a true one.
+  const states = ['ableset', 'osc'].map((name) => page.locator(`[data-role="${name}-status-indicator"]`));
+  const status = /\/integrations\/(ableset|osc)\/status$/;
+  await page.route(status, (route) => route.fulfill({ contentType: 'application/json', body: 'no state' }));
+  for (const state of states) {
+    await expect(state).toHaveAttribute('data-state', 'checking', { timeout: 30_000 });
+    await expect(state).toHaveText('Zisťujem…');
+  }
+  await page.unroute(status);
+  for (const state of states) {
+    await expect(state).toHaveAttribute('data-state', /(enabled|tracking|listening)/, { timeout: 30_000 });
+  }
+
   // Ensure the list starts empty.
   await expect(page.locator('[data-role="resolume-host-list"]').first()).toContainText('Zatiaľ žiadne pripojenie Resolume.');
 

@@ -160,7 +160,9 @@ pub struct AiSettingsChange {
 pub struct AiStatus {
     pub connected: bool,
     pub error: Option<String>,
-    /// The AI answers, only its last call failed: `error` says why (#784).
+    /// The AI answers, only its last call failed: `error` says why (#784). A
+    /// server of 1.17.0 does not say it.
+    #[serde(default)]
     pub last_call_failed: bool,
     /// Does the backend have the model of the settings (#661)? Said apart from
     /// `connected`, because only a wrong model fails a deploy (#675); `true`

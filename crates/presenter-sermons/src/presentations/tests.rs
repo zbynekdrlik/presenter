@@ -456,7 +456,7 @@ async fn nothing_is_divided_to_a_limit_no_slide_can_have() {
     let id = plain(&site, &["a b"]).await.id;
     let presentations = &site.preparation.presentations;
 
-    let refused = presentations.divide_again(0, &preacher()).await;
+    let refused = presentations.divide_again(0, preacher()).await;
 
     let refused = refused.expect_err("no such slide");
     assert_eq!(refusal(&refused).why, Why::Unfit);

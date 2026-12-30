@@ -145,6 +145,18 @@ class StylesTests(unittest.TestCase):
             ],
         )
 
+    def test_a_class_is_put_together_only_for_a_state(self):
+        # A name in a log or an address made of a word and a number names no class.
+        source = 'log!("slide-{id}"); format!("/stage-{n}"); format!("scene{n}"); format!("card__dot--{state}")'
+        sheets = {"a": Sheet(".slide-gone{} .stage-gone{} .scene-gone{} .card__line--gone{} .card__dot--on{}")}
+        self.assertEqual(
+            leftovers(sheets, source),
+            [
+                f"a.css styles .{name}, which nothing names"
+                for name in ("card__line--gone", "scene-gone", "slide-gone", "stage-gone")
+            ],
+        )
+
     def test_the_repository_has_no_leftovers(self):
         sheets = check_ui_styles.sheets_of(UI)
         self.assertEqual(leftovers(sheets, check_ui_styles.sources_of(UI)), [])

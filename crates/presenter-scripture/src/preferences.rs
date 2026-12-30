@@ -24,9 +24,14 @@ pub fn slide_limit(letters: u32) -> Result<u32, Refusal> {
 }
 
 impl Scripture {
+    /// A limit stored before there were bounds is brought to the nearest one: a
+    /// page sends it back with every question, and it would be refused.
     pub async fn preferences(&self) -> anyhow::Result<BiblePreferences> {
         let stored = self.repository.setting(&PREFERENCES).await?;
-        Ok(stored.unwrap_or_default())
+        let mut preferences = stored.unwrap_or_default();
+        let (least, most) = CHARACTER_LIMIT_RANGE.into_inner();
+        preferences.character_limit = preferences.character_limit.clamp(least, most);
+        Ok(preferences)
     }
 
     /// Stores what the draft changes, one change after another: two quick saves

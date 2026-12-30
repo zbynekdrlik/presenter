@@ -122,7 +122,7 @@ impl Repository {
 
     /// Rewrite the plate order: `ids` MUST be exactly the output's full plate set
     /// (no dupes, none missing); `position` is rewritten 0..n by list order. A
-    /// partial/duplicate set is `Invalid` (422). Mirrors `set_scene_order`.
+    /// partial/duplicate set is `Invalid` (422). Mirrors `set_scene_order_in`.
     #[instrument(skip_all)]
     pub async fn set_nameplate_order(&self, slug: &str, ids: Vec<i64>) -> anyhow::Result<()> {
         let txn = self.db.begin().await?;

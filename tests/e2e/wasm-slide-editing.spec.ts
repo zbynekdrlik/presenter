@@ -6,16 +6,30 @@
  * were saving only that field with stale values for other fields.
  */
 
-import { test, expect } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { useTestServer } from "./support";
 
 test.describe.configure({ timeout: 180_000 });
 
 const app = useTestServer();
 
-async function loadPresentationInEditMode(
-  page: import("@playwright/test").Page,
-) {
+/**
+ * Writes `text` and leaves the field; the server has it afterwards. The waiting
+ * begins before the field is left: the answer comes within a few milliseconds.
+ */
+async function write(page: Page, field: Locator, text: string) {
+  await field.fill(text);
+  await Promise.all([
+    page.waitForResponse(
+      (resp) =>
+        resp.url().includes("/slides/") && resp.request().method() === "PATCH",
+      { timeout: 5_000 },
+    ),
+    field.blur(),
+  ]);
+}
+
+async function loadPresentationInEditMode(page: Page) {
   await page.goto(`${app.baseURL}/ui/operator`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
 
@@ -44,14 +58,6 @@ async function loadPresentationInEditMode(
     { timeout: 15_000 },
   );
 
-  // Wait for the async presentation detail fetch to complete
-  await page
-    .waitForResponse(
-      (resp) => resp.url().includes("/presentations/") && resp.status() === 200,
-      { timeout: 10_000 },
-    )
-    .catch(() => {}); // May have already completed
-
   // Switch to edit mode
   await page.locator('[data-role="mode-toggle"][data-mode="edit"]').click();
   await page.waitForFunction(
@@ -75,13 +81,7 @@ test.describe("WASM Slide Editing - Core Field Saves", () => {
     const originalValue = await textarea.inputValue();
     const testValue = originalValue + " MAIN_TEST";
 
-    await textarea.fill(testValue);
-    await textarea.blur();
-    await page.waitForResponse(
-      (resp) =>
-        resp.url().includes("/slides/") && resp.request().method() === "PATCH",
-      { timeout: 5_000 },
-    );
+    await write(page, textarea, testValue);
 
     // Reload and verify
     await page.reload();
@@ -106,13 +106,7 @@ test.describe("WASM Slide Editing - Core Field Saves", () => {
     const originalValue = await textarea.inputValue();
     const testValue = originalValue + " TRANS_TEST";
 
-    await textarea.fill(testValue);
-    await textarea.blur();
-    await page.waitForResponse(
-      (resp) =>
-        resp.url().includes("/slides/") && resp.request().method() === "PATCH",
-      { timeout: 5_000 },
-    );
+    await write(page, textarea, testValue);
 
     await page.reload();
     await loadPresentationInEditMode(page);
@@ -136,13 +130,7 @@ test.describe("WASM Slide Editing - Core Field Saves", () => {
     const originalValue = await textarea.inputValue();
     const testValue = originalValue + " STAGE_TEST";
 
-    await textarea.fill(testValue);
-    await textarea.blur();
-    await page.waitForResponse(
-      (resp) =>
-        resp.url().includes("/slides/") && resp.request().method() === "PATCH",
-      { timeout: 5_000 },
-    );
+    await write(page, textarea, testValue);
 
     await page.reload();
     await loadPresentationInEditMode(page);
@@ -166,13 +154,7 @@ test.describe("WASM Slide Editing - Core Field Saves", () => {
     const originalValue = await input.inputValue();
     const testValue = "TestGroup";
 
-    await input.fill(testValue);
-    await input.blur();
-    await page.waitForResponse(
-      (resp) =>
-        resp.url().includes("/slides/") && resp.request().method() === "PATCH",
-      { timeout: 5_000 },
-    );
+    await write(page, input, testValue);
 
     await page.reload();
     await loadPresentationInEditMode(page);
@@ -210,13 +192,7 @@ test.describe("WASM Slide Editing - Unified Save (DATA LOSS FIX)", () => {
 
     // Edit and blur main field
     const testMain = originalMain + " ATOMIC_SAVE_TEST";
-    await mainTextarea.fill(testMain);
-    await mainTextarea.blur();
-    await page.waitForResponse(
-      (resp) =>
-        resp.url().includes("/slides/") && resp.request().method() === "PATCH",
-      { timeout: 5_000 },
-    );
+    await write(page, mainTextarea, testMain);
 
     // Verify the PATCH call was made with all fields
     expect(patchCalls.length).toBeGreaterThan(0);
@@ -267,13 +243,7 @@ test.describe("WASM Slide Editing - Unified Save (DATA LOSS FIX)", () => {
     const originalMain = await mainTextarea.inputValue();
 
     // Edit with unique marker and blur to trigger save
-    await mainTextarea.fill("MARKER_VERIFY_TEST");
-    await mainTextarea.blur();
-    await page.waitForResponse(
-      (resp) =>
-        resp.url().includes("/slides/") && resp.request().method() === "PATCH",
-      { timeout: 5_000 },
-    );
+    await write(page, mainTextarea, "MARKER_VERIFY_TEST");
 
     // Verify the save request contained our marker text
     expect(savedMain).toContain("MARKER_VERIFY");
@@ -295,13 +265,7 @@ test.describe("WASM Slide Editing - Persistence", () => {
     const testValue = originalValue + " PERSIST_TEST";
 
     // Fill and blur to save
-    await textarea.fill(testValue);
-    await textarea.blur();
-    await page.waitForResponse(
-      (resp) =>
-        resp.url().includes("/slides/") && resp.request().method() === "PATCH",
-      { timeout: 5_000 },
-    );
+    await write(page, textarea, testValue);
 
     // Reload and verify value persisted
     await page.reload();
@@ -497,16 +461,8 @@ test.describe("WASM Slide Editing - No-Change Optimization", () => {
     // Focus and blur without changing content
     await textarea.focus();
     await textarea.blur();
-    // Give time for any save to fire (we expect none since content is unchanged)
-    await page
-      .waitForResponse((resp) => resp.url().includes("/slides/"), {
-        timeout: 1_000,
-      })
-      .catch(() => {}); // Expected to timeout - no API call should happen
-
-    // Should not have made any PATCH requests since nothing changed
-    const patchCalls = apiCalls.filter((url) => url.includes("/slides/"));
-    // Note: The implementation compares to original before saving
-    // If content is unchanged, no API call should be made
+    // A page that wanted to send something would have done it at once.
+    await page.waitForTimeout(1_000);
+    expect(apiCalls).toEqual([]);
   });
 });

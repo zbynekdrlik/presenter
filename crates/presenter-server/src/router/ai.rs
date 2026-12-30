@@ -70,15 +70,9 @@ pub(super) async fn chat(
             let (turn, mut messages) = conversation
                 .begin_turn(|last| should_idle_clear(last, SystemTime::now(), window))
                 .await;
-            let result = crate::ai::agent::run_agent(
-                &message,
-                &mut messages,
-                &state_clone,
-                &ai,
-                None,
-                Some(tx),
-            )
-            .await;
+            let result =
+                crate::ai::agent::run_agent(&message, &mut messages, &state_clone, &ai, Some(tx))
+                    .await;
             turn.finish(messages).await;
             result
         }
