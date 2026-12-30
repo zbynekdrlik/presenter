@@ -58,7 +58,7 @@ body.interpreter {
   min-width: 0;
   margin: 0;
   color: var(--muted);
-  font-size: calc(15px * var(--interpreter-scale, 1));
+  font-size: calc(var(--text-read) * var(--interpreter-scale, 1));
   font-weight: 500;
 }
 
@@ -66,7 +66,7 @@ body.interpreter {
 .ws-button.interpreter-key {
   height: 44px;
   min-width: 44px;
-  font-size: 15px;
+  font-size: var(--text-read);
 }
 
 .ws-button.ws-icon.interpreter-key {
@@ -97,10 +97,10 @@ body.interpreter {
 .interpreter-banner {
   margin: 4px 8px 8px 0;
   padding: 10px 14px;
-  border-radius: 9px;
+  border-radius: var(--round-key);
   background: var(--hi);
   color: var(--warn);
-  font-size: calc(17px * var(--interpreter-scale, 1));
+  font-size: calc(var(--text-head) * var(--interpreter-scale, 1));
 }
 
 .interpreter-transcript__list {
@@ -116,7 +116,7 @@ body.interpreter {
 .interpreter-transcript__tail {
   margin: 0 0 12px;
   color: var(--muted);
-  font-size: calc(24px * var(--interpreter-scale, 1));
+  font-size: calc(var(--text-big) * var(--interpreter-scale, 1));
   line-height: 1.38;
 }
 
@@ -135,7 +135,7 @@ body.interpreter {
 
 /* A tap on a word shows its sentence in Slovak. */
 .interpreter-transcript__word {
-  border-radius: 5px;
+  border-radius: var(--round-mark);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
@@ -156,9 +156,9 @@ body.interpreter {
   bottom: 18px;
   height: 48px;
   padding: 0 18px;
-  border-radius: 24px;
+  border-radius: var(--round-sheet);
   box-shadow: var(--lifted);
-  font-size: 16px;
+  font-size: var(--text-read);
 }
 
 /* ── The sentence of the tapped word ── */
@@ -167,7 +167,7 @@ body.interpreter {
   flex: none;
   max-height: 45%;
   padding: 4px 6px 14px 16px;
-  border-radius: 12px;
+  border-radius: var(--round-panel);
   background: var(--panel);
   overflow-y: auto;
 }
@@ -185,12 +185,12 @@ body.interpreter {
 
 .interpreter-word__en {
   color: var(--link);
-  font-size: calc(17px * var(--interpreter-scale, 1));
+  font-size: calc(var(--text-head) * var(--interpreter-scale, 1));
   font-weight: 600;
 }
 
 .interpreter-word__sk {
-  font-size: calc(26px * var(--interpreter-scale, 1));
+  font-size: calc(var(--text-big) * var(--interpreter-scale, 1));
   font-weight: 600;
   line-height: 1.3;
 }
@@ -204,7 +204,7 @@ body.interpreter {
 .interpreter-word .interpreter-word__sentence {
   margin-top: 6px;
   color: var(--muted);
-  font-size: calc(15px * var(--interpreter-scale, 1));
+  font-size: calc(var(--text-read) * var(--interpreter-scale, 1));
   line-height: 1.4;
 }
 
@@ -220,12 +220,12 @@ body.interpreter {
 }
 
 .interpreter-word + .interpreter-word .interpreter-word__en {
-  font-size: calc(15px * var(--interpreter-scale, 1));
+  font-size: calc(var(--text-read) * var(--interpreter-scale, 1));
 }
 
 .interpreter-word + .interpreter-word .interpreter-word__sk {
   color: var(--soft);
-  font-size: calc(18px * var(--interpreter-scale, 1));
+  font-size: calc(var(--text-head) * var(--interpreter-scale, 1));
   font-weight: 400;
 }
 
@@ -245,7 +245,7 @@ body.interpreter {
 
 .interpreter-head small {
   color: var(--faint);
-  font-size: 13px;
+  font-size: var(--text-note);
 }
 
 .interpreter-places__list,
@@ -266,7 +266,7 @@ body.interpreter {
   gap: 0 8px;
   align-items: center;
   padding: 9px 10px 9px 16px;
-  border-radius: 10px;
+  border-radius: var(--round-key);
   background: var(--panel);
 }
 
@@ -282,7 +282,7 @@ body.interpreter {
 .interpreter-place__ref {
   grid-column: 1 / span 2;
   margin: 0;
-  font-size: calc(21px * var(--place-scale));
+  font-size: calc(var(--text-big) * var(--place-scale));
   font-weight: 600;
   line-height: 1.2;
   overflow-wrap: anywhere;
@@ -294,7 +294,7 @@ body.interpreter {
 
 .interpreter-place[data-state="dim"] .interpreter-place__ref {
   color: var(--soft);
-  font-size: calc(18px * var(--place-scale));
+  font-size: calc(var(--text-head) * var(--place-scale));
   font-weight: 500;
 }
 
@@ -307,7 +307,7 @@ body.interpreter {
 .interpreter-place__tr-none {
   display: inline-block;
   color: var(--link);
-  font-size: calc(14px * var(--place-scale));
+  font-size: calc(var(--text-base) * var(--place-scale));
   font-weight: 600;
 }
 
@@ -321,7 +321,7 @@ body.interpreter {
 .interpreter-place__note {
   margin: 2px 0 0;
   color: var(--muted);
-  font-size: calc(13.5px * var(--place-scale));
+  font-size: calc(var(--text-note) * var(--place-scale));
   white-space: nowrap;
 }
 
@@ -381,7 +381,7 @@ body.interpreter {
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  border-radius: 12px;
+  border-radius: var(--round-panel);
   background: var(--panel);
   overflow: hidden;
 }
@@ -396,7 +396,7 @@ body.interpreter {
   padding: 8px 16px;
   background: var(--chosen);
   color: var(--link);
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 600;
 }
 
@@ -405,7 +405,7 @@ body.interpreter {
 }
 
 .interpreter-reader__own small {
-  font-size: 13px;
+  font-size: var(--text-note);
   font-weight: 400;
 }
 
@@ -413,7 +413,7 @@ body.interpreter {
   padding: 4px 8px 4px 16px;
   background: var(--warn);
   color: var(--on-warn);
-  font-size: calc(15px * var(--around-scale));
+  font-size: calc(var(--text-read) * var(--around-scale));
 }
 
 .interpreter-reader__new > span {
@@ -437,7 +437,7 @@ body.interpreter {
   flex: 1;
   min-width: 0;
   margin: 0;
-  font-size: calc(21px * var(--around-scale));
+  font-size: calc(var(--text-big) * var(--around-scale));
   font-weight: 600;
   line-height: 1.2;
   overflow-wrap: anywhere;
@@ -447,7 +447,7 @@ body.interpreter {
   display: block;
   margin-top: 2px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-note);
   font-weight: 400;
 }
 
@@ -469,7 +469,7 @@ body.interpreter {
   min-height: 0;
   padding: 6px 18px 14px;
   color: var(--soft);
-  font-size: calc(19px * var(--interpreter-scale, 1));
+  font-size: calc(var(--text-head) * var(--interpreter-scale, 1));
   line-height: 1.55;
   overflow-y: auto;
   touch-action: pan-y pinch-zoom;
@@ -483,7 +483,7 @@ body.interpreter {
   margin-right: -10px;
   margin-left: -10px;
   padding: 4px 10px;
-  border-radius: 8px;
+  border-radius: var(--round-key);
   background: var(--chosen);
   color: var(--text);
 }
@@ -537,7 +537,7 @@ body.interpreter {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 2px 10px;
   padding: 10px 8px 10px 16px;
-  border-radius: 10px;
+  border-radius: var(--round-key);
   background: var(--panel);
   overflow-wrap: anywhere;
   touch-action: pan-y;
@@ -572,18 +572,18 @@ body.interpreter {
 }
 
 .interpreter-tip__pair {
-  font-size: calc(22px * var(--interpreter-scale, 1));
+  font-size: calc(var(--text-big) * var(--interpreter-scale, 1));
   font-weight: 600;
 }
 
 .interpreter-tip__note {
   color: var(--soft);
-  font-size: calc(19px * var(--interpreter-scale, 1));
+  font-size: calc(var(--text-head) * var(--interpreter-scale, 1));
 }
 
 .interpreter-tip__meta {
   color: var(--muted);
-  font-size: calc(14px * var(--interpreter-scale, 1));
+  font-size: calc(var(--text-base) * var(--interpreter-scale, 1));
 }
 
 .interpreter-tip[data-new="true"] .interpreter-tip__meta {
@@ -599,13 +599,13 @@ body.interpreter {
 .interpreter-tips__error {
   margin: 6px 0 0;
   color: var(--muted);
-  font-size: calc(17px * var(--interpreter-scale, 1));
+  font-size: calc(var(--text-read) * var(--interpreter-scale, 1));
 }
 
 .interpreter-tips__error {
   margin-bottom: 8px;
   padding: 10px 14px;
-  border-radius: 9px;
+  border-radius: var(--round-key);
   background: var(--said-bad);
   color: var(--text);
 }
@@ -619,10 +619,10 @@ body.interpreter {
   gap: 14px;
   max-width: calc(100vw - 32px);
   padding: 8px 8px 8px 20px;
-  border-radius: 12px;
+  border-radius: var(--round-panel);
   background: var(--line);
   box-shadow: var(--lifted);
-  font-size: 17px;
+  font-size: var(--text-read);
   transform: translateX(-50%);
 }
 
@@ -647,7 +647,7 @@ body.interpreter {
 
 .interpreter-numbers__items {
   margin: 0;
-  font-size: calc(23px * var(--interpreter-scale, 1));
+  font-size: calc(var(--text-big) * var(--interpreter-scale, 1));
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -662,7 +662,7 @@ body.interpreter {
   padding: 6px 14px;
   background: var(--bar);
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 .interpreter__dot {
@@ -758,7 +758,7 @@ body.interpreter {
 
   .interpreter-reader__new {
     padding: 2px 8px 2px 16px;
-    font-size: 14px;
+    font-size: var(--text-base);
     line-height: 1.25;
   }
 
@@ -901,6 +901,8 @@ body.interpreter {
 /* ── `?layout=tv`: read from two or three metres, without a key ── */
 
 .interpreter-tv {
+  --tv-line: 40px;
+  --tv-sentence: 52px;
   display: grid;
   grid-template-columns: minmax(0, 62fr) minmax(0, 38fr);
   grid-template-rows: auto minmax(0, 1fr);
@@ -922,9 +924,9 @@ body.interpreter {
   gap: 24px;
   margin: 16px 16px 0;
   padding: 12px 24px;
-  border-radius: 14px;
+  border-radius: var(--round-panel);
   background: var(--panel);
-  font-size: calc(40px * var(--interpreter-scale, 1));
+  font-size: calc(var(--tv-line) * var(--interpreter-scale, 1));
 }
 
 .interpreter-tv__tip-label {
@@ -956,7 +958,7 @@ body.interpreter {
 .interpreter-tv__sentence {
   margin: 0 0 18px;
   color: var(--muted);
-  font-size: calc(52px * var(--interpreter-scale, 1));
+  font-size: calc(var(--tv-sentence) * var(--interpreter-scale, 1));
   line-height: 1.25;
   overflow-wrap: anywhere;
 }
@@ -985,7 +987,7 @@ body.interpreter {
 }
 
 .interpreter-places--tv .interpreter-head h2 {
-  font-size: calc(24px * var(--interpreter-scale, 1));
+  font-size: calc(var(--text-big) * var(--interpreter-scale, 1));
 }
 
 .interpreter-places--tv .interpreter-place {
@@ -993,7 +995,7 @@ body.interpreter {
 }
 
 .interpreter-places--tv .interpreter-place__ref {
-  font-size: calc(40px * var(--interpreter-scale, 1));
+  font-size: calc(var(--tv-line) * var(--interpreter-scale, 1));
 }
 
 .interpreter-places--tv .interpreter-place__tr {

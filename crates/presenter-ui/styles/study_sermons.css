@@ -21,7 +21,7 @@
   flex: 1 1 auto;
   min-width: 0;
   color: var(--muted);
-  font: 400 14px/1.4 var(--ui);
+  font: 400 var(--text-base)/1.4 var(--ui);
 }
 
 .saved-place__label {
@@ -31,14 +31,14 @@
 
 .saved-place__tag {
   margin-left: 6px;
-  font-size: 12.5px;
+  font-size: var(--text-note);
 }
 
 .saved-place__text {
   display: block;
   min-width: 0;
   color: var(--text);
-  font: 400 18px/1.55 var(--study-serif);
+  font: 400 var(--text-head)/1.55 var(--study-serif);
   overflow-wrap: anywhere;
 }
 
@@ -53,7 +53,7 @@
 .saved-place__text sup {
   margin-right: 3px;
   color: var(--link);
-  font: 500 11px/1 var(--ui);
+  font: 500 var(--text-tiny)/1 var(--ui);
 }
 
 .saved-place__gap {
@@ -90,8 +90,8 @@
   margin: 0;
   padding: 10px 12px;
   border: 0;
-  border-radius: 10px;
-  font: 400 18px/1.55 var(--study-serif);
+  border-radius: var(--round-key);
+  font: 400 var(--text-head)/1.55 var(--study-serif);
   letter-spacing: normal;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
@@ -99,7 +99,7 @@
 
 /* The phone shell gives every textarea 16 px: the field must keep its copy's. */
 body .study textarea.saved-place__field {
-  font-size: 18px !important;
+  font-size: var(--text-head) !important;
 }
 
 .saved-place__copy {
@@ -110,7 +110,7 @@ body .study textarea.saved-place__field {
   overflow: hidden;
   outline: 0;
   background: var(--field);
-  color: #fff;
+  color: var(--wall-text);
   caret-color: var(--yellow);
   resize: none;
   -webkit-appearance: none;
@@ -152,7 +152,7 @@ body .study textarea.saved-place__field {
   border: 0;
   background: none;
   color: inherit;
-  font: 600 19px/1.3 var(--ui);
+  font: 600 var(--text-head)/1.3 var(--ui);
   text-align: left;
   cursor: pointer;
 }
@@ -193,7 +193,7 @@ body .study textarea.saved-place__field {
   justify-content: space-between;
   padding: 0 6px 0 16px;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 .study-bookmarks__tip {
@@ -201,7 +201,7 @@ body .study textarea.saved-place__field {
   padding: 10px 16px;
   background: var(--section);
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 .study-bookmarks__tip b,
@@ -213,7 +213,7 @@ body .study textarea.saved-place__field {
 .study-bookmarks__tip code,
 .sermon-tip__text code {
   color: var(--yellow);
-  font: 400 14px/1.4 var(--mono);
+  font: 400 var(--text-base)/1.4 var(--mono);
 }
 
 .study-bookmarks {
@@ -262,7 +262,7 @@ body .study textarea.saved-place__field {
   position: relative;
   max-height: 70vh;
   padding: 4px 8px 10px;
-  border-radius: 0 0 16px 16px;
+  border-radius: 0 0 var(--round-sheet) var(--round-sheet);
   background: var(--panel);
   box-shadow: var(--lifted);
   overflow-y: auto;
@@ -272,7 +272,7 @@ body .study textarea.saved-place__field {
   height: auto;
   min-height: 48px;
   color: var(--text);
-  font-size: 16px;
+  font-size: var(--text-read);
   white-space: normal;
 }
 
@@ -293,7 +293,7 @@ body .study textarea.saved-place__field {
 }
 
 .study .study-folders__row > i {
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 .study-folders__manage {
@@ -322,7 +322,7 @@ body .study textarea.saved-place__field {
 .study-form {
   margin-top: 12px;
   padding: 14px;
-  border-radius: 12px;
+  border-radius: var(--round-panel);
   background: var(--section);
 }
 
@@ -333,12 +333,12 @@ body .study textarea.saved-place__field {
 .study .study-form .ws-field,
 .study .study-input {
   height: 46px;
-  font-size: 16px;
+  font-size: var(--text-read);
 }
 
 .study-form > .ws-button {
   width: 100%;
-  font-size: 15px;
+  font-size: var(--text-base);
 }
 
 .sermon-section {
@@ -348,13 +348,13 @@ body .study textarea.saved-place__field {
 .sermon-section__title {
   margin: 0 12px 4px;
   color: var(--muted);
-  font: 500 13.5px/1.4 var(--ui);
+  font: 500 var(--text-note)/1.4 var(--ui);
 }
 
 .sermon-row {
   display: flex;
   align-items: center;
-  border-radius: 10px;
+  border-radius: var(--round-key);
 }
 
 .sermon-row[data-active="true"] {
@@ -393,7 +393,7 @@ body .study textarea.saved-place__field {
   grid-column: 1 / -1;
   overflow: hidden;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-base);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -473,7 +473,7 @@ body .study textarea.saved-place__field {
 .sermon-editor__title {
   margin: 0;
   overflow: hidden;
-  font: 600 18px/1.35 var(--ui);
+  font: 600 var(--text-head)/1.35 var(--ui);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -481,7 +481,7 @@ body .study textarea.saved-place__field {
 .sermon-editor__state {
   margin: 0;
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: var(--text-note);
 }
 
 .sermon-save[data-save-state="error"] {
@@ -500,7 +500,7 @@ body .study textarea.saved-place__field {
   flex: 1 1 0;
   min-width: 0;
   margin: 0 12px 0 0;
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 .sermon-tip__text {
@@ -527,7 +527,7 @@ body .study textarea.saved-place__field {
   flex: none;
   margin: 0 12px 0 4px;
   color: var(--muted);
-  font-size: 15px;
+  font-size: var(--text-read);
 }
 
 .sermon-secondary > .ws-select {
@@ -538,7 +538,7 @@ body .study textarea.saved-place__field {
 .sermon-editor__footer {
   margin: 12px 0;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-base);
   text-align: center;
 }
 
@@ -596,13 +596,13 @@ body .study textarea.saved-place__field {
   margin: 0;
   padding: 0 8px 4px 16px;
   color: var(--warn);
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 .sermon-item .saved-place__more {
   margin: 0 12px 10px;
   padding: 0 4px 0 2px;
-  border-radius: 10px;
+  border-radius: var(--round-key);
   background: var(--hi);
 }
 
@@ -615,7 +615,7 @@ body .study textarea.saved-place__field {
   border: 0;
   background: none;
   color: var(--link);
-  font: 500 15px/1.4 var(--ui);
+  font: 500 var(--text-base)/1.4 var(--ui);
   text-overflow: ellipsis;
 }
 
@@ -628,7 +628,7 @@ body .study textarea.saved-place__field {
 .sermon-own {
   padding: 10px 16px 12px;
   color: var(--own);
-  font: 700 18px/1.55 var(--study-serif);
+  font: 700 var(--text-head)/1.55 var(--study-serif);
   overflow-wrap: anywhere;
 }
 
@@ -639,10 +639,10 @@ body .study textarea.saved-place__field {
 .sermon-gap {
   height: 32px;
   margin: 4px 12px;
-  border-radius: 8px;
+  border-radius: var(--round-key);
   background: var(--wall);
   color: var(--wall-quiet);
-  font: 500 13px/32px var(--ui);
+  font: 500 var(--text-note)/32px var(--ui);
   text-align: center;
 }
 
@@ -650,10 +650,12 @@ body .study textarea.saved-place__field {
    copy gives the height and the colours, so both must break their lines alike: the same
    letters, the same width. */
 .sermon-text {
+  --marked: rgba(255, 255, 255, 0.28);
+  --cut: rgba(255, 255, 255, 0.38);
   position: relative;
   display: grid;
   margin: 0 -4px 12px;
-  border-radius: 10px;
+  border-radius: var(--round-key);
   background: var(--field);
 }
 
@@ -665,7 +667,7 @@ body .study textarea.saved-place__field {
   margin: 0;
   padding: 12px 14px 40px;
   border: 0;
-  font: 400 18px/1.55 var(--study-serif);
+  font: 400 var(--text-head)/1.55 var(--study-serif);
   letter-spacing: normal;
   word-break: normal;
   overflow-wrap: break-word;
@@ -674,7 +676,7 @@ body .study textarea.saved-place__field {
 
 /* The phone shell gives every textarea 16 px: the field must keep its copy's. */
 body .study textarea.sermon-text__field {
-  font-size: 18px !important;
+  font-size: var(--text-head) !important;
 }
 
 .sermon-text__field {
@@ -682,11 +684,11 @@ body .study textarea.sermon-text__field {
   height: 100%;
   overflow: hidden;
   outline: 0;
-  border-radius: 10px;
+  border-radius: var(--round-key);
   background: transparent;
   color: transparent;
   -webkit-text-fill-color: transparent;
-  caret-color: #fff;
+  caret-color: var(--wall-text);
   resize: none;
   -webkit-appearance: none;
   appearance: none;
@@ -697,7 +699,7 @@ body .study textarea.sermon-text__field {
 }
 
 .sermon-text__field::selection {
-  background: rgba(255, 255, 255, 0.28);
+  background: var(--marked);
 }
 
 .sermon-text__field::placeholder {
@@ -713,7 +715,7 @@ body .study textarea.sermon-text__field {
 
 /* Its rows stand above the field, so a tap must go through them. */
 .sermon-text__copy {
-  color: #fff;
+  color: var(--wall-text);
   pointer-events: none;
 }
 
@@ -737,7 +739,7 @@ body .study textarea.sermon-text__field {
   top: 50%;
   right: 0;
   left: 0;
-  border-top: 1px dashed rgba(255, 255, 255, 0.38);
+  border-top: 1px dashed var(--cut);
   content: "";
 }
 
@@ -750,7 +752,7 @@ body .study textarea.sermon-text__field {
   height: 20px;
   background: var(--wall);
   color: var(--wall-rest);
-  font: 500 13px/20px var(--ui);
+  font: 500 var(--text-note)/20px var(--ui);
   text-align: center;
   content: "prázdny slajd";
 }
@@ -763,7 +765,7 @@ body .study textarea.sermon-text__field {
 .sermon-preview__warning {
   margin: 0 12px 10px;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: var(--round-key);
   background: var(--hi);
   color: var(--warn);
 }
@@ -783,7 +785,7 @@ body .study textarea.sermon-text__field {
   align-items: center;
   margin-bottom: 8px;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: var(--round-key);
   background: var(--wall);
   box-shadow: inset 0 0 0 1px var(--wall-edge);
   color: var(--wall-text);
@@ -791,14 +793,14 @@ body .study textarea.sermon-text__field {
 
 .sermon-slide__number {
   color: var(--wall-quiet);
-  font-size: 12.5px;
+  font-size: var(--text-note);
   font-variant-numeric: tabular-nums;
 }
 
 .sermon-slide__empty {
   margin: 0;
   color: var(--wall-quiet);
-  font-size: 13px;
+  font-size: var(--text-note);
   text-align: center;
 }
 
@@ -816,13 +818,13 @@ body .study textarea.sermon-text__field {
   flex: 1;
   margin: 0;
   color: var(--wall-rest);
-  font: 600 14px/1.4 var(--ui);
+  font: 600 var(--text-base)/1.4 var(--ui);
 }
 
 .sermon-slide__chars {
   margin-left: 8px;
   color: var(--wall-quiet);
-  font-size: 12.5px;
+  font-size: var(--text-note);
   font-variant-numeric: tabular-nums;
 }
 

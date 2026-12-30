@@ -551,6 +551,13 @@ jobs:
           python3 -m unittest discover -s scripts/ci -p 'test_check_refusals.py' -v
           python3 scripts/ci/check_refusals.py
 
+      # While a size could be written by hand, 13, 13.5, 14 and 14.5 px stood side by side.
+      - name: Check that the pages take colours, sizes and corners by name (#1142)
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts/ci -p 'test_check_ui_names.py' -v
+          python3 scripts/ci/check_ui_names.py
+
       # quality-check.sh hung on a stdin that never closes (an rg without a path).
       - name: Test that quality-check.sh never reads its stdin
         run: |

@@ -14,7 +14,7 @@
   padding: 6px 10px 2px;
   color: var(--muted);
   font-weight: 500;
-  font-size: 13.5px;
+  font-size: var(--text-note);
 }
 
 .translation-list__option {
@@ -25,11 +25,11 @@
   margin: 0;
   padding: 0 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--round-key);
   background: none;
   color: var(--text);
   font: inherit;
-  font-size: 15px;
+  font-size: var(--text-read);
   text-align: left;
   cursor: pointer;
 }

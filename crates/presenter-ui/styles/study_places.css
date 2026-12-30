@@ -26,7 +26,7 @@
 
 .study-place {
   padding: 0 4px;
-  font-size: 15px;
+  font-size: var(--text-read);
   line-height: 1.5;
 }
 
@@ -42,7 +42,7 @@
 
 .study-place__kind {
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: var(--text-note);
 }
 
 .study-place__section {
@@ -53,14 +53,14 @@
   display: flex;
   align-items: baseline;
   margin: 0 4px 8px;
-  font: 600 16px/1.4 var(--ui);
+  font: 600 var(--text-read)/1.4 var(--ui);
 }
 
 .study-place__count {
   margin-left: 8px;
   color: var(--muted);
   font-weight: 400;
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 /* ── The map of the time: parchment land, coloured lands, the name of the time ── */
@@ -68,12 +68,15 @@
   /* What lies over the map, on its drawing and on the satellite's picture. */
   --over-map: rgba(12, 18, 32, 0.86);
   --pin: #fb923c;
+  --pin-edge: #fff7ed;
+  --pin-glow: rgba(251, 146, 60, 0.6);
+  --land: #e7dcc4;
   position: relative;
   height: 340px;
   margin: 10px 0;
   overflow: hidden;
-  border-radius: 14px;
-  background: #e7dcc4;
+  border-radius: var(--round-panel);
+  background: var(--land);
 }
 
 .study-era-map--full {
@@ -105,9 +108,9 @@
   z-index: 2;
   max-width: calc(100% - 74px);
   padding: 7px 12px;
-  border-radius: 10px;
+  border-radius: var(--round-key);
   background: var(--over-map);
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 1.35;
 }
 
@@ -123,7 +126,7 @@
   position: absolute;
   right: 10px;
   z-index: 2;
-  border-radius: 10px;
+  border-radius: var(--round-key);
   background: var(--over-map);
   color: var(--text);
 }
@@ -155,9 +158,9 @@
   z-index: 3;
   min-width: 190px;
   padding: 10px 14px;
-  border-radius: 10px;
+  border-radius: var(--round-key);
   background: var(--over-map);
-  font-size: 13px;
+  font-size: var(--text-note);
   line-height: 1.8;
 }
 
@@ -166,7 +169,7 @@
   width: 12px;
   height: 12px;
   margin-right: 8px;
-  border-radius: 3px;
+  border-radius: var(--round-mark);
   vertical-align: -1px;
 }
 
@@ -180,21 +183,21 @@
   align-items: center;
   margin: 0;
   padding: 8px 14px;
-  border-radius: 10px;
+  border-radius: var(--round-key);
   background: var(--over-map);
-  font-size: 13.5px;
+  font-size: var(--text-note);
   white-space: nowrap;
   transform: translateX(-50%);
 }
 
 .study-era-map .maplibregl-ctrl-attrib {
-  font-size: 9.5px;
+  font-size: var(--text-tiny);
 }
 
 .study-era-pin {
   width: 22px;
   height: 22px;
-  border: 3px solid #fff7ed;
+  border: 3px solid var(--pin-edge);
   border-radius: 50%;
   background: var(--pin);
   animation: study-era-pulse 2s infinite;
@@ -202,13 +205,13 @@
 
 @keyframes study-era-pulse {
   0% {
-    box-shadow: 0 0 0 0 rgba(251, 146, 60, 0.6);
+    box-shadow: 0 0 0 0 var(--pin-glow);
   }
   70% {
-    box-shadow: 0 0 0 18px rgba(251, 146, 60, 0);
+    box-shadow: 0 0 0 18px transparent;
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(251, 146, 60, 0);
+    box-shadow: 0 0 0 0 transparent;
   }
 }
 
@@ -224,7 +227,7 @@
   align-items: center;
   margin: 8px 4px;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 .study-place__spin {
@@ -247,7 +250,7 @@
 .study-place__skeleton {
   height: 14px;
   margin: 9px 4px;
-  border-radius: 7px;
+  border-radius: var(--round-key);
   background: linear-gradient(90deg, var(--hi) 0%, var(--line) 50%, var(--hi) 100%);
   background-size: 200% 100%;
   animation: study-place-shimmer 1.4s infinite;
@@ -280,7 +283,7 @@
   padding: 0;
   overflow: hidden;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--round-panel);
   background: var(--hi);
   scroll-snap-align: start;
   cursor: zoom-in;
@@ -303,7 +306,7 @@
   display: flex;
   flex-direction: column;
   outline: 0;
-  background: #000;
+  background: var(--wall);
 }
 
 .study-viewer__bar {
@@ -312,7 +315,7 @@
   justify-content: space-between;
   padding: 10px 12px 10px 18px;
   color: var(--wall-rest);
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 .study .study-viewer__bar > .ws-icon {
@@ -380,7 +383,7 @@
 .study-viewer__figure figcaption {
   padding: 14px 18px;
   color: var(--wall-text);
-  font-size: 15px;
+  font-size: var(--text-base);
   line-height: 1.5;
 }
 
@@ -400,7 +403,7 @@
 .study-viewer__figure small {
   display: block;
   margin-top: 4px;
-  font-size: 12.5px;
+  font-size: var(--text-note);
 }
 
 /* ── The article ── */
@@ -408,18 +411,18 @@
 .study-place__article > div > p,
 .study-ask__card > p {
   margin: 0 4px 10px;
-  font: 400 17px/1.6 var(--study-serif);
+  font: 400 var(--text-read)/1.6 var(--study-serif);
 }
 
 .study-place__article h4 {
   margin: 16px 4px 4px;
-  font: 700 18px/1.4 var(--study-serif);
+  font: 700 var(--text-head)/1.4 var(--study-serif);
 }
 
 .study-place__article sup {
   margin-left: 1px;
   color: var(--link);
-  font: 500 10.5px/1 var(--ui);
+  font: 500 var(--text-tiny)/1 var(--ui);
 }
 
 /* A reference of the Bible inside the article: text that opens the passage. */
@@ -447,7 +450,7 @@
 
 .study-place__news time {
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: var(--text-note);
 }
 
 /* Who wrote it: quiet, it is said at every text of an AI. Two classes: over the article's own
@@ -456,7 +459,7 @@
 .study-place p.study-place__warning,
 .study-place p.study-ask__moved,
 .study-place p.study-place__busy {
-  font: 400 13.5px/1.5 var(--ui);
+  font: 400 var(--text-note)/1.5 var(--ui);
 }
 
 .study-place p.study-place__ai {
@@ -473,7 +476,7 @@
   margin: 6px 4px 0;
   padding-left: 22px;
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: var(--text-note);
   line-height: 1.6;
 }
 
@@ -491,18 +494,18 @@
 .study .study-ask__text {
   min-height: 70px;
   margin: 0 0 8px;
-  font-size: 16px;
+  font-size: var(--text-read);
 }
 
 .study-ask__card {
   margin-top: 12px;
   padding: 12px 10px;
-  border-radius: 12px;
+  border-radius: var(--round-panel);
   background: var(--section);
 }
 
 .study-ask__card > p.study-ask__question {
-  font: 600 16px/1.45 var(--ui);
+  font: 600 var(--text-read)/1.45 var(--ui);
 }
 
 .study-place p.study-ask__moved {
@@ -538,7 +541,7 @@
   position: relative;
   display: block;
   height: 140px;
-  border-radius: 12px;
+  border-radius: var(--round-panel);
   background: var(--hi) center / cover;
 }
 
@@ -551,8 +554,8 @@
   margin: -13px 0 0 -8px;
   border: solid transparent;
   border-width: 13px 0 13px 21px;
-  border-left-color: #fff;
-  filter: drop-shadow(0 0 7px rgba(0, 0, 0, 0.9));
+  border-left-color: var(--wall-text);
+  filter: drop-shadow(0 0 7px var(--wall));
   content: "";
 }
 
@@ -560,13 +563,13 @@
   display: block;
   margin-top: 8px;
   font-weight: 500;
-  font-size: 15px;
+  font-size: var(--text-read);
   line-height: 1.35;
 }
 
 .study-videos__card small {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-note);
 }
 
 .study-player-sheet {
@@ -581,7 +584,7 @@
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: rgba(0, 0, 0, 0.92);
+  background: var(--wall);
 }
 
 .study-player-sheet iframe {
@@ -590,8 +593,8 @@
   height: 56vw;
   max-height: 405px;
   border: 0;
-  border-radius: 12px;
-  background: #000;
+  border-radius: var(--round-panel);
+  background: var(--wall);
 }
 
 .study-player-bar {
@@ -654,7 +657,7 @@
   margin: 0 6px 6px 0;
   padding: 0 11px;
   font-weight: 500;
-  font-size: 14.5px;
+  font-size: var(--text-base);
 }
 
 .study-place__foot {
@@ -666,7 +669,7 @@
   align-items: center;
   margin: 0 4px;
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: var(--text-note);
 }
 
 .study-place__stored > .ws-button {
@@ -677,7 +680,7 @@
 .study-place__source {
   margin: 10px 4px 0;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-note);
 }
 
 /* ── The family of a person (#1102): fathers above, children below, on one line ── */
@@ -712,7 +715,7 @@
   width: 50px;
   margin-right: 6px;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-note);
   line-height: 1.2;
   text-align: right;
 }
@@ -734,17 +737,17 @@
   margin: 0 8px 0 0;
   padding: 7px 14px;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--round-key);
   background: var(--hi);
   color: var(--text);
-  font: 400 15.5px/1.4 var(--ui);
+  font: 400 var(--text-read)/1.4 var(--ui);
   text-align: left;
 }
 
 .study-tree__who small {
   display: block;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-note);
 }
 
 .study-tree__row--fold .study-tree__dot {
@@ -765,7 +768,7 @@
   margin-right: 0;
   background: var(--chosen);
   font-weight: 600;
-  font-size: 18px;
+  font-size: var(--text-head);
 }
 
 .study-tree__siblings {
@@ -777,7 +780,7 @@
   border: 0;
   background: none;
   color: var(--link);
-  font: 400 14px/1.4 var(--ui);
+  font: 400 var(--text-base)/1.4 var(--ui);
   text-align: left;
   cursor: pointer;
 }
@@ -796,7 +799,7 @@
 .study-tree__parent {
   margin: 12px 0;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 .study-tree__parent:first-child {
@@ -810,7 +813,7 @@
   border: 0;
   background: none;
   color: var(--link);
-  font: 500 14px/1.4 var(--ui);
+  font: 500 var(--text-base)/1.4 var(--ui);
   text-decoration: underline;
   text-underline-offset: 3px;
   cursor: pointer;
@@ -826,7 +829,7 @@
   margin: 0 7px 7px 0;
   color: var(--text);
   font-weight: 400;
-  font-size: 15px;
+  font-size: var(--text-base);
 }
 
 /* The one the line to Jesus goes through. */
@@ -836,7 +839,7 @@
 
 .study-person__book h4 {
   margin: 10px 4px 6px;
-  font: 500 14.5px/1.4 var(--ui);
+  font: 500 var(--text-base)/1.4 var(--ui);
 }
 
 .study-person__book h4 span {

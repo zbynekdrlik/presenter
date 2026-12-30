@@ -5,12 +5,12 @@
   box-sizing: border-box;
   max-width: 940px;
   padding: 18px 24px 32px;
-  font: 400 14px/1.4 var(--ui);
+  font: 400 var(--text-base)/1.4 var(--ui);
 }
 
 .page-of-one > h1 {
   margin: 0 0 6px;
-  font: 650 25px/1.2 var(--display);
+  font: 650 var(--text-big)/1.2 var(--display);
   letter-spacing: -0.018em;
 }
 
@@ -22,16 +22,16 @@
 .hint {
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-note);
 }
 
 .hint.is-warning {
   margin-top: 10px;
   padding: 10px 14px;
-  border-radius: 10px;
+  border-radius: var(--round-key);
   background: var(--panel);
   color: var(--warn);
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 .hint a {
@@ -60,7 +60,7 @@
   align-items: center;
   min-height: 52px;
   padding: 0 6px 0 0;
-  border-radius: 10px;
+  border-radius: var(--round-key);
   color: var(--text);
 }
 
@@ -86,7 +86,7 @@
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--round-key);
   background: none;
   color: var(--muted);
   cursor: grab;
@@ -109,7 +109,7 @@
   left: 0;
   z-index: 1;
   height: 3px;
-  border-radius: 2px;
+  border-radius: var(--round-mark);
   background: var(--accent);
 }
 
@@ -129,10 +129,10 @@
   width: 34px;
   height: 34px;
   margin-right: 6px;
-  border-radius: 7px;
+  border-radius: var(--round-key);
   background: var(--wall);
   color: var(--wall-text);
-  font: 600 14px/1 var(--ui);
+  font: 600 var(--text-base)/1 var(--ui);
   font-variant-numeric: tabular-nums;
 }
 
@@ -162,11 +162,11 @@
   margin: 0;
   padding: 0 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--round-key);
   outline: 0;
   background: none;
   color: var(--soft);
-  font: 400 14px/1.4 var(--ui);
+  font: 400 var(--text-base)/1.4 var(--ui);
   text-overflow: ellipsis;
 }
 
@@ -190,7 +190,7 @@
   margin-left: 8px;
   color: var(--warn);
   font-weight: 600;
-  font-size: 12.5px;
+  font-size: var(--text-note);
 }
 
 .plate-song {
@@ -211,7 +211,7 @@
 .plate-song span {
   overflow: hidden;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-note);
   text-overflow: ellipsis;
 }
 
@@ -270,7 +270,7 @@
   }
   .plate-texts input {
     height: 44px;
-    font-size: 16px;
+    font-size: var(--text-read);
   }
 }
 

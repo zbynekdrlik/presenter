@@ -56,12 +56,12 @@
 
 .study-player__place {
   font-weight: 600;
-  font-size: 15.5px;
+  font-size: var(--text-read);
 }
 
 .study-player__verse {
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 .study-player__error {
@@ -69,7 +69,7 @@
   order: 2;
   margin: 6px 0 0;
   color: var(--red);
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 @media (min-width: 769px) {
@@ -88,7 +88,7 @@
 .study-listen__label {
   margin: 14px 0 6px;
   color: var(--muted);
-  font: 500 13.5px/1.4 var(--ui);
+  font: 500 var(--text-note)/1.4 var(--ui);
 }
 
 .study-listen__label:first-child {
@@ -113,7 +113,7 @@
 
 .study .ws-tick {
   min-height: 44px;
-  font-size: 15.5px;
+  font-size: var(--text-read);
 }
 
 .study .ws-tick input {
@@ -124,7 +124,7 @@
 .study-listen__note {
   margin: 8px 0 0;
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: var(--text-note);
 }
 
 /* ── The reading plan (#1067) ── */
@@ -152,7 +152,7 @@
 .study-plan__title,
 .study-talk__title {
   margin: 4px 10px 10px;
-  font: 600 20px/1.35 var(--ui);
+  font: 600 var(--text-head)/1.35 var(--ui);
   overflow-wrap: anywhere;
 }
 
@@ -160,7 +160,7 @@
 .study-plan__topic {
   margin: 4px 10px;
   color: var(--muted);
-  font-size: 14.5px;
+  font-size: var(--text-base);
 }
 
 .study-plan__week {
@@ -170,7 +170,7 @@
 .study-plan__week-title {
   margin: 0;
   padding: 5px 10px;
-  font: 600 17px/1.4 var(--ui);
+  font: 600 var(--text-read)/1.4 var(--ui);
 }
 
 .study-plan__week > .study-plan__topic {
@@ -182,7 +182,7 @@
   margin-left: 8px;
   color: var(--muted);
   font-weight: 400;
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 .study-plan__day {
@@ -192,7 +192,7 @@
   margin: 0;
   padding: 7px 10px;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--round-key);
   background: none;
   color: inherit;
   text-align: left;
@@ -207,7 +207,7 @@
 .study-plan__day-refs {
   display: block;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 /* Where the reader is in the plan (#1171): as the verse that is being read. */
@@ -220,17 +220,17 @@
 
 .study-plan__week[data-here="true"] .study-plan__week-title,
 .study-plan__verse[data-reading="now"] {
-  border-radius: 6px;
+  border-radius: var(--round-key);
 }
 
 .study-plan__week-title em,
 .study-plan__day-title em {
   margin-left: 8px;
   padding: 1px 7px;
-  border-radius: 6px;
+  border-radius: var(--round-key);
   background: var(--warn);
   color: var(--on-warn);
-  font: 600 12.5px/1.5 var(--ui);
+  font: 600 var(--text-note)/1.5 var(--ui);
 }
 
 .study-plan__week-title .study-plan__here,
@@ -272,20 +272,20 @@
 
 .study-plan__passage-title {
   margin: 18px 0 6px;
-  font: 600 17px/1.4 var(--ui);
+  font: 600 var(--text-read)/1.4 var(--ui);
 }
 
 .study-plan__tag {
   margin-left: 8px;
   color: var(--muted);
   font-weight: 400;
-  font-size: 13.5px;
+  font-size: var(--text-note);
 }
 
 .study-plan__chapter {
   margin: 10px 0 4px;
   color: var(--muted);
-  font: 500 14px/1.4 var(--ui);
+  font: 500 var(--text-base)/1.4 var(--ui);
 }
 
 .study-plan__verse {
@@ -300,7 +300,7 @@
 .study-plan__verse b {
   margin-right: 2px;
   color: var(--link);
-  font: 600 13px/1 var(--ui);
+  font: 600 var(--text-note)/1 var(--ui);
 }
 
 /* ── A talk's summary (#1080): its points, its verses and what it means ── */
@@ -309,13 +309,13 @@
 .study-talk__meta {
   margin: 0 10px 12px;
   color: var(--muted);
-  font-size: 14.5px;
+  font-size: var(--text-base);
 }
 
 .study-talk__error {
   margin: 8px 10px;
   color: var(--red);
-  font-size: 14.5px;
+  font-size: var(--text-base);
 }
 
 .study-talk__form {
@@ -329,7 +329,7 @@
   width: auto;
   height: 46px;
   margin: 0 8px 8px 0;
-  font-size: 16px;
+  font-size: var(--text-read);
 }
 
 /* Shut, it still says what belongs into it. */
@@ -361,7 +361,7 @@
   margin: 0;
   padding: 8px 10px;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--round-key);
   background: none;
   color: inherit;
   text-align: left;
@@ -377,26 +377,26 @@
 .study-talk__row-meta {
   display: block;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 .study-talk__meaning {
   margin: 0 0 20px;
   padding: 14px 16px;
-  border-radius: 12px;
+  border-radius: var(--round-panel);
   background: var(--panel);
 }
 
 .study-talk__meaning h3,
 .study-talk__point-title {
   margin: 0 0 4px;
-  font: 600 17px/1.4 var(--ui);
+  font: 600 var(--text-read)/1.4 var(--ui);
 }
 
 .study-talk__meaning p,
 .study-talk__summary {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--text-read);
   line-height: 1.55;
 }
 
@@ -447,7 +447,7 @@
 .study-talk__verses > .ws-button {
   padding: 0 11px;
   font-weight: 500;
-  font-size: 14.5px;
+  font-size: var(--text-base);
 }
 
 /* A place that no translation here has. */
@@ -457,7 +457,7 @@
   min-height: 44px;
   padding: 0 6px;
   color: var(--muted);
-  font-size: 14.5px;
+  font-size: var(--text-base);
 }
 
 .study-talk__again {

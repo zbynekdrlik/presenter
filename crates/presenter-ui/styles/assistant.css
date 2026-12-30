@@ -32,7 +32,7 @@
 .talk-head h2 {
   margin: 0 6px 0 0;
   color: var(--text);
-  font: 600 17px/24px var(--ui);
+  font: 600 var(--text-head)/24px var(--ui);
 }
 
 .talk-head .ws-dot {
@@ -94,14 +94,14 @@
 .talk-empty p {
   max-width: 440px;
   margin: 0 auto;
-  font: 400 14px/1.55 var(--ui);
+  font: 400 var(--text-base)/1.55 var(--ui);
 }
 
 .talk-empty p:first-child {
   margin-bottom: 8px;
   color: var(--text);
   font-weight: 500;
-  font-size: 17px;
+  font-size: var(--text-head);
 }
 
 .talk-said {
@@ -111,7 +111,7 @@
 .talk-said > p {
   margin: 0;
   color: var(--text);
-  font: 400 15px/1.6 var(--ui);
+  font: 400 var(--text-read)/1.6 var(--ui);
   white-space: pre-wrap;
   overflow-wrap: break-word;
   word-wrap: break-word;
@@ -126,7 +126,7 @@
   box-sizing: border-box;
   margin-right: 0;
   padding: 10px 16px;
-  border-radius: 16px 16px 4px 16px;
+  border-radius: var(--round-sheet) var(--round-sheet) var(--round-mark) var(--round-sheet);
   background: var(--chosen);
 }
 
@@ -147,7 +147,7 @@
   position: relative;
   padding: 3px 0 3px 22px;
   color: var(--muted);
-  font: 400 13px/20px var(--ui);
+  font: 400 var(--text-note)/20px var(--ui);
   overflow-wrap: break-word;
   word-wrap: break-word;
 }
@@ -180,7 +180,7 @@
 .talk-waits p {
   margin: 0;
   color: var(--soft);
-  font: 500 15px/1.6 var(--ui);
+  font: 500 var(--text-read)/1.6 var(--ui);
 }
 
 .talk-dots::after {
@@ -203,10 +203,10 @@
   margin-top: 0;
   margin-bottom: 0;
   padding: 10px 16px;
-  border-radius: 10px;
+  border-radius: var(--round-key);
   background: var(--hi);
   color: var(--red);
-  font: 500 14px/1.5 var(--ui);
+  font: 500 var(--text-base)/1.5 var(--ui);
   overflow-wrap: break-word;
   word-wrap: break-word;
 }
@@ -224,7 +224,7 @@
   max-height: 40vh;
   box-sizing: border-box;
   padding: 11px 14px;
-  border-radius: 12px;
+  border-radius: var(--round-panel);
   line-height: 1.5;
   resize: none;
   field-sizing: content;

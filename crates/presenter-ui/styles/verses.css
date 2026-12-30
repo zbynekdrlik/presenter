@@ -8,7 +8,7 @@
   display: flex;
   margin: 12px 10px 0;
   padding: 3px;
-  border-radius: 10px;
+  border-radius: var(--round-panel);
   background: var(--hi);
 }
 
@@ -18,10 +18,10 @@
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--round-key);
   background: none;
   color: var(--muted);
-  font: 600 13.5px/1.2 var(--ui);
+  font: 600 var(--text-note)/1.2 var(--ui);
   transition:
     background 0.2s var(--ease),
     color 0.2s;
@@ -71,7 +71,7 @@
   align-items: center;
   height: 48px;
   padding: 0 6px 0 14px;
-  border-radius: 10px;
+  border-radius: var(--round-key);
   background: var(--hi);
   color: var(--muted);
 }
@@ -95,7 +95,7 @@
   outline: 0;
   background: none;
   color: var(--text);
-  font: 500 17px/1.3 var(--ui);
+  font: 500 var(--text-read)/1.3 var(--ui);
   -webkit-appearance: none;
   appearance: none;
 }
@@ -121,7 +121,7 @@
   grid-gap: 2px;
   margin-top: 8px;
   overflow: hidden;
-  border-radius: 10px;
+  border-radius: var(--round-key);
 }
 
 .verse-pick label {
@@ -136,7 +136,7 @@
   top: 6px;
   left: 12px;
   color: var(--muted);
-  font: 400 11.5px/1.35 var(--ui);
+  font: 400 var(--text-tiny)/1.35 var(--ui);
   pointer-events: none;
 }
 
@@ -151,7 +151,7 @@
   outline: 0;
   background: none;
   color: var(--text);
-  font: 600 15px/1.35 var(--ui);
+  font: 600 var(--text-base)/1.35 var(--ui);
   text-overflow: ellipsis;
   cursor: pointer;
   -webkit-appearance: none;
@@ -169,7 +169,7 @@
 }
 
 .verse-pick select:focus-visible {
-  border-radius: 10px;
+  border-radius: var(--round-key);
   box-shadow: inset 0 0 0 2px var(--accent);
 }
 
@@ -180,7 +180,7 @@
   margin-top: 8px;
   padding-left: 10px;
   color: var(--muted);
-  font: 400 12.5px/1.4 var(--ui);
+  font: 400 var(--text-note)/1.4 var(--ui);
 }
 
 .verse-tr + .verse-tr {
@@ -200,10 +200,10 @@
   margin: 0;
   padding: 0 6px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--round-key);
   background: none;
   color: var(--soft);
-  font: 600 13.5px/1.2 var(--ui);
+  font: 600 var(--text-note)/1.2 var(--ui);
   transition:
     background 0.12s,
     color 0.12s;
@@ -244,7 +244,7 @@
   z-index: 991;
   box-sizing: border-box;
   overflow-y: auto;
-  border-radius: 14px;
+  border-radius: var(--round-panel);
   background: var(--panel);
   box-shadow: var(--lifted);
   overscroll-behavior: contain;
@@ -265,7 +265,7 @@
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--round-key);
   background: var(--hi);
   color: var(--soft);
   touch-action: manipulation;
@@ -283,7 +283,7 @@
 .verse-keys .verse-show {
   background: var(--accent);
   color: var(--on-accent);
-  font: 650 15.5px/1.2 var(--ui);
+  font: 650 var(--text-read)/1.2 var(--ui);
 }
 
 .verse-show span {
@@ -305,7 +305,7 @@
   margin: 0;
   padding: 4px 10px 8px;
   color: var(--muted);
-  font: 400 13px/1.4 var(--ui);
+  font: 400 var(--text-note)/1.4 var(--ui);
 }
 
 .verse-warning {
@@ -346,7 +346,7 @@
   overflow: hidden;
   color: var(--muted);
   font-weight: 400;
-  font-size: 12.5px;
+  font-size: var(--text-note);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -382,7 +382,7 @@
   overflow: hidden;
   margin-top: 2px;
   color: var(--soft);
-  font: 400 12.5px/1.4 var(--ui);
+  font: 400 var(--text-note)/1.4 var(--ui);
   white-space: normal;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -392,7 +392,7 @@
   margin-left: 8px;
   color: var(--muted);
   font-weight: 400;
-  font-size: 12px;
+  font-size: var(--text-note);
 }
 
 .heard[data-already-shown="true"] b {
@@ -413,7 +413,7 @@
 .verse-or > span {
   margin: 0 10px 6px 4px;
   color: var(--muted);
-  font: 400 13px/1.4 var(--ui);
+  font: 400 var(--text-note)/1.4 var(--ui);
 }
 
 .verse-or .ws-button {
@@ -426,7 +426,7 @@
   padding: 4px 10px;
   overflow: hidden;
   color: var(--muted);
-  font: 400 12.5px/1.4 var(--ui);
+  font: 400 var(--text-note)/1.4 var(--ui);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -439,7 +439,7 @@
   margin-top: 8px;
   padding: 0 10px;
   color: var(--muted);
-  font: 600 12.5px/1.4 var(--ui);
+  font: 600 var(--text-note)/1.4 var(--ui);
   list-style: none;
   cursor: pointer;
 }
@@ -475,10 +475,10 @@
   margin: 0;
   padding: 0 8px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--round-key);
   background: none;
   color: var(--soft);
-  font: 500 12.5px/1.2 var(--ui);
+  font: 500 var(--text-note)/1.2 var(--ui);
 }
 
 .verse-tips::after {
@@ -486,7 +486,7 @@
   width: 28px;
   height: 16px;
   margin-left: 8px;
-  border-radius: 9px;
+  border-radius: var(--round-key);
   background:
     radial-gradient(circle at 8px 8px, var(--muted) 5.5px, transparent 6px),
     var(--line);
@@ -540,7 +540,7 @@
   display: flex;
   margin: 10px 0 0;
   color: var(--muted);
-  font: 400 13px/1.4 var(--ui);
+  font: 400 var(--text-note)/1.4 var(--ui);
 }
 
 .sermon-of a {
@@ -566,7 +566,7 @@
 .verse-limit label {
   display: block;
   margin: 2px 0 8px;
-  font: 500 13.5px/1.4 var(--ui);
+  font: 500 var(--text-note)/1.4 var(--ui);
 }
 
 .verse-limit > span {
@@ -580,11 +580,11 @@
   margin: 0 6px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--round-key);
   outline: 0;
   background: none;
   color: var(--text);
-  font: 600 17px/1.2 var(--ui);
+  font: 600 var(--text-read)/1.2 var(--ui);
   font-variant-numeric: tabular-nums;
   text-align: center;
   -moz-appearance: textfield;
@@ -610,9 +610,9 @@
   align-items: center;
   height: 34px;
   padding: 0 10px;
-  border-radius: 8px;
+  border-radius: var(--round-key);
   color: var(--soft);
-  font: 500 13.5px/1.4 var(--ui);
+  font: 500 var(--text-note)/1.4 var(--ui);
   cursor: pointer;
 }
 
@@ -655,7 +655,7 @@
 .verses .now-screen p {
   flex: none;
   -webkit-line-clamp: 5;
-  font-size: 13.5px;
+  font-size: var(--text-note);
   line-height: 1.28;
 }
 
@@ -664,18 +664,18 @@
   margin-top: 6px;
   color: var(--wall-rest);
   font-weight: 450;
-  font-size: 11px;
+  font-size: var(--text-tiny);
 }
 
 .verses .now-screen small {
   padding-top: 5px;
   font-weight: 600;
-  font-size: 10.5px;
+  font-size: var(--text-tiny);
 }
 
 .verses .now-screen[data-active="false"] small {
   font-weight: 500;
-  font-size: 13px;
+  font-size: var(--text-note);
 }
 
 .now .key-verse {
@@ -693,7 +693,7 @@
   color: var(--muted);
   font-weight: 500;
   font-style: normal;
-  font-size: 14px;
+  font-size: var(--text-base);
   letter-spacing: 0;
 }
 
@@ -733,7 +733,7 @@
   border: 0;
   background: none;
   color: var(--muted);
-  font: 500 12px/1.4 var(--ui);
+  font: 500 var(--text-tiny)/1.4 var(--ui);
   font-variant-numeric: tabular-nums;
   text-align: center;
   touch-action: manipulation;
@@ -744,7 +744,7 @@
   display: block;
   height: 6px;
   margin-bottom: 2px;
-  border-radius: 3px;
+  border-radius: var(--round-mark);
   background: var(--accent);
   opacity: 0.3;
   transition:
@@ -815,20 +815,20 @@
 
 .verse .slide-main {
   font-weight: 600;
-  font-size: 18px;
+  font-size: var(--text-head);
   font-size: clamp(15px, calc(3.7vw / var(--in-row)), 21px);
   line-height: 1.34;
 }
 
 .verse .slide-translation {
-  font-size: 13.5px;
+  font-size: var(--text-note);
   font-size: clamp(12.5px, calc(2.5vw / var(--in-row)), 14.5px);
   line-height: 1.4;
 }
 
 .verse.is-own .slide-main {
   font-weight: 700;
-  font-size: 22px;
+  font-size: var(--text-big);
   font-size: clamp(17px, calc(4.7vw / var(--in-row)), 27px);
   line-height: 1.2;
   letter-spacing: -0.012em;
@@ -840,7 +840,7 @@
   margin-left: auto;
   padding-left: 6px;
   font-weight: 500;
-  font-size: 11.5px;
+  font-size: var(--text-tiny);
   font-variant-numeric: tabular-nums;
 }
 
@@ -914,7 +914,7 @@
   align-items: center;
   height: 34px;
   color: var(--muted);
-  font: 500 12.5px/1.4 var(--ui);
+  font: 500 var(--text-note)/1.4 var(--ui);
 }
 
 .slide-gap::before,
@@ -983,11 +983,11 @@
   height: 24px;
   padding: 0 6px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--round-key);
   outline: 0;
   background: none;
   color: var(--on-field);
-  font: 500 12px/1.4 var(--ui);
+  font: 500 var(--text-note)/1.4 var(--ui);
   text-align: center;
   opacity: 0.8;
 }
@@ -1059,11 +1059,11 @@
 
 @media (max-width: 1180px) {
   body:not([data-shell="phone"]) .verse-tabs button {
-    font-size: 12.5px;
+    font-size: var(--text-note);
   }
   body:not([data-shell="phone"]) .verse-tr {
     padding-left: 8px;
-    font-size: 11.5px;
+    font-size: var(--text-tiny);
   }
   body:not([data-shell="phone"]) .verse-tr b {
     width: 45px;
@@ -1071,23 +1071,23 @@
   body:not([data-shell="phone"]) .verse-tr button {
     min-width: 30px;
     padding: 0 4px;
-    font-size: 12.5px;
+    font-size: var(--text-note);
   }
   body:not([data-shell="phone"]) .verse-pick span {
     left: 9px;
-    font-size: 10.5px;
+    font-size: var(--text-tiny);
   }
   body:not([data-shell="phone"]) .verse-pick select {
     padding-left: 9px;
-    font-size: 14px;
+    font-size: var(--text-base);
   }
   .verses .now-screen p {
     -webkit-line-clamp: 4;
-    font-size: 12.5px;
+    font-size: var(--text-note);
   }
   .verses .now-screen p.other {
     -webkit-line-clamp: 2;
-    font-size: 10.5px;
+    font-size: var(--text-tiny);
   }
 }
 
@@ -1116,17 +1116,17 @@
 @media (max-height: 740px) {
   body:not([data-shell="phone"]) .verses .now-screen p {
     -webkit-line-clamp: 3;
-    font-size: 11.5px;
+    font-size: var(--text-tiny);
   }
   body:not([data-shell="phone"]) .verses .now-screen p.other {
     -webkit-line-clamp: 2;
     margin-top: 3px;
-    font-size: 9.5px;
+    font-size: var(--text-tiny);
   }
   body:not([data-shell="phone"]) .verses .now-screen small {
     align-self: center;
     padding-top: 2px;
-    font-size: 9.5px;
+    font-size: var(--text-tiny);
   }
 }
 
@@ -1138,13 +1138,13 @@
 
 [data-shell="phone"] .verse-tabs {
   margin: 10px 14px 0;
-  border-radius: 11px;
+  border-radius: var(--round-panel);
 }
 
 [data-shell="phone"] .verse-tabs button {
   height: 38px;
-  border-radius: 9px;
-  font-size: 15px;
+  border-radius: var(--round-key);
+  font-size: var(--text-base);
 }
 
 [data-shell="phone"] .verse-side {
@@ -1154,29 +1154,29 @@
 
 [data-shell="phone"] .verse-ask {
   height: 52px;
-  border-radius: 12px;
+  border-radius: var(--round-panel);
 }
 
 [data-shell="phone"] .verse-ask input {
-  font-size: 18px;
+  font-size: var(--text-head);
 }
 
 [data-shell="phone"] .verse-pick span {
   top: 8px;
-  font-size: 12px;
+  font-size: var(--text-note);
 }
 
 [data-shell="phone"] .verse-pick select {
   height: 56px;
   padding-top: 20px;
-  font-size: 17px;
+  font-size: var(--text-read);
 }
 
 [data-shell="phone"] .verse-tr {
   height: 44px;
   margin-top: 6px;
   padding-left: 4px;
-  font-size: 13.5px;
+  font-size: var(--text-note);
 }
 
 [data-shell="phone"] .verse-tr + .verse-tr {
@@ -1195,9 +1195,9 @@
   padding: 0 12px;
   border: solid transparent;
   border-width: 3px 0;
-  border-radius: 11px;
+  border-radius: var(--round-key);
   background-clip: padding-box;
-  font-size: 15px;
+  font-size: var(--text-base);
 }
 
 [data-shell="phone"] .ws-row.two {
@@ -1213,12 +1213,12 @@
 [data-shell="phone"] .verse-older > summary,
 [data-shell="phone"] .list-more > summary {
   height: 44px;
-  font-size: 13.5px;
+  font-size: var(--text-note);
 }
 
 [data-shell="phone"] .tick-row {
   height: 48px;
-  font-size: 16px;
+  font-size: var(--text-read);
 }
 
 [data-shell="phone"] .tick-row input {
@@ -1228,7 +1228,7 @@
 
 [data-shell="phone"] .verse-limit label,
 [data-shell="phone"] .verse-status {
-  font-size: 15px;
+  font-size: var(--text-read);
 }
 
 [data-shell="phone"] .verse-limit input {
@@ -1269,12 +1269,12 @@
 
 [data-shell="phone"] .verse-keys button {
   height: 54px;
-  border-radius: 12px;
+  border-radius: var(--round-panel);
 }
 
 [data-shell="phone"] .verse-keys .verse-show {
   padding: 0 8px;
-  font-size: 17.5px;
+  font-size: var(--text-head);
 }
 
 /* Which verse it sends stands there whole, on two lines if need be. */
@@ -1286,11 +1286,11 @@
 }
 
 [data-shell="phone"] .verse-show span[data-length="long"] {
-  font-size: 15px;
+  font-size: var(--text-base);
 }
 
 [data-shell="phone"] .verse-show span[data-length="longest"] {
-  font-size: 13px;
+  font-size: var(--text-note);
   line-height: 1.1;
 }
 
@@ -1403,7 +1403,7 @@
 
 [data-shell="phone"][data-bible-tab="live"] .verses .song-title h1 {
   display: block;
-  font-size: 19px;
+  font-size: var(--text-head);
 }
 
 /* One row that goes sideways: the slide stands right under it, above the keys. */
@@ -1432,7 +1432,7 @@
 [data-shell="phone"] .chapter button {
   min-height: 44px;
   padding-top: 12px;
-  font-size: 13px;
+  font-size: var(--text-note);
 }
 
 [data-shell="phone"][data-bible-tab="live"] .verses .verse-ready {
@@ -1470,16 +1470,16 @@
 }
 
 [data-shell="phone"] .verse .slide-main {
-  font-size: 17px;
+  font-size: var(--text-read);
   line-height: 1.32;
 }
 
 [data-shell="phone"] .verse .slide-translation {
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 [data-shell="phone"] .verse.is-own .slide-main {
-  font-size: 19px;
+  font-size: var(--text-head);
 }
 
 /* As wide as the longest word of a book's name, "Tesaloničanom". */
@@ -1489,7 +1489,7 @@
 }
 
 [data-shell="phone"] .verse:not(.is-edited) .slide-part {
-  font-size: 11px;
+  font-size: var(--text-tiny);
   overflow-wrap: anywhere;
   white-space: normal;
 }
@@ -1504,7 +1504,7 @@
 
 [data-shell="phone"] .verse:not(.is-edited) .slide-ready,
 [data-shell="phone"] .verse:not(.is-edited) .slide-chars {
-  font-size: 11px;
+  font-size: var(--text-tiny);
 }
 
 [data-shell="phone"] .slide.is-line:not(.is-edited) {
@@ -1513,13 +1513,13 @@
 
 [data-shell="phone"] .slide-gap {
   height: 44px;
-  font-size: 13.5px;
+  font-size: var(--text-note);
 }
 
 [data-shell="phone"] .verse .slide-main:focus,
 [data-shell="phone"] .verse.is-edited .slide-main,
 [data-shell="phone"] .slide-face input.slide-ref {
-  font-size: 16px;
+  font-size: var(--text-note);
 }
 
 [data-shell="phone"] .slide-face input.slide-ref {
@@ -1593,11 +1593,11 @@
     height: 46px;
   }
   [data-shell="phone"] .verse-show span[data-length] {
-    font-size: 13px;
+    font-size: var(--text-note);
     line-height: 1.1;
   }
   [data-shell="phone"] .verse-tabs button {
-    font-size: 13px;
+    font-size: var(--text-base);
   }
   [data-shell="phone"][data-bible-tab="live"] .verses .song-head {
     padding-top: 0;
@@ -1610,7 +1610,7 @@
   }
   [data-shell="phone"] .verse-tr button {
     padding: 0 7px;
-    font-size: 14px;
+    font-size: var(--text-base);
   }
   /* Two in a row, or one beside the choice, are too narrow for the name beside
      the text. */
