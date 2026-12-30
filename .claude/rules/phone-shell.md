@@ -148,9 +148,9 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
   (`components/catalog_resizer.rs`, ends on `lostpointercapture`, so a cancelled drag also stores).
 - **Search results** hang under the bar and follow it when the new-version banner pushes it down. A
   spec waits for a result row first: `fill` + an immediate click lands before the list opens.
-- **AbleSet's warning (#1095)** (`components/ableset_status.rs`, "AbleSet: pieseň neoverená") is the
-  one status outside Pripojenia: shown only while slides run under an unconfirmed song, never just
-  because the Ableton PC is off. In the bar from 1360 px, else hanging under it without taking a tap.
+- **Ableton's warning** (`components/ableset_status.rs`) is the one status outside Pripojenia: "AbleSet: pieseň
+  neoverená" only while slides run under an unconfirmed song (#1095), never just because the Ableton PC is off,
+  and "Ableton: noty neprichádzajú" when Presenter cannot listen at its port (#1142). In the bar from 1360 px, else hanging under it without taking a tap.
 - **Labels (H3):** Slovak, sentence case, no `text-transform: uppercase`. Data stays as stored.
   Controls of a computer are 40 px high except what the approved pictures draw smaller
   (`MOCKUP_DENSE` in `operator-labels-h3.spec.ts`); 48 px = show on the wall / clear the wall.

@@ -11,6 +11,8 @@ paths:
   - "crates/presenter-ui/src/state/arrow_step.rs"
   - "tests/e2e/stage-song-start.spec.ts"
   - "crates/presenter-ui/src/components/ableset_status.rs"
+  - "crates/presenter-ui/src/state/ableton.rs"
+  - "crates/presenter-ui/src/pages/settings/ableton.rs"
   - "tests/e2e/ableset-status-chip.spec.ts"
 ---
 
@@ -116,6 +118,11 @@ nothing could be shown before (the last known song is not in Presenter).
   the last note under 60 s ago = the header's chip "AbleSet: pieseň neoverená"
   (`components/ableset_status.rs`, one copy for both shells). Decided on the server only
   (`SongWatch::song_unconfirmed`). Nobody playing = no chip: the Ableton PC is off most nights.
+- `notesUnheard` in the same answer: Ableton is on and its port could not be taken (another program had it when the
+  server started). The same chip says "Ableton: noty neprichádzajú". Nothing tries the port again by itself; the
+  key off and on, or a save, does.
+- **One switch, one state** (#1142): the key, the form in the settings and the chip follow the server's answer, asked
+  every 2 s (`state/ableton.rs`). A field that somebody is changing in the form is not overwritten.
 
 **What the 0.4 s rests on:** in 24 of 24 song starts at SNV (16.–19.12) the read asked 4–16 ms after
 the first note already named the new song, so AbleSet is not late. `STEADY` (1.5 s, A → B → A) and
