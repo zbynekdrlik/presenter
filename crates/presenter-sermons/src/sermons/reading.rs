@@ -2,12 +2,12 @@
 //! wall are the preacher's; the Bible's own text of every place only says how
 //! its book is called and which verses are cut (`16a`).
 
+use presenter_core::bible::is_remote;
 use presenter_core::bible::sermon::{
     translation_short_code, Document, Place, ShownDocument, SourceVerse,
 };
 use presenter_core::BibleTranslation;
 use presenter_persistence::SermonRecord;
-use presenter_scripture::is_remote;
 
 use super::Sermons;
 

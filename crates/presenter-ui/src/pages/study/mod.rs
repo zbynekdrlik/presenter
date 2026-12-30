@@ -68,6 +68,7 @@ use presenter_api::bible::console::{BooksAsk, ListTranslations, ReadBooks};
 use presenter_api::bible::sermons::SermonPassage;
 use presenter_api::study::reading::Chapter as ChapterText;
 use presenter_api::study::{bookmarks as bookmarks_api, words};
+use presenter_core::bible::is_remote;
 use std::collections::HashMap;
 
 use gloo_timers::callback::Timeout;
@@ -130,8 +131,6 @@ use word_sheet::{LexiconEntries, WordSheet};
 const NOTICE_MS: u32 = 2_500;
 /// How long a toast with Späť stays.
 const UNDO_MS: u32 = 5_000;
-/// The NLT is fetched on demand: it has no text to snapshot into a sermon.
-pub(crate) const REMOTE_TRANSLATION: &str = "eng-nlt";
 
 /// A chapter of a translation.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -367,7 +366,7 @@ impl Study {
 
 /// A translation a sermon can snapshot: every one but the on-demand NLT.
 fn snapshot_translation(code: &str) -> Option<&str> {
-    (code != REMOTE_TRANSLATION).then_some(code)
+    (!is_remote(code)).then_some(code)
 }
 
 fn end_undo_toast(s: Study) {

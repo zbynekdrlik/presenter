@@ -2,12 +2,12 @@
 //! a plain presentation is changed as it is.
 
 use presenter_api::bible::sermons::SermonEdit;
+use presenter_core::bible::NLT;
 use presenter_core::missing;
 use presenter_core::slide::{BibleSlideMetadata, BibleSlideVerseRef, SlideMetadata};
 use presenter_kit::capture::{quoted, Capture};
 use presenter_kit::{local_today, Why};
 use presenter_persistence::SermonWrite;
-use presenter_scripture::NLT;
 
 use super::*;
 use crate::fixture::{passage, preacher, refusal, Site, CUT, KJV};

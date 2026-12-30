@@ -11,8 +11,9 @@ use presenter_core::missing;
 use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
 use presenter_persistence::{NeighbourVerse, RepositoryError};
 
-use crate::nlt::{self, is_remote, structure_source, KJV, LOG_TARGET, NLT};
+use crate::nlt::{self, structure_source, KJV, LOG_TARGET};
 use crate::Scripture;
+use presenter_core::bible::{is_remote, NLT};
 
 /// A typed name in a log line is cut here: it is client input.
 const TYPED_NAME_MAX_CHARS: usize = 120;

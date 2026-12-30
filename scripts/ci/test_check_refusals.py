@@ -51,6 +51,17 @@ class CheckRefusals(unittest.TestCase):
         whole = {**passed, "presenter-core/src/host.rs": '#[error("no host is set")]\npub struct HostError { at: u8 }\n'}
         self.assertEqual(len(self.found(whole)), 1)
 
+    def test_a_rule_told_by_one_sentence_keeps_its_own_words_for_the_log(self):
+        rule = (
+            'pub enum RemoteError {\n    #[error("no answer within 10 s")]\n    Late,\n}\n\n'
+            'impl RemoteError {\n    /// Said to a person.\n    pub const TOLD: &str = "%s";\n}\n'
+        )
+        route = "fn a() {\n    err.downcast_ref::<RemoteError>()\n}\n"
+        remote = "presenter-scripture/src/nlt.rs"
+        self.assertEqual(self.found({ROUTE: route, remote: rule % "Preklad je nedostupný"}), [])
+        found = self.found({ROUTE: route, remote: rule % "the translation is off"})
+        self.assertEqual(found, [f"{remote}:8: 'the' in 'the translation is off'"])
+
     def test_slovak_values_faults_and_tests_are_no_problem(self):
         text = (
             "fn a() {\n"

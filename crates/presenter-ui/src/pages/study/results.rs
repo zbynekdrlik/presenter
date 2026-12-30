@@ -5,13 +5,14 @@
 
 use leptos::prelude::*;
 use presenter_api::bible::console::{SearchAsk, SearchBible};
+use presenter_core::bible::is_remote;
 use presenter_core::bible::sermon::translation_short_code;
 use presenter_core::bible::SearchOrder;
 
 use super::favourites::switch;
 use super::hit::Hit;
 use super::scroll::{self, ScrollPlan};
-use super::{nav, Chapter, Search, Study, REMOTE_TRANSLATION};
+use super::{nav, Chapter, Search, Study};
 use crate::api::call::call;
 use crate::components::icon::{self, icon};
 use crate::components::unread::Unread;
@@ -87,7 +88,7 @@ fn translation_row(s: Study, favourites: Memo<Vec<(usize, String)>>) -> impl Int
     let chips = move || {
         let open = s.route.with(|route| route.translation.clone());
         search_translation_row(favourites.get(), open.as_deref(), usize::MAX, |code| {
-            code != REMOTE_TRANSLATION
+            !is_remote(code)
         })
     };
     view! {
@@ -202,7 +203,7 @@ pub(super) fn SearchResults(s: Study) -> impl IntoView {
             _ => String::new(),
         })
     };
-    let remote = move || s.translation().as_deref() == Some(REMOTE_TRANSLATION);
+    let remote = move || s.translation().as_deref().is_some_and(is_remote);
     let loaded_for = move || {
         s.search.with(|search| match search {
             Search::Ready { key, .. } | Search::Failed { key, .. } => Some(key.clone()),

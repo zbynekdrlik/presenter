@@ -8,10 +8,11 @@ use leptos::prelude::*;
 use presenter_api::study::reading::{
     CrossReference, CrossReferencesAsk, ReadCrossReferences, MAX_CROSS_REFERENCES,
 };
+use presenter_core::bible::is_remote;
 
 use super::scroll::ScrollPlan;
 use super::sheet::Sheet;
-use super::{add_to_sermon, nav, Chapter, Study, REMOTE_TRANSLATION};
+use super::{add_to_sermon, nav, Chapter, Study};
 use crate::api::call::call;
 use crate::components::unread::Unread;
 use crate::state::read::NOT_READ;
@@ -120,7 +121,7 @@ pub(super) fn open(s: Study) {
 /// stays the reader's translation, so a tap does not change the Bible in hand.
 fn read_in(reader: &str, item: &CrossReference) -> String {
     match &item.fallback_translation {
-        Some(code) if reader != REMOTE_TRANSLATION => code.clone(),
+        Some(code) if !is_remote(reader) => code.clone(),
         _ => reader.to_string(),
     }
 }

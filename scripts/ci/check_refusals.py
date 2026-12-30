@@ -9,7 +9,8 @@ given to ``AppError``, ``Refusal`` and the refusing ``RepositoryError``s, and th
 
 A sentence is refused when it has an English word that no Slovak sentence has.
 What is broken inside the server goes to the log, so ``AppError::fault`` and the
-``detail`` for programmers stay English.
+``detail`` for programmers stay English. So does a rule that has a constant
+``TOLD``: the page gets that sentence, and the rule's own words are for the log.
 
 ``LEFT_OUT`` names the files whose answers no page shows. One that has nothing to
 leave out any more is a problem as well.
@@ -54,6 +55,7 @@ ERROR = re.compile(r"#\[error\(")
 TEXT = re.compile(r'"((?:[^"\\]|\\.)*)"', re.DOTALL)
 NAME = re.compile(r"\b[A-Z][A-Z_]{2,}\b")
 CONSTANT = re.compile(r'\bconst ([A-Z_]+): &str\s*=\s*"((?:[^"\\]|\\.)*)"')
+TOLD = re.compile(r'\bimpl (\w+) \{\s*pub const TOLD: &str = "((?:[^"\\]|\\.)*)"')
 TESTS = re.compile(r"^#\[cfg\(test\)\]\nmod \w+ \{", re.MULTILINE)
 COMMENT = re.compile(r"^[ \t]*//.*$", re.MULTILINE)
 VALUE = re.compile(r"\{[^{}]*\}")
@@ -92,15 +94,19 @@ def code_of(path):
 
 def places(text, passed_on):
     """Where in the file sentences for a page stand."""
+    by_a_sentence = {told[1] for told in TOLD.finditer(text)}
     for call in CALL.finditer(text):
         yield call.end(), closed(text, call.end())
     for kind in TYPE.finditer(text):
-        if kind[1] not in passed_on:
+        if kind[1] not in passed_on or kind[1] in by_a_sentence:
             continue
         # A struct has its `#[error(…)]` above, an enum inside.
         above = text.rfind("\n\n", 0, kind.start())
         for error in ERROR.finditer(text, max(above, 0), closed(text, kind.end())):
             yield error.end(), closed(text, error.end())
+    for told in TOLD.finditer(text):
+        if told[1] in passed_on:
+            yield told.start(2) - 1, told.end()
 
 
 def is_a_test(path):

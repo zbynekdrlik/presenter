@@ -143,7 +143,7 @@ async fn main_translation(state: &AppState) -> anyhow::Result<Option<String>> {
     let local: Vec<&str> = installed
         .iter()
         .map(|t| t.code.as_str())
-        .filter(|code| !presenter_scripture::is_remote(code))
+        .filter(|code| !presenter_core::bible::is_remote(code))
         .collect();
     Ok(local
         .iter()

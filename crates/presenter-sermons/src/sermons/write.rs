@@ -9,6 +9,7 @@ use presenter_api::bible::sermons::{
     NewPassage, NewSermon, PlaceChange, PlaceEdit, Seen, Sermon, SermonEdit, SermonPassage,
     SermonText,
 };
+use presenter_core::bible::is_remote;
 use presenter_core::bible::running_text::{own_text, Side};
 use presenter_core::bible::sermon::{
     default_sermon_title, default_service_date, source_text, Document, Place,
@@ -17,7 +18,6 @@ use presenter_core::missing;
 use presenter_core::{BiblePreferences, BiblePresentationId};
 use presenter_kit::Refusal;
 use presenter_persistence::{RepositoryError, SermonRecord, SERMON_CONFLICT};
-use presenter_scripture::is_remote;
 
 use super::commit::Line;
 use super::passage::Online;

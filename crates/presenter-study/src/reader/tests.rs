@@ -3,10 +3,11 @@
 use std::time::Duration;
 
 use presenter_api::study::reading::{ChapterPlace, CrossReferences, CrossReferencesAsk};
+use presenter_core::bible::NLT;
 use presenter_core::bible::{self, BibleIngestionBatch, MarkupSegment, StudySource};
 use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
 use presenter_kit::Why;
-use presenter_scripture::{NltConfig, RemoteBibleError, NLT};
+use presenter_scripture::{NltConfig, RemoteBibleError};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;

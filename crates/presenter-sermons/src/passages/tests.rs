@@ -5,8 +5,8 @@
 
 use presenter_api::bible::console::BibleSlide;
 use presenter_core::bible::BibleIngestionBatch;
+use presenter_core::bible::NLT;
 use presenter_kit::Why;
-use presenter_scripture::NLT;
 use wiremock::matchers::{path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 

@@ -4,8 +4,9 @@
 
 use super::*;
 use presenter_core::bible::BibleIngestionBatch;
+use presenter_core::bible::NLT;
 use presenter_core::{BiblePreferencesDraft, BibleTranslation};
-use presenter_scripture::{NltConfig, NLT};
+use presenter_scripture::NltConfig;
 use std::time::Duration;
 use wiremock::matchers::path;
 use wiremock::{Mock, MockServer, ResponseTemplate};

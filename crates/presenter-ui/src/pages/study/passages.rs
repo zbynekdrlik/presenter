@@ -14,6 +14,7 @@
 //! `/ui/usage` counts each list's controls on their own.
 
 use presenter_api::study::reading::Verse;
+use presenter_core::bible::is_remote;
 use std::collections::HashMap;
 
 use leptos::prelude::*;
@@ -30,7 +31,6 @@ use super::scroll::ScrollPlan;
 use super::{nav, Study};
 use crate::api::chapter::load_chapter;
 use crate::components::icon::{self, icon};
-use crate::state::bible_translations::REMOTE;
 use crate::state::read::Read;
 use crate::state::reading_plan::{readable_items, PlayItem};
 use crate::state::study::{chapter_key, StudyRoute, StudySheet};
@@ -174,7 +174,7 @@ pub(super) fn listenable(
     let kept = readable_items(items, |code| {
         let why = translation_unavailable(s, code);
         let readable = why.is_none();
-        if why.is_some() && (reason.is_none() || !REMOTE.contains(&code)) {
+        if why.is_some() && (reason.is_none() || !is_remote(code)) {
             reason = why;
         }
         readable

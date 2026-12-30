@@ -4,9 +4,8 @@
 use std::collections::BTreeMap;
 
 use presenter_api::study::audio::{Audio, VerseStart, Voice, NOT_CONFIGURED, NO_VOICE};
+use presenter_core::bible::is_remote;
 
-/// The NLT is fetched on demand and never stored, so it is never read aloud.
-pub const REMOTE_TRANSLATION: &str = "eng-nlt";
 pub const NOT_LOADED: &str = "Čítanie nahlas sa nepodarilo načítať";
 
 /// The speeds on offer (`playbackRate`: no new recording).
@@ -123,7 +122,7 @@ pub fn unavailable(
     translation: &str,
     language: Option<&str>,
 ) -> Option<String> {
-    if translation == REMOTE_TRANSLATION {
+    if is_remote(translation) {
         return Some(format!("{NO_VOICE} (NLT sa neukladá)"));
     }
     match config {
@@ -362,7 +361,7 @@ mod tests {
             unavailable(Some(&on), "eng-kjv", Some("en")).as_deref(),
             Some(NO_VOICE)
         );
-        assert!(unavailable(Some(&on), REMOTE_TRANSLATION, Some("en"))
+        assert!(unavailable(Some(&on), NLT, Some("en"))
             .unwrap()
             .contains("NLT"));
         assert_eq!(

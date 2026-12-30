@@ -17,7 +17,7 @@ mod tests;
 
 use std::time::Duration;
 
-use presenter_core::bible::{BibleBookCanonical, BibleBookChapterSummary};
+use presenter_core::bible::{is_remote, BibleBookCanonical, BibleBookChapterSummary, NLT};
 use presenter_core::{BiblePassage, BibleReference, BibleTranslation};
 
 pub(crate) use client::NltClient;
@@ -27,18 +27,9 @@ pub(crate) use parse::NltVerse;
 /// Its lines in the log.
 pub(crate) const LOG_TARGET: &str = "presenter::bible::nlt";
 
-/// The NLT's code.
-pub const NLT: &str = "eng-nlt";
-
 /// The KJV: the NLT has its books and chapters, and the study's tables (the
 /// words, the places, the cross-references) number like it.
 pub const KJV: &str = "eng-kjv";
-
-/// Read over the internet: its text is never stored, so it cannot be searched,
-/// read aloud or be the text of a sermon.
-pub fn is_remote(code: &str) -> bool {
-    code.trim().eq_ignore_ascii_case(NLT)
-}
 
 /// Its short code (`NLT`, the end of the code) is the "(NLT)" that Tyndale
 /// requires after every quotation.
