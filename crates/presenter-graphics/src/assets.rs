@@ -41,7 +41,9 @@ impl Assets {
         }
     }
 
+    /// In its turn: the half of a file that is just being sent stays.
     pub(crate) async fn prepare(&self) {
+        let _turn = self.turn.lock().await;
         self.files.prepare().await;
     }
 

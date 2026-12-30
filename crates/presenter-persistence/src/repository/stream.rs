@@ -187,8 +187,9 @@ impl Repository {
             Self::bump_config_revision(&txn, output.id).await?;
         }
         let on = Self::output_now(&txn, output.id).await?;
+        let scene = scene_def_from_model(inserted, Vec::new())?;
         txn.commit().await?;
-        Ok((scene_def_from_model(inserted, Vec::new())?, on))
+        Ok((scene, on))
     }
 
     /// Change what is given of a scene, the rest stays; `Some(None)` = the
@@ -226,8 +227,9 @@ impl Repository {
         Self::bump_if_shown(&txn, output_id, updated.id).await?;
         let elements = Self::elements_for_scene(&txn, updated.id).await?;
         let on = Self::output_now(&txn, output_id).await?;
+        let scene = scene_def_from_model(updated, elements)?;
         txn.commit().await?;
-        Ok((scene_def_from_model(updated, elements)?, on))
+        Ok((scene, on))
     }
 
     #[instrument(skip_all)]

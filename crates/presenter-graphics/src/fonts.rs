@@ -52,7 +52,11 @@ impl Fonts {
     /// derived again (#830), then every face is judged: SNV has 397 of them, and the
     /// page of an output waits two seconds for the first list.
     pub(crate) async fn prepare(&self) {
-        self.files.prepare().await;
+        {
+            // The half of a file that is just being sent stays.
+            let _turn = self.turn.lock().await;
+            self.files.prepare().await;
+        }
         self.rederive_at_the_start().await;
         let started = std::time::Instant::now();
         match self.list().await {
