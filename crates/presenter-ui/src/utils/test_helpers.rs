@@ -54,7 +54,7 @@ pub fn expose_globals(ctx: &AppContext, op: &OperatorState) {
     layout_getter.forget();
 
     // __presenterOperatorState
-    let view_sig = ctx.view;
+    let section = ctx.section;
     let mode_sig = ctx.mode;
     let catalog = ctx.catalog;
     let pres_sig = ctx.selected_presentation_id;
@@ -62,15 +62,11 @@ pub fn expose_globals(ctx: &AppContext, op: &OperatorState) {
     let dialog = op.dialog;
     let state_getter = Closure::wrap(Box::new(move || -> JsValue {
         let obj = js_sys::Object::new();
-        let _ = js_sys::Reflect::set(
-            &obj,
-            &"view".into(),
-            &JsValue::from_str(&view_sig.get_untracked()),
-        );
+        let _ = js_sys::Reflect::set(&obj, &"view".into(), &section.get_untracked().word().into());
         let _ = js_sys::Reflect::set(
             &obj,
             &"mode".into(),
-            &JsValue::from_str(&mode_sig.get_untracked()),
+            &mode_sig.get_untracked().word().into(),
         );
         let _ = js_sys::Reflect::set(
             &obj,

@@ -53,8 +53,6 @@ pub(crate) struct NamedSong {
 /// The last finished read of AbleSet's active song.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct SongObservation {
-    /// The AbleSet integration is on.
-    pub(crate) enabled: bool,
     /// The last finished read succeeded. The song below stays the last KNOWN
     /// one when it failed.
     pub(crate) ok: bool,
@@ -160,15 +158,9 @@ impl SongWatch {
         self.tx.borrow().clone()
     }
 
-    /// Forget everything: the settings changed (another host, or off). Off
-    /// keeps the last song for the trace of a note that comes anyway (#655).
-    pub(super) fn reset(&self, enabled: bool) {
-        let song = self.latest().song.filter(|_| !enabled);
-        self.tx.send_replace(SongObservation {
-            enabled,
-            song,
-            ..SongObservation::default()
-        });
+    /// Forget everything: the settings changed (another host, or off).
+    pub(super) fn reset(&self) {
+        self.tx.send_replace(SongObservation::default());
         let mut confirmation = self.confirmation();
         confirmation.at = Instant::now();
         confirmation.logged = false;
@@ -247,7 +239,6 @@ impl SongWatch {
         let (song_since, before) = since_and_before(&previous, song_id.as_deref(), now);
         let last_named = song_id.clone().or_else(|| previous.last_named.clone());
         let next = SongObservation {
-            enabled: true,
             ok: true,
             requested_at: Some(requested_at),
             arriving: false,
@@ -462,15 +453,13 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn switched_off_it_keeps_only_the_last_song() {
+    async fn after_a_change_of_the_settings_no_song_is_known() {
         let watch = SongWatch::new();
         watch.succeeded(Instant::now(), Some("a".into()), song("001"));
-        watch.reset(false);
-        let off = watch.latest();
-        assert!(!off.enabled && !off.ok);
-        assert_eq!((off.song_id.as_deref(), off.prefix()), (None, "001"));
-        watch.reset(true);
-        assert_eq!(watch.latest().prefix(), "-");
+        watch.reset();
+        let now = watch.latest();
+        assert!(!now.ok);
+        assert_eq!((now.song_id.as_deref(), now.prefix()), (None, "-"));
     }
 
     #[tokio::test(start_paused = true)]
@@ -492,7 +481,7 @@ mod tests {
     async fn the_age_counts_from_the_question_that_was_answered_or_the_switch_on() {
         let watch = SongWatch::new();
         pass(60_000).await;
-        watch.reset(true);
+        watch.reset();
         pass(700).await;
         watch.failed(Instant::now());
         assert_eq!(watch.confirmation_age(), Duration::from_millis(700));

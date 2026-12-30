@@ -81,9 +81,8 @@ impl CompanionServerManager {
 
         // Attempt to bind before tearing down the current server so we can surface errors without
         // losing the previous listener when switching ports.
-        let listener = TcpListener::bind(("0.0.0.0", port)).await.map_err(|err| {
-            anyhow::anyhow!("failed to bind Companion websocket on port {port}: {err}")
-        })?;
+        let listener = TcpListener::bind(("0.0.0.0", port)).await;
+        let listener = listener.map_err(|err| crate::ports::refused(port, &err))?;
 
         let mut guard = self.handle.lock().await;
         if let Some(existing) = guard.take() {

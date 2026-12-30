@@ -91,23 +91,11 @@ async fn devices_in_the_settings() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn values_in_the_settings() {
     let mut on = Answers::start("settings_values").await;
-    on.get("/integrations/osc/settings").await;
-    let notes = json!({ "enabled": false, "listenPort": 39_052, "addressPattern": "/note",
-        "velocityMode": "one_based" });
     let with = |settings: &Value, field: &str, value: Value| {
         let mut settings = settings.clone();
         settings[field] = value;
         settings
     };
-    for settings in [
-        notes.clone(),
-        with(&notes, "listenPort", json!(0)),
-        with(&notes, "addressPattern", json!(" ")),
-        with(&notes, "velocityMode", json!("wrong")),
-        json!({}),
-    ] {
-        on.put("/integrations/osc/settings", settings).await;
-    }
     on.get("/integrations/osc/status").await;
 
     on.get("/integrations/ableset/settings").await;
@@ -117,6 +105,7 @@ async fn values_in_the_settings() {
         ableset.clone(),
         with(&ableset, "host", json!(" ")),
         with(&ableset, "httpPort", json!(0)),
+        with(&ableset, "oscPort", json!(0)),
         with(&ableset, "libraryName", json!("Nothing")),
         json!({}),
     ] {

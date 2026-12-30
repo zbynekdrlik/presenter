@@ -2,19 +2,21 @@
 //! the settings page shows about both.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use chrono::Utc;
+use presenter_api::devices::ableton::OscStatusSnapshot;
 use presenter_core::{
     AbleSetResolutionAttempt, AbleSetSettings, AbleSetSettingsDraft, PresentationId,
 };
 use presenter_library::Numbered;
+use presenter_persistence::{SettingsAuditSource, StoredSetting};
 use tokio::sync::{broadcast::error::RecvError, watch};
 use tracing::warn;
 
 use super::ableset_mismatch::{compute_ableset_mismatches, Mismatches};
+use super::companion::Switch;
 use super::AppState;
 use crate::ableset::{AbleSetStatusSnapshot, ReadPace, SongObservation};
 use presenter_program::NoteStamp;
@@ -26,13 +28,16 @@ const ATTEMPTS_KEPT: usize = 20;
 /// after the last of them (#655).
 const SETLIST_SETTLES: Duration = Duration::from_secs(2);
 
+/// Whether the operators' pages open the song that is on the stage. One switch for
+/// all of them, so it is stored: a restart in a service must not turn it. Who
+/// switches Ableton off switches it off as well.
+const PAGES_FOLLOW: StoredSetting<Switch> = StoredSetting::text("feature.ableset.follow");
+
 /// Which songs AbleSet's notes asked for, so that "it did not work half an hour
 /// ago" is answered from data (#600).
 #[derive(Default)]
 pub(super) struct AskedSongs {
     attempts: Mutex<VecDeque<AbleSetResolutionAttempt>>,
-    /// The journal says it once that AbleSet is off, not at every note.
-    off_is_said: AtomicBool,
 }
 
 impl AskedSongs {
@@ -62,27 +67,53 @@ impl AppState {
         self.repository.get_ableset_settings().await
     }
 
+    /// One switch and one form for both halves of Ableton: its notes are listened
+    /// to and the song AbleSet plays is followed, or neither.
     pub async fn update_ableset_settings(
         &self,
         draft: AbleSetSettingsDraft,
-        source: presenter_persistence::SettingsAuditSource,
+        source: SettingsAuditSource,
         actor: &str,
     ) -> anyhow::Result<AbleSetSettings> {
+        draft.validate()?;
+        // Held to the end: two changes at once would leave one half of each.
+        let mut notes = self
+            .osc_bridge
+            .change(draft.enabled, draft.osc_port)
+            .await?;
+        if !draft.enabled {
+            self.let_pages_follow(false, source, actor).await?;
+        }
         let settings = self
             .repository
             .upsert_ableset_settings(&draft, source, actor)
             .await?;
+        notes.finish(self.clone()).await;
         self.ableset_bridge.apply_settings(settings.clone()).await?;
-        if settings.enabled {
-            self.asked_songs.off_is_said.store(false, Ordering::SeqCst);
-        }
         Ok(settings)
     }
 
     /// At a start. The songs are read by their numbers at once, so the first note
-    /// of a service does not wait for them.
-    pub(super) async fn apply_ableset_settings(&self) -> anyhow::Result<()> {
-        let settings = self.repository.get_ableset_settings().await?;
+    /// of a service does not wait for them. `port` is what
+    /// `PRESENTER_OSC_LISTEN_PORT` asks for; it is stored.
+    pub(super) async fn start_ableton(&self, port: Option<u16>) -> anyhow::Result<()> {
+        let follow = self.repository.setting_if_readable(&PAGES_FOLLOW).await?;
+        let follow = follow.is_some_and(|Switch(is_on)| is_on);
+        self.ableset_bridge.let_pages_follow(follow);
+        let mut settings = self.repository.get_ableset_settings().await?;
+        if let Some(port) = port.filter(|port| *port != settings.osc_port) {
+            let draft = AbleSetSettingsDraft {
+                osc_port: port,
+                ..settings.draft()
+            };
+            let source = SettingsAuditSource::StartupDefault;
+            settings = self
+                .repository
+                .upsert_ableset_settings(&draft, source, "system")
+                .await?;
+        }
+        let (enabled, port) = (settings.enabled, settings.osc_port);
+        self.osc_bridge.start(enabled, port, self.clone()).await;
         match self.ableset_bridge.apply_settings(settings).await {
             Ok(()) => self.report_mismatches().await,
             Err(err) => warn!(?err, "failed to initialise AbleSet tracker"),
@@ -90,10 +121,15 @@ impl AppState {
         Ok(())
     }
 
+    pub async fn osc_status_snapshot(&self) -> OscStatusSnapshot {
+        self.osc_bridge.status().await
+    }
+
     /// The bridge knows AbleSet, the songbook our songs, and both together what
-    /// they name differently (#601).
+    /// they name differently (#601). Whether the notes come belongs here too.
     pub async fn ableset_status_snapshot(&self) -> AbleSetStatusSnapshot {
         let mut status = self.ableset_bridge.status_snapshot().await;
+        status.notes_unheard = self.osc_bridge.unheard().await;
         status.recent_attempts = self.asked_songs.all();
         match self.songs_of_ableset(&status).await {
             Ok(songs) => {
@@ -112,8 +148,27 @@ impl AppState {
         status
     }
 
-    pub async fn set_ableset_follow(&self, enabled: bool) -> AbleSetStatusSnapshot {
-        self.ableset_bridge.set_follow_enabled(enabled).await
+    pub async fn set_ableset_follow(
+        &self,
+        follow: bool,
+        actor: &str,
+    ) -> anyhow::Result<AbleSetStatusSnapshot> {
+        let by = SettingsAuditSource::HttpSetter;
+        self.let_pages_follow(follow, by, actor).await?;
+        Ok(self.ableset_status_snapshot().await)
+    }
+
+    async fn let_pages_follow(
+        &self,
+        follow: bool,
+        source: SettingsAuditSource,
+        actor: &str,
+    ) -> anyhow::Result<()> {
+        let settings = &self.repository;
+        let in_force = || self.ableset_bridge.let_pages_follow(follow);
+        settings
+            .change_setting(&PAGES_FOLLOW, &Switch(follow), source, actor, in_force)
+            .await
     }
 
     async fn songs_of_ableset(
@@ -125,7 +180,7 @@ impl AppState {
     }
 
     /// The song of a note, by the number AbleSet's song begins with. `None` =
-    /// there is none, or AbleSet is off; the journal says which.
+    /// there is none, and the journal says so.
     pub async fn resolve_ableset_presentation(
         &self,
         number: &str,
@@ -135,16 +190,6 @@ impl AppState {
             return Ok(None);
         }
         let status = self.ableset_bridge.status_snapshot().await;
-        if !status.enabled {
-            if !self.asked_songs.off_is_said.swap(true, Ordering::SeqCst) {
-                warn!(
-                    prefix = number,
-                    "AbleSet resolution skipped — AbleSet integration is disabled"
-                );
-            }
-            self.asked_songs.record(number, false);
-            return Ok(None);
-        }
         let songs = self.songs_of_ableset(&status).await?;
         let song = songs.song(number);
         self.asked_songs.record(number, song.is_some());

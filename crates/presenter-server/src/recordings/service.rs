@@ -2,7 +2,6 @@
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::Path;
-use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::Duration;
 
 use tokio::net::TcpListener;
@@ -31,7 +30,7 @@ impl Service {
             .enable_all()
             .build()
             .unwrap();
-        let port = free_port();
+        let port = crate::ports::free();
         let mut config = ServerConfig::for_tests(url_of(database));
         config.companion.enabled_override = Some(true);
         config.companion.port_override = Some(port);
@@ -84,17 +83,4 @@ impl Drop for Service {
 
 pub(super) fn url_of(database: &Path) -> String {
     format!("sqlite://{}?mode=rwc", database.display())
-}
-
-/// A port the service is told to listen on. It is below the range the system
-/// gives out by itself, so nobody takes it before the service does.
-pub(super) fn free_port() -> u16 {
-    static NEXT: AtomicU16 = AtomicU16::new(21_000);
-    loop {
-        let port = NEXT.fetch_add(1, Ordering::Relaxed);
-        let here = (Ipv4Addr::UNSPECIFIED, port);
-        if std::net::TcpListener::bind(here).is_ok() && std::net::UdpSocket::bind(here).is_ok() {
-            return port;
-        }
-    }
 }

@@ -187,7 +187,7 @@ async fn a_place_becomes_a_slide_with_its_computed_label() {
         (metadata.book_code.as_deref(), metadata.chapter),
         (Some("HEB"), 11)
     );
-    assert!(made.warnings.is_empty());
+    assert_eq!(made.warning, None);
 }
 
 /// #1150 (owner 27.12.2026): empty slides between the groups of verses.
@@ -303,7 +303,8 @@ async fn an_unavailable_nlt_gives_slides_without_the_line_and_a_warning() {
     assert_eq!(made.slides.len(), 1);
     assert_eq!(made.slides[0].secondary.value(), "");
     assert_eq!(made.slides[0].secondary_reference, "");
-    assert_eq!(made.warnings, ["NLT nedostupné, druhý preklad chýba"]);
+    let warning = made.warning.expect("a warning");
+    assert_eq!(warning, "NLT nedostupné, druhý preklad chýba");
 }
 
 #[tokio::test]
@@ -352,7 +353,7 @@ async fn an_outage_keeps_the_secondary_line_stored_earlier() {
 
     let made = generated(&site, Some(NLT), &text, &stored).await;
 
-    assert_eq!(made.warnings, Vec::<String>::new());
+    assert_eq!(made.warning, None);
     assert_eq!(
         made.slides[0].secondary.value(),
         format!("1. {} 2. {}", KJV[0], KJV[1])
@@ -381,8 +382,8 @@ async fn a_missing_line_shows_on_a_read() {
     let text = format!("{}\n\n\nTéma", passage(1, 1));
     let id = stored_sermon(&site, local_today(), Some(NLT), &text).await;
     let (site, _server) = site.with_nlt_down().await;
-    let warned = remake(&site, id, 1).await;
-    assert_eq!(warned.warnings.len(), 1);
+    let written = remake(&site, id, 1).await;
+    assert!(written.secondary_missing);
 
     let read = site.sermon(id).await;
 
@@ -521,7 +522,7 @@ async fn the_detail_names_the_places_and_their_slides() {
     );
     let of_place: Vec<Option<usize>> = read.slides.iter().map(|slide| slide.place).collect();
     assert_eq!(of_place, [None, Some(0), None, Some(1), Some(2)]);
-    assert!(read.warnings.is_empty() && !read.secondary_missing);
+    assert!(!read.secondary_missing);
     let unknown = site.preparation.sermons.find(BiblePresentationId::new());
     assert!(unknown.await.expect("read").is_none());
 }

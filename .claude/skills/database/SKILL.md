@@ -76,7 +76,7 @@ The `?mode=ro` URI enforces read-only the same way the CLI's `-readonly` does.
 
 A small setting without a table of its own lives in `app_settings` and is reached only through a `StoredSetting` (`presenter-persistence/src/repository/stored_setting.rs`): it holds the key and the form of the value. `change_setting` writes it with an audit row, `store_setting` without one (what changes during a service: the stage's layout, text mode and owner).
 
-All settings writes (ableset, osc, resolume hosts, android stage displays, video sources) are recorded in `settings_audit` (append-only). Each entry captures:
+All settings writes (ableset, resolume hosts, android stage displays, video sources) are recorded in `settings_audit` (append-only). Each entry captures:
 
 - `setting_table`, `setting_id` — which row changed
 - `source` — `http_setter` | `companion_setter` | `startup_default` | `schema_migration`

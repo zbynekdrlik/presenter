@@ -438,7 +438,6 @@ mod tests {
     fn read(id: &str, since: Option<Instant>, asked: Instant, ok: bool) -> SongObservation {
         let song = AbleSetSongSnapshot::new(format!("{id} Song"), id.to_string(), None, None);
         SongObservation {
-            enabled: true,
             ok,
             requested_at: Some(asked),
             song_id: Some(id.to_string()),

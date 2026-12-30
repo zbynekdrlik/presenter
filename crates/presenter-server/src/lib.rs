@@ -94,6 +94,7 @@ mod osc;
 mod outputs;
 pub mod panic_policy;
 mod playback;
+mod ports;
 #[cfg(test)]
 mod recordings;
 mod resolume;

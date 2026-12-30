@@ -3,13 +3,9 @@
 use axum::extract::State;
 use axum::Router;
 use presenter_api::devices::ableton::{
-    FollowSong, OscStatusSnapshot, ReadAbleSet, ReadLastNote, ReadNotes, ReadSongPlayed,
-    SetAbleSet, SetNotes,
+    FollowSong, OscStatusSnapshot, ReadAbleSet, ReadLastNote, ReadSongPlayed, SetAbleSet,
 };
-use presenter_core::{
-    AbleSetSettings, AbleSetSettingsValidationError, AbleSetStatusSnapshot, OscSettings,
-    OscSettingsValidationError,
-};
+use presenter_core::{AbleSetSettings, AbleSetSettingsValidationError, AbleSetStatusSnapshot};
 use presenter_persistence::SettingsAuditSource;
 use tracing::instrument;
 
@@ -20,30 +16,11 @@ use crate::state::AppState;
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
-        .serve(ReadNotes, notes)
-        .serve(SetNotes, set_notes)
         .serve(ReadLastNote, last_note)
         .serve(ReadAbleSet, ableset)
         .serve(SetAbleSet, set_ableset)
         .serve(ReadSongPlayed, song_played)
         .serve(FollowSong, follow_song)
-}
-
-#[instrument(skip_all)]
-async fn notes(State(state): State<AppState>, _: Call<ReadNotes>) -> Result<OscSettings, AppError> {
-    Ok(state.osc_settings().await?)
-}
-
-#[instrument(skip_all)]
-async fn set_notes(
-    State(state): State<AppState>,
-    ClientIp(actor): ClientIp,
-    Call { ask, .. }: Call<SetNotes>,
-) -> Result<OscSettings, AppError> {
-    state
-        .update_osc_settings(ask, SettingsAuditSource::HttpSetter, &actor)
-        .await
-        .map_err(AppError::by_rule::<OscSettingsValidationError>)
 }
 
 #[instrument(skip_all)]
@@ -85,7 +62,8 @@ async fn song_played(
 #[instrument(skip_all)]
 async fn follow_song(
     State(state): State<AppState>,
+    ClientIp(actor): ClientIp,
     Call { ask, .. }: Call<FollowSong>,
 ) -> Result<AbleSetStatusSnapshot, AppError> {
-    Ok(state.set_ableset_follow(ask.enabled).await)
+    Ok(state.set_ableset_follow(ask.enabled, &actor).await?)
 }

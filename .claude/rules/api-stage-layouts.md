@@ -43,9 +43,9 @@ what DISPLAYS read, so a display's new line covers it. Other snapshots have
 `components/stage/api_text.rs::select_api_lines(main, translation, mode)` decides the lines
 (host-tested): `translation` falls back to the original when none was sent; `both` with no/identical
 translation == `original`; `original` with only a translation sent shows nothing. `api` uses it via
-`WorshipSnv api_text_mode=true` (both → joined on a new line inside the SAME boxes — never change
+`WorshipSnv is_api=true` (both → joined on a new line inside the SAME boxes — never change
 box sizes, project Always-Rule); `api-ambient` renders primary (large) + secondary (smaller, below).
-`WorshipSnv` tail-breaks each line BEFORE joining (`api_box_text` → `ApiLines::map_lines`) —
+The boxes (`worship_boxes.rs`, one component for both worship layouts) tail-break each line BEFORE joining (`api_words` → `ApiLines::map_lines`) —
 `break_if_long` skips any text that already contains a newline, so breaking the joined string would
 silently disable it in `both` mode. The ambient overlay keeps the last non-empty lines while fading
 out and ends `visibility: hidden` (Playwright `toBeHidden`, opacity alone reads as visible). Its

@@ -13,6 +13,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import {
   headerMenu,
+  openView,
   useTestServer,
 } from "./support";
 
@@ -144,4 +145,29 @@ test("surface-nav strip is absent on /ui/tablet and /ui/camera", async ({ page }
   await expect(page.locator('[data-role="surface-nav"]')).toHaveCount(0);
 
   expect(consoleMessages, "browser console must be clean").toEqual([]);
+});
+
+test("an address or a tab with a section nobody knows opens the songs", async ({ page }) => {
+  const consoleMessages = collectConsole(page);
+  const songs = page.locator('[data-view-panel="worship"] [data-role="library-list"]');
+  await page.goto(`${app.baseURL}/ui/operator`);
+  await expect(songs).toBeVisible({ timeout: 30_000 });
+  await openView(page, "timers");
+  await page.goto(`${app.baseURL}/ui/operator/nic-take`);
+  await expect(songs).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator("body")).toHaveAttribute("data-view", "worship");
+  await expect(page).toHaveURL(/\/ui\/operator$/);
+  // The tab keeps what it shows, not the section before.
+  await page.reload();
+  await expect(songs).toBeVisible({ timeout: 30_000 });
+  // The same from what an older version kept in the tab.
+  await page.evaluate(() => {
+    sessionStorage.setItem("presenter:view", JSON.stringify("playlists"));
+    sessionStorage.setItem("presenter:mode", JSON.stringify("preview"));
+  });
+  await page.reload();
+  await expect(songs).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator("body")).toHaveAttribute("data-mode", "live");
+  await expect(page.locator('[data-role="mode-toggle"][data-active="true"]')).toHaveCount(1);
+  expect(consoleMessages).toEqual([]);
 });

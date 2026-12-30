@@ -13,7 +13,9 @@ use wasm_bindgen::JsCast;
 use super::icon::{icon, HANDLE};
 use crate::api::call::call;
 use crate::state::app_context::AppContext;
+use crate::state::mode::Mode;
 use crate::state::operator::{ClipboardMode, OperatorState, SlideClipboard};
+use crate::state::section::Section;
 
 use super::slide_changes::{change_slides, is_shown, read_again};
 use super::slide_selection_logic::{
@@ -405,9 +407,9 @@ pub(super) fn setup_selection_clear_on_switch(ctx: AppContext, op: OperatorState
 /// `slide_list.rs`'s single-column grid class and its clickable "paste
 /// here" insertion bars — but BOTH normal ways to clear it are themselves
 /// gated on edit mode and so are dead once live mode is active: Escape
-/// early-returns on `mode == "live"` in `setup_clipboard_keyboard` above,
+/// early-returns in Naživo in `setup_clipboard_keyboard` above,
 /// and the panel hosting the Clear button is hidden by its own
-/// `mode != "live"` visibility check in `SlideSelectionPanel`. Without this
+/// visibility check in `SlideSelectionPanel`. Without this
 /// watcher, a chooser armed right before switching to live stays armed
 /// forever — the grid stays stuck single-column with a bar a stray click
 /// can use to silently reorder slides during a live service. Root-caused
@@ -416,7 +418,7 @@ pub(super) fn setup_selection_clear_on_switch(ctx: AppContext, op: OperatorState
 pub(super) fn setup_paste_chooser_clear_on_live(ctx: AppContext, op: OperatorState) {
     let mode = ctx.mode;
     Effect::new(move |_| {
-        if mode.get() == "live" {
+        if mode.get() == Mode::Live {
             op.choosing_paste_target.set(false);
             op.paste_target_gap.set(None);
         }
@@ -439,8 +441,8 @@ pub(super) fn setup_clipboard_keyboard(ctx: AppContext, op: OperatorState) {
             // panel is showing; without the view check, Ctrl+C on one of
             // those hidden panels hijacked native copy and silently
             // mutated the (hidden) worship song's clipboard.
-            if ctx.mode.get_untracked() == "live"
-                || ctx.view.get_untracked() != "worship"
+            if ctx.mode.get_untracked() == Mode::Live
+                || ctx.section.get_untracked() != Section::Songs
                 || ctx.selected_presentation.get_untracked().is_none()
                 || op.dialog.get_untracked().is_some()
                 || ctx.talk.is_asking()
@@ -510,7 +512,7 @@ pub fn SlideSelectionPanel() -> impl IntoView {
     let clipboard = op.clipboard;
     let paste_target_gap = op.paste_target_gap;
     let visible = move || {
-        mode.get() != "live"
+        mode.get() == Mode::Edit
             && (!selected_slide_ids.with(|s| s.is_empty()) || clipboard.get().is_some())
     };
 

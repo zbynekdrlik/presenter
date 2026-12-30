@@ -12,6 +12,7 @@ use super::presentation_list_drag::{
 };
 use crate::state::app_context::AppContext;
 use crate::state::catalog::{Listed, Opened};
+use crate::state::mode::Mode;
 use crate::state::operator::OperatorState;
 use crate::state::playlist_edit::{remove, rename_separator};
 use crate::state::song_load;
@@ -33,7 +34,7 @@ pub fn PresentationList() -> impl IntoView {
             .song
             .with(|snapshot| snapshot.as_ref().and_then(|stage| stage.presentation_id))
     });
-    let is_edit = Memo::new(move |_| ctx.mode.with(|mode| mode == "edit"));
+    let is_edit = Memo::new(move |_| ctx.mode.get() == Mode::Edit);
     let rows = Rows { ctx, op, on_stage };
 
     let on_create = move |_| {

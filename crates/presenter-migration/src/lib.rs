@@ -51,6 +51,7 @@ mod m20261227_000001_sermon_text;
 mod m20261228_000001_listen_transcript_words;
 mod m20261228_000002_drop_sermon_items;
 mod m20261229_000001_ai_call_provider_id;
+mod m20261230_000001_one_ableton_setting;
 
 pub struct Migrator;
 
@@ -106,6 +107,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261228_000001_listen_transcript_words::Migration),
             Box::new(m20261228_000002_drop_sermon_items::Migration),
             Box::new(m20261229_000001_ai_call_provider_id::Migration),
+            Box::new(m20261230_000001_one_ableton_setting::Migration),
         ]
     }
 }

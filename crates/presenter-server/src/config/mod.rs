@@ -5,7 +5,6 @@ use crate::access::{AccessConfig, ProgramKeys};
 use crate::ai::config::AiConfig;
 use crate::android_stage::AndroidStageConfig;
 use crate::https::HttpsConfig;
-use crate::osc::OscConfig;
 use crate::playback::PlaybackConfig;
 use crate::router::study_site;
 use crate::stage_connections::StageHeartbeatConfig;
@@ -31,7 +30,8 @@ pub struct ServerConfig {
     pub study_host: Option<String>,
     pub(crate) shared: Shared,
     pub(crate) companion: CompanionConfig,
-    pub(crate) osc: OscConfig,
+    /// Where Ableton's notes come to, over the stored setting.
+    pub(crate) notes_port: Option<u16>,
     pub(crate) heartbeat: StageHeartbeatConfig,
     /// The church's public address as Cloudflare sees it (`/api/network-mode`).
     /// The start asks the internet for it when it is not set.
@@ -77,7 +77,7 @@ impl ServerConfig {
             startup_mode: StartupMode::read(env),
             skip_mock_integrations: env.raw("PRESENTER_SKIP_MOCK_INTEGRATIONS").is_some(),
             companion: CompanionConfig::read(env),
-            osc: OscConfig::read(env),
+            notes_port: crate::osc::port_of(env),
             heartbeat: StageHeartbeatConfig::read(env),
             local_public_ip: env.text("PRESENTER_LOCAL_PUBLIC_IP"),
             study_host: study_site::host(env),
@@ -190,8 +190,7 @@ mod tests {
         assert_eq!(config.companion.token, None);
         assert_eq!(config.companion.enabled_override, None);
         assert_eq!(config.companion.port_override, None);
-        assert_eq!(config.osc.listen_port, None);
-        assert_eq!(config.osc.host_port, None);
+        assert_eq!(config.notes_port, None);
         assert_eq!(config.heartbeat.interval, Duration::from_millis(1500));
     }
 
@@ -247,16 +246,10 @@ mod tests {
 
     #[test]
     fn the_osc_listen_port_is_a_positive_port() {
-        let port = |value| {
-            read(&[("PRESENTER_OSC_LISTEN_PORT", value)])
-                .osc
-                .listen_port
-        };
+        let port = |value| read(&[("PRESENTER_OSC_LISTEN_PORT", value)]).notes_port;
         assert_eq!(port("1200"), Some(1200));
         assert_eq!(port("0"), None);
         assert_eq!(port("bad"), None);
-        let host = read(&[("PRESENTER_OSC_HOST_PORT", "39052")]);
-        assert_eq!(host.osc.host_port, Some(39_052));
     }
 
     #[test]

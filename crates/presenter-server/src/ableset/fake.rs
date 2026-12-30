@@ -9,6 +9,7 @@ use axum::body::{Body, Bytes};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::{extract::State, routing::get, Router};
+use presenter_core::AbleSetSettingsDraft;
 use tokio::net::TcpListener;
 
 /// How AbleSet sends the body of a full answer (#1095). Its headers always
@@ -48,6 +49,17 @@ pub(crate) struct FakeAbleSet {
     pub(crate) not_modified: u32,
     /// The active song of the next answers, one each; then `active` again.
     pub(crate) script: VecDeque<&'static str>,
+}
+
+/// Ableton is on and nobody answers at AbleSet's address.
+pub(crate) fn silent(library_name: &str) -> AbleSetSettingsDraft {
+    AbleSetSettingsDraft {
+        enabled: true,
+        host: "ableset.invalid".to_string(),
+        osc_port: crate::ports::free(),
+        library_name: library_name.to_string(),
+        ..AbleSetSettingsDraft::default()
+    }
 }
 
 #[derive(Clone)]

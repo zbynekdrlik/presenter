@@ -14,8 +14,7 @@ use crate::state::app_context::AppContext;
 use crate::state::operator::OperatorState;
 use crate::state::page_history::{self, Page, Thing};
 use crate::state::phone_shell::watch_media;
-use crate::state::session;
-use crate::state::view_nav::{view_from_path, view_path};
+use crate::state::section::Section;
 
 /// The lists and the song stand beside each other (the same in `songs.css`).
 const BESIDE: &str = "(orientation: landscape) and (min-width: 560px)";
@@ -30,7 +29,7 @@ struct OperatorsPage {
 
 impl Page for OperatorsPage {
     fn address(self) -> String {
-        self.ctx.view.with(|view| view_path(view))
+        self.ctx.section.get().address()
     }
 
     fn over(self) -> Vec<Thing> {
@@ -40,9 +39,9 @@ impl Page for OperatorsPage {
             return over;
         }
         if !self.is_beside.get() {
-            match ctx.view.get().as_str() {
-                "worship" if ctx.song_open.get() => over.push(Thing::Song),
-                "bible" if is_prepared_over(ctx) => over.push(Thing::Prepared),
+            match ctx.section.get() {
+                Section::Songs if ctx.song_open.get() => over.push(Thing::Song),
+                Section::Bible if is_prepared_over(ctx) => over.push(Thing::Prepared),
                 _ => {}
             }
         }
@@ -61,9 +60,9 @@ impl Page for OperatorsPage {
         self.ctx.talk.take_back();
         self.op.dialog.set(None);
         self.ctx.sheet_open.set(false);
-        let view = view_from_path(address);
-        session::set("view", &view);
-        self.ctx.view.set(view);
+        let section = Section::at(address);
+        section.keep();
+        self.ctx.section.set(section);
     }
 
     fn close(self, thing: Thing) {
@@ -135,8 +134,8 @@ fn leave_the_text() {
 
 /// The operator went elsewhere before it came: into the sheet "Viac" or to
 /// another section.
-fn is_elsewhere(ctx: AppContext, section: &str) -> bool {
-    ctx.sheet_open.get_untracked() || ctx.view.with_untracked(|view| view != section)
+fn is_elsewhere(ctx: AppContext, section: Section) -> bool {
+    ctx.sheet_open.get_untracked() || ctx.section.get_untracked() != section
 }
 
 /// The operator asked for `song`. It lies over the lists once it is loaded:
@@ -165,7 +164,7 @@ pub fn song_shown(ctx: AppContext, song: PresentationId) {
     if ctx.song_open.get_untracked() || !ctx.phone_shell.get_untracked() {
         return;
     }
-    if is_elsewhere(ctx, "worship") {
+    if is_elsewhere(ctx, Section::Songs) {
         return;
     }
     ctx.song_open.set(true);
@@ -197,7 +196,7 @@ fn open_prepared(ctx: AppContext) {
     if ctx.prepared_open.get_untracked() || !ctx.phone_shell.get_untracked() {
         return;
     }
-    if is_elsewhere(ctx, "bible") {
+    if is_elsewhere(ctx, Section::Bible) {
         return;
     }
     ctx.prepared_open.set(true);
@@ -205,9 +204,9 @@ fn open_prepared(ctx: AppContext) {
 
 /// Back to the lists of the section that is shown.
 pub fn close(ctx: AppContext) {
-    match ctx.view.get_untracked().as_str() {
-        "worship" => close_song(ctx),
-        "bible" => prepared_gone(ctx),
+    match ctx.section.get_untracked() {
+        Section::Songs => close_song(ctx),
+        Section::Bible => prepared_gone(ctx),
         _ => {}
     }
 }

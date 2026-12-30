@@ -268,28 +268,6 @@ pub mod android_stage_display {
     impl ActiveModelBehavior for ActiveModel {}
 }
 
-pub mod osc_settings {
-    use sea_orm::entity::prelude::*;
-
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "osc_settings")]
-    pub struct Model {
-        #[sea_orm(primary_key)]
-        pub id: String,
-        pub enabled: bool,
-        pub listen_port: i32,
-        pub address_pattern: String,
-        pub velocity_mode: String,
-        pub created_at: DateTimeWithTimeZone,
-        pub updated_at: DateTimeWithTimeZone,
-    }
-
-    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
-    pub enum Relation {}
-
-    impl ActiveModelBehavior for ActiveModel {}
-}
-
 pub mod playlist_entry {
     use super::{playlist, presentation};
     use sea_orm::entity::prelude::*;

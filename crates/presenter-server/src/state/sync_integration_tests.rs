@@ -536,14 +536,7 @@ async fn sync_apply_invalidates_the_ableset_cache_on_the_pulling_side() {
     // B already tracks a library named "Songs" via AbleSet and has an
     // EXISTING song resolved into a non-empty cache.
     let (_lib_id, existing_id) = make_song(&b, "Songs", "099 Existing").await;
-    let draft = presenter_core::AbleSetSettingsDraft {
-        enabled: true,
-        host: "ableset.invalid".to_string(),
-        osc_port: 39051,
-        http_port: 80,
-        library_name: "Songs".to_string(),
-        song_prefix_length: 3,
-    };
+    let draft = crate::ableset::fake::silent("Songs");
     b.update_ableset_settings(
         draft,
         presenter_persistence::SettingsAuditSource::HttpSetter,

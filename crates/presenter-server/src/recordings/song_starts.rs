@@ -23,7 +23,7 @@ use tokio::time::Instant;
 use super::ableset::AbleSet;
 use super::church::{self, Song};
 use super::recorder::messages_to_a_tv;
-use super::service::{free_port, Service};
+use super::service::Service;
 use super::text;
 use crate::osc::song_start::SETTLE;
 
@@ -100,7 +100,7 @@ async fn play(happened: Vec<String>, recorded: String) -> String {
     let base = format!("http://{}", service.pages);
     let http = text::client();
     let songs = church::hymns(&http, &base, &SONGS, SLIDES).await;
-    let ableset = AbleSet::start(&SONGS, free_port()).await;
+    let ableset = AbleSet::start(&SONGS, crate::ports::free()).await;
     church::follow_ableset(&http, &base, &ableset).await;
     ableset.is_read().await;
     let mut screens = messages_to_a_tv(service.pages).await;

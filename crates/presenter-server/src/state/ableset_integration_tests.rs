@@ -11,6 +11,7 @@ use presenter_core::AbleSetSettingsDraft;
 use presenter_persistence::SettingsAuditSource;
 
 use super::AppState;
+use crate::config::ServerConfig;
 use crate::router::asked::asked;
 
 /// #601 end-to-end: a genuine title disagreement between the live setlist and
@@ -43,7 +44,7 @@ async fn a_title_disagreement_is_in_the_status() {
     let draft = AbleSetSettingsDraft {
         enabled: true,
         host: addr.ip().to_string(),
-        osc_port: 39051,
+        osc_port: crate::ports::free(),
         http_port: addr.port(),
         library_name: "Hymnal".to_string(),
         song_prefix_length: 3,
@@ -83,25 +84,6 @@ async fn a_title_disagreement_is_in_the_status() {
     assert_eq!((status.mismatch_count, status.cache_size), (0, Some(1)));
 }
 
-/// #655 F16: a resolution attempt while AbleSet is disabled must still be
-/// recorded in the ring buffer.
-#[tokio::test]
-async fn disabled_resolution_still_records_attempt_in_ring_buffer() {
-    let state = AppState::in_memory().await.unwrap();
-    // AbleSet is disabled by default on a fresh in-memory state
-    // (`AbleSetSettingsDraft::default()`).
-    let result = state.resolve_ableset_presentation("017").await.unwrap();
-    assert_eq!(result, None);
-
-    let snapshot = state.ableset_status_snapshot().await;
-    assert_eq!(
-        snapshot.recent_attempts.len(),
-        1,
-        "a disabled-path resolution attempt must still be recorded, not silently dropped"
-    );
-    assert!(!snapshot.recent_attempts[0].found);
-}
-
 /// #1142: a word corrected during the service must not make the next note wait
 /// for all the libraries; a new name must be found at once.
 #[tokio::test]
@@ -115,14 +97,7 @@ async fn the_songs_are_read_again_for_a_new_name_and_not_for_a_new_word() {
         .await
         .unwrap()
         .presentation;
-    let draft = AbleSetSettingsDraft {
-        enabled: true,
-        host: "ableset.invalid".to_string(),
-        osc_port: 39051,
-        http_port: 80,
-        library_name: "Hymnal".to_string(),
-        song_prefix_length: 3,
-    };
+    let draft = crate::ableset::fake::silent("Hymnal");
     state
         .update_ableset_settings(draft, SettingsAuditSource::HttpSetter, "test")
         .await
@@ -164,14 +139,7 @@ async fn notes_during_changes_of_the_names_end_with_the_last_name() {
         .unwrap()
         .presentation;
 
-    let draft = AbleSetSettingsDraft {
-        enabled: true,
-        host: "ableset.invalid".to_string(),
-        osc_port: 39051,
-        http_port: 80,
-        library_name: "Hymnal".to_string(),
-        song_prefix_length: 3,
-    };
+    let draft = crate::ableset::fake::silent("Hymnal");
     state
         .update_ableset_settings(draft, SettingsAuditSource::HttpSetter, "test")
         .await
@@ -199,4 +167,64 @@ async fn notes_during_changes_of_the_names_end_with_the_last_name() {
     assert_eq!(resolved.unwrap(), Some(presentation.id), "{name}");
     let resolved = state.resolve_ableset_presentation("001").await;
     assert_eq!(resolved.unwrap(), None);
+}
+
+/// #1142: another program had the port when the server started. The key was lit
+/// and the songs changed, but no slide came, and only the settings said why.
+#[tokio::test]
+async fn the_state_says_that_the_notes_cannot_be_heard() {
+    let state = AppState::in_memory().await.unwrap();
+    let unheard = async || {
+        let status = state.ableset_status_snapshot().await;
+        serde_json::to_value(status).unwrap()["notesUnheard"].clone()
+    };
+    let theirs = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+    let port = theirs.local_addr().unwrap().port();
+
+    state.osc_bridge.start(true, port, state.clone()).await;
+    assert_eq!(
+        unheard().await,
+        format!("Port {port} sa nedá použiť, zadaj iný")
+    );
+
+    drop(theirs);
+    state.osc_bridge.start(true, port, state.clone()).await;
+    assert!(unheard().await.is_null());
+}
+
+/// Every operator's page goes by the server's answer (#1142), so what the server
+/// forgets is switched off on all of them in the middle of a service. Who switches
+/// Ableton off switches the following off with it, as the key always did.
+#[tokio::test]
+async fn the_song_is_followed_after_a_restart_until_ableton_is_switched_off() {
+    let state = AppState::in_memory().await.unwrap();
+    let ableton = async |enabled| {
+        let draft = AbleSetSettingsDraft {
+            enabled,
+            host: "127.0.0.1".to_string(),
+            osc_port: crate::ports::free(),
+            http_port: crate::ports::free(),
+            library_name: "Hymnal".to_string(),
+            song_prefix_length: 3,
+        };
+        let by = SettingsAuditSource::HttpSetter;
+        let changed = state.update_ableset_settings(draft, by, "test").await;
+        changed.unwrap();
+        state.ableset_status_snapshot().await.follow_enabled
+    };
+    let after_a_restart = async || {
+        let config = ServerConfig::for_tests("sqlite::memory:");
+        let restarted = AppState::new(state.repository.clone(), &config).unwrap();
+        restarted.start_ableton(None).await.unwrap();
+        restarted.ableset_status_snapshot().await.follow_enabled
+    };
+    ableton(true).await;
+    let now = state.set_ableset_follow(true, "test").await.unwrap();
+    assert!(now.follow_enabled);
+    assert!(ableton(true).await, "another setting of Ableton leaves it");
+    assert!(after_a_restart().await);
+
+    assert!(!ableton(false).await);
+    assert!(!ableton(true).await, "it is switched on by its own key");
+    assert!(!after_a_restart().await);
 }

@@ -240,7 +240,7 @@ impl Sermons {
         Ok(sermon)
     }
 
-    /// Stores it and answers it with the warnings of this write.
+    /// Stores it and answers it.
     async fn change(
         &self,
         op: &'static str,
@@ -248,11 +248,8 @@ impl Sermons {
         by: &Writer,
     ) -> anyhow::Result<Sermon> {
         let id = sermon.id;
-        let warnings = self.commit(op, sermon, by).await?.warnings;
-        Ok(Sermon {
-            warnings,
-            ..self.answer(id).await?
-        })
+        self.commit(op, sermon, by).await?;
+        self.answer(id).await
     }
 
     async fn answer(&self, id: BiblePresentationId) -> anyhow::Result<Sermon> {

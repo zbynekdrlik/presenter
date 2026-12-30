@@ -252,7 +252,6 @@ mod tests {
             text: String::new(),
             places: vec![place("Hebrejom 11:1-3"), place("Žalm 103:2")],
             slides,
-            warnings: Vec::new(),
             secondary_missing: false,
         }
     }

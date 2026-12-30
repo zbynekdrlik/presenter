@@ -11,7 +11,7 @@ Presenter now relies on Ableton Live’s built-in **Connection Kit → OSC Send*
 ## Configure the device
 
 1. Set **Host** to `presenter.lan` (or the direct IP of the presenter controller when you are off the church network).
-2. Set **Port** to `39051`. This is the same value shown in Settings → Ableton Control under “OSC Listener Port”.
+2. Set **Port** to `39051`. This is the same value shown in Nastavenia → „Ovládanie z Abletonu“ under „Port pre OSC“.
 3. Leave the **Address** at `/note` and the **Velocity** checkbox enabled so velocity values transmit the slide index as before.
 4. Click the disk icon on the device to save a preset named `Presenter OSC Send`. This freezes the host/port values so reopening the Live Set restores them automatically. You can also right-click and choose **Save as Default Preset** if every set will target Presenter.
 

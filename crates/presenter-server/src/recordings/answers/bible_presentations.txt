@@ -188,10 +188,7 @@
 < 200
 {
   "characterLimit": 320,
-  "presentations": [
-    {"changed":false,"id":"<id 2>","name":"Vigil","slidesAfter":2,"slidesBefore":2},
-    {"changed":false,"id":"<Sermon>","name":"Sermon","slidesAfter":2,"slidesBefore":2}
-  ]
+  "presentations": [{"changed":false,"id":"<id 2>","name":"Vigil"},{"changed":false,"id":"<Sermon>","name":"Sermon"}]
 }
 
 == POST /bible/presentations/repack
@@ -199,10 +196,7 @@
 < 200
 {
   "characterLimit": 1,
-  "presentations": [
-    {"changed":false,"id":"<id 2>","name":"Vigil","slidesAfter":2,"slidesBefore":2},
-    {"changed":false,"id":"<Sermon>","name":"Sermon","slidesAfter":2,"slidesBefore":2}
-  ]
+  "presentations": [{"changed":false,"id":"<id 2>","name":"Vigil"},{"changed":false,"id":"<Sermon>","name":"Sermon"}]
 }
 
 == GET /bible/presentations/<id 2>

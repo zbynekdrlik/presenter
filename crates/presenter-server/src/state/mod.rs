@@ -36,7 +36,6 @@ pub(crate) mod interpreter_places;
 pub(crate) mod interpreter_tips;
 mod listen;
 mod listen_transcription;
-mod osc;
 mod seed;
 #[cfg(test)]
 mod song_start_lossy_tests;
@@ -220,7 +219,7 @@ impl AppState {
             android_stage_registry,
             stage_connections,
             heartbeat_config: config.heartbeat,
-            osc_bridge: OscBridge::new(&config.osc),
+            osc_bridge: OscBridge::default(),
             ableset_bridge,
             asked_songs: Arc::default(),
             ai_config: Arc::new(config.ai.clone()),
@@ -313,8 +312,7 @@ impl AppState {
             }
         }
 
-        state.apply_osc_settings(config.osc.listen_port).await?;
-        state.apply_ableset_settings().await?;
+        state.start_ableton(config.notes_port).await?;
         state.follow_the_setlist();
 
         state
@@ -327,8 +325,6 @@ impl AppState {
         Ok(state)
     }
 
-    // OSC settings application is in osc.rs (Self::apply_osc_settings)
-
     /// A new state on an in-memory database, for the tests and for `ai_eval`,
     /// which makes one for every case.
     #[cfg(any(test, feature = "ai-eval"))]
@@ -338,8 +334,7 @@ impl AppState {
         state.drive_the_walls();
         state.songbook.playlists.ensure_one().await?;
         state.sync_android_stage_displays().await?;
-        state.apply_osc_settings(config.osc.listen_port).await?;
-        state.apply_ableset_settings().await?;
+        state.start_ableton(config.notes_port).await?;
         Ok(state)
     }
 

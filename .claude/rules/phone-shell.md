@@ -1,7 +1,7 @@
 ---
 paths:
   - "crates/presenter-ui/src/state/phone_shell.rs"
-  - "crates/presenter-ui/src/state/view_nav.rs"
+  - "crates/presenter-ui/src/state/section.rs"
   - "crates/presenter-ui/src/components/phone_tab_bar.rs"
   - "crates/presenter-ui/src/components/phone_column.rs"
   - "crates/presenter-ui/src/components/header.rs"
@@ -39,8 +39,8 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
   CSS keys on `[data-shell]` only; never add another "phone" media query. A landscape phone
   (844×390, coarse) is a phone; a short desktop window (fine pointer) is not — the spec pins both.
   Safari < 14 has no `MediaQueryList.addEventListener`: keep the `addListener` fallback.
-- **Navigation** = `PhoneTabBar` + `state::view_nav` (`VIEWS` is the ONE Slovak label source for
-  both navs, Menovky included). The burger is gone; never bring back an overlay menu.
+- **Navigation** = `PhoneTabBar` + `state::section` (`Section` has the order, the Slovak label and the word
+  of each section for the address, `body[data-view]` and the tab's memory; an unknown word is Piesne). The burger is gone; never bring back an overlay menu.
 - **The tab's history has one owner** (`state/page_history.rs`, #1142): nobody else calls `pushState`, `back`
   or `go`. Each thing over a phone's page (the song, a prepared presentation, "Viac", each dialog and question)
   has an entry of its own, and an entry says what lies there on it. Whoever opens or closes something only sets
@@ -67,7 +67,7 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
 - **Rail = landscape AND ≥ 560 px.** `interactive-widget=resizes-content` makes a small portrait
   phone wider than tall while the keyboard is open.
 - **Header search:** the SONG search (songs, libraries) is in the desktop header row on every
-  section, Biblia too (mockup v3, #875); picking a result shows it on Piesne (`set_view`). Only a
+  section, Biblia too (mockup v3, #875); picking a result shows it on Piesne (`Section::show_in`). Only a
   phone's Biblia drops it (#850 B2c): there the verse console's field is the reference AND the
   full-text verse search. The old header VERSE search is gone everywhere.
 - **E2E:** profiles `PHONE_360` (360×740), `PHONE_390`, `PHONE_LANDSCAPE` in `support.ts`;
@@ -120,7 +120,7 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
   `ws-row`, `ws-modes`, `ws-field`) come after the page's own sheets, so a rule of ours that changes
   one needs two classes. Safari 12 opens the desktop page: no `inset`, no `gap` in a flex box.
 - **The bar** (`components/header.rs`, `frame.css`) is one row of 56 px on a computer: Piesne, Biblia
-  (`DIRECT_VIEWS`), the menus Stránky / Obrazovky / Pripojenia, the search (it gives way first), the
+  (`IN_THE_BAR`), the menus Stránky / Obrazovky / Pripojenia, the search (it gives way first), the
   stage's layout and text, Naživo / Úprava, Nastavenia. The version stands at the end of Pripojenia
   and of the phone's sheet "Viac", not over the page.
 - **Menus** (wstack's `Menu`) are mounted only on a computer; what is in them stays in the page, so the
@@ -129,7 +129,7 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
   or a failed last call is no outage). One open at a time; Escape (focus back on the button), a press
   outside and a click on an item close it.
 - **Every section button keeps `data-role="view-toggle"` + `data-view`**, also those in Stránky and
-  Nastavenia, so the DOM order stays `VIEWS`' order. Specs open a section with `openView(page, id)`
+  Nastavenia, so the DOM order stays the order of `Section::ALL`. Specs open a section with `openView(page, id)`
   from `support.ts`, never by clicking a menu item; `headerMenu(page, id)` gives a menu's parts.
 - **A dialog** is a `DialogBox` (`components/modal.rs`), which holds wstack's `Dialog`: it keeps the focus, gives it
   back, closes on Escape and lies over another one. `ws-main` = what it is for, `ws-bad` = what cannot be taken
@@ -148,9 +148,9 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
   (`components/catalog_resizer.rs`, ends on `lostpointercapture`, so a cancelled drag also stores).
 - **Search results** hang under the bar and follow it when the new-version banner pushes it down. A
   spec waits for a result row first: `fill` + an immediate click lands before the list opens.
-- **AbleSet's warning (#1095)** (`components/ableset_status.rs`, "AbleSet: pieseň neoverená") is the
-  one status outside Pripojenia: shown only while slides run under an unconfirmed song, never just
-  because the Ableton PC is off. In the bar from 1360 px, else hanging under it without taking a tap.
+- **Ableton's warning** (`components/ableset_status.rs`) is the one status outside Pripojenia: "AbleSet: pieseň
+  neoverená" only while slides run under an unconfirmed song (#1095), never just because the Ableton PC is off,
+  and "Ableton: noty neprichádzajú" when Presenter cannot listen at its port (#1142). In the bar from 1360 px, else hanging under it without taking a tap.
 - **Labels (H3):** Slovak, sentence case, no `text-transform: uppercase`. Data stays as stored.
   Controls of a computer are 40 px high except what the approved pictures draw smaller
   (`MOCKUP_DENSE` in `operator-labels-h3.spec.ts`); 48 px = show on the wall / clear the wall.

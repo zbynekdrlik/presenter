@@ -2,10 +2,10 @@ use anyhow::anyhow;
 use chrono::{DateTime, Utc};
 use presenter_core::{
     bible::BibleReference, playlist::PlaylistEntryKind, AbleSetSettings, AndroidStageDisplay,
-    AndroidStageDisplayId, BiblePassage, BibleTranslation, CountdownTimer, OscSettings, Playlist,
-    PlaylistEntry, PlaylistEntryId, PlaylistId, PreachTimer, PresentationId, ResolumeHost,
-    ResolumeHostId, Slide, SlideContent, SlideGroup, SlideId, SlideText, StageState, TimerState,
-    TimersState, VelocityMode, VideoSource, VideoSourceId,
+    AndroidStageDisplayId, BiblePassage, BibleTranslation, CountdownTimer, Playlist, PlaylistEntry,
+    PlaylistEntryId, PlaylistId, PreachTimer, PresentationId, ResolumeHost, ResolumeHostId, Slide,
+    SlideContent, SlideGroup, SlideId, SlideText, StageState, TimerState, TimersState, VideoSource,
+    VideoSourceId,
 };
 use sea_orm::{DbErr, SqlErr};
 use std::collections::HashSet;
@@ -13,9 +13,8 @@ use thiserror::Error;
 use uuid::Uuid;
 
 use crate::entities::{
-    ableset_settings, android_stage_display, bible_passage, bible_translation, osc_settings,
-    playlist, playlist_entry, resolume_host, slide as slide_entity, stage_state, timers,
-    video_source,
+    ableset_settings, android_stage_display, bible_passage, bible_translation, playlist,
+    playlist_entry, resolume_host, slide as slide_entity, stage_state, timers, video_source,
 };
 
 // Shared error and helpers for repository modules
@@ -34,8 +33,6 @@ pub enum RepositoryError {
     UnknownTimerState(String),
     #[error("unknown playlist entry type '{0}' in persistence layer")]
     UnknownPlaylistEntryType(String),
-    #[error("osc port {0} out of range")]
-    InvalidOscPort(i32),
     #[error("ableset port {0} out of range")]
     InvalidAbleSetPort(i32),
     #[error("ableset song prefix length {0} out of range")]
@@ -202,39 +199,6 @@ fn cast_ableset_port(value: i32) -> Result<u16, RepositoryError> {
 
 fn cast_prefix_length(value: i32) -> Result<u8, RepositoryError> {
     u8::try_from(value).map_err(|_| RepositoryError::InvalidAbleSetPrefix(value))
-}
-
-pub(super) fn osc_model_to_domain(
-    model: osc_settings::Model,
-) -> Result<OscSettings, RepositoryError> {
-    let mode = parse_velocity_mode(&model.velocity_mode)?;
-    let created_at: DateTime<Utc> = model.created_at.into();
-    let updated_at: DateTime<Utc> = model.updated_at.into();
-    Ok(OscSettings::new(
-        model.enabled,
-        u16::try_from(model.listen_port)
-            .map_err(|_| RepositoryError::InvalidOscPort(model.listen_port))?,
-        model.address_pattern,
-        mode,
-        created_at,
-        updated_at,
-    ))
-}
-
-pub(super) fn velocity_mode_to_string(_mode: VelocityMode) -> &'static str {
-    // Project policy: we standardize on one-based velocity only.
-    // Always persist the canonical hyphenated spelling.
-    "one-based"
-}
-
-pub(super) fn parse_velocity_mode(value: &str) -> Result<VelocityMode, RepositoryError> {
-    let v = value.trim().to_ascii_lowercase();
-    match v.as_str() {
-        "one-based" | "one_based" | "1" => Ok(VelocityMode::OneBased),
-        // Previously stored zero-based values are coerced to OneBased.
-        "zero-based" | "zero_based" | "0" => Ok(VelocityMode::OneBased),
-        _ => Ok(VelocityMode::OneBased),
-    }
 }
 
 pub(super) fn to_domain_translation(model: bible_translation::Model) -> BibleTranslation {

@@ -4,13 +4,15 @@ use leptos::prelude::*;
 use presenter_api::library::playlists::Entry;
 use presenter_api::stage::ReadLayouts;
 use presenter_core::{
-    AbleSetStatusSnapshot, BiblePresentationId, PlaylistId, Presentation, PresentationId,
-    StageDisplayLayout,
+    BiblePresentationId, PlaylistId, Presentation, PresentationId, StageDisplayLayout,
 };
 
 use super::{arrow_step, catalog, on_now, saves, session, slide_saves, song_load};
 use crate::api::call::call;
 use crate::components::talk::Talk;
+use crate::state::ableton::Ableton;
+use crate::state::mode::Mode;
+use crate::state::section::Section;
 
 /// Load stage monitor baseline from persistent storage.
 fn load_baseline_from_storage() -> Option<(usize, usize)> {
@@ -69,8 +71,8 @@ pub fn is_still_selected(selected: RwSignal<Option<PresentationId>>, id: Present
 /// `Copy`: a handler takes the whole of it.
 #[derive(Clone, Copy)]
 pub struct AppContext {
-    pub view: RwSignal<String>,
-    pub mode: RwSignal<String>,
+    pub section: RwSignal<Section>,
+    pub mode: RwSignal<Mode>,
     /// The song, the verse, the timers and the rest that is on.
     pub on_now: on_now::OnNow,
     /// The libraries, the playlists and the one that is open.
@@ -114,7 +116,7 @@ pub struct AppContext {
     pub ws_connected: RwSignal<bool>,
     /// #850 §6.1: the operator renders as a phone (`state::phone_shell`).
     pub phone_shell: RwSignal<bool>,
-    pub ableset_status: RwSignal<Option<AbleSetStatusSnapshot>>,
+    pub ableton: Ableton,
     /// Bumped when the prepared Bible slides may have changed: the lists of
     /// them are read again.
     pub bible_presentations_version: RwSignal<u64>,
@@ -124,12 +126,9 @@ pub struct AppContext {
 
 impl AppContext {
     pub fn new() -> Self {
-        let view = session::get("view").unwrap_or_else(|| "worship".to_string());
-        let mode = session::get("mode").unwrap_or_else(|| "live".to_string());
-
         Self {
-            view: RwSignal::new(view),
-            mode: RwSignal::new(mode),
+            section: RwSignal::new(Section::kept()),
+            mode: RwSignal::new(Mode::kept()),
             on_now: on_now::OnNow::new(),
             catalog: catalog::Catalog::of_the_tab(),
             selected_presentation: RwSignal::new(None),
@@ -152,7 +151,7 @@ impl AppContext {
             talk: Talk::default(),
             ws_connected: RwSignal::new(false),
             phone_shell: RwSignal::new(false),
-            ableset_status: RwSignal::new(None),
+            ableton: Ableton::default(),
             bible_presentations_version: RwSignal::new(0),
             nameplates_version: RwSignal::new(0),
         }
