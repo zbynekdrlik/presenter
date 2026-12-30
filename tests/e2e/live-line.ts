@@ -1,8 +1,7 @@
 /**
  * A page's live socket in the hands of the test: it can be made deaf (what the
  * server says meanwhile is lost for good) and broken, so that the page has to
- * connect again. The operator's page also holds the socket of the small stage
- * picture inside it, so a test names the surface it means.
+ * connect again.
  */
 import { expect, type Page, type WebSocketRoute } from "@playwright/test";
 
@@ -14,13 +13,15 @@ export type LiveLine = {
   frames: number;
 };
 
-/** Relay the page's `/live/ws` of `surface` (all of them when none is named). */
-export async function routeLive(page: Page, surface?: string): Promise<LiveLine> {
+/** Relay the page's `/live/ws` of `surface`. The small pictures inside a page (the
+ *  operator's stage, the outputs in the stream editor) have sockets of their own,
+ *  which may come at any moment and are left alone. */
+export async function routeLive(page: Page, surface: string): Promise<LiveLine> {
   const line: LiveLine = { routes: [], deaf: new Set(), frames: 0 };
   await page.routeWebSocket(/\/live\/ws/, (ws: WebSocketRoute) => {
     const server = ws.connectToServer();
     const asks = new URL(ws.url()).searchParams;
-    if (surface && (asks.get("surface") !== surface || asks.has("preview"))) return;
+    if (asks.get("surface") !== surface || asks.has("preview")) return;
     line.routes.push(ws);
     server.onMessage((message) => {
       if (line.deaf.has(ws)) return;

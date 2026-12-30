@@ -41,7 +41,7 @@ test("a show missed while the socket was down is on the strip and in the header 
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
   try {
-    const routed = await routeLive(page);
+    const routed = await routeLive(page, "operator");
     await openOperatorBible(page);
     await expect(page.locator('[data-role="console-on-air"]')).toHaveText("Na stene nie je nič");
 
@@ -73,7 +73,7 @@ test("a socket that goes silent is replaced within seconds, and live events flow
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
   try {
-    const routed = await routeLive(page);
+    const routed = await routeLive(page, "operator");
     await openOperatorBible(page);
     const silent = routed.routes[routed.routes.length - 1];
     const before = routed.routes.length;
@@ -126,7 +126,7 @@ test("a presentation added while the socket was down is in the Prepared tab afte
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
   try {
-    const routed = await routeLive(page);
+    const routed = await routeLive(page, "operator");
     await openOperatorBible(page);
     await page.locator('[data-role="bible-tab"][data-tab="prepared"]').click();
     const dying = await goDeaf(routed);
@@ -167,7 +167,7 @@ test("the tablet after a reconnect: an edit it missed is shown, a clear it misse
       },
     });
     const slide = (await appended.json()).slides[0] as { id: string };
-    const routed = await routeLive(page);
+    const routed = await routeLive(page, "tablet");
     await page.goto("/ui/tablet");
     await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
     await page.locator(`[data-role="presentation-button"][data-presentation-id="${id}"]`).click();
@@ -205,7 +205,7 @@ test("the stream editor after a reconnect shows a plate it missed", async ({ bro
   const errors: string[] = [];
   attachConsoleErrorCollector(page, errors);
   try {
-    const routed = await routeLive(page);
+    const routed = await routeLive(page, "stream");
     await page.goto("/ui/stream?output=stream&tab=nameplates");
     await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
     await expect(page.locator('[data-role="stream-nameplates"]')).toBeVisible();
