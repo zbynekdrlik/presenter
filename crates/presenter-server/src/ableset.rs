@@ -2,6 +2,7 @@ use anyhow::Context;
 use chrono::{DateTime, Utc};
 use presenter_core::{extract_song_prefix, AbleSetSettings, AbleSetSongSnapshot};
 use presenter_program::{NowPlaying, PlayedSong};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::{
     sync::{oneshot, watch, Mutex, RwLock},
@@ -42,6 +43,8 @@ struct AbleSetInner {
     /// #1010: what the last read said about the active song, and when it was
     /// asked; fresh reads on request.
     watch: SongWatch,
+    /// Whether the operators' pages open the song that is on the stage.
+    pages_follow: AtomicBool,
 }
 
 impl AbleSetInner {
@@ -65,7 +68,6 @@ struct AbleSetStatusInner {
     last_song: Option<SongState>,
     setlist_songs: Vec<SetlistCachedSong>,
     last_error: Option<String>,
-    follow_enabled: bool,
 }
 
 impl AbleSetStatusInner {
@@ -146,12 +148,12 @@ impl AbleSetBridge {
                     last_song: None,
                     setlist_songs: Vec::new(),
                     last_error: None,
-                    follow_enabled: false,
                 }),
                 tracker: Mutex::new(None),
                 now_playing: watch::channel(NowPlaying::default()).0,
                 setlist_changed_tx: tokio::sync::broadcast::channel(16).0,
                 watch: SongWatch::new(),
+                pages_follow: AtomicBool::new(false),
             }),
         }
     }
@@ -183,7 +185,6 @@ impl AbleSetBridge {
             status.last_error = None;
             if !settings.enabled {
                 status.tracking = false;
-                status.follow_enabled = false;
             }
         }
 
@@ -272,7 +273,7 @@ impl AbleSetBridge {
             tracking: status.tracking,
             confirmation_age_ms: followed.then_some(u64::try_from(age).unwrap_or(u64::MAX)),
             song_unconfirmed: followed && watch.song_unconfirmed(),
-            follow_enabled: status.follow_enabled,
+            follow_enabled: self.inner.pages_follow.load(Ordering::Relaxed),
             host: status.host.clone(),
             http_port: status.http_port,
             osc_port: status.osc_port,
@@ -292,8 +293,8 @@ impl AbleSetBridge {
         }
     }
 
-    pub async fn set_follow_enabled(&self, enabled: bool) {
-        self.inner.status.write().await.follow_enabled = enabled;
+    pub(crate) fn let_pages_follow(&self, follow: bool) {
+        self.inner.pages_follow.store(follow, Ordering::Relaxed);
     }
 
     async fn start_tracker(&self, settings: AbleSetSettings) -> anyhow::Result<()> {

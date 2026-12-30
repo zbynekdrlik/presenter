@@ -14,6 +14,7 @@ use chrono::{DateTime, Local, Utc};
 use leptos::prelude::*;
 
 use crate::components::version_label::VersionLabel;
+use crate::state::ableton::Ableton;
 
 mod ableton;
 mod ai_spend;
@@ -114,9 +115,13 @@ pub fn SettingsPage(#[prop(optional)] embedded: bool) -> impl IntoView {
         });
     }
 
-    // In the operator's page the messages and questions are that page's own.
+    // In the operator's page the messages, the questions and what is known of
+    // Ableton are that page's own.
     if !embedded {
         provide_context(Talk::default());
+        let ableton = Ableton::default();
+        ableton.keep_reading();
+        provide_context(ableton);
     }
 
     view! {

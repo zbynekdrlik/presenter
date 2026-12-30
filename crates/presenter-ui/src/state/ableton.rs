@@ -1,6 +1,7 @@
-//! What the operator's page knows of Ableton. The keys, the warning in the header
-//! and the following of the song read one state (#1142): the keys kept what they
-//! had read when the page opened, whoever switched it since.
+//! What a page knows of Ableton. The operator's keys, the warning in the header, the
+//! following of the song and the form in the settings read one state (#1142): the
+//! keys and the form kept what they had read when the page opened, whoever switched
+//! it since.
 
 use leptos::prelude::*;
 use presenter_api::devices::ableton::ReadSongPlayed;
@@ -34,6 +35,11 @@ impl Ableton {
     /// For as long as the page lives.
     pub fn keep_reading(self) {
         self.now.every(REFRESH_MS);
+        // A memo is computed when somebody reads it. The keys are only under the
+        // songs, and what was told while nobody looked must not be missed.
+        Effect::new(move || {
+            let _told = (self.listens.get(), self.follows.get());
+        });
     }
 }
 

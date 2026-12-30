@@ -11,11 +11,12 @@ use presenter_core::{
     AbleSetResolutionAttempt, AbleSetSettings, AbleSetSettingsDraft, PresentationId,
 };
 use presenter_library::Numbered;
-use presenter_persistence::SettingsAuditSource;
+use presenter_persistence::{SettingsAuditSource, StoredSetting};
 use tokio::sync::{broadcast::error::RecvError, watch};
 use tracing::warn;
 
 use super::ableset_mismatch::{compute_ableset_mismatches, Mismatches};
+use super::companion::Switch;
 use super::AppState;
 use crate::ableset::{AbleSetStatusSnapshot, ReadPace, SongObservation};
 use presenter_program::NoteStamp;
@@ -26,6 +27,10 @@ const ATTEMPTS_KEPT: usize = 20;
 /// AbleSet's setlist is edited in many small steps; the report on it is one line
 /// after the last of them (#655).
 const SETLIST_SETTLES: Duration = Duration::from_secs(2);
+
+/// Whether the operators' pages open the song that is on the stage. One switch for
+/// all of them, so it is stored: a restart in a service must not turn it.
+const PAGES_FOLLOW: StoredSetting<Switch> = StoredSetting::text("feature.ableset.follow");
 
 /// Which songs AbleSet's notes asked for, so that "it did not work half an hour
 /// ago" is answered from data (#600).
@@ -88,6 +93,9 @@ impl AppState {
     /// of a service does not wait for them. `port` is what
     /// `PRESENTER_OSC_LISTEN_PORT` asks for; it is stored.
     pub(super) async fn start_ableton(&self, port: Option<u16>) -> anyhow::Result<()> {
+        let follow = self.repository.setting_if_readable(&PAGES_FOLLOW).await?;
+        let follow = follow.is_some_and(|Switch(is_on)| is_on);
+        self.ableset_bridge.let_pages_follow(follow);
         let mut settings = self.repository.get_ableset_settings().await?;
         if let Some(port) = port.filter(|port| *port != settings.osc_port) {
             let draft = AbleSetSettingsDraft {
@@ -136,9 +144,17 @@ impl AppState {
         status
     }
 
-    pub async fn set_ableset_follow(&self, enabled: bool) -> AbleSetStatusSnapshot {
-        self.ableset_bridge.set_follow_enabled(enabled).await;
-        self.ableset_status_snapshot().await
+    pub async fn set_ableset_follow(
+        &self,
+        follow: bool,
+        actor: &str,
+    ) -> anyhow::Result<AbleSetStatusSnapshot> {
+        let by = SettingsAuditSource::HttpSetter;
+        let in_force = || self.ableset_bridge.let_pages_follow(follow);
+        self.repository
+            .change_setting(&PAGES_FOLLOW, &Switch(follow), by, actor, in_force)
+            .await?;
+        Ok(self.ableset_status_snapshot().await)
     }
 
     async fn songs_of_ableset(

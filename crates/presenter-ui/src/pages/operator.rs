@@ -52,6 +52,7 @@ pub fn OperatorPage() -> impl IntoView {
     provide_context(ctx);
     provide_context(op);
     provide_context(ctx.talk);
+    provide_context(ctx.ableton);
 
     // Set body attributes
     setup_body_attributes(ctx);
