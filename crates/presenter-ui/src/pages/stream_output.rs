@@ -27,6 +27,7 @@ use presenter_core::{
 use crate::api::call::call;
 use crate::components::stream::draft_preview::{install_preview_listener, StreamDraftOverride};
 use crate::components::stream::fonts::OutputFonts;
+use crate::components::stream::kept_films::KeptFilms;
 use crate::components::stream::music::{self, Music};
 use crate::components::stream::nameplate_preview::install_nameplate_preview_listener;
 use crate::components::stream::scene_render::SceneRender;
@@ -133,6 +134,7 @@ pub fn StreamOutputPage(slug: String) -> impl IntoView {
 
     if !preview {
         crate::components::stage::wake_lock::start_wake_lock_guard();
+        provide_context(KeptFilms::default());
     }
 
     // Live draft preview (#777): ONLY on a `?preview=1` page (the editor iframe),

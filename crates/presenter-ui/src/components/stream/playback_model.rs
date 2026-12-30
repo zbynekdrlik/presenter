@@ -16,6 +16,8 @@ use presenter_core::{ContentTransition, PlaybackItem, PlaybackItemKind};
 /// Extra wait after a fade before a leaving layer is dropped, so the opacity
 /// transition has fully finished (same as the text crossfade).
 pub(super) const FADE_REMOVE_BUFFER_MS: u32 = 80;
+/// How long the last picture of a film stays under the same film begun anew.
+const RESTART_MS: u32 = 400;
 /// Playlist refetch period while it has items / while it is empty (a fresh
 /// link or a first sync shows up within seconds).
 const REFETCH_MS: u32 = 60_000;
@@ -261,9 +263,20 @@ pub(super) enum Replay {
     New,
     /// The same photo is visible: keep it (a crossfade onto itself would dip).
     KeepImage,
-    /// The same video ended: mount it again with a hard cut, so it restarts
-    /// without fading through itself.
+    /// The same video ended: mount it again over its last picture, which stays
+    /// until the new one has its first (#1206), so nothing shines through.
     RestartVideo,
+}
+
+impl Replay {
+    /// How the layers change, and whether the new one fades in.
+    pub(super) fn change(self, of_element: Change) -> (Change, bool) {
+        match self {
+            Self::New => (of_element, of_element.fades()),
+            Self::KeepImage => (Change::Cut, false),
+            Self::RestartVideo => (Change::Fade(RESTART_MS), false),
+        }
+    }
 }
 
 pub(super) fn replay_of(layers: &[MediaLayer], item: &PlaybackItem) -> Replay {

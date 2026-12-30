@@ -16,6 +16,7 @@ use axum::{Json, Router};
 use presenter_api::study::audio::{Audio, ReadAloud, ReadAudio, Recording};
 use presenter_study::ChapterTiming;
 use serde::Deserialize;
+use std::time::Duration;
 use tracing::instrument;
 
 use super::super::contract::{Call, Reply, Serve};
@@ -71,7 +72,7 @@ async fn file(
     let aloud = &state.study().aloud;
     let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
     match (verses.from, verses.to) {
-        (None, None) => file_response(&aloud.file(key).await?, MP3, range).await,
+        (None, None) => file_response(&aloud.file(key).await?, MP3, range, Duration::ZERO).await,
         cut => {
             let bytes = aloud.verses(key, cut, verses.place.as_deref()).await?;
             Ok(bytes_response(bytes, MP3, range))
