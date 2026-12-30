@@ -214,7 +214,7 @@ fn not_here(e: Editor) -> impl IntoView {
         match e.loaded.get() {
         Loaded::Missing => Some(
             view! {
-                <Unread role="sermon-missing" words="Nenašlo sa" key="Späť na zoznam" again=move |()| to_list(s) />
+                <Unread role="sermon-missing" words="Nenašlo sa" key="Späť na zoznam" key_role="sermon-back-to-list" again=move |()| to_list(s) />
             }
             .into_any(),
         ),

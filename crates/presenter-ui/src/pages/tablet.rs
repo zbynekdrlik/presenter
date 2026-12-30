@@ -255,16 +255,15 @@ async fn load_presentation_slides(ctx: &TabletContext, presentation_id: BiblePre
             ctx.slides_read.set(Read::Here(()));
             ctx.slides.set(detail.slides);
         }
-        Err(e) => {
-            not_read(ctx.slides_read, &e);
-            ctx.talk.failed("Načítanie prezentácie zlyhalo", &e);
-        }
+        // Said in the place of the verses, not over them: a message that goes by
+        // itself lets a tap through to the verse under it.
+        Err(e) => not_read(ctx.slides_read, &e),
     }
 }
 
 fn trigger_slide(ctx: &TabletContext, wall: WallSender, slide_id: BibleSlideId, is_empty: bool) {
     let Some(presentation_id) = ctx.current_presentation_id.get_untracked() else {
-        ctx.talk.bad("Nie je vybraná žiadna prezentácia");
+        ctx.talk.bad_until_next("Nie je vybraná žiadna prezentácia");
         return;
     };
     wall.tap(

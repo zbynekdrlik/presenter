@@ -184,10 +184,8 @@ async fn code(
         return Ok(Reply::of_now(GuestCode::default()));
     };
     let url = format!("https://{host}/");
-    let svg = qr_svg(&url).map_err(|error| {
-        tracing::warn!(target: TARGET, url = url.as_str(), error = %error, "QR code not made");
-        AppError::fault(&anyhow::anyhow!("the QR code: {error}"))
-    })?;
+    let svg = qr_svg(&url)
+        .map_err(|error| AppError::fault(&anyhow::anyhow!("the QR code of {url}: {error}")))?;
     Ok(Reply::of_now(GuestCode {
         url: Some(url),
         svg: Some(svg),

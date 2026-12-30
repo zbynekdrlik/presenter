@@ -24,7 +24,7 @@ use super::{nav, Study};
 use crate::api::call::call;
 use crate::components::icon::{self, icon};
 use crate::components::unread::Unread;
-use crate::state::read::{Read, NOT_READ};
+use crate::state::read::Read;
 use crate::state::study::StudyRoute;
 
 /// A running summary is read again this often.
@@ -195,7 +195,7 @@ fn StartForm(s: Study, enabled: Memo<bool>) -> impl IntoView {
             {
                 Ok(summary) => open(s, Some(summary.id)),
                 Err(err) => {
-                    let _ = error.try_set(Some(err.told(NOT_READ)));
+                    let _ = error.try_set(Some(err.told("Zhrnutie sa nezačalo robiť")));
                     let _ = busy.try_set(false);
                 }
             }
@@ -446,7 +446,7 @@ fn AgainButton(s: Study, summary: TalkSummary) -> impl IntoView {
             match call(StartTalk, (), TalkSummaryRequest { url, again: true }).await {
                 Ok(made) => open(s, Some(made.id)),
                 Err(err) => {
-                    let _ = error.try_set(Some(err.told(NOT_READ)));
+                    let _ = error.try_set(Some(err.told("Zhrnutie sa nezačalo robiť")));
                     let _ = busy.try_set(false);
                 }
             }

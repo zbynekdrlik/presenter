@@ -19,7 +19,8 @@ pub fn to_operator(err: &anyhow::Error) -> String {
             Some(refusal) => refused(refusal),
             None => cause.to_string(),
         },
-        Some(err) => err.to_string(),
+        Some(AiError::Unusable(_)) => "Odpoveď AI sa nedá použiť, skús to znova".to_string(),
+        Some(err @ AiError::TooLong) => err.to_string(),
         None => "AI sa nepodarilo spustiť".to_string(),
     }
 }
@@ -86,6 +87,8 @@ mod tests {
         };
         let busy = AiError::Failed(busy.into());
         assert_eq!(told(busy), "AI odpovedala chybou 503");
+        let empty = AiError::Unusable("no choices in it".to_string());
+        assert_eq!(told(empty), "Odpoveď AI sa nedá použiť, skús to znova");
         let broken = anyhow::anyhow!("UNIQUE constraint failed");
         assert_eq!(to_operator(&broken), "AI sa nepodarilo spustiť");
     }

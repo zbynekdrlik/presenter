@@ -12,7 +12,7 @@ use presenter_api::assistant::{
 };
 use wasm_bindgen::JsCast;
 
-use crate::api::call::{call, stream};
+use crate::api::call::{call, call_within, stream};
 use crate::api::ApiError;
 use crate::components::icon::{icon, BIN, SETTINGS};
 use crate::utils::dom_attr::bool_attr;
@@ -56,10 +56,15 @@ impl Talk {
         }
     }
 
-    /// The conversation this browser had, from the server.
+    /// The conversation this browser had, from the server. What was said or
+    /// cleared before it came is newer.
     fn restore(self) {
         leptos::task::spawn_local(async move {
-            match call(ReadConversation, (), this_conversation()).await {
+            let answer = call(ReadConversation, (), this_conversation()).await;
+            if self.clears.get_untracked() > 0 || !self.messages.with_untracked(Vec::is_empty) {
+                return;
+            }
+            match answer {
                 Ok(conversation) if conversation.messages.is_empty() => {}
                 Ok(conversation) => {
                     self.messages.set(conversation.messages);
@@ -159,7 +164,14 @@ impl Talk {
     fn clear(self) {
         self.clearing.set(true);
         leptos::task::spawn_local(async move {
-            match call(ClearConversation, (), this_conversation()).await {
+            match call_within(
+                ClearConversation,
+                (),
+                this_conversation(),
+                CLEARED_WITHIN_MS,
+            )
+            .await
+            {
                 Ok(()) => {
                     self.clears.update(|times| *times += 1);
                     self.messages.set(Vec::new());
@@ -342,6 +354,8 @@ fn Ask(talk: Talk) -> impl IntoView {
 
 /// `localStorage` key of this browser's conversation (#1076).
 const CONVERSATION_KEY: &str = "aiConversationId";
+/// Nothing can be said while the server is asked to forget the conversation.
+const CLEARED_WITHIN_MS: u32 = 10_000;
 
 thread_local! {
     /// The id used when the browser cannot store one (private mode, blocked

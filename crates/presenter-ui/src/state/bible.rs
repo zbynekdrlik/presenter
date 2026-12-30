@@ -79,8 +79,9 @@ pub struct BibleState {
     pub choice_read: RwSignal<Read<()>>,
     /// Asked for them again.
     pub choice_asked: RwSignal<u32>,
-    /// The lists of the prepared presentations.
+    /// The prepared presentations, and those in the archive.
     pub prepared_read: RwSignal<Read<()>>,
+    pub archive_read: RwSignal<Read<()>>,
 }
 
 /// One presentation-card drag in progress (#874): the dragged card and the
@@ -132,6 +133,7 @@ impl BibleState {
             choice_read: RwSignal::new(Read::Underway),
             choice_asked: RwSignal::new(0),
             prepared_read: RwSignal::new(Read::Underway),
+            archive_read: RwSignal::new(Read::Underway),
         }
     }
 }

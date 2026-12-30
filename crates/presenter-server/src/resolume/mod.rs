@@ -639,6 +639,7 @@ fn flush_perceived(pending: &mut HashMap<String, PerceivedAgg>, force: bool) {
 
 /// The settings "Test" button. #808: asks for the ~64 B `/product` info, never
 /// the whole composition (16 MB on SNV), on the port the driver dials (#564).
+/// The page shows the reason in its words; the journal has the cause.
 pub async fn test_connection(host: &ResolumeHost) -> anyhow::Result<TestConnectionResult> {
     use std::time::Instant;
 
@@ -657,7 +658,7 @@ pub async fn test_connection(host: &ResolumeHost) -> anyhow::Result<TestConnecti
             return Ok(TestConnectionResult {
                 success: false,
                 latency_ms: None,
-                error: Some(err.to_string()),
+                error: Some(no_answer(&base_url, err)),
             })
         }
     };
@@ -668,11 +669,11 @@ pub async fn test_connection(host: &ResolumeHost) -> anyhow::Result<TestConnecti
         // always made before #808.
         legacy_composition_check(&client, &base_url).await
     } else if !status.is_success() {
-        Err(format!("HTTP {status}"))
+        Err(wrong_status(status))
     } else {
         match response.json::<serde_json::Value>().await {
             Ok(body) if port_drift::is_resolume_product_body(&body) => Ok(()),
-            _ => Err("the server answered but is not Resolume Arena/Avenue".to_string()),
+            _ => Err("neodpovedá tam Resolume Arena".to_string()),
         }
     };
     Ok(TestConnectionResult {
@@ -692,9 +693,18 @@ async fn legacy_composition_check(client: &Client, base_url: &str) -> Result<(),
         .await
     {
         Ok(response) if response.status().is_success() => Ok(()),
-        Ok(response) => Err(format!("HTTP {}", response.status())),
-        Err(err) => Err(err.to_string()),
+        Ok(response) => Err(wrong_status(response.status())),
+        Err(err) => Err(no_answer(base_url, err)),
     }
+}
+
+fn wrong_status(status: reqwest::StatusCode) -> String {
+    format!("odpovedalo chybou {}", status.as_u16())
+}
+
+fn no_answer(base_url: &str, err: reqwest::Error) -> String {
+    warn!(base_url, ?err, "the tested resolume host does not answer");
+    error_kind::classify_error(&err.into()).words().to_string()
 }
 
 #[cfg(test)]

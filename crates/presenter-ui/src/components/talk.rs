@@ -20,7 +20,7 @@ pub struct Talk {
     said: RwSignal<Option<Said>>,
     undo: StoredValue<UndoKey>,
     /// What was said while „Späť“ could be pressed waits until that is over.
-    later: StoredValue<Option<Said>>,
+    later: StoredValue<Vec<Waiting>>,
     question: RwSignal<Option<Question>>,
     name: RwSignal<Option<NameWanted>>,
     /// What is written in the field of the name.
@@ -31,8 +31,14 @@ pub struct Talk {
 
 #[derive(Clone, Copy, Default)]
 struct UndoKey {
-    is_seen: bool,
+    seen: Option<u32>,
     last: u32,
+}
+
+#[derive(Clone)]
+struct Waiting {
+    said: Said,
+    undo: Option<u32>,
 }
 
 /// One message with „Späť“, for [`Talk::withdraw`].
@@ -86,11 +92,21 @@ impl Talk {
     }
 
     fn say(self, how: How, words: impl Into<String>) {
-        let said = Some(Said::new(how, words));
-        if self.undo.with_value(|undo| undo.is_seen) {
-            self.later.set_value(said);
+        self.say_or_wait(Said::new(how, words), None);
+    }
+
+    fn say_or_wait(self, said: Said, undo: Option<u32>) {
+        let waits = self.undo.with_value(|undo| undo.seen.is_some())
+            || self.later.with_value(|later| !later.is_empty());
+        if waits {
+            // Every failure is told once; of the rest the newest is enough.
+            self.later.update_value(|later| {
+                later.retain(|one| one.said.how == How::Bad && one.said.words != said.words);
+                later.push(Waiting { said, undo });
+            });
         } else {
-            self.said.set(said);
+            self.undo.update_value(|now| now.seen = undo);
+            self.said.set(Some(said));
         }
     }
 
@@ -101,64 +117,82 @@ impl Talk {
 
     /// Nothing is said any more.
     pub fn hush(self) {
-        self.later.set_value(None);
+        self.later.set_value(Vec::new());
         if self.said.with_untracked(Option::is_some) {
             self.said.set(None);
         }
     }
 
-    /// What was done, with the key „Späť“, which runs `undo`.
+    /// What was done, with the key „Späť“, which runs `undo`. It takes the place
+    /// of another such key at once; one that has failed before comes back after it.
     pub fn undoable(
         self,
         words: impl Into<String>,
         undo: impl Fn() + Send + Sync + 'static,
     ) -> Undoable {
-        self.offer(How::Good, words, undo)
+        let (said, number) = self.with_undo(How::Good, words, undo);
+        let before = self.undo.with_value(|undo| undo.seen);
+        let failed = self.said.get_untracked();
+        if let (Some(_), Some(failed)) = (before, failed.filter(|one| one.how == How::Bad)) {
+            let failed = Waiting {
+                said: failed,
+                undo: before,
+            };
+            self.later.update_value(|later| later.insert(0, failed));
+        }
+        self.undo.update_value(|undo| undo.seen = Some(number));
+        self.said.set(Some(said));
+        Undoable(number)
     }
 
-    /// It could not be taken back; „Späť“ tries it again.
+    /// It could not be taken back; „Späť“ tries it again. It waits behind the
+    /// key of what was done meanwhile.
     pub fn undo_failed(
         self,
         words: impl Into<String>,
         undo: impl Fn() + Send + Sync + 'static,
     ) -> Undoable {
-        self.offer(How::Bad, words, undo)
+        let (said, number) = self.with_undo(How::Bad, words, undo);
+        self.say_or_wait(said, Some(number));
+        Undoable(number)
     }
 
-    fn offer(
+    fn with_undo(
         self,
         how: How,
         words: impl Into<String>,
         undo: impl Fn() + Send + Sync + 'static,
-    ) -> Undoable {
-        let last = self.undo.with_value(|undo| undo.last).wrapping_add(1);
-        self.undo.set_value(UndoKey {
-            is_seen: true,
-            last,
-        });
+    ) -> (Said, u32) {
+        let number = self.undo.with_value(|undo| undo.last).wrapping_add(1);
+        self.undo.update_value(|undo| undo.last = number);
         let said = Said::new(how, words).with_key("Späť", move || {
-            self.undo.update_value(|undo| undo.is_seen = false);
+            self.undo.update_value(|undo| undo.seen = None);
             undo();
         });
-        self.said.set(Some(said));
-        Undoable(last)
+        (said, number)
     }
 
     /// `undoable` would take back something else by now.
     pub fn withdraw(self, undoable: Undoable) {
-        let is_seen = self
-            .undo
-            .with_value(|undo| undo.is_seen && undo.last == undoable.0);
-        if is_seen {
+        let number = Some(undoable.0);
+        self.later
+            .update_value(|later| later.retain(|one| one.undo != number));
+        if self.undo.with_value(|undo| undo.seen == number) {
             self.said.set(None);
         }
     }
 
     /// The last message is over: the next one comes, if one waits.
     fn go_on(self) {
-        self.undo.update_value(|undo| undo.is_seen = false);
-        if let Some(next) = self.later.try_update_value(Option::take).flatten() {
-            self.said.set(Some(next));
+        let next = self.later.try_update_value(|later| {
+            let is_one = !later.is_empty();
+            is_one.then(|| later.remove(0))
+        });
+        let next = next.flatten();
+        let undo = next.as_ref().and_then(|next| next.undo);
+        self.undo.update_value(|now| now.seen = undo);
+        if let Some(next) = next {
+            self.said.set(Some(next.said));
         }
     }
 

@@ -728,9 +728,11 @@ async fn a_failed_manual_refresh_reports_the_error() {
     let result = driver.manual_refresh(&status).await;
 
     assert!(!result.success);
-    let error = result.error.unwrap_or_default();
-    assert!(error.contains("503"), "{error}");
-    assert_eq!(status.read().await.state, ResolumeConnectionState::Error);
+    assert_eq!(result.error.as_deref(), Some("požiadavka zlyhala"));
+    let status = status.read().await;
+    assert_eq!(status.state, ResolumeConnectionState::Error);
+    let cause = status.last_error.as_deref().unwrap_or_default();
+    assert!(cause.contains("503"), "{cause}");
 }
 
 /// A disabled host is never contacted, not even on an operator refresh.
@@ -743,7 +745,7 @@ async fn manual_refresh_of_a_disabled_host_fails_without_contacting_it() {
     let result = driver.manual_refresh(&status).await;
 
     assert!(!result.success);
-    assert!(result.error.unwrap_or_default().contains("disabled"));
+    assert_eq!(result.error.as_deref(), Some("stena je vypnutá"));
     let received = server.received_requests().await.expect("recording on");
     assert!(received.is_empty());
 }
@@ -754,7 +756,10 @@ async fn registry_refresh_without_a_worker_fails_fast() {
     let registry = ResolumeRegistry::new().expect("registry");
     let result = registry.refresh_mapping(ResolumeHostId::new()).await;
     assert!(!result.success);
-    assert!(result.error.unwrap_or_default().contains("no worker"));
+    assert_eq!(
+        result.error.as_deref(),
+        Some(super::mapping_refresh::NOT_RUNNING)
+    );
 }
 
 /// An Arena build older than `/product` answers it with 404. The probe counts
@@ -931,7 +936,10 @@ async fn test_connection_rejects_a_server_that_is_not_resolume() {
         .expect("test result");
 
     assert!(!result.success);
-    assert_eq!(result.error.as_deref(), Some("neodpovedá tam Resolume Arena"));
+    assert_eq!(
+        result.error.as_deref(),
+        Some("neodpovedá tam Resolume Arena")
+    );
 }
 
 /// The settings show the reason as it is (#1142); the error itself is in the log.

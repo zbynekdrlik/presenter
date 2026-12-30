@@ -145,9 +145,7 @@ pub fn SlideStageLayoutControl(
                         if let Some(select) = select {
                             select.set_value(&server_code);
                         }
-                        leptos::logging::warn!(
-                            "stage-layout marker save failed for slide {slide_id}: {err:?}"
-                        );
+                        ctx.talk.failed("Rozloženie pre slajd sa neuložilo", &err);
                     }
                 }
             });
@@ -157,7 +155,12 @@ pub fn SlideStageLayoutControl(
                 class="slide-layout"
                 data-role="slide-stage-layout-select"
                 aria-label="Rozloženie pódia pre tento slajd"
-                title="Rozloženie pódia pre tento slajd (prepne sa, keď sa slajd zobrazí)"
+                title=move || {
+                    let why = markers.with(|read| read.failed().map(str::to_string));
+                    why.unwrap_or_else(|| {
+                        "Rozloženie pódia pre tento slajd (prepne sa, keď sa slajd zobrazí)".into()
+                    })
+                }
                 prop:disabled=move || !is_known.get()
                 on:change=on_change
             >

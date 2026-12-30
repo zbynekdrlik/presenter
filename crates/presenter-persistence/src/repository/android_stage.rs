@@ -219,7 +219,7 @@ impl Repository {
 }
 
 /// #1062: the row changed between the decision and the write.
-pub const ANNOUNCE_STALE: &str = "android stage display changed meanwhile";
+pub const ANNOUNCE_STALE: &str = "Obrazovka sa medzitým zmenila";
 
 /// #1062: what one announcement writes to an Android row
 /// (see [`Repository::record_android_stage_announce`]).
