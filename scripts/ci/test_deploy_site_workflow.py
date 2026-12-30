@@ -696,8 +696,8 @@ class PpReleaseTest(unittest.TestCase):
         self.assertEqual(inputs["guest_port"], "8099")
         self.assertEqual(inputs["guest_host"], "${{ vars.PP_GUEST_HOST }}")
         smoke = run_of("Post-deploy smoke test")
-        self.assertIn('GUEST_PORT="${{ inputs.guest_port }}"', smoke)
-        self.assertIn("must be 404", smoke)
+        # What the guests may reach is tested with the script itself (`test_smoke_test.py`).
+        self.assertIn("'${{ inputs.guest_port }}'\" < scripts/deploy/smoke_test.sh", smoke)
 
     def test_every_hardware_site_gets_the_dante_listening_dropins(self) -> None:
         run = run_of("Deploy systemd service")
