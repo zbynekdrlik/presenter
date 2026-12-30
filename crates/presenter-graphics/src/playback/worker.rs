@@ -1,6 +1,6 @@
 //! The background worker of the Drive mirror (#843): which folders the elements
 //! name, when they are read, and what the pages are given of them. The worker owns
-//! every write into the mirror; the routes only read.
+//! every write into the mirrored folders; the routes only read.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -9,18 +9,20 @@ use std::time::Instant;
 use chrono::Utc;
 use presenter_core::{
     is_valid_drive_file_id, is_valid_drive_folder_id, parse_drive_folder_url, DriveFolder,
-    PlaybackPlaylist, StreamElementProps,
+    PlaybackFiles, PlaybackPlaylist, PlaybackSource, StreamElementProps,
 };
 use presenter_kit::{ticker, worth_a_line};
 use tokio::sync::watch;
 
 use super::manifest::{
-    read_manifest, to_playlist, write_manifest, ItemCopy, Manifest, ManifestItem, COPY_EXT,
+    read_manifest, small_name, to_playlist, write_manifest, ItemCopy, Manifest, ManifestItem,
+    SMALL_MIME,
 };
 use super::sync::sync_folder;
+use super::uploads::UPLOADED;
 use super::{
-    should_prune_unreferenced, should_sync, Budget, Mirrored, Playback, SyncTrigger, SYNC_INTERVAL,
-    TRIGGER_DEBOUNCE,
+    should_prune_unreferenced, should_sync, Budget, Mirrored, Playback, SyncTrigger, Version,
+    SYNC_INTERVAL, TRIGGER_DEBOUNCE,
 };
 
 impl Playback {
@@ -109,6 +111,7 @@ impl Playback {
             let keep: HashSet<String> = folders.iter().map(|f| f.id.clone()).collect();
             prune_unreferenced(root, &keep).await;
         }
+        self.tidy_uploads().await;
         self.sync.tell_pass();
         let elapsed_ms = started.elapsed().as_millis() as u64;
         if due.is_empty() {
@@ -174,11 +177,11 @@ impl Playback {
     /// The Drive folders named by playback elements of every scene, in every
     /// preset (#1022: a preset that is not on air keeps its mirror, so a
     /// switch plays at once). One per id; a `resourcekey` from any element
-    /// naming it is kept. `complete` is `false` when the elements could not be
-    /// read — the pass then prunes nothing, so a DB hiccup never deletes a
-    /// mirror.
+    /// naming it is kept. `complete` is `false` when the elements, or one of
+    /// them, could not be read — the pass then prunes nothing, so a DB hiccup
+    /// never deletes a mirror.
     async fn referenced_playback_folders(&self) -> (Vec<DriveFolder>, bool) {
-        let elements = match self.repository.all_stream_element_props().await {
+        let elements = match self.repository.playback_elements().await {
             Ok(elements) => elements,
             Err(err) => {
                 tracing::warn!(error = %err, "playback: cannot read the stream elements");
@@ -186,16 +189,13 @@ impl Playback {
             }
         };
         let mut folders: Vec<DriveFolder> = Vec::new();
-        for props in &elements {
-            if let StreamElementProps::Playback {
-                source_url, music, ..
-            } = props
-            {
-                add_folder(&mut folders, source_url);
-                add_folder(&mut folders, &music.source_url);
+        for props in elements.iter().flatten() {
+            if let StreamElementProps::Playback { files, music, .. } = props {
+                add_folder(&mut folders, files);
+                add_folder(&mut folders, &music.files);
             }
         }
-        (folders, true)
+        (folders, elements.iter().all(Option::is_some))
     }
 
     /// The playlist of `folder` as cached right now (files missing on disk are
@@ -212,11 +212,11 @@ impl Playback {
     }
 
     /// The cached file + its MIME type for `/stream/playback/{folder}/{file}`,
-    /// or its copy for a browser without the licensed codecs (`…/copy`, #1188).
-    /// `None` also for what is no id of Drive: no text of a client becomes a part of
-    /// a path.
-    pub async fn file(&self, folder_id: &str, file_id: &str, copy: bool) -> Option<Mirrored> {
-        if !is_valid_drive_folder_id(folder_id) || !is_valid_drive_file_id(file_id) {
+    /// or what is beside it. `None` also for what is no id: no text of a client
+    /// becomes a part of a path.
+    pub async fn file(&self, folder_id: &str, file_id: &str, version: Version) -> Option<Mirrored> {
+        let is_folder = folder_id == UPLOADED || is_valid_drive_folder_id(folder_id);
+        if !is_folder || !is_valid_drive_file_id(file_id) {
             return None;
         }
         let dir = self.root.join(folder_id);
@@ -226,10 +226,15 @@ impl Playback {
             mime: mime.to_string(),
         };
         if let Some(item) = manifest.items.iter().find(|item| item.file_id == file_id) {
-            match item.copy {
-                _ if !copy => return Some(mirrored(item.file_name(), &item.mime)),
-                Some(ItemCopy::Ready { .. }) => {
+            match (version, &item.copy) {
+                (Version::Itself, _) => {
+                    return Some(mirrored(item.file_name(), &item.mime));
+                }
+                (Version::Copy, Some(ItemCopy::Ready { .. })) => {
                     return Some(mirrored(item.copy_name(), item.copy_mime()));
+                }
+                (Version::Small, _) if item.small.is_some() => {
+                    return Some(mirrored(small_name(file_id), SMALL_MIME));
                 }
                 // The copy of the version before is among the retired files.
                 _ => {}
@@ -240,7 +245,7 @@ impl Playback {
         let retired = manifest
             .retired
             .iter()
-            .find(|retired| retired.file_id == file_id && (retired.ext == COPY_EXT) == copy)?;
+            .find(|retired| retired.file_id == file_id && Version::of(&retired.ext) == version)?;
         Some(mirrored(retired.file_name(), &retired.mime))
     }
 
@@ -261,13 +266,13 @@ impl Playback {
     }
 }
 
-/// Add the folder a link names (skipping empty / unparseable links; the first
+/// Add the folder that is played (skipping empty / unparseable links; the first
 /// `resourcekey` seen for an id wins).
-fn add_folder(folders: &mut Vec<DriveFolder>, source_url: &str) {
-    if source_url.trim().is_empty() {
+fn add_folder(folders: &mut Vec<DriveFolder>, files: &PlaybackFiles) {
+    if files.source != PlaybackSource::Drive || files.source_url.trim().is_empty() {
         return;
     }
-    let folder = match parse_drive_folder_url(source_url) {
+    let folder = match parse_drive_folder_url(&files.source_url) {
         Ok(folder) => folder,
         Err(err) => {
             tracing::debug!(error = %err, "playback: element link is not a Drive folder");
@@ -316,7 +321,7 @@ pub(super) async fn mirror_bytes(root: &Path) -> u64 {
 /// DEBUG only: every playlist GET (each output every 60 s, the editor every
 /// 2 s) passes here, and the next sync sees the file missing and downloads it
 /// again with an INFO line (#484 log-flood rule).
-async fn present_items(dir: &Path, items: &[ManifestItem]) -> Vec<ManifestItem> {
+pub(super) async fn present_items(dir: &Path, items: &[ManifestItem]) -> Vec<ManifestItem> {
     let mut present = Vec::with_capacity(items.len());
     for item in items {
         if tokio::fs::metadata(dir.join(item.file_name()))

@@ -2,8 +2,9 @@
 //! (#1188): one after another, the smallest first, beside the sync worker and
 //! never two at a time.
 //!
-//! The mirror's manifest says what became of each copy. Only the end of a
-//! conversion writes it, under the lock of a pass. When a pass brings another
+//! The folder's manifest says what became of each copy. Only the end of a
+//! conversion writes it, under the lock of whoever else writes that folder: a
+//! pass, or the uploads. When a pass brings another
 //! version of the file or takes it away, its conversion is given up. A copy that
 //! could not be made is tried again after the same growing pause a failed
 //! download has; one that took too long only when somebody asks for it.
@@ -15,9 +16,12 @@ use chrono::Utc;
 use presenter_core::is_valid_drive_folder_id;
 use presenter_kit::worth_a_line;
 
-use super::manifest::{read_manifest, write_manifest, ItemCopy, ManifestItem};
+use super::manifest::{
+    read_manifest, read_stored_manifest, write_manifest, ItemCopy, ManifestItem,
+};
 use super::plain::NoCopy;
 use super::sync::remove_quietly;
+use super::uploads::UPLOADED;
 use super::worker::mirror_bytes;
 use super::{retry_backoff, Budget, Playback};
 
@@ -81,12 +85,18 @@ impl Playback {
     }
 
     async fn make_copy(&self, root: &Path, job: &Job, to: &Path) -> Result<u64, NoCopy> {
-        let budget = Budget {
-            limit: self.sync.budget_limit(),
-            used: mirror_bytes(root).await,
-        };
         // The copy is about as large as its original.
-        if !budget.has_room_for_a_copy(job.item.size.unwrap_or_default()) {
+        let size = job.item.size.unwrap_or_default();
+        let has_room = if job.item.only_copy {
+            size <= self.room_for_uploads().await
+        } else {
+            let budget = Budget {
+                limit: self.sync.budget_limit(),
+                used: mirror_bytes(root).await,
+            };
+            budget.has_room_for_a_copy(size)
+        };
+        if !has_room {
             return Err(NoCopy::NoRoom);
         }
         let from = job.dir.join(job.item.file_name());
@@ -102,8 +112,12 @@ impl Playback {
         made: Result<u64, NoCopy>,
         elapsed_ms: u64,
     ) -> std::io::Result<()> {
-        let _pass = self.sync.lock_pass().await;
-        let Some(mut manifest) = read_manifest(&job.dir).await else {
+        let _held = if self.uploads.is_list_of(&job.dir) {
+            self.uploads.lock_list().await
+        } else {
+            self.sync.lock_pass().await
+        };
+        let Some(mut manifest) = read_stored_manifest(&job.dir).await? else {
             return Ok(()); // the folder is not mirrored any more
         };
         // A folder can name one file twice.
@@ -152,8 +166,9 @@ fn failed(item: &ManifestItem, why: &NoCopy) -> ItemCopy {
     }
 }
 
-/// The smallest file that wants a copy and is on the disk: a song does not wait
-/// for a film of two hours.
+/// A file that wants a copy and is on the disk: first one that nothing plays
+/// without it, then the smallest, so that a song does not wait for a film of two
+/// hours.
 async fn next_job(root: &Path) -> Option<Job> {
     let now = Utc::now();
     let mut jobs = Vec::new();
@@ -176,17 +191,19 @@ async fn next_job(root: &Path) -> Option<Job> {
             }
         }
     }
-    jobs.into_iter().min_by_key(|job| job.item.size)
+    let turn = |job: &Job| (!job.item.only_copy, job.item.size);
+    jobs.into_iter().min_by_key(turn)
 }
 
-/// The mirrored folders, in a fixed order.
+/// The mirrored folders and the uploads, in a fixed order.
 async fn folders(root: &Path) -> Vec<PathBuf> {
     let mut all = Vec::new();
     let Ok(mut entries) = tokio::fs::read_dir(root).await else {
         return all;
     };
     while let Ok(Some(entry)) = entries.next_entry().await {
-        if is_valid_drive_folder_id(&entry.file_name().to_string_lossy()) {
+        let name = entry.file_name();
+        if name == UPLOADED || is_valid_drive_folder_id(&name.to_string_lossy()) {
             all.push(entry.path());
         }
     }

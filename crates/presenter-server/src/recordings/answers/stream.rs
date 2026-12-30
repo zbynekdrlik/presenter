@@ -266,5 +266,34 @@ async fn stream_files() {
         .await;
     on.post(refresh, json!({ "url": "" })).await;
     on.post(refresh, Value::Null).await;
+    uploads(&mut on).await;
     on.finish();
+}
+
+/// #1202: a song in two pieces, one that is none, and one that is stopped.
+async fn uploads(on: &mut Answers) {
+    let song = |size: usize| json!({ "name": "Pieseň.mp3", "part": "songs", "size": size });
+    let mut address = |name: &str| {
+        let id = uuid::Uuid::new_v4().to_string();
+        on.names.add(&id, name);
+        format!("/stream/api/playback/uploads/{id}")
+    };
+    let (one, other) = (address("an upload"), address("another upload"));
+    let bytes = b"ID3\x04 a song";
+    on.put(&one, song(bytes.len())).await;
+    on.upload(&format!("{one}/0"), "file", &bytes[..6]).await;
+    let whole = on.upload(&format!("{one}/6"), "file", &bytes[6..]).await;
+    let uploaded = "/stream/api/playback/uploaded";
+    let id = whole["fileId"].as_str().unwrap();
+    on.get(&format!("{uploaded}?ids={id}.0123456789abcdef"))
+        .await;
+    on.get(uploaded).await;
+
+    let first = format!("{other}/0");
+    on.put(&other, song(0)).await;
+    on.put(&other, song(bytes.len())).await;
+    on.upload(&first, "file", b"no song").await;
+    on.put(&other, song(bytes.len())).await;
+    on.delete(&other).await;
+    on.upload(&first, "file", bytes).await;
 }

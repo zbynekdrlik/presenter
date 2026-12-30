@@ -21,6 +21,7 @@ pub mod fonts;
 pub mod music;
 pub mod nameplate_preview;
 mod playback_model;
+pub mod playlist;
 pub mod scene_render;
 pub mod style;
 mod text_block;

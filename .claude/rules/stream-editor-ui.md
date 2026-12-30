@@ -6,6 +6,8 @@ paths:
   - "tests/e2e/stream-editor*.ts"
   - "tests/e2e/stream-presets.spec.ts"
   - "tests/e2e/operator-labels-h4.spec.ts"
+  - "tests/e2e/stream-uploads.spec.ts"
+  - "tests/e2e/stream-uploads-mishaps.spec.ts"
 ---
 
 # The editor of the stream's graphics (`/ui/stream`, #713, redrawn in #1142)
@@ -55,6 +57,8 @@ that OBS shows (`/stream/{slug}`) is `components/stream/` (`stream-output-page.m
 - The three areas stay in the page (`data-active`), so nothing half typed is lost and nothing is asked.
 - A key that turns into its opposite („Zobraziť“ → „Naživo“) rests for a moment (`TurningKey` in
   `state/tap_shield.rs`), or a double tap would take back what the first tap did.
+- An editor stays open for days: the strip of a new version (`components/new_version.rs`) is here as at the
+  operator's.
 - On a phone an open scene, a sheet and a dialog lie over the lists; `lies_over.rs` is the page's half of
   `state/page_history.rs`, the one owner of Back.
 - **A picture with a new address is a new `<iframe>`** (`<For>` keyed by the address): a frame whose `src`
@@ -62,6 +66,24 @@ that OBS shows (`/stream/{slug}`) is `components/stream/` (`stream-output-page.m
 - A plate that is on the stream and in no list (it was deleted) has a row of its own with „Naživo“
   (`LooseNameplate`, also at the operator's): whatever is on can be taken off.
 - The stored keys `stream-editor-output` and `stream-editor-tab` are plain values without `presenter:`.
+
+## Files sent into Playback (#1202)
+
+- A new element begins with „Nahrané“; Google Drive is the other choice and both keep what they hold.
+- **The files are here at once, the list of the element only after „Uložiť“.** So a removal, an order and
+  „Vrátiť“ touch no file, and whoever leaves is asked also while files are being sent (`draft_has_work`).
+- `uploads.rs` sends one file after another, sorted by name as a Slovak reads it, with numbers as numbers. A
+  lost connection ends nothing: the same piece again until it is answered. An `AbortController` that ran out
+  of time is used up. A piece that did not get through in its time is halved, down to 256 KiB.
+- **What is being sent and the „Späť“ belong to the form** (`uploaded_files.rs::Uploads`), not to the list that
+  is seen: they outlive a look at Google Drive and an emptied list. „Vrátiť“ ends both (`ctx.restored`).
+- **Of a list both changes are kept** (`def_sync::both_changes`): what one of two people added or took away is
+  so for both. The order is that of the one who changed it, and ours when both did.
+- A mouse drags any file of the list; a finger only the chosen one, or the page could not be scrolled. The
+  drag holds only from where and to where, so a file that arrives meanwhile is not lost.
+- The pointer is captured by the list, not by the file: a keyed `<For>` moves a row with `insertBefore`,
+  which takes its capture and its focus away.
+- A file dropped beside its place must not open instead of the page (`utils/file_drop.rs`).
 
 ## Live checks at SNV and PP
 

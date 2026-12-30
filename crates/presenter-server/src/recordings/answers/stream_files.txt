@@ -73,3 +73,70 @@
 
 == POST /stream/api/playback/refresh
 < 202
+
+== PUT /stream/api/playback/uploads/<an upload>
+{"name":"Pieseň.mp3","part":"songs","size":11}
+< 204
+
+== POST /stream/api/playback/uploads/<an upload>/0
+(a file as "file")
+< 200
+{"bytes":6}
+
+== POST /stream/api/playback/uploads/<an upload>/6
+(a file as "file")
+< 200
+{"bytes":11,"fileId":"8aac26ad886aba1f"}
+
+== GET /stream/api/playback/uploaded?ids=8aac26ad886aba1f.0123456789abcdef
+< 200
+{
+  "error": null,
+  "folderId": "uploaded",
+  "items": [],
+  "songs": [
+    {
+      "fileId": "8aac26ad886aba1f",
+      "name": "Pieseň.mp3",
+      "url": "/stream/playback/uploaded/8aac26ad886aba1f?v=31559d86b9f3"
+    }
+  ],
+  "syncedAt": null,
+  "syncing": false
+}
+
+== GET /stream/api/playback/uploaded
+< 400
+{
+  "detail": "Failed to deserialize query string: missing field `ids`",
+  "message": "Stránka poslala požiadavku, ktorej server nerozumie. Obnov stránku."
+}
+
+== PUT /stream/api/playback/uploads/<another upload>
+{"name":"Pieseň.mp3","part":"songs","size":0}
+< 422
+{"message":"Súbor je prázdny"}
+
+== PUT /stream/api/playback/uploads/<another upload>
+{"name":"Pieseň.mp3","part":"songs","size":11}
+< 204
+
+== POST /stream/api/playback/uploads/<another upload>/0
+(a file as "file")
+< 422
+{
+  "detail": "None for Songs",
+  "message": "Toto nie je skladba, ktorá sa dá prehrať. Má byť MP3, M4A, OGG, WAV alebo FLAC"
+}
+
+== PUT /stream/api/playback/uploads/<another upload>
+{"name":"Pieseň.mp3","part":"songs","size":11}
+< 204
+
+== DELETE /stream/api/playback/uploads/<another upload>
+< 204
+
+== POST /stream/api/playback/uploads/<another upload>/0
+(a file as "file")
+< 404
+{"message":"Nahrávanie sa prerušilo, nahraj súbor znova"}

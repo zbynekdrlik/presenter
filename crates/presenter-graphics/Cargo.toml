@@ -37,6 +37,7 @@ uuid.workspace = true
 [dev-dependencies]
 presenter-kit = { path = "../presenter-kit", features = ["test-helpers"] }
 presenter-library = { path = "../presenter-library" }
+sea-orm.workspace = true
 tempfile = "3.10"
 tokio = { workspace = true, features = ["test-util"] }
 wiremock = "0.6"

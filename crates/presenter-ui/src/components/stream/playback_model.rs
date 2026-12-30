@@ -103,22 +103,27 @@ pub(super) fn hold_ms(image_seconds: u32, change: Change, mounted_now: bool) -> 
     }
 }
 
-/// The playlist position after `current` (`(index it had, file id)`): the item
-/// after it, wrapping to the first. If the current file left the playlist, the
-/// item that now sits at its old index comes next. `None` for an empty list.
-pub(super) fn next_position(
+/// The place in the playlist after `current` (`(index it had, file id)`): the one
+/// after it, wrapping to the first. If the current file left the playlist, what
+/// now sits at its old index comes next. A file can be there twice (#1202): the
+/// one nearest to the old index is meant. `None` for an empty list.
+pub(super) fn next_position<T>(
     current: Option<(usize, &str)>,
-    items: &[PlaybackItem],
+    list: &[T],
+    id_of: impl Fn(&T) -> &str,
 ) -> Option<usize> {
-    if items.is_empty() {
+    if list.is_empty() {
         return None;
     }
     let next = match current {
         None => 0,
-        Some((position, file_id)) => match items.iter().position(|i| i.file_id == file_id) {
-            Some(index) => (index + 1) % items.len(),
-            None => position % items.len(),
-        },
+        Some((position, file_id)) => {
+            let here = (0..list.len()).filter(|at| id_of(&list[*at]) == file_id);
+            match here.min_by_key(|at| at.abs_diff(position)) {
+                Some(index) => (index + 1) % list.len(),
+                None => position % list.len(),
+            }
+        }
     };
     Some(next)
 }
@@ -146,7 +151,7 @@ impl Cursor {
     pub(super) fn advance(&mut self, items: &[PlaybackItem]) -> Option<(PlaybackItem, u64)> {
         self.ticket = self.ticket.wrapping_add(1);
         let current = self.current.as_ref().map(|(p, id)| (*p, id.as_str()));
-        let item = next_position(current, items).and_then(|next| {
+        let item = next_position(current, items, |item| &item.file_id).and_then(|next| {
             let item = items.get(next)?.clone();
             Some((next, item))
         });
@@ -293,6 +298,7 @@ mod tests {
             name: format!("{id}.x"),
             url: format!("/stream/playback/F/{id}"),
             copy: Default::default(),
+            small: None,
         }
     }
 
@@ -353,6 +359,8 @@ mod tests {
 
     #[test]
     fn a_changed_playlist_continues_after_the_current_item() {
+        let next_position =
+            |now, list: &[PlaybackItem]| next_position(now, list, |item| &item.file_id);
         // The current item moved: continue after it.
         assert_eq!(
             next_position(Some((0, "a")), &playlist(&["x", "a", "b"])),
@@ -369,6 +377,11 @@ mod tests {
         );
         assert_eq!(next_position(None, &playlist(&["a"])), Some(0));
         assert_eq!(next_position(Some((0, "a")), &[]), None);
+        // A file that is there twice.
+        let twice = playlist(&["a", "b", "a", "c"]);
+        assert_eq!(next_position(Some((2, "a")), &twice), Some(3));
+        assert_eq!(next_position(Some((0, "a")), &twice), Some(1));
+        assert_eq!(next_position(Some((3, "a")), &twice), Some(3));
         // A single item loops onto itself.
         assert_eq!(next_position(Some((0, "a")), &playlist(&["a"])), Some(0));
     }

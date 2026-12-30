@@ -6,11 +6,12 @@ use wasm_bindgen::JsCast;
 use web_sys::{File, HtmlInputElement};
 
 use crate::components::icon::{icon, PLUS};
+use crate::utils::file_drop::all_of;
 
 #[component]
 pub fn FileKey(
     label: &'static str,
-    role: &'static str,
+    #[prop(into)] role: String,
     accept: &'static str,
     #[prop(optional)] multiple: bool,
     #[prop(default = Signal::stored(false), into)] disabled: Signal<bool>,
@@ -24,9 +25,7 @@ pub fn FileKey(
         let Some(input) = input else {
             return;
         };
-        let files: Vec<File> = input.files().map_or(Vec::new(), |files| {
-            (0..files.length()).filter_map(|nr| files.get(nr)).collect()
-        });
+        let files = input.files().map_or(Vec::new(), |files| all_of(&files));
         // Emptied, so the same file can be chosen again after a refusal.
         input.set_value("");
         if !files.is_empty() {

@@ -10,13 +10,14 @@ paths:
   - "crates/presenter-server/src/companion/nameplate*.rs"
   - "crates/presenter-migration/src/*stream*.rs"
   - "tests/e2e/stream-playback.spec.ts"
+  - "tests/e2e/stream-uploads*.spec.ts"
   - "tests/e2e/stream-companion.spec.ts"
 ---
 
 # The graphics of the stream, on the server (#718, ADR 0009)
 
 `presenter-graphics` owns all of it (#1142): outputs, scenes, elements, presets, what is on air, the
-names of guests, pictures, fonts, and the copy of a Drive folder. The routes (`router/stream/`) and
+names of guests, pictures, fonts, and the files of Playback. The routes (`router/stream/`) and
 Companion only ask it. The page for OBS is in `stream-output-page.md`, the editor in `stream-editor-ui.md`.
 
 ## Changes
@@ -79,6 +80,30 @@ its content; no deploy touches the folder. `fonts/` and `playback/` are inside.
   `ffmpeg` (`plain.rs`), one at a time, the smallest first. The list names both and the page asks its
   browser, so a missing copy never touches OBS. The service's `CPUQuota` counts `ffmpeg` too: one thread.
 - `PRESENTER_PLAYBACK_MAX_GB` limits the whole copy (20 GiB). Free space on the disk is not looked at.
+
+## Playback: files sent straight here (#1202, `playback/uploads.rs`)
+
+- An element holds for its pictures and for its music where they come from (`source`) and the ids of the
+  uploaded files in their order; the link of Drive stays beside them. The files lie in one more folder of
+  the same store, `playback/uploaded`, with the same kind of list. That list is the only record of their
+  names: one that cannot be read is never written over.
+- **An id is the beginning of the sha256 of the ending and the content**, so an address never changes what it
+  gives, and the same file sent twice lies here once. Named twice in an element it plays twice.
+- **In pieces of 4 MiB**, because one request through the tunnel may have 100 MB at most. The page itself
+  names the upload (a uuid), and a beginning or a piece that comes again changes nothing: the answer says
+  which byte is next, so a page sends the same until it is answered. An upload that nobody goes on with for
+  an hour, or whose server was restarted, is 404: the page begins it anew.
+- What a file is, its first bytes say, never its name.
+- **Films of an iPhone (`mov`) are taken; those in HEVC play from their copy.** Chrome plays only the sound of
+  HEVC and says no error, so the server looks into the file (`kinds::is_film_for_chromium`) and names the
+  copy alone (`only_copy`). Nothing plays without that copy: it comes first and may use the whole budget,
+  other copies only half of it. HEIC and MKV are refused with what to do instead.
+- What no element of any preset names is deleted after 30 days, and after an hour when there is no room: an
+  unsaved element or a restored database still finds its files. **Nothing is deleted while one element
+  cannot be read**, or when all that may go would still not be enough.
+- An element that names a file which is not here is refused at its save (`keep_for`), but only for what it
+  names anew: a lost file must not keep the rest of the element from being saved.
+- `/small` is the picture for the editor's list, made by `ffmpeg`. Without one the list shows the name.
 
 ## Names of guests (#779)
 

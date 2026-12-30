@@ -11,6 +11,7 @@ pub mod bar;
 pub mod canvas_overlay;
 pub mod choice;
 pub mod def_sync;
+mod drive_folder;
 pub mod element_form;
 pub mod element_list;
 pub mod elements;
@@ -39,6 +40,10 @@ pub mod scenes;
 pub mod selection_intent;
 pub mod text_style_form;
 pub mod transition_choice;
+mod uploaded;
+mod uploaded_files;
+mod uploaded_list;
+mod uploads;
 
 use leptos::prelude::*;
 use presenter_api::stream::outputs::{InPreset, ReadOutput};
@@ -125,6 +130,10 @@ pub struct StreamEditorCtx {
     /// The working copy of the chosen element (#777); without one it means
     /// nothing.
     pub draft: RwSignal<StreamElementProps>,
+    /// How many times „Vrátiť“ took the draft back: what goes on with it ends too.
+    pub restored: RwSignal<u32>,
+    /// So many lists of the draft wait for files that are being sent (#1202).
+    pub sending: RwSignal<usize>,
     /// #787: every choice counts, so an answer that comes late chooses nothing
     /// over a newer one.
     pub selection: StoredValue<SelectionIntent>,
@@ -158,6 +167,8 @@ impl StreamEditorCtx {
             selected_element: RwSignal::new(None),
             prop_error: RwSignal::new(None),
             draft: RwSignal::new(default_element_props("image")),
+            restored: RwSignal::new(0),
+            sending: RwSignal::new(0),
             selection: StoredValue::new(SelectionIntent::default()),
             fonts: RwSignal::new(Vec::new()),
             plates: NameplateStore::new(output_slug, on_now, talk),
@@ -330,6 +341,12 @@ impl StreamEditorCtx {
         })
     }
 
+    /// Something would be lost with the draft: values that nobody saved, or files
+    /// that are still on their way into it. Tracked.
+    pub fn draft_has_work(self) -> bool {
+        self.sending.get() > 0 || self.draft_is_dirty()
+    }
+
     /// „Vrátiť“: the draft is what is stored again.
     pub fn restore_draft(self) {
         let Some(id) = self.selected_element.get_untracked() else {
@@ -338,6 +355,7 @@ impl StreamEditorCtx {
         if let Some(stored) = untrack(|| self.stored_props(id)) {
             self.draft.set(stored);
             self.clear_prop_error_of(id);
+            self.restored.update(|times| *times += 1);
         }
     }
 }

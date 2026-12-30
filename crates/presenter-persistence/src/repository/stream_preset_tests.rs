@@ -3,7 +3,9 @@
 
 use super::stream_tests::{frame, repo};
 use super::RepositoryError;
-use presenter_core::stream::{SceneKind, StreamElementProps};
+use presenter_core::stream::{ImageFit, SceneKind, StreamElementProps};
+use presenter_core::{ContentTransition, PlaybackFiles, PlaybackMusic};
+use sea_orm::ConnectionTrait;
 
 fn color(hex: &str) -> StreamElementProps {
     StreamElementProps::Color {
@@ -396,13 +398,46 @@ async fn writes_in_a_preset_not_on_air_leave_the_live_revision_alone() {
         .await
         .unwrap();
     assert_eq!(rev(&repo, "p-rev").await, start + 1);
-    // Every element is listed, whatever preset its scene is in.
-    let all = repo.all_stream_element_props().await.unwrap();
-    assert!(
-        all.contains(&color("#abcdef")),
-        "PP's own element is listed"
-    );
-    assert!(all.contains(&color("#000000")));
+}
+
+/// Files are deleted by what these name.
+#[tokio::test]
+async fn every_playback_element_is_named_also_one_that_cannot_be_read() {
+    let repo = repo().await;
+    repo.create_stream_output("p-files", "Files").await.unwrap();
+    let pp = repo.create_stream_preset("PP", None).await.unwrap();
+    let playback = |uploaded: &str| StreamElementProps::Playback {
+        files: PlaybackFiles {
+            uploaded: vec![uploaded.repeat(16)],
+            ..PlaybackFiles::default()
+        },
+        music: PlaybackMusic::default(),
+        image_seconds: 5,
+        muted: true,
+        fit: ImageFit::Contain,
+        frame: frame(),
+        opacity: 1.0,
+        content_transition: ContentTransition::default(),
+    };
+    for (preset, name) in [(None, "a"), (Some(pp.id), "b")] {
+        let scene = repo.create_stream_scene_in("p-files", name, SceneKind::Base, preset);
+        let scene = scene.await.unwrap().0.id;
+        let element = repo.create_stream_element(scene, playback(name)).await;
+        let element = element.unwrap().0.id;
+        let stored = repo.stream_element_props(element).await.unwrap();
+        assert_eq!(stored, Some(playback(name)));
+        repo.create_stream_element(scene, color("#abcdef"))
+            .await
+            .unwrap();
+    }
+    let all = repo.playback_elements().await.unwrap();
+    assert_eq!(all, [Some(playback("a")), Some(playback("b"))]);
+
+    let raw = "UPDATE stream_elements SET props = '{}' WHERE props LIKE '%aaaa%'";
+    repo.db.execute_unprepared(raw).await.unwrap();
+    let all = repo.playback_elements().await.unwrap();
+    assert_eq!(all, [None, Some(playback("b"))]);
+    assert_eq!(repo.stream_element_props(i64::MAX).await.unwrap(), None);
 }
 
 #[tokio::test]

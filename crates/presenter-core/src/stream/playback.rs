@@ -1,16 +1,17 @@
-//! #843: the PLAYBACK element — a Google Drive folder of photos and videos
-//! played in a loop inside the element's frame.
+//! #843: the PLAYBACK element — photos and videos played in a loop inside the
+//! element's frame: those of a Google Drive folder, or uploaded ones (#1202).
 //!
 //! This module holds the pure pieces both sides share:
 //! - [`parse_drive_folder_url`]: the operator pastes a Drive folder link; the
 //!   server (validation + sync) and the editor (inline hint) read the folder id
 //!   and the optional `resourcekey` from it the same way.
+//! - [`PlaybackFiles`]: which of the two, the link and the uploaded files.
 //! - the playlist DTOs the server answers on `GET /stream/api/playback` and the
 //!   output page plays ([`PlaybackPlaylist`], [`PlaybackItem`]).
-//! - [`PlaybackMusic`]: the music under the photos (#1185), a second folder.
+//! - [`PlaybackMusic`]: the music under the photos (#1185), files of its own.
 //! - the playback-specific validation, called from `validate_props`.
 //!
-//! The Drive access itself (listing, download, copies) is in `presenter-graphics`.
+//! The files themselves (Drive, uploads, copies) are in `presenter-graphics`.
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -44,13 +45,71 @@ pub(super) fn default_muted() -> bool {
     true
 }
 
-/// The music under the photos and videos (#1185): a Drive folder of songs
-/// (empty = none) and how loud they are, 0 to 1. The output's page plays it, not
-/// the element, so it goes on whatever is drawn anew.
+/// The most uploaded files one list may have: a page asks for them by their ids
+/// in one address.
+pub const PLAYBACK_UPLOADED_MAX: usize = 400;
+
+/// Which of its files Playback plays.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaybackSource {
+    /// Also what an element from before the uploads (#1202) means.
+    #[default]
+    Drive,
+    Uploaded,
+}
+
+/// Where Playback takes its files from. Both the link and the uploaded files stay
+/// stored, so trying the other one loses nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "snake_case")]
+pub struct PlaybackFiles {
+    pub source: PlaybackSource,
+    /// The pasted link of a Drive folder; empty = none yet.
+    pub source_url: String,
+    /// The ids of uploaded files in the order they play. One that is there twice
+    /// plays twice.
+    pub uploaded: Vec<String>,
+}
+
+impl PlaybackFiles {
+    /// Both, whichever plays: what is stored must be good.
+    fn check(&self) -> Result<(), StreamValidationError> {
+        if !self.source_url.trim().is_empty() {
+            parse_drive_folder_url(&self.source_url)
+                .map_err(|reason| StreamValidationError::InvalidDriveLink { reason })?;
+        }
+        if self.uploaded.len() > PLAYBACK_UPLOADED_MAX {
+            return Err(StreamValidationError::TooManyUploads {
+                count: self.uploaded.len(),
+            });
+        }
+        match self.uploaded.iter().find(|id| !is_valid_upload_id(id)) {
+            Some(id) => Err(StreamValidationError::NoUpload { id: id.clone() }),
+            None => Ok(()),
+        }
+    }
+}
+
+/// How many letters of a sha256 an uploaded file is called by.
+pub const UPLOAD_ID_LEN: usize = 16;
+
+/// `true` for the id of an uploaded file: small hexadecimal letters.
+pub fn is_valid_upload_id(id: &str) -> bool {
+    id.len() == UPLOAD_ID_LEN
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// The music under the photos and videos (#1185): its songs and how loud they
+/// are, 0 to 1. The output's page plays it, not the element, so it goes on
+/// whatever is drawn anew.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "snake_case")]
 pub struct PlaybackMusic {
-    pub source_url: String,
+    #[serde(flatten)]
+    pub files: PlaybackFiles,
     pub volume: f32,
 }
 
@@ -58,7 +117,7 @@ impl Default for PlaybackMusic {
     /// Quiet: it lies under a picture, and people talk over it.
     fn default() -> Self {
         Self {
-            source_url: String::new(),
+            files: PlaybackFiles::default(),
             volume: 0.1,
         }
     }
@@ -198,12 +257,12 @@ fn query_param<'a>(query: &'a str, name: &str) -> Option<&'a str> {
         .map(|(_, value)| value)
 }
 
-/// Validate the playback (#843) fields. An EMPTY link is allowed — a freshly
-/// added element has none yet and plays nothing until the operator pastes one;
-/// a non-empty link must name a Drive folder.
+/// Validate the playback (#843) fields. An EMPTY link and no uploaded files are
+/// allowed: a freshly added element plays nothing yet. A link that is there must
+/// name a Drive folder.
 pub(super) fn validate_playback(props: &StreamElementProps) -> Result<(), StreamValidationError> {
     let StreamElementProps::Playback {
-        source_url,
+        files,
         frame,
         opacity,
         image_seconds,
@@ -214,12 +273,8 @@ pub(super) fn validate_playback(props: &StreamElementProps) -> Result<(), Stream
     else {
         return Ok(());
     };
-    for link in [source_url, &music.source_url] {
-        if !link.trim().is_empty() {
-            parse_drive_folder_url(link)
-                .map_err(|reason| StreamValidationError::InvalidDriveLink { reason })?;
-        }
-    }
+    files.check()?;
+    music.files.check()?;
     if !(0.0..=1.0).contains(&music.volume) {
         return Err(StreamValidationError::VolumeOutOfRange {
             value: music.volume,
@@ -248,10 +303,19 @@ fn validate_shared(
 }
 
 // ---------------------------------------------------------------------------
-// Playlist DTOs — `GET /stream/api/playback?url=<link>`.
+// Playlist DTOs — `GET /stream/api/playback?url=<link>` and
+// `GET /stream/api/playback/uploaded?ids=<id>.<id>`.
 // ---------------------------------------------------------------------------
 
-/// What a playlist item is, from the MIME type the Drive listing reports.
+/// What a file is wanted for: to be seen, or to be heard under it (#1185).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaybackPart {
+    Pictures,
+    Songs,
+}
+
+/// What a playlist item is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PlaybackItemKind {
@@ -283,19 +347,21 @@ impl PlainCopy {
     }
 
     /// The address a browser can play: the original at `original` when it
-    /// `has_codecs` or needs none, else the copy, else nothing.
+    /// `has_codecs` or needs none, else the copy, else nothing. An empty `original`
+    /// is a film that only its copy makes playable (#1202).
     pub fn address<'a>(&'a self, original: &'a str, has_codecs: bool) -> Option<&'a str> {
         match self {
             Self::NotNeeded => Some(original),
-            _ if has_codecs => Some(original),
+            _ if has_codecs && !original.is_empty() => Some(original),
             Self::Ready { url } => Some(url),
             Self::Making | Self::Failed { .. } => None,
         }
     }
 }
 
-/// One cached file of the folder, in Drive's listing order. `url` is the
-/// server's id-addressed cache URL (`/stream/playback/{folder}/{file}?v=…`).
+/// One file that is seen, in the order of the folder or of the element's list.
+/// `url` is the server's own (`/stream/playback/{folder}/{file}?v=…`), empty for a
+/// film that only its copy makes playable.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlaybackItem {
@@ -305,9 +371,12 @@ pub struct PlaybackItem {
     pub url: String,
     #[serde(default, skip_serializing_if = "PlainCopy::is_not_needed")]
     pub copy: PlainCopy,
+    /// Where its small picture is, for a list of many: of an uploaded one (#1202).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub small: Option<String>,
 }
 
-/// One cached song of the folder, in Drive's listing order.
+/// One song, in the same order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlaybackSong {
@@ -318,9 +387,10 @@ pub struct PlaybackSong {
     pub copy: PlainCopy,
 }
 
-/// The playlist of one Drive folder: the cached items, when they were last
-/// synced, the last sync error (the last good items keep playing), and whether
-/// a sync of this folder is queued or running right now.
+/// What there is to play: of one Drive folder the cached items, when they were
+/// last synced, the last sync error (the last good items keep playing), and
+/// whether a sync of this folder is queued or running right now; of the uploaded
+/// files those that were asked for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlaybackPlaylist {
@@ -474,9 +544,16 @@ mod tests {
         }
     }
 
+    fn from_drive(link: &str) -> PlaybackFiles {
+        PlaybackFiles {
+            source_url: link.to_string(),
+            ..PlaybackFiles::default()
+        }
+    }
+
     fn playback(url: &str) -> StreamElementProps {
         StreamElementProps::Playback {
-            source_url: url.to_string(),
+            files: from_drive(url),
             fit: ImageFit::Cover,
             frame: frame(),
             opacity: 1.0,
@@ -503,7 +580,7 @@ mod tests {
 
     fn props_url(props: &StreamElementProps) -> String {
         match props {
-            StreamElementProps::Playback { source_url, .. } => source_url.clone(),
+            StreamElementProps::Playback { files, .. } => files.source_url.clone(),
             other => panic!("expected playback, got {other:?}"),
         }
     }
@@ -523,13 +600,15 @@ mod tests {
                 muted,
                 content_transition,
                 music,
+                files,
                 ..
             } => {
+                assert_eq!(files, PlaybackFiles::default());
                 assert_eq!(image_seconds, STREAM_PLAYBACK_DEFAULT_IMAGE_SECONDS);
                 assert!(muted);
                 assert_eq!(content_transition, ContentTransition::default());
                 assert_eq!(music, PlaybackMusic::default());
-                assert_eq!((music.source_url.as_str(), music.volume), ("", 0.1));
+                assert_eq!((music.files.source_url.as_str(), music.volume), ("", 0.1));
             }
             other => panic!("expected playback, got {other:?}"),
         }
@@ -611,7 +690,7 @@ mod tests {
             let mut props = playback("");
             if let StreamElementProps::Playback { music, .. } = &mut props {
                 *music = PlaybackMusic {
-                    source_url: link.to_string(),
+                    files: from_drive(link),
                     volume,
                 };
             }
@@ -640,6 +719,82 @@ mod tests {
         }
     }
 
+    /// #1202: what an element from before the uploads says still means the same, and
+    /// what it says now is beside the link, not under a name of its own.
+    #[test]
+    fn uploaded_files_are_stored_beside_the_link() {
+        let link = format!("https://drive.google.com/drive/folders/{ID}");
+        let id = |letter: &str| letter.repeat(UPLOAD_ID_LEN);
+        let mut props = playback(&link);
+        if let StreamElementProps::Playback { files, music, .. } = &mut props {
+            files.source = PlaybackSource::Uploaded;
+            files.uploaded = vec![id("a"), id("0"), id("a")];
+            music.files.source = PlaybackSource::Uploaded;
+            music.files.uploaded = vec![id("f")];
+        }
+        assert_eq!(validate_props(&props, &[]), Ok(()));
+        let value = serde_json::to_value(&props).expect("serialize");
+        assert_eq!(value["source"], json!("uploaded"));
+        assert_eq!(value["source_url"], json!(link));
+        assert_eq!(value["uploaded"], json!([id("a"), id("0"), id("a")]));
+        assert_eq!(value["music"]["uploaded"], json!([id("f")]));
+        assert_eq!(value["files"], json!(null));
+        let back: StreamElementProps = serde_json::from_value(value.clone()).expect("read");
+        assert_eq!(back, props);
+
+        let mut before = value;
+        let fields = before.as_object_mut().expect("an object");
+        fields.remove("source");
+        fields.remove("uploaded");
+        let StreamElementProps::Playback { files, .. } =
+            serde_json::from_value(before).expect("read")
+        else {
+            panic!("a playback element");
+        };
+        assert_eq!(files, from_drive(&link));
+    }
+
+    #[test]
+    fn only_ids_of_uploaded_files_can_be_stored() {
+        let with = |ids: Vec<String>, in_the_music: bool| {
+            let mut props = playback("");
+            if let StreamElementProps::Playback { files, music, .. } = &mut props {
+                let list = if in_the_music {
+                    &mut music.files
+                } else {
+                    files
+                };
+                list.uploaded = ids;
+            }
+            validate_props(&props, &[])
+        };
+        let good = "0123456789abcdef".to_string();
+        assert_eq!(
+            with(vec![good.clone(); PLAYBACK_UPLOADED_MAX], false),
+            Ok(())
+        );
+        let count = PLAYBACK_UPLOADED_MAX + 1;
+        assert_eq!(
+            with(vec![good.clone(); count], false),
+            Err(StreamValidationError::TooManyUploads { count })
+        );
+        for id in [
+            "",
+            "../manifest",
+            "0123456789ABCDEF",
+            "0123456789abcde",
+            "a.b",
+        ] {
+            for in_the_music in [false, true] {
+                assert_eq!(
+                    with(vec![good.clone(), id.to_string()], in_the_music),
+                    Err(StreamValidationError::NoUpload { id: id.to_string() }),
+                    "{id:?}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn playlist_counts_photos_and_videos() {
         let item = |kind| PlaybackItem {
@@ -648,6 +803,7 @@ mod tests {
             name: "n".to_string(),
             url: "/u".to_string(),
             copy: PlainCopy::NotNeeded,
+            small: None,
         };
         let playlist = PlaybackPlaylist {
             folder_id: ID.to_string(),

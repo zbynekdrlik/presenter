@@ -1,7 +1,7 @@
 //! The stream graphics (#718, ADR 0009): what the outputs for OBS show over the
 //! picture. The outputs with their scenes and elements, which of them are on air,
 //! the names of guests, the presets, and the files that the elements draw:
-//! pictures, fonts, and the films, photographs and songs of a Drive folder.
+//! pictures, fonts, and the films, photographs and songs that Playback plays.
 //!
 //! This is the one place that changes any of it (#1142). A change is stored
 //! whole or not at all, and the open pages are told of one change after another
@@ -14,6 +14,7 @@ mod files;
 #[cfg(test)]
 mod fixture;
 mod fonts;
+mod kinds;
 mod nameplates;
 mod on_air;
 mod outputs;
@@ -39,7 +40,7 @@ pub use on_air::OnAir;
 pub use outputs::Outputs;
 #[cfg(any(test, feature = "test-helpers"))]
 pub use playback::stand_in::StandIn;
-pub use playback::{Mirrored, Playback};
+pub use playback::{Mirrored, Playback, Version};
 pub use presets::Presets;
 pub use scenes::Scenes;
 
@@ -90,15 +91,20 @@ impl Graphics {
         let changes = changes::Changes::new(tell);
         let nameplates = Nameplates::new(repository.clone(), program, changes.clone());
         let folder = &config.folder;
+        let playback = Playback::new(
+            repository.clone(),
+            folder.join("playback"),
+            &config.playback,
+        );
         Self {
             outputs: Outputs::new(repository.clone(), changes.clone(), nameplates.clone()),
-            scenes: Scenes::new(repository.clone(), changes.clone()),
+            scenes: Scenes::new(repository.clone(), changes.clone(), playback.clone()),
             presets: Presets::new(repository.clone(), changes.clone()),
             on_air: OnAir::new(repository.clone(), changes.clone()),
             nameplates,
             assets: Assets::new(repository.clone(), folder.clone()),
-            fonts: Fonts::new(repository.clone(), folder.join("fonts")),
-            playback: Playback::new(repository, folder.join("playback"), &config.playback),
+            fonts: Fonts::new(repository, folder.join("fonts")),
+            playback,
             changes,
         }
     }
