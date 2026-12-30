@@ -319,6 +319,12 @@ async function onPhone(browser: Browser, phone: typeof PHONE_390) {
     for (let step = 1; step <= 8; step += 1) {
       await touch("touchMove", { x: a.x + ((b.x - a.x) * step) / 8, y: a.y + ((b.y - a.y) * step) / 8 });
     }
+    // A finger that puts something down stands still first. One that lets go in full
+    // flight throws the page, and Chromium takes the next touch only as the end of that.
+    for (let rest = 0; rest < 6; rest += 1) {
+      await page.waitForTimeout(30);
+      await touch("touchMove", { x: b.x + (rest % 2), y: b.y });
+    }
     await touch("touchEnd");
   };
   return { context, page, errors, drag };
@@ -341,8 +347,6 @@ test("on a phone a finger sends, chooses and drags the chosen one", async ({ bro
   await expect(tiles(page).nth(0)).toHaveAttribute("aria-pressed", "true");
   await drag(tiles(page).nth(0), tiles(page).nth(2));
   await expectNames(tiles(page), [BLUE.name, RED.name, CLIP.name]);
-  // Chromium takes no tap in the millisecond in which a finger let go; no hand is so quick.
-  await page.waitForTimeout(100);
   await role(page, "stream-playback-earlier").tap();
   await expectNames(tiles(page), [BLUE.name, CLIP.name, RED.name]);
 
@@ -355,6 +359,55 @@ test("on a phone a finger sends, chooses and drags the chosen one", async ({ bro
   await save(page);
   expect((await stored(page, made.element)).uploaded).toHaveLength(3);
   expect(errors).toEqual([]);
+  await context.close();
+});
+
+test("the line with the name never lies over the chosen file", async ({ browser }) => {
+  const { context, page, errors, drag } = await onPhone(browser, PHONE_390);
+  const made = await makeElement(page, "SC_1202 nad lištou");
+  await open(page, made);
+  await send(page, [RED, BLUE]);
+  await send(page, [file("Prvá.mp3", "low.mp3", "audio/mpeg"), file("Druhá.mp3", "high.mp3", "audio/mpeg")], "music");
+  await expect(tiles(page)).toHaveCount(2);
+  await expect(songs(page)).toHaveCount(2);
+
+  /** Its lower edge stands on the lower edge of what is seen, where the line comes. */
+  const lowest = (one: Locator) =>
+    one.evaluate((node) => {
+      const inside = node.closest(".inside")!;
+      inside.scrollTop += node.getBoundingClientRect().bottom - inside.getBoundingClientRect().bottom;
+    });
+  const isSeen = (one: Locator) =>
+    one.evaluate((node) => {
+      const at = node.getBoundingClientRect();
+      const seen = (y: number) => node.contains(document.elementFromPoint(at.x + at.width / 2, y));
+      return seen(at.top + 2) && seen(at.bottom - 2);
+    });
+  for (const [rows, part] of [[tiles(page), "playback"], [songs(page), "music"]] as const) {
+    const first = await rows.nth(0).getAttribute("title");
+    await lowest(rows.nth(0));
+    expect(await isSeen(rows.nth(0)), part).toBe(true);
+    await rows.nth(0).tap();
+    await expect(role(page, `stream-${part}-chosen`)).toContainText(first!);
+    await expect.poll(() => isSeen(rows.nth(0)), { message: part }).toBe(true);
+    // So the finger takes the file and not the line.
+    await page.waitForTimeout(100);
+    await drag(rows.nth(0), rows.nth(1));
+    await expect(rows.nth(1)).toHaveAttribute("title", first!);
+    await expect.poll(() => isSeen(rows.nth(1)), { message: part }).toBe(true);
+  }
+
+  // The same with a mouse.
+  const desk = await context.browser()!.newPage({ viewport: { width: 1280, height: 720 } });
+  attachEditorConsoleCollector(desk, errors);
+  await open(desk, made);
+  await send(desk, [RED, BLUE]);
+  await expect(tiles(desk)).toHaveCount(2);
+  await lowest(tiles(desk).nth(0));
+  await tiles(desk).nth(0).click();
+  await expect.poll(() => isSeen(tiles(desk).nth(0)), { message: "mouse" }).toBe(true);
+  expect(errors).toEqual([]);
+  await desk.close();
   await context.close();
 });
 

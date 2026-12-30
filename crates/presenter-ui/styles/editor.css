@@ -894,7 +894,15 @@ button.scene:disabled {
 .tiles button {
   aspect-ratio: 4 / 3;
   overflow: hidden;
-  scroll-margin: 40px;
+}
+
+/* Room for the line with the name of the chosen one, which stands 20px (the padding of
+   `.inside`) above the lower edge. */
+.tiles li,
+.tiles button,
+.songs-to-play li,
+.songs-to-play button {
+  scroll-margin: 8px 0 68px;
 }
 
 .tiles img {
@@ -1038,6 +1046,12 @@ button.scene:disabled {
   }
   .tiles {
     grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  }
+  .tiles li,
+  .tiles button,
+  .songs-to-play li,
+  .songs-to-play button {
+    scroll-margin-bottom: 80px;
   }
   .songs-to-play button {
     height: 48px;
