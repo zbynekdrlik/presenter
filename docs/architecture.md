@@ -107,14 +107,19 @@ HTTP by `presenter-library` (`exchange.rs`): the newer write wins, deletions tra
 speech) is not copied ahead; before a site pays for it, it asks the other one for its copy. Everything else
 stays local: settings, playlists, stream scenes, sermons, what is on the screens.
 
-## Known faults and the target (#1142)
+## Who owns what (#1142)
 
-The layers above are sound. What is wrong is ownership, and #1142 repairs it step by step:
+Until December 2026 `AppState` did the work of every area and any part could call any other. Now an area that
+has data of its own is a crate from the table above, and whoever wants to change that data asks it.
+`AppState` holds these parts and connects them. What is still written in `state/`: the way of a verse and of a
+note from Ableton to the program, the addresses of the devices, and the interpreter's tips and places with the
+storing of the transcript. What the server keeps about itself (the usage log, the audits, the bill of the AI)
+its handlers still read from the database directly.
 
-- **`AppState` has no inner borders.** Any part can call any other. Target: contexts that own their data
-  (songs, Bible, sermons, program, stream, study, listening, cues, sync, platform) and are reached only
-  through their interface, which the compiler enforces. There is no target for their number.
-- **The pages have no common design.** Target: one set of tokens and one kit of controls.
+New code keeps to this:
 
-New code follows the target: it does not add a field to `AppState` for another area's data, does not write a
-type of the wire outside `presenter-api`, and does not add a colour or a font size beside the existing ones.
+- A handler or a tool of the AI asks the part that owns the data. It does not write a table itself, and
+  `AppState` does not get a field for another area's data.
+- What the server and a page say to each other is written once, in `presenter-api`.
+- A page takes its colours and controls from the theme and from `wstack-look`. The sizes of texts have no
+  names yet (zbynekdrlik/wstack#74): take one that is there already.
