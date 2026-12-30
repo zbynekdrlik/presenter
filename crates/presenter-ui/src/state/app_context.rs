@@ -11,6 +11,8 @@ use presenter_core::{
 use super::{arrow_step, catalog, on_now, saves, session, slide_saves, song_load};
 use crate::api::call::call;
 use crate::components::talk::Talk;
+use crate::state::mode::Mode;
+use crate::state::section::Section;
 
 /// Load stage monitor baseline from persistent storage.
 fn load_baseline_from_storage() -> Option<(usize, usize)> {
@@ -69,8 +71,8 @@ pub fn is_still_selected(selected: RwSignal<Option<PresentationId>>, id: Present
 /// `Copy`: a handler takes the whole of it.
 #[derive(Clone, Copy)]
 pub struct AppContext {
-    pub view: RwSignal<String>,
-    pub mode: RwSignal<String>,
+    pub section: RwSignal<Section>,
+    pub mode: RwSignal<Mode>,
     /// The song, the verse, the timers and the rest that is on.
     pub on_now: on_now::OnNow,
     /// The libraries, the playlists and the one that is open.
@@ -124,12 +126,9 @@ pub struct AppContext {
 
 impl AppContext {
     pub fn new() -> Self {
-        let view = session::get("view").unwrap_or_else(|| "worship".to_string());
-        let mode = session::get("mode").unwrap_or_else(|| "live".to_string());
-
         Self {
-            view: RwSignal::new(view),
-            mode: RwSignal::new(mode),
+            section: RwSignal::new(Section::kept()),
+            mode: RwSignal::new(Mode::kept()),
             on_now: on_now::OnNow::new(),
             catalog: catalog::Catalog::of_the_tab(),
             selected_presentation: RwSignal::new(None),

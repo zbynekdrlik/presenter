@@ -2,6 +2,7 @@
 //! of the words beside them (`.icon` in `frame.css`; `ws-button`, `ws-row` and
 //! `ws-field` have a size of their own).
 
+use crate::state::section::Section;
 use leptos::prelude::*;
 
 pub const CARET: &str = "M6 9l6 6 6-6";
@@ -56,15 +57,15 @@ pub const CLOCK: &str = "M4.5 13a7.5 7.5 0 1 0 15 0a7.5 7.5 0 1 0-15 0M12 9v4l2.
 const TALK: &str = "M4 5h16v11H11l-4 4v-4H4z";
 pub const PLATE: &str = "M4 7h16v10H4zM8 11h5M8 14h8";
 
-/// The picture of a section (`state/view_nav.rs`).
-pub fn of_section(view: &str) -> &'static str {
-    match view {
-        "worship" => SONGS,
-        "bible" => BOOK,
-        "timers" => CLOCK,
-        "ai" => TALK,
-        "menovky" => PLATE,
-        _ => SETTINGS,
+/// The picture of a section.
+pub fn of_section(section: Section) -> &'static str {
+    match section {
+        Section::Songs => SONGS,
+        Section::Bible => BOOK,
+        Section::Timers => CLOCK,
+        Section::Assistant => TALK,
+        Section::Nameplates => PLATE,
+        Section::Settings => SETTINGS,
     }
 }
 

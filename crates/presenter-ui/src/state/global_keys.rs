@@ -19,6 +19,7 @@
 //! gives the focus up as a dialog opens: `utils/keyboard.rs`.)
 //! The caller already returned for a key typed into a field.
 
+use crate::state::section::Section;
 use crate::utils::keyboard::{KEY_ARROW_LEFT, KEY_ARROW_RIGHT};
 
 /// What a window keydown outside a field does.
@@ -47,9 +48,8 @@ pub enum KeyFocus {
 
 /// The shown section and mode a key lands in.
 #[derive(Debug, Clone, Copy)]
-pub struct KeyScope<'a> {
-    /// `AppContext::view` (`worship`, `bible`, `timers`, ...).
-    pub view: &'a str,
+pub struct KeyScope {
+    pub section: Section,
     /// Live mode (not Edit).
     pub live: bool,
     /// Biblia's Live tab is shown (not Pripravené / Nastavenie).
@@ -59,7 +59,7 @@ pub struct KeyScope<'a> {
     pub overlay_open: bool,
 }
 
-pub fn global_key(scope: KeyScope<'_>, key: &str) -> GlobalKey {
+pub fn global_key(scope: KeyScope, key: &str) -> GlobalKey {
     if scope.overlay_open {
         return GlobalKey::Nothing;
     }
@@ -71,14 +71,14 @@ pub fn global_key(scope: KeyScope<'_>, key: &str) -> GlobalKey {
         KEY_ARROW_RIGHT => Some(true),
         _ => None,
     };
-    match scope.view {
-        "bible" if scope.bible_live_tab => match (arrow, key) {
+    match scope.section {
+        Section::Bible if scope.bible_live_tab => match (arrow, key) {
             (Some(forward), _) => GlobalKey::ConsoleStep { forward },
             (None, " " | "/") => GlobalKey::FocusConsole,
             _ => GlobalKey::Nothing,
         },
-        "bible" => GlobalKey::Nothing,
-        "worship" if scope.live => match (arrow, key) {
+        Section::Bible => GlobalKey::Nothing,
+        Section::Songs if scope.live => match (arrow, key) {
             (Some(forward), _) => GlobalKey::SongSlide { forward },
             (None, " ") => GlobalKey::FocusSearch,
             _ => GlobalKey::Nothing,
@@ -92,9 +92,9 @@ pub fn global_key(scope: KeyScope<'_>, key: &str) -> GlobalKey {
 mod tests {
     use super::*;
 
-    fn scope(view: &str, live: bool, bible_live_tab: bool) -> KeyScope<'_> {
+    fn scope(section: Section, live: bool, bible_live_tab: bool) -> KeyScope {
         KeyScope {
-            view,
+            section,
             live,
             bible_live_tab,
             focus: KeyFocus::Page,
@@ -105,17 +105,17 @@ mod tests {
     #[test]
     fn space_and_slash_on_a_focused_button_stay_with_the_button() {
         for (view, live, tab) in [
-            ("bible", true, true),
-            ("bible", false, true),
-            ("worship", true, false),
-            ("timers", true, false),
+            (Section::Bible, true, true),
+            (Section::Bible, false, true),
+            (Section::Songs, true, false),
+            (Section::Timers, true, false),
         ] {
             let s = KeyScope {
                 focus: KeyFocus::Button,
                 ..scope(view, live, tab)
             };
             for key in [" ", "/", "Enter"] {
-                assert_eq!(global_key(s, key), GlobalKey::Nothing, "{view} {key:?}");
+                assert_eq!(global_key(s, key), GlobalKey::Nothing, "{view:?} {key:?}");
             }
         }
     }
@@ -124,7 +124,7 @@ mod tests {
     fn arrows_from_a_focused_button_still_step() {
         let bible = KeyScope {
             focus: KeyFocus::Button,
-            ..scope("bible", true, true)
+            ..scope(Section::Bible, true, true)
         };
         assert_eq!(
             global_key(bible, "ArrowRight"),
@@ -132,7 +132,7 @@ mod tests {
         );
         let worship = KeyScope {
             focus: KeyFocus::Button,
-            ..scope("worship", true, false)
+            ..scope(Section::Songs, true, false)
         };
         assert_eq!(
             global_key(worship, "ArrowLeft"),
@@ -143,23 +143,23 @@ mod tests {
     #[test]
     fn an_open_modal_or_sheet_takes_no_key() {
         for (view, live, tab) in [
-            ("bible", true, true),
-            ("worship", true, false),
-            ("timers", true, false),
+            (Section::Bible, true, true),
+            (Section::Songs, true, false),
+            (Section::Timers, true, false),
         ] {
             let s = KeyScope {
                 overlay_open: true,
                 ..scope(view, live, tab)
             };
             for key in ["ArrowLeft", "ArrowRight", " ", "/"] {
-                assert_eq!(global_key(s, key), GlobalKey::Nothing, "{view} {key:?}");
+                assert_eq!(global_key(s, key), GlobalKey::Nothing, "{view:?} {key:?}");
             }
         }
     }
 
     #[test]
     fn arrows_on_piesne_in_live_mode_move_the_song_slides() {
-        let s = scope("worship", true, false);
+        let s = scope(Section::Songs, true, false);
         assert_eq!(
             global_key(s, "ArrowRight"),
             GlobalKey::SongSlide { forward: true }
@@ -175,7 +175,7 @@ mod tests {
     #[test]
     fn arrows_on_biblia_step_the_console_and_never_the_song() {
         for live in [true, false] {
-            let s = scope("bible", live, true);
+            let s = scope(Section::Bible, live, true);
             assert_eq!(
                 global_key(s, "ArrowRight"),
                 GlobalKey::ConsoleStep { forward: true }
@@ -192,7 +192,7 @@ mod tests {
 
     #[test]
     fn biblia_tabs_without_the_console_take_no_key() {
-        let s = scope("bible", true, false);
+        let s = scope(Section::Bible, true, false);
         for key in ["ArrowLeft", "ArrowRight", " ", "/"] {
             assert_eq!(global_key(s, key), GlobalKey::Nothing, "{key}");
         }
@@ -200,7 +200,7 @@ mod tests {
 
     #[test]
     fn edit_mode_on_piesne_takes_no_key() {
-        let s = scope("worship", false, false);
+        let s = scope(Section::Songs, false, false);
         for key in ["ArrowLeft", "ArrowRight", " "] {
             assert_eq!(global_key(s, key), GlobalKey::Nothing, "{key}");
         }
@@ -208,11 +208,16 @@ mod tests {
 
     #[test]
     fn other_sections_keep_space_for_the_search_and_ignore_arrows() {
-        for view in ["timers", "ai", "settings", "menovky"] {
+        for view in [
+            Section::Timers,
+            Section::Assistant,
+            Section::Settings,
+            Section::Nameplates,
+        ] {
             let s = scope(view, true, false);
-            assert_eq!(global_key(s, " "), GlobalKey::FocusSearch, "{view}");
-            assert_eq!(global_key(s, "ArrowRight"), GlobalKey::Nothing, "{view}");
-            assert_eq!(global_key(s, "ArrowLeft"), GlobalKey::Nothing, "{view}");
+            assert_eq!(global_key(s, " "), GlobalKey::FocusSearch, "{view:?}");
+            assert_eq!(global_key(s, "ArrowRight"), GlobalKey::Nothing, "{view:?}");
+            assert_eq!(global_key(s, "ArrowLeft"), GlobalKey::Nothing, "{view:?}");
             assert_eq!(
                 global_key(scope(view, false, false), " "),
                 GlobalKey::Nothing

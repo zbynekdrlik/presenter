@@ -29,6 +29,7 @@ use presenter_core::{
 
 use crate::state::app_context::{is_still_selected, AppContext, FollowPending};
 use crate::state::catalog::Opened;
+use crate::state::mode::Mode;
 use crate::state::operator::OperatorState;
 use crate::state::slide_fields::show_song;
 use crate::state::slide_saves::SlideSaves;
@@ -46,9 +47,9 @@ const STALE_OPEN_MS: f64 = 5_000.0;
 /// default.
 pub(crate) fn follow_navigation(
     ableset_status: RwSignal<Option<AbleSetStatusSnapshot>>,
-    mode: RwSignal<String>,
+    mode: RwSignal<Mode>,
 ) -> bool {
-    may_navigate(follow_enabled(ableset_status), &mode.get_untracked(), false)
+    may_navigate(follow_enabled(ableset_status), mode.get_untracked(), false)
 }
 
 pub(crate) fn follow_enabled(ableset_status: RwSignal<Option<AbleSetStatusSnapshot>>) -> bool {
@@ -60,8 +61,8 @@ pub(crate) fn follow_enabled(ableset_status: RwSignal<Option<AbleSetStatusSnapsh
 
 /// Follow may navigate when it is on and the operator is not editing; the
 /// Follow ON click (`forced`) may navigate in Edit mode too.
-fn may_navigate(follow_enabled: bool, mode: &str, forced: bool) -> bool {
-    follow_enabled && (forced || mode != "edit")
+fn may_navigate(follow_enabled: bool, mode: Mode, forced: bool) -> bool {
+    follow_enabled && (forced || mode == Mode::Live)
 }
 
 /// Whether the stage has left the song a pending open is loading.
@@ -268,7 +269,7 @@ fn fetch_stage_song(
             return;
         };
         let follows = follow_enabled(ctx.ableset_status);
-        let may_open = may_navigate(follows, &ctx.mode.get_untracked(), open.forced);
+        let may_open = may_navigate(follows, ctx.mode.get_untracked(), open.forced);
         let Some(song) = fetched.filter(|_| may_open) else {
             // Not now, so not over a phone's lists later either.
             ctx.song_asked_for.set_value(None);
@@ -339,9 +340,9 @@ fn take_current_open(
 /// further stage event needed).
 pub(crate) fn setup_follow_on_live(ctx: AppContext, op: OperatorState) {
     let mode = ctx.mode;
-    Effect::new(move |prev: Option<String>| {
+    Effect::new(move |prev: Option<Mode>| {
         let current = mode.get();
-        let back_to_live = prev.as_deref() == Some("edit") && current == "live";
+        let back_to_live = prev == Some(Mode::Edit) && current == Mode::Live;
         if back_to_live && follow_navigation(ctx.ableset_status, ctx.mode) {
             if let Some(snapshot) = ctx.on_now.song.get_untracked() {
                 sync_to_stage(ctx, op, &snapshot, false);
@@ -453,11 +454,11 @@ mod tests {
 
     #[test]
     fn follow_navigates_only_when_on_and_edit_only_when_forced() {
-        assert!(may_navigate(true, "live", false));
-        assert!(!may_navigate(true, "edit", false));
-        assert!(may_navigate(true, "edit", true));
-        assert!(!may_navigate(false, "live", false));
-        assert!(!may_navigate(false, "live", true));
-        assert!(!may_navigate(false, "edit", true));
+        assert!(may_navigate(true, Mode::Live, false));
+        assert!(!may_navigate(true, Mode::Edit, false));
+        assert!(may_navigate(true, Mode::Edit, true));
+        assert!(!may_navigate(false, Mode::Live, false));
+        assert!(!may_navigate(false, Mode::Live, true));
+        assert!(!may_navigate(false, Mode::Edit, true));
     }
 }

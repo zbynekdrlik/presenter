@@ -10,7 +10,6 @@ use leptos::prelude::*;
 use wstack_look::page::Dialog;
 
 use crate::components::ai_status::AiStatusChip;
-use crate::components::header_menus::SETTINGS_VIEW;
 use crate::components::icon::{icon, of_section};
 use crate::components::resolume_status::ResolumeStatusChips;
 use crate::components::stage_layout_select::StageLayoutSelect;
@@ -19,7 +18,7 @@ use crate::components::surface_nav::SurfaceNav;
 use crate::components::talk::role_of;
 use crate::components::version_label::VersionLabel;
 use crate::state::app_context::AppContext;
-use crate::state::view_nav::{label_of, set_view};
+use crate::state::section::Section;
 use crate::utils::dom_attr::bool_attr;
 
 /// The page's history has an entry for it, and no tap falls through it as it
@@ -74,17 +73,17 @@ pub fn MoreSheet() -> impl IntoView {
                         type="button"
                         class="ws-row"
                         data-role="view-toggle"
-                        data-view=SETTINGS_VIEW
+                        data-view=Section::Settings.word()
                         aria-current=move || {
-                            ctx.view.with(|view| view == SETTINGS_VIEW).then_some("page")
+                            (ctx.section.get() == Section::Settings).then_some("page")
                         }
                         on:click=move |_| {
                             close(ctx);
-                            set_view(ctx.view, SETTINGS_VIEW);
+                            Section::Settings.show_in(ctx.section);
                         }
                     >
-                        <span>{label_of(SETTINGS_VIEW)}</span>
-                        {icon(of_section(SETTINGS_VIEW))}
+                        <span>{Section::Settings.label()}</span>
+                        {icon(of_section(Section::Settings))}
                     </button>
                     <span class="menu-version"><VersionLabel /></span>
                 </div>

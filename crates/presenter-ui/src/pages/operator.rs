@@ -27,24 +27,27 @@ use crate::pages::settings::SettingsPage;
 use crate::state::app_context::AppContext;
 use crate::state::arrow_step::{arrow_target, StageSlide};
 use crate::state::global_keys::{global_key, GlobalKey, KeyScope};
+use crate::state::mode::Mode;
 use crate::state::operator::OperatorState;
 use crate::state::phone_over;
+use crate::state::section::Section;
 use crate::state::show_slide::show_slide;
 use crate::state::song_load;
+use crate::utils::window::current_pathname;
 
-/// True from the first time `view` is `name`, for the rest of the page's life.
-fn opened_once(view: RwSignal<String>, name: &'static str) -> Memo<bool> {
-    Memo::new(move |was: Option<&bool>| was.copied().unwrap_or(false) || view.get() == name)
+/// True from the first time `section` is shown, for the rest of the page's life.
+fn opened_once(shown: RwSignal<Section>, section: Section) -> Memo<bool> {
+    Memo::new(move |was: Option<&bool>| was.copied().unwrap_or(false) || shown.get() == section)
 }
 
 #[component]
-pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> impl IntoView {
+pub fn OperatorPage() -> impl IntoView {
     let ctx = AppContext::new();
     let op = OperatorState::new();
 
-    // Override view from URL path if provided (e.g., /ui/operator/bible → "bible")
-    if !initial_view.is_empty() {
-        ctx.view.set(initial_view);
+    // `/ui/operator/bible` opens the Bible.
+    if let Some(section) = Section::named_by(&current_pathname()) {
+        ctx.section.set(section);
     }
 
     // Provide context for all child components
@@ -61,14 +64,14 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
 
     // Reactive body attribute sync
     {
-        let view = ctx.view;
+        let section = ctx.section;
         let mode = ctx.mode;
         let line_limit = op.line_limit;
         let slide_columns = op.slide_columns;
         Effect::new(move || {
             if let Some(body) = crate::utils::window::document_body() {
-                let _ = body.set_attribute("data-view", &view.get());
-                let _ = body.set_attribute("data-mode", &mode.get());
+                let _ = body.set_attribute("data-view", section.get().word());
+                let _ = body.set_attribute("data-mode", mode.get().word());
 
                 // Sync line-limit CSS custom property
                 let ll = line_limit.get();
@@ -107,8 +110,8 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
     // stay mounted (the Menovky latch, #871). Settings' cards are a third of the
     // requests a cold load fires, and on LAN http (HTTP/1.1, six connections per
     // host) the Bible console's book list waits behind them.
-    let settings_opened = opened_once(ctx.view, "settings");
-    let ai_opened = opened_once(ctx.view, "ai");
+    let settings_opened = opened_once(ctx.section, Section::Settings);
+    let ai_opened = opened_once(ctx.section, Section::Assistant);
 
     view! {
         <Header />
@@ -128,7 +131,7 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
                     </Show>
                     <PresentationList />
                     // Only while Piesne is shown: the mirror is a display of its own.
-                    <Show when=move || !ctx.phone_shell.get() && ctx.view.get() == "worship">
+                    <Show when=move || !ctx.phone_shell.get() && ctx.section.get() == Section::Songs>
                         <SongNow />
                     </Show>
                 </section>
@@ -167,8 +170,8 @@ pub fn OperatorPage(#[prop(default = String::new())] initial_view: String) -> im
 fn setup_body_attributes(ctx: AppContext) {
     if let Some(body) = crate::utils::window::document_body() {
         let _ = body.set_attribute("class", "framed");
-        let _ = body.set_attribute("data-view", &ctx.view.get_untracked());
-        let _ = body.set_attribute("data-mode", &ctx.mode.get_untracked());
+        let _ = body.set_attribute("data-view", ctx.section.get_untracked().word());
+        let _ = body.set_attribute("data-mode", ctx.mode.get_untracked().word());
     }
 }
 
@@ -213,10 +216,9 @@ fn setup_keyboard_shortcuts(ctx: AppContext, op: OperatorState) {
             }
 
             // #850 B2d: the key belongs to the shown section.
-            let view = ctx.view.get_untracked();
             let scope = KeyScope {
-                view: &view,
-                live: ctx.mode.get_untracked() == "live",
+                section: ctx.section.get_untracked(),
+                live: ctx.mode.get_untracked() == Mode::Live,
                 bible_live_tab: element("[data-bible-panel='live'][data-visible='true']").is_some(),
                 focus: crate::utils::keyboard::focus_kind(),
                 overlay_open: is_covered

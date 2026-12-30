@@ -9,6 +9,7 @@ use presenter_core::{Presentation, PresentationId, Slide, SlideId};
 use crate::api::call::call;
 use crate::api::ApiError;
 use crate::state::app_context::AppContext;
+use crate::state::mode::Mode;
 use crate::state::operator::OperatorState;
 use crate::utils::color::part_style;
 use crate::utils::dom_attr::bool_attr;
@@ -109,7 +110,7 @@ pub fn SlideList() -> impl IntoView {
     setup_clipboard_keyboard(ctx, op);
     setup_paste_chooser_clear_on_live(ctx, op);
 
-    let is_edit = Memo::new(move |_| ctx.mode.with(|mode| mode != "live"));
+    let is_edit = Memo::new(move |_| ctx.mode.get() == Mode::Edit);
     // The stage is not read here: a card follows it on its own, so the list
     // with the fields somebody writes in is not built again.
     let cards = move || {

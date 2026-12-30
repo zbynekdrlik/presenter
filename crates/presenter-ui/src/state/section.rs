@@ -1,53 +1,100 @@
-//! The operator's sections (#850 spec §6.2): one label source for the
-//! desktop view nav and the phone tab bar (Slovak, decided default §13-1), and
-//! the one `set_view` both use.
+//! The sections of the operator's page (#850) and how one becomes the shown one.
 
 use leptos::prelude::*;
 
-/// (view id, label), in display order.
-pub const VIEWS: [(&str, &str); 6] = [
-    ("worship", "Piesne"),
-    ("bible", "Biblia"),
-    ("timers", "Časovače"),
-    ("ai", "AI"),
-    ("menovky", "Menovky"),
-    ("settings", "Nastavenia"),
-];
+use crate::state::session;
 
-/// The name of a section.
-pub fn label_of(view: &str) -> &'static str {
-    let found = VIEWS.into_iter().find(|(id, _)| *id == view);
-    found.map_or("Piesne", |(_, label)| label)
+const KEPT_AS: &str = "view";
+const SONGS_ADDRESS: &str = "/ui/operator";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Section {
+    #[default]
+    Songs,
+    Bible,
+    Timers,
+    Assistant,
+    Nameplates,
+    Settings,
 }
 
-/// The URL path of a view: worship is the bare operator path.
-pub fn view_path(view: &str) -> String {
-    if view == "worship" {
-        "/ui/operator".to_string()
-    } else {
-        format!("/ui/operator/{view}")
+impl Section {
+    /// In the order they are listed.
+    pub const ALL: [Self; 6] = [
+        Self::Songs,
+        Self::Bible,
+        Self::Timers,
+        Self::Assistant,
+        Self::Nameplates,
+        Self::Settings,
+    ];
+
+    /// For the address, the styles and the tab's memory.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Songs => "worship",
+            Self::Bible => "bible",
+            Self::Timers => "timers",
+            Self::Assistant => "ai",
+            Self::Nameplates => "menovky",
+            Self::Settings => "settings",
+        }
     }
-}
 
-/// The view a URL path names (browser Back / Forward); the inverse of
-/// [`view_path`].
-pub fn view_from_path(pathname: &str) -> String {
-    pathname
-        .strip_prefix("/ui/operator/")
-        .map(|rest| rest.trim_end_matches('/'))
-        .filter(|rest| !rest.is_empty())
-        .unwrap_or("worship")
-        .to_string()
-}
-
-/// Switch the operator view. Back returns to the section before
-/// (`state::page_history` follows the signal).
-pub fn set_view(view: RwSignal<String>, next: &str) {
-    if view.get_untracked() == next {
-        return;
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Songs => "Piesne",
+            Self::Bible => "Biblia",
+            Self::Timers => "Časovače",
+            Self::Assistant => "AI",
+            Self::Nameplates => "Menovky",
+            Self::Settings => "Nastavenia",
+        }
     }
-    view.set(next.to_string());
-    crate::state::session::set("view", next);
+
+    /// A word nobody knows means the songs: it is from an older version, or
+    /// mistyped.
+    fn of(word: &str) -> Self {
+        let known = Self::ALL.into_iter().find(|section| section.word() == word);
+        known.unwrap_or_default()
+    }
+
+    /// The one this tab showed last.
+    pub fn kept() -> Self {
+        session::get(KEPT_AS).map_or(Self::default(), |word| Self::of(&word))
+    }
+
+    pub fn keep(self) {
+        session::set(KEPT_AS, self.word());
+    }
+
+    /// The songs are at the operator's own address.
+    pub fn address(self) -> String {
+        match self {
+            Self::Songs => SONGS_ADDRESS.to_string(),
+            other => format!("{SONGS_ADDRESS}/{}", other.word()),
+        }
+    }
+
+    /// What `address` names; the operator's own address names none.
+    pub fn named_by(address: &str) -> Option<Self> {
+        let word = address.strip_prefix(SONGS_ADDRESS)?.trim_matches('/');
+        (!word.is_empty()).then(|| Self::of(word))
+    }
+
+    /// The other direction of [`Section::address`], for the browser's Back.
+    pub fn at(address: &str) -> Self {
+        Self::named_by(address).unwrap_or_default()
+    }
+
+    /// Show this one. Back returns to the one before (`state::page_history`
+    /// follows the signal).
+    pub fn show_in(self, shown: RwSignal<Self>) {
+        if shown.get_untracked() != self {
+            shown.set(self);
+            self.keep();
+        }
+    }
 }
 
 #[cfg(test)]
@@ -55,16 +102,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_section_survives_the_round_trip_through_its_url() {
-        for (view, _) in VIEWS {
-            assert_eq!(view_from_path(&view_path(view)), view, "{view}");
+    fn an_address_leads_back_to_its_section() {
+        for section in Section::ALL {
+            assert_eq!(Section::at(&section.address()), section);
+        }
+        assert_eq!(Section::at("/ui/operator/bible/"), Section::Bible);
+    }
+
+    #[test]
+    fn the_operators_own_address_leaves_the_section_to_the_tab() {
+        for address in ["/ui/operator", "/ui/operator/"] {
+            assert_eq!(Section::named_by(address), None, "{address}");
+            assert_eq!(Section::at(address), Section::Songs, "{address}");
         }
     }
 
     #[test]
-    fn the_bare_operator_path_and_a_trailing_slash_mean_worship_and_bible() {
-        assert_eq!(view_from_path("/ui/operator"), "worship");
-        assert_eq!(view_from_path("/ui/operator/"), "worship");
-        assert_eq!(view_from_path("/ui/operator/bible/"), "bible");
+    fn a_section_nobody_knows_is_the_songs() {
+        let unknown = Section::named_by("/ui/operator/nic-take");
+        assert_eq!(unknown, Some(Section::Songs));
     }
 }

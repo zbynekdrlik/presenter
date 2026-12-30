@@ -15,10 +15,11 @@ use super::bible_put::PutVersesKey;
 use crate::components::slide_columns::SlideColumnsControl;
 use crate::components::slide_list_scroll::{find_slide, handle_wheel_event, show_with_next_row};
 use crate::state::app_context::AppContext;
-use crate::state::bible::BibleState;
+use crate::state::bible::{BibleState, BibleTab};
 use crate::state::bible_corrections::ChapterAt;
 use crate::state::bible_deck::{deck, keyed, pieces, Card, CardKey, Piece};
 use crate::state::bible_grid::{slide_verse_label, translation_codes};
+use crate::state::mode::Mode;
 use crate::state::prepared_saves::text_of;
 use crate::state::tap_shield::DOUBLE_TAP_MS;
 use crate::utils::caret;
@@ -76,7 +77,7 @@ fn OfSermon() -> impl IntoView {
     let bs = use_ctx!(BibleState);
     let ctx = use_ctx!(AppContext);
     let sermon = Memo::new(move |_| {
-        let editing = ctx.mode.with(|mode| mode == "edit");
+        let editing = ctx.mode.get() == Mode::Edit;
         let picked = c.prepared;
         picked.with(|picked| Some(picked.as_ref().filter(|_| editing)?.sermon.id))
     });
@@ -90,7 +91,7 @@ fn OfSermon() -> impl IntoView {
                     class="ws-button ws-quiet"
                     data-role="sermon-open-prepared"
                     on:click=move |_| {
-                        bs.bible_tab.set("prepared".to_string());
+                        bs.bible_tab.set(BibleTab::Prepared);
                         open_presentation(bs, ctx, sermon);
                     }
                 >
@@ -349,7 +350,7 @@ pub(super) fn VerseCard(card: Memo<Option<Card>>) -> impl IntoView {
         Effect::new(move |_| keep_written(c, &chapter, fields, &loaded));
     }
 
-    let is_edit = Memo::new(move |_| ctx.mode.with(|mode| mode == "edit"));
+    let is_edit = Memo::new(move |_| ctx.mode.get() == Mode::Edit);
     let editing = move || is_edit.get() && !of_sermon;
     let text = Memo::new(move |_| fields.text());
     let on_wall = is_live(ctx, text);

@@ -21,11 +21,12 @@ use super::Console;
 use crate::components::icon::{icon, CARET};
 use crate::components::translation_list::TranslationList;
 use crate::state::app_context::AppContext;
-use crate::state::bible::BibleState;
+use crate::state::bible::{BibleState, BibleTab};
 use crate::state::bible_translations::{
     console_chip_cap, offered_as_main, popover_place, row_chips, translation_groups,
     translation_name, PopoverPlace, TranslationRow as Row,
 };
+use crate::state::section::Section;
 use crate::utils::dom_attr::bool_attr;
 
 #[component]
@@ -37,9 +38,8 @@ pub(super) fn TranslationBar() -> impl IntoView {
     // Leaving Biblia's Live tab closes an open list: a list kept in a hidden
     // panel would keep the window keys switched off (`operator.rs`).
     let bible_tab = bs.bible_tab;
-    let view = ctx.view;
     Effect::new(move || {
-        let shown = view.get() == "bible" && bible_tab.get() == "live";
+        let shown = ctx.section.get() == Section::Bible && bible_tab.get() == BibleTab::Verses;
         if !shown && open.get_untracked().is_some() {
             open.set(None);
         }
