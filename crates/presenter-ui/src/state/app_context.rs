@@ -4,13 +4,13 @@ use leptos::prelude::*;
 use presenter_api::library::playlists::Entry;
 use presenter_api::stage::ReadLayouts;
 use presenter_core::{
-    AbleSetStatusSnapshot, BiblePresentationId, PlaylistId, Presentation, PresentationId,
-    StageDisplayLayout,
+    BiblePresentationId, PlaylistId, Presentation, PresentationId, StageDisplayLayout,
 };
 
 use super::{arrow_step, catalog, on_now, saves, session, slide_saves, song_load};
 use crate::api::call::call;
 use crate::components::talk::Talk;
+use crate::state::ableton::Ableton;
 use crate::state::mode::Mode;
 use crate::state::section::Section;
 
@@ -116,7 +116,7 @@ pub struct AppContext {
     pub ws_connected: RwSignal<bool>,
     /// #850 §6.1: the operator renders as a phone (`state::phone_shell`).
     pub phone_shell: RwSignal<bool>,
-    pub ableset_status: RwSignal<Option<AbleSetStatusSnapshot>>,
+    pub ableton: Ableton,
     /// Bumped when the prepared Bible slides may have changed: the lists of
     /// them are read again.
     pub bible_presentations_version: RwSignal<u64>,
@@ -151,7 +151,7 @@ impl AppContext {
             talk: Talk::default(),
             ws_connected: RwSignal::new(false),
             phone_shell: RwSignal::new(false),
-            ableset_status: RwSignal::new(None),
+            ableton: Ableton::default(),
             bible_presentations_version: RwSignal::new(0),
             nameplates_version: RwSignal::new(0),
         }

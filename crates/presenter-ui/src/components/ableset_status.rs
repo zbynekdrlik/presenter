@@ -1,54 +1,76 @@
-//! The header's warning that nobody confirms AbleSet's song (#1095).
+//! The header's warnings that Ableton does not show the right slides: in the top
+//! row, next to Pripojenia, on a phone right under the header. One at a time.
 //!
-//! A slide note from Ableton carries only its slide number. Which song it
-//! belongs to comes from AbleSet, about four times a second; when AbleSet does
-//! not answer, the notes run under the last known song, and the operator could
-//! not see that. Presenter itself cannot know the right song then, so it says
-//! so where the operator looks: in the top row, next to Pripojenia, on a phone
-//! right under the header. Nothing is shown while the song is confirmed, while
-//! no slide comes (an Ableton PC that is off), or with the integration off.
+//! Its notes cannot be heard (#1142): the songs change and no slide comes.
 //!
-//! Mounted once for both shells (`header.rs`), so it polls once. When the server
-//! itself does not answer, which is not AbleSet's fault, nothing is shown.
+//! Nobody confirms AbleSet's song (#1095). A slide note carries only its slide
+//! number. Which song it belongs to comes from AbleSet, about four times a second;
+//! when AbleSet does not answer, the notes run under the last known song, and
+//! Presenter itself cannot know the right one. Nothing is shown while the song is
+//! confirmed, while no slide comes (an Ableton PC that is off), or with the
+//! integration off.
+//!
+//! When the server itself does not answer, which is not Ableton's fault, nothing is
+//! shown.
 
 use leptos::prelude::*;
-use presenter_api::devices::ableton::ReadSongPlayed;
 use presenter_core::AbleSetStatusSnapshot;
 
-use crate::state::poll::Poll;
-
-const REFRESH_MS: u32 = 2_000;
+use crate::state::app_context::AppContext;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Unconfirmed {
-    seconds: u64,
-    /// The song the notes run under, if any is known.
-    song: Option<String>,
+enum Warning {
+    Unheard {
+        why: String,
+    },
+    Unconfirmed {
+        seconds: u64,
+        /// The song the notes run under, if any is known.
+        song: Option<String>,
+    },
 }
 
-/// The warning a status asks for; when, is the server's decision.
-fn unconfirmed(status: &AbleSetStatusSnapshot) -> Option<Unconfirmed> {
-    let age = status.confirmation_age_ms?;
-    status.song_unconfirmed.then(|| Unconfirmed {
-        seconds: age / 1000,
-        song: status.last_song.as_ref().map(|song| song.name.clone()),
-    })
-}
+impl Warning {
+    /// The warning a status asks for; when, is the server's decision.
+    fn of(status: &AbleSetStatusSnapshot) -> Option<Self> {
+        if let Some(why) = status.notes_unheard.clone() {
+            return Some(Self::Unheard { why });
+        }
+        let age = status.confirmation_age_ms?;
+        status.song_unconfirmed.then(|| Self::Unconfirmed {
+            seconds: age / 1000,
+            song: status.last_song.as_ref().map(|song| song.name.clone()),
+        })
+    }
 
-fn tooltip(warning: &Unconfirmed) -> String {
-    let seconds = warning.seconds;
-    let under = match &warning.song {
-        Some(song) => format!("Slajdy idú pod poslednou známou piesňou: {song}."),
-        None => "Posledná pieseň nie je známa, slajdy sa nezobrazia.".to_string(),
-    };
-    format!("AbleSet už {seconds} s nepotvrdil, ktorá pieseň hrá. {under}")
+    const fn words(&self) -> &'static str {
+        match self {
+            Self::Unheard { .. } => "Ableton: noty neprichádzajú",
+            Self::Unconfirmed { .. } => "AbleSet: pieseň neoverená",
+        }
+    }
+
+    fn tooltip(&self) -> String {
+        let (seconds, song) = match self {
+            Self::Unheard { why } => return why.clone(),
+            Self::Unconfirmed { seconds, song } => (seconds, song),
+        };
+        let under = match song {
+            Some(song) => format!("Slajdy idú pod poslednou známou piesňou: {song}."),
+            None => "Posledná pieseň nie je známa, slajdy sa nezobrazia.".to_string(),
+        };
+        format!("AbleSet už {seconds} s nepotvrdil, ktorá pieseň hrá. {under}")
+    }
 }
 
 #[component]
 pub fn AbleSetStatusChip() -> impl IntoView {
-    let poll = Poll::of(ReadSongPlayed);
-    poll.every(REFRESH_MS);
-    let warning = Memo::new(move |_| poll.known.with(|status| unconfirmed(status.as_ref()?)));
+    let ctx = use_ctx!(AppContext);
+    let known = ctx.ableton.now.known;
+    let warning = Memo::new(move |_| known.with(|status| Warning::of(status.as_ref()?)));
+    let shown = move |of: fn(&Warning) -> String| {
+        warning.with(|warning| warning.as_ref().map(of).unwrap_or_default())
+    };
 
     view! {
         <Show when=move || warning.with(Option::is_some)>
@@ -56,10 +78,10 @@ pub fn AbleSetStatusChip() -> impl IntoView {
                 class="bar-warning"
                 data-role="ableset-status-chip"
                 role="status"
-                title=move || warning.with(|w| w.as_ref().map(tooltip).unwrap_or_default())
+                title=move || shown(Warning::tooltip)
             >
                 <span class="status-dot" data-state="yellow" aria-hidden="true"></span>
-                <span>"AbleSet: pieseň neoverená"</span>
+                <span>{move || shown(|warning| warning.words().to_string())}</span>
             </span>
         </Show>
     }
@@ -84,7 +106,10 @@ mod tests {
                 r#""enabled":true,"tracking":true,"confirmationAgeMs":138200,
                 "songUnconfirmed":{unconfirmed_song}"#
             ));
-            let shown = unconfirmed(&status).map(|warning| warning.seconds);
+            let shown = Warning::of(&status).map(|warning| match warning {
+                Warning::Unconfirmed { seconds, .. } => seconds,
+                Warning::Unheard { why } => panic!("{why}"),
+            });
             assert_eq!(shown, seconds, "{unconfirmed_song}");
         }
     }
@@ -96,7 +121,7 @@ mod tests {
             r#""enabled":true,"tracking":true"#,
             r#""enabled":true,"tracking":true,"confirmationAgeMs":60000"#,
         ] {
-            assert_eq!(unconfirmed(&status(json)), None, "{json}");
+            assert_eq!(Warning::of(&status(json)), None, "{json}");
         }
     }
 
@@ -106,7 +131,7 @@ mod tests {
             r#""enabled":true,"tracking":true,"confirmationAgeMs":12700,"songUnconfirmed":true,
             "lastSong":{"name":"125 Alpha","prefix":"125"}"#,
         );
-        let text = tooltip(&unconfirmed(&known).unwrap());
+        let text = Warning::of(&known).unwrap().tooltip();
         assert!(
             text.contains("už 12 s") && text.contains("125 Alpha"),
             "{text}"
@@ -114,7 +139,19 @@ mod tests {
         let unknown = status(
             r#""enabled":true,"tracking":true,"confirmationAgeMs":9000,"songUnconfirmed":true"#,
         );
-        let text = tooltip(&unconfirmed(&unknown).unwrap());
+        let text = Warning::of(&unknown).unwrap().tooltip();
         assert!(text.contains("nie je známa"), "{text}");
+    }
+
+    /// Without a note no song would help.
+    #[test]
+    fn notes_nobody_hears_are_said_before_the_song() {
+        let deaf = status(
+            r#""enabled":true,"tracking":true,"confirmationAgeMs":9000,"songUnconfirmed":true,
+            "notesUnheard":"Port 1 sa nedá použiť, zadaj iný""#,
+        );
+        let warning = Warning::of(&deaf).unwrap();
+        assert_eq!(warning.words(), "Ableton: noty neprichádzajú");
+        assert_eq!(warning.tooltip(), "Port 1 sa nedá použiť, zadaj iný");
     }
 }

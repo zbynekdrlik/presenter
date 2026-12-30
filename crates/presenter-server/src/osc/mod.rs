@@ -132,6 +132,15 @@ impl OscBridge {
         }
     }
 
+    /// Why no note can be heard although it is on.
+    pub(crate) async fn unheard(&self) -> Option<String> {
+        let status = self.inner.status.read().await;
+        if status.listening || !status.enabled {
+            return None;
+        }
+        status.last_error.clone()
+    }
+
     /// End the listener task where it stands, as a panic would: its locals are
     /// dropped, nothing after its loop runs (#1010).
     #[cfg(test)]
@@ -146,7 +155,10 @@ impl Change<'_> {
     pub(crate) async fn finish(&mut self, app_state: AppState) {
         let inner = &self.bridge.inner;
         let (enabled, port, socket) = match std::mem::replace(&mut self.to, Ear::Same) {
-            Ear::Same => return,
+            Ear::Same => {
+                inner.status.write().await.last_error = None;
+                return;
+            }
             Ear::Off { port } => (false, port, None),
             Ear::New { port, socket } => (true, port, Some(socket)),
         };

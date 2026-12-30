@@ -1,9 +1,7 @@
 use leptos::prelude::*;
-use presenter_api::devices::ableton::ReadSongPlayed;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
 
-use crate::api::call::call;
 use crate::components::catalog_resizer::{CatalogResizer, LibraryResizer};
 use crate::components::header::Header;
 use crate::components::library_list::LibraryList;
@@ -47,7 +45,7 @@ pub fn OperatorPage() -> impl IntoView {
 
     // `/ui/operator/bible` opens the Bible.
     if let Some(section) = Section::named_by(&current_pathname()) {
-        ctx.section.set(section);
+        section.show_in(ctx.section);
     }
 
     // Provide context for all child components
@@ -179,14 +177,7 @@ fn load_initial_data(ctx: AppContext) {
     ctx.catalog.read_all();
 
     leptos::task::spawn_local(ctx.read_layouts());
-
-    // AbleSet status
-    let ableset_status = ctx.ableset_status;
-    leptos::task::spawn_local(async move {
-        if let Ok(status) = call(ReadSongPlayed, (), ()).await {
-            ableset_status.set(Some(status));
-        }
-    });
+    ctx.ableton.keep_reading();
 }
 
 fn setup_keyboard_shortcuts(ctx: AppContext, op: OperatorState) {

@@ -10,15 +10,20 @@ pub(crate) fn refused(port: u16, err: &std::io::Error) -> Refusal {
 }
 
 /// A port for a setting of a test. It is below the range the system gives out
-/// by itself, so nobody takes it before the server does.
+/// by itself, and each process begins somewhere else, so nobody takes it before
+/// the server does.
 #[cfg(test)]
 pub(crate) fn free() -> u16 {
     use std::net::Ipv4Addr;
-    use std::sync::atomic::{AtomicU16, Ordering};
+    use std::sync::atomic::{AtomicU32, Ordering};
 
-    static NEXT: AtomicU16 = AtomicU16::new(21_000);
+    const FIRST: u32 = 21_000;
+    const PORTS: u32 = 11_000;
+    static TAKEN: AtomicU32 = AtomicU32::new(0);
     loop {
-        let port = NEXT.fetch_add(1, Ordering::Relaxed);
+        let taken = TAKEN.fetch_add(1, Ordering::Relaxed);
+        let port = FIRST + (std::process::id() * 64 + taken) % PORTS;
+        let port = u16::try_from(port).unwrap();
         let here = (Ipv4Addr::UNSPECIFIED, port);
         if std::net::TcpListener::bind(here).is_ok() && std::net::UdpSocket::bind(here).is_ok() {
             return port;

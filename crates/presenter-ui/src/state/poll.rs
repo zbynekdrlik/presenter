@@ -117,8 +117,9 @@ impl<S: StateOf> Poll<S> {
         StoredValue::new_local(Interval::new(ms, tick));
     }
 
-    /// Asks at once, as after a change.
+    /// Asks at once, as after a change: what was asked before it is no news.
     pub fn ask(self) {
+        self.turns.try_update_value(|turns| turns.answers.outdate());
         leptos::task::spawn_local(async move {
             let _ = self.read().await;
         });
@@ -152,6 +153,12 @@ impl<S: StateOf> Poll<S> {
             Some(Heard::Blip | Heard::TooLate) | None => {}
         }
         told
+    }
+
+    /// Another request brought how it is now.
+    pub fn told(self, answer: S::Answer) {
+        self.turns.try_update_value(Turns::forget);
+        self.known.try_set(Some(answer));
     }
 
     fn forget(self) {

@@ -10,17 +10,69 @@ use crate::components::until_read::UntilRead;
 use crate::state::poll::Poll;
 use crate::state::read::{renew, Read};
 use presenter_api::devices::ableton::{ReadAbleSet, ReadLastNote, ReadSongPlayed, SetAbleSet};
-use presenter_core::{AbleSetSettings, AbleSetSettingsDraft};
+use presenter_core::{AbleSetSettings, AbleSetSettingsDraft, AbleSetStatusSnapshot};
+
+/// The setting as it stands in the form.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Fields {
+    enabled: bool,
+    host: String,
+    http_port: String,
+    library: String,
+    osc_port: String,
+    song_prefix_length: u8,
+}
+
+impl From<AbleSetSettings> for Fields {
+    fn from(stored: AbleSetSettings) -> Self {
+        Self {
+            enabled: stored.enabled,
+            host: stored.host,
+            http_port: stored.http_port.to_string(),
+            library: stored.library_name,
+            osc_port: stored.osc_port.to_string(),
+            song_prefix_length: stored.song_prefix_length,
+        }
+    }
+}
+
+impl From<&AbleSetStatusSnapshot> for Fields {
+    fn from(now: &AbleSetStatusSnapshot) -> Self {
+        Self {
+            enabled: now.enabled,
+            host: now.host.clone(),
+            http_port: now.http_port.to_string(),
+            library: now.library_name.clone(),
+            osc_port: now.osc_port.to_string(),
+            song_prefix_length: now.song_prefix_length,
+        }
+    }
+}
+
+impl Fields {
+    /// Somebody else changed the setting from `before` to `now`: the operator's
+    /// key, another page. It shows here too, except in a field that was changed
+    /// here and not saved yet (#1142).
+    fn follow(&mut self, before: &Self, now: &Self) {
+        fn field<T: PartialEq + Clone>(shown: &mut T, before: &T, now: &T) {
+            if shown == before {
+                shown.clone_from(now);
+            }
+        }
+        field(&mut self.enabled, &before.enabled, &now.enabled);
+        field(&mut self.host, &before.host, &now.host);
+        field(&mut self.http_port, &before.http_port, &now.http_port);
+        field(&mut self.library, &before.library, &now.library);
+        field(&mut self.osc_port, &before.osc_port, &now.osc_port);
+        self.song_prefix_length = now.song_prefix_length;
+    }
+}
 
 #[component]
 pub fn AbletonCard() -> impl IntoView {
     let talk = use_ctx!(Talk);
-    let enabled = RwSignal::new(false);
-    let host = RwSignal::new(String::new());
-    let http_port = RwSignal::new(String::new());
-    let library = RwSignal::new(String::new());
-    let osc_port = RwSignal::new(String::new());
-    let song_prefix_length = RwSignal::new(0u8);
+    let fields = RwSignal::new(Fields::default());
+    let stored = StoredValue::new(Fields::default());
     let read = RwSignal::new(Read::Underway);
     let form_status = RwSignal::new(String::new());
     let form_state = RwSignal::new(String::from("idle"));
@@ -33,14 +85,21 @@ pub fn AbletonCard() -> impl IntoView {
     note.every(STATUS_REFRESH_MS);
     let osc_status = note.known;
 
-    let show = move |cfg: AbleSetSettings| {
-        enabled.set(cfg.enabled);
-        host.set(cfg.host);
-        http_port.set(cfg.http_port.to_string());
-        library.set(cfg.library_name);
-        osc_port.set(cfg.osc_port.to_string());
-        song_prefix_length.set(cfg.song_prefix_length);
+    let show = move |setting: AbleSetSettings| {
+        let now = Fields::from(setting);
+        stored.set_value(now.clone());
+        fields.set(now);
     };
+    Effect::new(move || {
+        let Some(now) = ableset_status.with(|status| status.as_ref().map(Fields::from)) else {
+            return;
+        };
+        let before = stored.get_value();
+        if read.with_untracked(|read| read.here().is_some()) && before != now {
+            fields.update(|fields| fields.follow(&before, &now));
+            stored.set_value(now);
+        }
+    });
     let ask = move |()| {
         leptos::task::spawn_local(async move {
             let _ = renew(read, call(ReadAbleSet, (), ()).await.map(show));
@@ -49,31 +108,28 @@ pub fn AbletonCard() -> impl IntoView {
 
     let on_submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
-        let want_enabled = enabled.get_untracked();
-        let host_val = host.get_untracked().trim().to_string();
+        let form = fields.get_untracked();
         let ports = (
-            parse_port_in_range(&http_port.get_untracked()),
-            parse_port_in_range(&osc_port.get_untracked()),
+            parse_port_in_range(&form.http_port),
+            parse_port_in_range(&form.osc_port),
         );
-        let (Some(http_port_val), Some(listen_port)) = ports else {
+        let (Some(http_port), Some(osc_port)) = ports else {
             form_state.set("error".to_string());
             form_status.set("Port musí byť od 1 do 65535.".to_string());
             return;
         };
-        let library_val = library.get_untracked().trim().to_string();
-        let prefix = song_prefix_length.get_untracked();
+        let draft = AbleSetSettingsDraft {
+            enabled: form.enabled,
+            host: form.host.trim().to_string(),
+            osc_port,
+            http_port,
+            library_name: form.library.trim().to_string(),
+            song_prefix_length: form.song_prefix_length,
+        };
         busy.set(true);
         form_state.set("loading".to_string());
         form_status.set("Ukladám nastavenia Abletonu…".to_string());
         leptos::task::spawn_local(async move {
-            let draft = AbleSetSettingsDraft {
-                enabled: want_enabled,
-                host: host_val,
-                osc_port: listen_port,
-                http_port: http_port_val,
-                library_name: library_val,
-                song_prefix_length: prefix,
-            };
             match call(SetAbleSet, (), draft).await {
                 Ok(cfg) => {
                     show(cfg);
@@ -120,14 +176,14 @@ pub fn AbletonCard() -> impl IntoView {
                 </div>
             </header>
             <form class="settings__form" data-role="ableset-form" autocomplete="off"
-                data-mode=move || if enabled.get() { "enabled" } else { "disabled" }
+                data-mode=move || if fields.with(|f| f.enabled) { "enabled" } else { "disabled" }
                 on:submit=on_submit>
                 <UntilRead read=read role="ableset-unread" ask=ask>
                 <div class="settings__form-row settings__form-row--single">
                     <label class="settings__form-checkbox">
                         <input type="checkbox" data-role="ableset-enabled"
-                            prop:checked=move || enabled.get()
-                            on:change=move |ev| enabled.set(event_target_checked(&ev)) />
+                            prop:checked=move || fields.with(|f| f.enabled)
+                            on:change=move |ev| fields.update(|f| f.enabled = event_target_checked(&ev)) />
                         <span>"Zapnúť automatiku z Abletonu"</span>
                     </label>
                 </div>
@@ -138,8 +194,8 @@ pub fn AbletonCard() -> impl IntoView {
                             aria-required="true"
                             aria-describedby="ableton-form-status"
                             aria-invalid=move || (form_state.get() == "error").to_string()
-                            prop:value=move || host.get()
-                            on:input=move |ev| host.set(event_target_value(&ev)) />
+                            prop:value=move || fields.with(|f| f.host.clone())
+                            on:input=move |ev| fields.update(|f| f.host = event_target_value(&ev)) />
                     </label>
                     <label class="settings__form-control--small">
                         <span>"Port HTTP"</span>
@@ -147,8 +203,8 @@ pub fn AbletonCard() -> impl IntoView {
                             aria-required="true"
                             aria-describedby="ableton-form-status"
                             aria-invalid=move || (form_state.get() == "error").to_string()
-                            prop:value=move || http_port.get()
-                            on:input=move |ev| http_port.set(event_target_value(&ev)) />
+                            prop:value=move || fields.with(|f| f.http_port.clone())
+                            on:input=move |ev| fields.update(|f| f.http_port = event_target_value(&ev)) />
                     </label>
                     <label>
                         <span>"Názov knižnice"</span>
@@ -156,8 +212,8 @@ pub fn AbletonCard() -> impl IntoView {
                             aria-required="true"
                             aria-describedby="ableton-form-status"
                             aria-invalid=move || (form_state.get() == "error").to_string()
-                            prop:value=move || library.get()
-                            on:input=move |ev| library.set(event_target_value(&ev)) />
+                            prop:value=move || fields.with(|f| f.library.clone())
+                            on:input=move |ev| fields.update(|f| f.library = event_target_value(&ev)) />
                     </label>
                 </div>
                 <div class="settings__form-row settings__form-row--single">
@@ -167,8 +223,8 @@ pub fn AbletonCard() -> impl IntoView {
                             aria-required="true"
                             aria-describedby="ableton-form-status"
                             aria-invalid=move || (form_state.get() == "error").to_string()
-                            prop:value=move || osc_port.get()
-                            on:input=move |ev| osc_port.set(event_target_value(&ev)) />
+                            prop:value=move || fields.with(|f| f.osc_port.clone())
+                            on:input=move |ev| fields.update(|f| f.osc_port = event_target_value(&ev)) />
                     </label>
                 </div>
                 <div class="settings__form-actions">
@@ -251,5 +307,40 @@ pub fn AbletonCard() -> impl IntoView {
                 </p>
             </div>
         </section>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_change_from_elsewhere_leaves_what_is_being_written() {
+        let before = Fields {
+            enabled: true,
+            host: "a.lan".to_string(),
+            library: "Piesne".to_string(),
+            ..Fields::default()
+        };
+        let mut shown = Fields {
+            library: "Žalmy".to_string(),
+            ..before.clone()
+        };
+        let now = Fields {
+            enabled: false,
+            host: "b.lan".to_string(),
+            library: "Chvály".to_string(),
+            ..before.clone()
+        };
+
+        shown.follow(&before, &now);
+
+        assert_eq!(
+            shown,
+            Fields {
+                library: "Žalmy".to_string(),
+                ..now
+            }
+        );
     }
 }

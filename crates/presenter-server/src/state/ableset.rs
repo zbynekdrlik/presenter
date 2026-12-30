@@ -114,9 +114,10 @@ impl AppState {
     }
 
     /// The bridge knows AbleSet, the songbook our songs, and both together what
-    /// they name differently (#601).
+    /// they name differently (#601). Whether the notes come belongs here too.
     pub async fn ableset_status_snapshot(&self) -> AbleSetStatusSnapshot {
         let mut status = self.ableset_bridge.status_snapshot().await;
+        status.notes_unheard = self.osc_bridge.unheard().await;
         status.recent_attempts = self.asked_songs.all();
         match self.songs_of_ableset(&status).await {
             Ok(songs) => {
@@ -136,7 +137,8 @@ impl AppState {
     }
 
     pub async fn set_ableset_follow(&self, enabled: bool) -> AbleSetStatusSnapshot {
-        self.ableset_bridge.set_follow_enabled(enabled).await
+        self.ableset_bridge.set_follow_enabled(enabled).await;
+        self.ableset_status_snapshot().await
     }
 
     async fn songs_of_ableset(

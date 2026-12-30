@@ -23,9 +23,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use leptos::prelude::*;
-use presenter_core::{
-    AbleSetStatusSnapshot, LibraryId, PresentationId, SlideId, StageDisplaySnapshot,
-};
+use presenter_core::{LibraryId, PresentationId, SlideId, StageDisplaySnapshot};
 
 use crate::state::app_context::{is_still_selected, AppContext, FollowPending};
 use crate::state::catalog::Opened;
@@ -45,18 +43,9 @@ const STALE_OPEN_MS: f64 = 5_000.0;
 /// AbleSet Follow is on and the operator is not editing. Until the Follow
 /// status has loaded it counts as off, like the Follow button and the server
 /// default.
-pub(crate) fn follow_navigation(
-    ableset_status: RwSignal<Option<AbleSetStatusSnapshot>>,
-    mode: RwSignal<Mode>,
-) -> bool {
-    may_navigate(follow_enabled(ableset_status), mode.get_untracked(), false)
-}
-
-pub(crate) fn follow_enabled(ableset_status: RwSignal<Option<AbleSetStatusSnapshot>>) -> bool {
-    ableset_status
-        .get_untracked()
-        .map(|s| s.follow_enabled)
-        .unwrap_or(false)
+fn follow_navigation(ctx: AppContext) -> bool {
+    let follows = ctx.ableton.follows.get_untracked();
+    may_navigate(follows, ctx.mode.get_untracked(), false)
 }
 
 /// Follow may navigate when it is on and the operator is not editing; the
@@ -159,7 +148,7 @@ pub(crate) fn on_stage_song(
     });
     let selected = ctx.selected_presentation_id.get_untracked();
     let concerns = concerns_follow(before != now, now.song, selected);
-    if concerns && follow_navigation(ctx.ableset_status, ctx.mode) {
+    if concerns && follow_navigation(ctx) {
         sync_to_stage(ctx, op, stage, false);
     }
 }
@@ -268,7 +257,7 @@ fn fetch_stage_song(
         let Some(open) = take_current_open(ctx, token, request, fetched.is_some()) else {
             return;
         };
-        let follows = follow_enabled(ctx.ableset_status);
+        let follows = ctx.ableton.follows.get_untracked();
         let may_open = may_navigate(follows, ctx.mode.get_untracked(), open.forced);
         let Some(song) = fetched.filter(|_| may_open) else {
             // Not now, so not over a phone's lists later either.
@@ -343,7 +332,7 @@ pub(crate) fn setup_follow_on_live(ctx: AppContext, op: OperatorState) {
     Effect::new(move |prev: Option<Mode>| {
         let current = mode.get();
         let back_to_live = prev == Some(Mode::Edit) && current == Mode::Live;
-        if back_to_live && follow_navigation(ctx.ableset_status, ctx.mode) {
+        if back_to_live && follow_navigation(ctx) {
             if let Some(snapshot) = ctx.on_now.song.get_untracked() {
                 sync_to_stage(ctx, op, &snapshot, false);
             }

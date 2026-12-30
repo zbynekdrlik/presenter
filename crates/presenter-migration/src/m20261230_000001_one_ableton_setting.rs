@@ -21,7 +21,8 @@ const TABLE: &str = r#"CREATE TABLE IF NOT EXISTS "ableset_settings" (
     "updated_at" timestamp_with_timezone_text NOT NULL )"#;
 
 const OTHER_PORT: &str = "SELECT ableset_settings.id, osc_port, listen_port \
-     FROM ableset_settings JOIN osc_settings ON osc_port <> listen_port";
+     FROM ableset_settings JOIN osc_settings ON osc_port <> listen_port \
+     WHERE ableset_settings.id = 'ableset' AND osc_settings.id = 'osc'";
 
 #[async_trait::async_trait]
 impl MigrationTrait for Migration {
@@ -61,7 +62,8 @@ impl MigrationTrait for Migration {
     }
 
     async fn down(&self, _: &SchemaManager) -> Result<(), DbErr> {
-        // An older version reads its own row, which is still there.
+        // The row of 1.19 is still there, but that version does not start on a
+        // database with a migration it does not know.
         Ok(())
     }
 }

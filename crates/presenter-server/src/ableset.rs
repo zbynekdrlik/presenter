@@ -280,9 +280,9 @@ impl AbleSetBridge {
             song_prefix_length: status.song_prefix_length,
             last_song: status.song_snapshot(),
             last_error: status.last_error.clone(),
-            // Cache enrichment is the router-level status handler's job (#600).
-            // The bridge does not own the library cache, so it leaves these
-            // fields at their None/empty defaults.
+            // The bridge knows neither the notes nor our songs: the rest is said by
+            // `AppState::ableset_status_snapshot`.
+            notes_unheard: None,
             cache_size: None,
             cache_last_updated: None,
             cache_last_error: None,
@@ -292,12 +292,8 @@ impl AbleSetBridge {
         }
     }
 
-    pub async fn set_follow_enabled(&self, enabled: bool) -> AbleSetStatusSnapshot {
-        {
-            let mut status = self.inner.status.write().await;
-            status.follow_enabled = enabled;
-        }
-        self.status_snapshot().await
+    pub async fn set_follow_enabled(&self, enabled: bool) {
+        self.inner.status.write().await.follow_enabled = enabled;
     }
 
     async fn start_tracker(&self, settings: AbleSetSettings) -> anyhow::Result<()> {

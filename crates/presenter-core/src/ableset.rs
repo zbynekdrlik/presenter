@@ -166,6 +166,10 @@ pub struct AbleSetStatusSnapshot {
     /// header warns. Not while nobody plays, however long AbleSet is away.
     #[serde(default)]
     pub song_unconfirmed: bool,
+    /// Why no note of Ableton can be heard although it is on (#1142): the songs
+    /// change and no slide comes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes_unheard: Option<String>,
     pub follow_enabled: bool,
     pub host: String,
     pub http_port: u16,
