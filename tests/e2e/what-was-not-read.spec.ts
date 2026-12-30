@@ -150,10 +150,11 @@ test("the prepared presentations that were read are shown, also when the archive
     (route) => route.fulfill({ contentType: "application/json", body: "not-json" }),
   );
   await open(page, "/ui/operator/bible");
-  const rows = role(page, "console-prepared-row");
-  await expect(rows.filter({ hasText: "Skúška prvá" })).toHaveCount(1);
-  await add("Skúška druhá");
-  await expect(rows.filter({ hasText: "Skúška druhá" })).toHaveCount(1);
+  await page.locator('[data-role="bible-tab"][data-tab="prepared"]').click();
+  const cards = role(page, "presentation-card");
+  await expect(cards.filter({ hasText: "Skúška prvá" })).toHaveCount(1);
+  await role(page, "presentations-archive-toggle").click();
+  await expect(role(page, "archive-unread")).toContainText("Nepodarilo sa načítať");
 });
 
 test("a conversation that the server did not clear stays on the page", async ({ page }) => {
