@@ -900,8 +900,8 @@ dependencies = [
 
 [[package]]
 name = "dlink"
-version = "1.5.2"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.5.2#02e12f2163b65438560603e693192284aa7a8322"
+version = "1.6.1"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.6.1#3d240e6277590eecb5e12a0c19ca13ba805b91e8"
 dependencies = [
  "dstack",
  "dstack-audio-io",
@@ -918,8 +918,8 @@ checksum = "1aaf95b3e5c8f23aa320147307562d361db0ae0d51242340f558153b4eb2439b"
 
 [[package]]
 name = "dstack"
-version = "1.5.2"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.5.2#02e12f2163b65438560603e693192284aa7a8322"
+version = "1.6.1"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.6.1#3d240e6277590eecb5e12a0c19ca13ba805b91e8"
 dependencies = [
  "dstack-audio-io",
  "dsync-ptp",
@@ -942,13 +942,13 @@ dependencies = [
 
 [[package]]
 name = "dstack-audio-io"
-version = "1.5.2"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.5.2#02e12f2163b65438560603e693192284aa7a8322"
+version = "1.6.1"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.6.1#3d240e6277590eecb5e12a0c19ca13ba805b91e8"
 
 [[package]]
 name = "dstack-resample"
-version = "1.5.2"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.5.2#02e12f2163b65438560603e693192284aa7a8322"
+version = "1.6.1"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.6.1#3d240e6277590eecb5e12a0c19ca13ba805b91e8"
 dependencies = [
  "rubato",
 ]
@@ -1000,7 +1000,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1305,7 +1305,7 @@ dependencies = [
  "gobject-sys",
  "libc",
  "system-deps",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2370,7 +2370,7 @@ dependencies = [
 [[package]]
 name = "mdns-sd"
 version = "0.21.6"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.5.2#02e12f2163b65438560603e693192284aa7a8322"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.6.1#3d240e6277590eecb5e12a0c19ca13ba805b91e8"
 dependencies = [
  "fastrand",
  "flume 0.12.0",
@@ -2530,7 +2530,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3424,7 +3424,7 @@ dependencies = [
  "once_cell",
  "socket2 0.6.3",
  "tracing",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3835,7 +3835,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3892,7 +3892,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4746,7 +4746,7 @@ dependencies = [
  "getrandom 0.4.2",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
