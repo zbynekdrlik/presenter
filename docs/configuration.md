@@ -308,12 +308,14 @@ Every deploy path — `pipeline.yml` (dev), `deploy-site.yml` (SNV through
 `deploy.yml`, and PRBA), `release.yml` (PP) — runs "Configure listening
 transcription" before the service starts, the same shape as `ai.env`: a 0600
 root-only `<etc dir>/listen.env` (`/etc/presenter`, PRBA `/etc/presenter-prba`)
-written from the `LISTEN_SONIOX_API_KEY` and (#999) `LISTEN_GEMINI_API_KEY`
-GitHub secrets and the `LISTEN_SONIOX_MODEL` / `LISTEN_GEMINI_MODEL` GitHub
-Actions variables — a line pair per key that is set:
+written from the site's own GitHub secret `LISTEN_SONIOX_API_KEY_SNV`, `_PP` or
+`_DEV` (#1200: Soniox counts the costs by key; PRBA, which is switched off, has
+none), the secret `LISTEN_GEMINI_API_KEY` (#999) and the GitHub Actions
+variables `LISTEN_SONIOX_MODEL` / `LISTEN_GEMINI_MODEL` — a line pair per key
+that is set:
 
 ```
-PRESENTER_LISTEN_SONIOX_API_KEY=<LISTEN_SONIOX_API_KEY secret>
+PRESENTER_LISTEN_SONIOX_API_KEY=<LISTEN_SONIOX_API_KEY_<site> secret>
 PRESENTER_LISTEN_SONIOX_MODEL=<LISTEN_SONIOX_MODEL variable, default stt-rt-v6>
 PRESENTER_LISTEN_GEMINI_API_KEY=<LISTEN_GEMINI_API_KEY secret>
 PRESENTER_LISTEN_GEMINI_MODEL=<LISTEN_GEMINI_MODEL variable, default gemini-4-live-translate>
@@ -530,7 +532,7 @@ GitHub Actions repository variables:
 
 The deploy workflows also read the variables `AI_MODEL` (`ai.env`, #761) and
 `LISTEN_SONIOX_MODEL` (`listen.env`, #852 C3-8), and the secrets
-`OPENROUTER_API_KEY_SNV`, `_PP`, `_DEV` and `LISTEN_SONIOX_API_KEY` (each optional: unset = that
+`OPENROUTER_API_KEY_SNV`, `_PP`, `_DEV` and `LISTEN_SONIOX_API_KEY_SNV`, `_PP`, `_DEV` (each optional: unset = that
 service off, never a failed deploy). Local HTTPS has its own list, see
 "The file `tls.env`" above (#1011).
 

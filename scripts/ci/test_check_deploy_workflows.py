@@ -521,6 +521,9 @@ LISTEN_STEP = r"""
           ssh deploy-target "sudo systemctl daemon-reload"
 """
 
+DEVELOPMENT_KEY = "${{ secrets.LISTEN_SONIOX_API_KEY_DEV }}"
+SITE_KEY = "${{ secrets[format('LISTEN_SONIOX_API_KEY_{0}', inputs.site)] }}"
+
 START_STEP = """
       - name: Start service
         run: ssh deploy-target "sudo systemctl enable ${{ env.SERVICE_NAME }} && sudo systemctl start ${{ env.SERVICE_NAME }}"
@@ -595,14 +598,12 @@ class ListenEnvTest(unittest.TestCase):
                 self.assertTrue(any("`env` must be exactly" in message for message in found), found)
 
     def test_each_deploy_takes_the_key_of_its_own_site(self) -> None:
-        development = "${{ secrets.LISTEN_SONIOX_API_KEY_DEV }}"
-        of_the_site = "${{ secrets[format('LISTEN_SONIOX_API_KEY_{0}', inputs.site)] }}"
         hall = "${{ secrets.LISTEN_SONIOX_API_KEY_SNV }}"
         common = "${{ secrets.LISTEN_SONIOX_API_KEY }}"
-        for workflow, right in (("deploy-site.yml", of_the_site), ("pipeline.yml", development)):
-            for key in (development, of_the_site, hall, common):
+        for workflow, right in (("deploy-site.yml", SITE_KEY), ("pipeline.yml", DEVELOPMENT_KEY)):
+            for key in (DEVELOPMENT_KEY, SITE_KEY, hall, common):
                 with self.subTest(workflow=workflow, key=key):
-                    step = LISTEN_STEP.replace(development, key)
+                    step = LISTEN_STEP.replace(DEVELOPMENT_KEY, key)
                     document = yaml.safe_load(_normalize(SAFE_SETUP + step + START_STEP))
                     spec = document["jobs"]["deploy"]
                     found = [v.message for v in cdw.check_listen_env(workflow, "deploy", spec, document)]
@@ -746,6 +747,8 @@ class TlsEnvTest(unittest.TestCase):
     BEFORE = SAFE_SETUP + LISTEN_STEP
 
     def _messages(self, steps: str, workflow: str = ".github/workflows/deploy-site.yml", change=None) -> list[str]:
+        if workflow.endswith("deploy-site.yml"):
+            steps = steps.replace(DEVELOPMENT_KEY, SITE_KEY)
         document = yaml.safe_load(_normalize(steps))
         if change:
             change(document)

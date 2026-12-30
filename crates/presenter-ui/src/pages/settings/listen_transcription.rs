@@ -309,7 +309,7 @@ pub(super) fn Transcription(
             </p>
             <Show when=move || no_key.get()>
                 <p class="settings__list-meta settings__list-meta--warning" data-role="listen-transcription-key">
-                    "⚠ Chýba kľúč služby prepisu (Soniox) — prepis sa nespustí. Kľúč sa nastavuje pri nasadení (tajomstvo LISTEN_SONIOX_API_KEY)."
+                    "⚠ Chýba kľúč služby prepisu (Soniox) — prepis sa nespustí. Kľúč sa nastavuje pri nasadení (tajomstvo LISTEN_SONIOX_API_KEY_SNV, _PP alebo _DEV)."
                 </p>
             </Show>
             <div class="settings__form-row settings__form-row--inline">

@@ -55,8 +55,9 @@ until that swap step, ``<deploy dir>/ingest_bibles`` and
    ${{ env.SERVICE_NAME }}``) has the step "Configure listening transcription"
    (#852 C3-8) BEFORE that start, and the step is EXACTLY the canonical one
    (``LISTEN_STEP_ENV`` + ``LISTEN_STEP_RUN`` below; only the etc dir differs
-   per workflow): the ``LISTEN_SONIOX_API_KEY`` and (#999) the
-   ``LISTEN_GEMINI_API_KEY`` secrets → ONE 0600 ``listen.env`` written under
+   and the site's own Soniox key per workflow, #1200): the
+   ``LISTEN_SONIOX_API_KEY_<site>`` and (#999) the ``LISTEN_GEMINI_API_KEY``
+   secrets → ONE 0600 ``listen.env`` written under
    ``umask 077`` through ``printf`` piped into ssh stdin (a line pair per key
    that is set), the file REMOVED when both secrets are empty (the deploy goes
    on), a key never echoed or in an argv. A shape comparison, not a shell parser: any edit of
@@ -148,17 +149,20 @@ COMPANION_DEPLOY_RE = re.compile(
 ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 # #852 C3-8: the service deploy start and the listening transcription key file.
 SERVICE_DEPLOY_RE = re.compile(r"systemctl\s+enable\s+\$\{\{\s*env\.SERVICE_NAME\s*\}\}")
-LISTEN_SECRET = "secrets.LISTEN_SONIOX_API_KEY` / `secrets.LISTEN_GEMINI_API_KEY"
+LISTEN_SECRET = "secrets.LISTEN_SONIOX_API_KEY_<site>` / `secrets.LISTEN_GEMINI_API_KEY"
 LISTEN_STEP_NAME = "Configure listening transcription"
-# GitHub reads secret names case-insensitively, by property or index, and
-# `toJSON(secrets)` dumps them all.
+# GitHub reads secret names case-insensitively, by property or index (also one
+# that `format` puts together), and `toJSON(secrets)` dumps them all.
 LISTEN_SECRET_RE = re.compile(
-    r"secrets\s*(?:\.\s*|\[\s*['\"])LISTEN_(?:SONIOX|GEMINI)_API_KEY\b|toJSON\s*\(\s*secrets\s*\)", re.IGNORECASE
+    r"secrets\s*(?:\.\s*|\[[^\]}]*['\"])LISTEN_(?:SONIOX|GEMINI)_API_KEY|toJSON\s*\(\s*secrets\s*\)", re.IGNORECASE
 )
 # Env names that trace or replace the shell of a `run` step.
 TRACE_ENV = {"SHELLOPTS", "BASHOPTS", "BASH_ENV", "ENV", "PS4"}
+# Soniox counts what each site costs by its key (#1200).
+SITE_WORKFLOW = "deploy-site.yml"
+SITE_SONIOX_KEY = "${{ secrets[format('LISTEN_SONIOX_API_KEY_{0}', inputs.site)] }}"
 LISTEN_STEP_ENV = {
-    "LISTEN_SONIOX_API_KEY": "${{ secrets.LISTEN_SONIOX_API_KEY }}",
+    "LISTEN_SONIOX_API_KEY": "${{ secrets.LISTEN_SONIOX_API_KEY_DEV }}",
     "LISTEN_SONIOX_MODEL": "${{ vars.LISTEN_SONIOX_MODEL }}",
     "LISTEN_GEMINI_API_KEY": "${{ secrets.LISTEN_GEMINI_API_KEY }}",
     "LISTEN_GEMINI_MODEL": "${{ vars.LISTEN_GEMINI_MODEL }}",
@@ -662,15 +666,18 @@ def _normalized_run(run: str) -> tuple[list[str], set[str]]:
     return lines, etc_dirs
 
 
-def _listen_step_problem(step: dict[str, Any]) -> str | None:
+def _listen_step_problem(workflow: str, step: dict[str, Any]) -> str | None:
     """Why a step that carries a listening secret is not the canonical one."""
     if step.get("name") != LISTEN_STEP_NAME:
         return f"carries the `{LISTEN_SECRET}` secret but is not the `{LISTEN_STEP_NAME}` step — the key belongs only there"
     if set(step) != {"name", "env", "run"}:
         return "must have exactly the keys `name`, `env`, `run` (no `if:`, `shell:`, `continue-on-error:`, `working-directory:` …)"
     env = {str(name): str(value) for name, value in (step.get("env") or {}).items()}
-    if env != LISTEN_STEP_ENV:
-        return f"`env` must be exactly {LISTEN_STEP_ENV} (the secret under one name, nothing else)"
+    wanted = dict(LISTEN_STEP_ENV)
+    if os.path.basename(workflow) == SITE_WORKFLOW:
+        wanted["LISTEN_SONIOX_API_KEY"] = SITE_SONIOX_KEY
+    if env != wanted:
+        return f"`env` must be exactly {wanted} (the secret under one name, nothing else)"
     lines, etc_dirs = _normalized_run(step.get("run", ""))
     canonical, _ = _normalized_run(LISTEN_STEP_RUN)
     if lines != canonical:
@@ -717,7 +724,7 @@ def check_listen_env(workflow: str, job: str, spec: dict[str, Any], document: di
     carriers = [i for i, step in enumerate(steps) if _carries_secret(step)]
     for index in carriers:
         name = _step_name(steps[index], index)
-        problem = _listen_step_problem(steps[index])
+        problem = _listen_step_problem(workflow, steps[index])
         if problem:
             violations.append(Violation(workflow, job, name, f"{problem} (#852 C3-8)"))
         if start is not None and index > start:
