@@ -252,7 +252,7 @@ test("Viac opens and closes via ✕, the backdrop, Escape and Back", async ({ br
 
     await toggle.tap();
     await expect(sheet).toHaveAttribute("data-open", "true");
-    await expect(sheet.locator('[data-role="surface-nav-link"]')).toHaveCount(5);
+    await expect(sheet.locator('[data-role="surface-nav-link"]')).toHaveCount(6);
     await expect(sheet.locator('[data-role="ai-status-chip"]')).toHaveCount(1);
     await expect(sheet.locator('[data-role="stage-layout-select"]')).toBeVisible();
     await page.locator('[data-role="more-sheet-close"]').tap();

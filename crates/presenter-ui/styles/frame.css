@@ -435,7 +435,7 @@ body.framed[data-shell="phone"] {
 
 /* ── A computer with little room: a small notebook or a tablet ── */
 
-@media (max-width: 1499px) {
+@media (max-width: 1240px) {
   body.framed:not([data-shell="phone"]) .bar {
     padding: 0 8px 0 16px;
   }
@@ -445,8 +445,21 @@ body.framed[data-shell="phone"] {
   body.framed:not([data-shell="phone"]) .bar .ws-quiet {
     padding: 0 8px;
   }
-  /* The operator's bar has the search and the displays too. */
-  body[data-view]:not([data-shell="phone"]) .bar .ws-quiet > svg {
+}
+
+/* The operator's bar has five sections, the search and the displays too, so it
+   needs the room on a common notebook already. */
+@media (max-width: 1499px) {
+  body[data-view]:not([data-shell="phone"]) .bar {
+    padding: 0 8px 0 16px;
+  }
+  body[data-view]:not([data-shell="phone"]) .bar-sections button {
+    margin-right: 16px;
+  }
+  body[data-view]:not([data-shell="phone"]) .bar .ws-quiet {
+    padding: 0 8px;
+  }
+  .bar .pick.ws-quiet > svg {
     display: none;
   }
   .bar-modes {
@@ -462,8 +475,15 @@ body.framed[data-shell="phone"] {
 }
 
 /* What a choice is for is said by its title too. */
-@media (max-width: 1260px) {
+@media (max-width: 1320px) {
   .bar .pick .what {
+    display: none;
+  }
+}
+
+/* The arrow tells a menu from a section, so it goes late. */
+@media (max-width: 1240px) {
+  body[data-view]:not([data-shell="phone"]) .bar .ws-quiet > svg {
     display: none;
   }
 }
@@ -471,10 +491,10 @@ body.framed[data-shell="phone"] {
 /* Songs are looked for from Piesne and Biblia; the other sections have the count
    and Zmazať in the bar. */
 @media (max-width: 1160px) {
-  body.framed:not([data-shell="phone"]) .bar-sections button {
+  body[data-view]:not([data-shell="phone"]) .bar-sections button {
     margin-right: 12px;
   }
-  body.framed:not([data-shell="phone"]) .bar .ws-quiet {
+  body[data-view]:not([data-shell="phone"]) .bar .ws-quiet {
     padding: 0 6px;
   }
   body[data-view]:not([data-view="worship"]):not([data-view="bible"]) .bar-find.ws-field {

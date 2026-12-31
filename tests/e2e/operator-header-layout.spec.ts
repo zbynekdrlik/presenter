@@ -26,7 +26,9 @@ test.describe.configure({ timeout: 180_000 });
 const app = useTestServer();
 
 // Also on both sides of each width where the bar changes (`frame.css`).
-const WIDTHS = [1024, 1160, 1161, 1260, 1261, 1280, 1366, 1440, 1499, 1500, 1600, 1920, 2560];
+const WIDTHS = [
+  1024, 1160, 1161, 1240, 1241, 1280, 1320, 1321, 1366, 1440, 1499, 1500, 1600, 1920, 2560,
+];
 const SECTIONS = ["Piesne", "Biblia", "Časovače", "AI", "Menovky"];
 
 /* The controls of the header ROW: visible ones (a closed menu panel has no
