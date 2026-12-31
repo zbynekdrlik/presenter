@@ -9,7 +9,7 @@
 //! shared `TextStyleForm` component works for every kind.
 
 use presenter_core::{
-    AnimationPreset, ContentTransition, Frame, ImageFit, PlaybackFiles, PlaybackMusic,
+    AnimationPreset, ContentTransition, Frame, ImageFit, Outline, PlaybackFiles, PlaybackMusic,
     PlaybackPart, PlaybackSource, Shadow, StreamElementProps, TextAlign, TextBox, TextStyle,
     STREAM_PLAYBACK_DEFAULT_IMAGE_SECONDS,
 };
@@ -270,6 +270,7 @@ pub fn default_text_style() -> TextStyle {
         align: TextAlign::Center,
         line_height: 1.2,
         shadow: None,
+        outline: None,
         letter_spacing_em: None,
         uppercase: None,
         italic: None,
@@ -292,6 +293,14 @@ pub fn default_shadow() -> Shadow {
         x_px: 2.0,
         y_px: 2.0,
         blur_px: 4.0,
+        color: "#000000".to_string(),
+    }
+}
+
+/// The `Outline` that the tick "Obrys" begins with.
+pub fn default_outline() -> Outline {
+    Outline {
+        width_px: 4.0,
         color: "#000000".to_string(),
     }
 }

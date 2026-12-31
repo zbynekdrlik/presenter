@@ -66,7 +66,7 @@ pub(super) fn frame_css(frame: &Frame, z: i32) -> String {
 
 /// Typography CSS from a [`TextStyle`]: font family, size (`size_pct` ⇒ `vh`),
 /// color, weight, text-align, line-height, and the optional letter spacing,
-/// capitals (#831), italic (#830) and text-shadow (px at 1080p ⇒ `vh`, #860).
+/// capitals (#831), italic (#830), text-shadow and outline (px at 1080p ⇒ `vh`, #860).
 pub(super) fn text_style_css(style: &TextStyle) -> String {
     let mut css = format!(
         "font-family:{};font-size:{}vh;color:{};font-weight:{};text-align:{};line-height:{};",
@@ -99,6 +99,15 @@ pub(super) fn text_style_css(style: &TextStyle) -> String {
             px_at_1080_to_vh(shadow.y_px),
             px_at_1080_to_vh(shadow.blur_px),
             shadow.color
+        ));
+    }
+    // #1185: a stroke lies with one half on each side of the letter's edge. Painted
+    // first, the letter covers the inner half, so the width is twice the stored one.
+    if let Some(outline) = &style.outline {
+        css.push_str(&format!(
+            "-webkit-text-stroke:{} {};paint-order:stroke fill;",
+            px_at_1080_to_vh(outline.width_px * 2.0),
+            outline.color
         ));
     }
     css
@@ -147,6 +156,7 @@ mod tests {
             align: TextAlign::Left,
             line_height: 1.2,
             shadow: None,
+            outline: None,
             letter_spacing_em: None,
             uppercase,
             italic: None,
@@ -209,6 +219,19 @@ mod tests {
             !css.contains("px "),
             "no absolute px render value left: {css}"
         );
+    }
+
+    #[test]
+    fn an_outline_lies_outside_the_letters() {
+        let css = text_style_css(&wire_style(serde_json::json!({
+            "outline": { "widthPx": 5.4, "color": "#000000" }
+        })));
+        assert!(
+            css.contains("-webkit-text-stroke:1.0000vh #000000;paint-order:stroke fill;"),
+            "{css}"
+        );
+        let without = text_style_css(&wire_style(serde_json::json!({})));
+        assert!(!without.contains("stroke"), "{without}");
     }
 
     #[test]

@@ -232,7 +232,7 @@ readiness reads every rig thing's verdict from its own project, through the rig-
   a TV's, and one entry in `links` per switched-on wall (`router/rig_status/walls.rs`). From 22. to
   27.12.2026 the SNV wall was not connected (its PC got a new address, the row in Settings held the
   number) and nothing outside presenter said so. A connected Arena without our clips stays `ok`: the
-  songs wall has them only in the decks of some songs. Hosts are set by name (`resolume-snv.lan`).
+  songs wall has them only in the decks of some songs. Hosts are set by name (`songs-snv.lan`).
 - **Each TV that is switched on has a line too (#1154):** `links` entry `stage-<row id>` (never the page's id, which changes
   when a TV is paired anew), `to` = its address in Settings, the verdict of its entry (`router/rig_status/displays.rs`).
 - **No new probe:** the route reads the tracker, the program's layout, the launcher's and the Resolume

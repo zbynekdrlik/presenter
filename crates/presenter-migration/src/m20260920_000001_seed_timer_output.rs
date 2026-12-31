@@ -51,8 +51,9 @@ pub(crate) fn seed_countdown_props() -> StreamElementProps {
                 // rgba(15, 23, 42, 0.55) == #0f172a at alpha 0x8c (0.55*255).
                 color: "#0f172a8c".to_string(),
             }),
+            outline: None,
             letter_spacing_em: Some(0.08),
-            // #831/#830: `None` is skipped on serialisation, so the seeded JSON
+            // #831/#830 (and `outline`, #1185): `None` is skipped on serialisation, so the seeded JSON
             // is byte-identical to the one this migration always wrote.
             uppercase: None,
             italic: None,

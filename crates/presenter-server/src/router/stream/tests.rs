@@ -171,6 +171,25 @@ async fn countdown_letter_spacing_and_box_create_paths() {
         StatusCode::UNPROCESSABLE_ENTITY,
         "out-of-range letter spacing rejected"
     );
+
+    // So is an edge of the letters that would cover the picture (#1185).
+    let too_wide = json!({
+        "kind": "countdown", "timer_id": 1, "frame": frame(),
+        "content_transition": {"mode": "cut"},
+        "style": {
+            "fontFamily": "Inter", "sizePct": 8.0, "color": "#ffffff",
+            "weight": 700, "align": "center", "lineHeight": 1.2,
+            "outline": {"widthPx": 500.0, "color": "#000000"}
+        }
+    });
+    let (status, _) = raw(
+        &state,
+        Method::POST,
+        &format!("/stream/api/scenes/{base_id}/elements"),
+        Some(too_wide),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 #[tokio::test]

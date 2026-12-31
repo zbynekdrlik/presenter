@@ -386,6 +386,7 @@ mod tests {
                 align: TextAlign::Center,
                 line_height: 1.2,
                 shadow: None,
+                outline: None,
                 letter_spacing_em: None,
                 uppercase: None,
                 italic: None,

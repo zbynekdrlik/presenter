@@ -18,6 +18,7 @@ fn text_style() -> TextStyle {
         align: TextAlign::Left,
         line_height: 1.1,
         shadow: None,
+        outline: None,
         letter_spacing_em: None,
         uppercase: None,
         italic: None,
