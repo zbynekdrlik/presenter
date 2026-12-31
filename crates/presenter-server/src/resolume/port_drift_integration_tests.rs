@@ -8,7 +8,8 @@
 
 use super::driver::HostDriver;
 use super::port_drift::probe_candidate_ports;
-use super::{ResolumeConnectionSnapshot, ResolumeConnectionState};
+use super::types::ClipTarget;
+use super::{resolume_http_client, ResolumeConnectionSnapshot, ResolumeConnectionState};
 use chrono::Utc;
 use presenter_core::{ResolumeHost, ResolumeHostId};
 use reqwest::Client;
@@ -386,6 +387,40 @@ async fn driver_finds_the_moved_port_on_a_computer_that_stays_silent() {
         .await
         .expect("the next fetch dials the adopted port and succeeds");
     assert_eq!(status.read().await.active_port, Some(drifted_port));
+}
+
+/// #1209: the first text that is lost starts the search, not the next look at
+/// the wall ten seconds later. So the client of the server has to give up the
+/// connection before the time for a text is over.
+#[tokio::test]
+async fn a_text_that_met_a_silent_port_starts_the_search() {
+    let (configured_port, drifted_port) = free_port_pair();
+    let _silent = SilentPort::take("127.0.0.1", configured_port)
+        .await
+        .expect("the configured port");
+    let listener = StdTcpListener::bind(("127.0.0.1", drifted_port)).expect("bind drifted port");
+    let server = MockServer::builder().listener(listener).start().await;
+    mount_arena(&server).await;
+
+    let client = resolume_http_client().expect("the client of the server");
+    let mut driver = HostDriver::new(client, host_config(configured_port));
+    let status = fresh_snapshot();
+    let clip = ClipTarget {
+        clip_id: 7,
+        text_param_id: None,
+        transforms: Vec::new(),
+        opacity: None,
+        fade: Duration::ZERO,
+        connected: false,
+        layer: 1,
+    };
+    let err = driver
+        .trigger_clips(&[clip])
+        .await
+        .expect_err("nobody takes the connection");
+    driver.record_error(err, &status).await;
+
+    assert_eq!(driver.active_port, Some(drifted_port));
 }
 
 /// #1209: the worker of a wall does nothing else while it searches.
