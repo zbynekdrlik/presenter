@@ -18,7 +18,6 @@ async function navigateToTimers(page: import("@playwright/test").Page) {
   await page.goto(`${app.baseURL}/ui/operator`);
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
 
-  // Navigate to timers view (#875 H1: through the header's Stránky menu)
   await openView(page, "timers");
 
   // Wait for timer panel to be visible

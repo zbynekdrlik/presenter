@@ -35,8 +35,8 @@ preparation (the sermon views are in `sermon-prep.md`).
   specs ends with `finish()` (`study-support.ts`), which asserts that and the clean console. The test
   that passes through the operator empties `wallRequests` once it is back: the operator polls the
   stage.
-- **Entry from the operator = the Stránky menu item "Študovanie Biblie"** (#875 H1, same tab), never a link in the
-  Obrazovky surface list (those open a new tab). The page is also entered from `/`.
+- **Entry from the operator = "Študovanie Biblie" among the other pages in Obrazovky**, a new tab as those
+  (#1211), on a phone in "Viac". The page is also entered from `/`.
 - **A chapter comes from `GET /bible/study/chapter`, in ONE function** (`api/chapter.rs::load_chapter`).
   An empty `verses` = this translation lacks it; specs gate it with a URL regex, it has no body.
 - **The header = ONLY the place ▾, Biblia | Kázne, Záložky, ☰ (#1058, owner-approved mockup

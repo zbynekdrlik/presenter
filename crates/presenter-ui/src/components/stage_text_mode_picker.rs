@@ -48,7 +48,7 @@ pub fn StageTextModePicker() -> impl IntoView {
     view! {
         <Show when=move || is_api_stage_layout(&layout_code.get())>
             <div class="ws-button ws-quiet pick">
-                <span>"Text: "<b>{move || text_mode_label(text_mode.get())}</b></span>
+                <span><span class="what">"Text: "</span><b>{move || text_mode_label(text_mode.get())}</b></span>
                 {icon(CARET)}
                 <select
                     data-role="stage-text-mode-select"

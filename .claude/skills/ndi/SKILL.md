@@ -91,7 +91,7 @@ AFTER the branch is already PLAYING → the new pad never forwards a buffer (con
 
 Every `deploy-dev` run intentionally replaces dev DB with prod snapshot, then DELETEs
 `video_sources` and `android_stage_displays`. **This is by design, not data loss.** To test NDI
-on dev after deploy: `POST /integrations/video-sources {"ndiName":"RESOLUME-SNV (SP-live)"}`
+on dev after deploy: `POST /integrations/video-sources {"ndiName":"SONGS-SNV (SP-program)"}`
 then activate. Audit table is `video_source` (singular).
 
 **The NDI name is a video source's ONLY identity (#789).** No `label` in the model, the API

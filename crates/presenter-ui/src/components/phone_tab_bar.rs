@@ -34,11 +34,7 @@ pub fn PhoneTabBar() -> impl IntoView {
             </button>
         }
     };
-    let tabs = move || {
-        let sections = Section::ALL.into_iter();
-        let sections = sections.filter(|section| *section != Section::Settings);
-        sections.map(tab).collect_view()
-    };
+    let tabs = move || Section::in_a_row().map(tab).collect_view();
     view! {
         <Show when=move || ctx.phone_shell.get()>
             <nav class="phone-tabs" data-role="phone-tab-bar" aria-label="Sekcie">

@@ -121,8 +121,9 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
   timers). wstack's classes (`ws-button`,
   `ws-row`, `ws-modes`, `ws-field`) come after the page's own sheets, so a rule of ours that changes
   one needs two classes. Safari 12 opens the desktop page: no `inset`, no `gap` in a flex box.
-- **The bar** (`components/header.rs`, `frame.css`) is one row of 56 px on a computer: Piesne, Biblia
-  (`IN_THE_BAR`), the menus Stránky / Obrazovky / Pripojenia, the search (it gives way first), the
+- **The bar** (`components/header.rs`, `frame.css`) is one row of 56 px on a computer: all sections one
+  beside the other (`Section::in_a_row`, the same list as the phone's tabs, #1211: the owner did not want them
+  behind a menu), the menus Obrazovky / Pripojenia, the search (it gives way first), the
   stage's layout and text, Naživo / Úprava, Nastavenia. The version stands at the end of Pripojenia
   and of the phone's sheet "Viac", not over the page.
 - **Menus** (wstack's `Menu`) are mounted only on a computer; what is in them stays in the page, so the
@@ -130,7 +131,7 @@ fields were 13.6 px (iOS zooms) and the Bible page was a 153 px nested scroll bo
   `error`, AI `unavailable` or a lost server = "Odpojené: <names>" with a red dot; a first question
   or a failed last call is no outage). One open at a time; Escape (focus back on the button), a press
   outside and a click on an item close it.
-- **Every section button keeps `data-role="view-toggle"` + `data-view`**, also those in Stránky and
+- **Every section button keeps `data-role="view-toggle"` + `data-view`**, also
   Nastavenia, so the DOM order stays the order of `Section::ALL`. Specs open a section with `openView(page, id)`
   from `support.ts`, never by clicking a menu item; `headerMenu(page, id)` gives a menu's parts.
 - **A dialog** is a `DialogBox` (`components/modal.rs`), which holds wstack's `Dialog`: it keeps the focus, gives it

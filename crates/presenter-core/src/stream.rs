@@ -75,6 +75,8 @@ pub const STREAM_NAMEPLATE_AUTO_HIDE_MAX_S: u32 = 120;
 /// still fails validation.
 pub const STREAM_LETTER_SPACING_MIN_EM: f32 = -0.2;
 pub const STREAM_LETTER_SPACING_MAX_EM: f32 = 1.0;
+/// The widest edge of the letters, px of a picture 1080 high (#1185).
+pub const STREAM_OUTLINE_MAX_PX: f32 = 40.0;
 
 /// A typed validation failure for a stream slug, scene name, or element props.
 /// Carries enough detail for a 422 body; the persistence layer maps it to
@@ -114,6 +116,8 @@ pub enum StreamValidationError {
     LineHeightOutOfRange { value: f32 },
     #[error("Rozostup písmen má byť -0,2 až 1, je {value}")]
     LetterSpacingOutOfRange { value: f32 },
+    #[error("Obrys má mať hrúbku 0 až {STREAM_OUTLINE_MAX_PX}, má {value}")]
+    OutlineOutOfRange { value: f32 },
     #[error("Prechod má trvať najviac {STREAM_TRANSITION_MAX_MS} ms, je {value}")]
     TransitionTooLong { value: u32 },
     #[error(
@@ -247,6 +251,15 @@ pub struct Shadow {
     pub color: String,
 }
 
+/// The edge around the letters (#1185), outside them: the letter keeps its shape. `width_px`
+/// is px of a picture 1080 high, as the lengths of a [`Shadow`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Outline {
+    pub width_px: f32,
+    pub color: String,
+}
+
 /// Typographic style for a text element. `size_pct` is a percentage of canvas
 /// height (⇒ CSS `vh`); `color` is `#rrggbb`/`#rrggbbaa`; `weight` is a CSS
 /// font weight `1..=1000`; `line_height` is a unitless multiplier `0.5..=3.0`;
@@ -263,6 +276,8 @@ pub struct TextStyle {
     pub line_height: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shadow: Option<Shadow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outline: Option<Outline>,
     /// Optional CSS `letter-spacing` in `em` (#785). `None` renders no
     /// `letter-spacing` (browser default `normal`); a serde default keeps the
     /// wire back-compatible with pre-#785 stored props.
@@ -889,6 +904,14 @@ fn validate_text_style(
     if let Some(shadow) = &style.shadow {
         validate_color(&shadow.color)?;
     }
+    if let Some(outline) = &style.outline {
+        if !(0.0..=STREAM_OUTLINE_MAX_PX).contains(&outline.width_px) {
+            return Err(StreamValidationError::OutlineOutOfRange {
+                value: outline.width_px,
+            });
+        }
+        validate_color(&outline.color)?;
+    }
     Ok(())
 }
 
@@ -950,6 +973,7 @@ mod tests {
             align: TextAlign::Center,
             line_height: 1.2,
             shadow: None,
+            outline: None,
             letter_spacing_em: None,
             uppercase: None,
             italic: None,
@@ -1396,6 +1420,52 @@ mod tests {
             color: "#000000ff".to_string(),
         });
         assert!(validate_text_style(&style, &[]).is_ok());
+    }
+
+    fn outlined(width_px: f32, color: &str) -> TextStyle {
+        TextStyle {
+            outline: Some(Outline {
+                width_px,
+                color: color.to_string(),
+            }),
+            ..ok_text_style()
+        }
+    }
+
+    #[test]
+    fn an_outline_has_a_sensible_width_and_a_colour() {
+        for width in [0.0, 5.0, STREAM_OUTLINE_MAX_PX] {
+            assert!(validate_text_style(&outlined(width, "#000000"), &[]).is_ok());
+        }
+        for width in [-0.1, STREAM_OUTLINE_MAX_PX + 0.1, f32::NAN] {
+            assert!(
+                matches!(
+                    validate_text_style(&outlined(width, "#000000"), &[]),
+                    Err(StreamValidationError::OutlineOutOfRange { .. })
+                ),
+                "an outline of {width} px"
+            );
+        }
+        assert!(matches!(
+            validate_text_style(&outlined(5.0, "black"), &[]),
+            Err(StreamValidationError::InvalidColor { .. })
+        ));
+    }
+
+    #[test]
+    fn an_outline_is_stored_only_where_there_is_one() {
+        let with = serde_json::to_value(outlined(5.0, "#000000")).expect("serialize");
+        assert_eq!(
+            with["outline"],
+            json!({ "widthPx": 5.0, "color": "#000000" })
+        );
+        let read: TextStyle = serde_json::from_value(with).expect("deserialize");
+        assert_eq!(read, outlined(5.0, "#000000"));
+
+        let without = serde_json::to_value(ok_text_style()).expect("serialize");
+        assert!(without.get("outline").is_none());
+        let read: TextStyle = serde_json::from_value(without).expect("deserialize");
+        assert_eq!(read.outline, None);
     }
 
     #[test]

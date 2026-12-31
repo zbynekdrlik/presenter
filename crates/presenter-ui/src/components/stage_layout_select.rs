@@ -71,7 +71,7 @@ pub fn StageLayoutSelect(#[prop(optional)] confirm: bool) -> impl IntoView {
     view! {
         // What is seen is the text; the browser's own list lies over it.
         <div class="ws-button ws-quiet pick">
-            <span>"Pódium: "<b data-role="stage-layout-name">{shown_name}</b></span>
+            <span><span class="what">"Pódium: "</span><b data-role="stage-layout-name">{shown_name}</b></span>
             {icon(CARET)}
             <select
                 data-role="stage-layout-select"

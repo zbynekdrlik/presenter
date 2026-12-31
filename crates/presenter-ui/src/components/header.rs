@@ -7,7 +7,7 @@
 use leptos::prelude::*;
 
 use crate::components::ableset_status::AbleSetStatusChip;
-use crate::components::header_menus::{HeaderMenus, IN_THE_BAR};
+use crate::components::header_menus::HeaderMenus;
 use crate::components::icon::{icon, BACK, CROSS, MORE, SEARCH, SETTINGS};
 use crate::components::more_sheet::open_more_sheet;
 use crate::components::new_version::NewVersion;
@@ -97,11 +97,11 @@ pub fn Header() -> impl IntoView {
     }
 }
 
-/// Piesne and Biblia; the other sections are in the menu Stránky.
+/// One beside the other, as at the bottom of a phone (#1211).
 #[component]
 fn Sections() -> impl IntoView {
     let shown = use_ctx!(AppContext).section;
-    let buttons = IN_THE_BAR.into_iter().map(|section| {
+    let buttons = Section::in_a_row().map(|section| {
         let is_shown = move || shown.get() == section;
         view! {
             <button

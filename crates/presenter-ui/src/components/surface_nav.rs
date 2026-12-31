@@ -3,12 +3,13 @@ use leptos::prelude::*;
 use crate::components::icon::{icon, OUTSIDE};
 
 /// (data-target, label, href) of every other surface.
-const TARGETS: [(&str, &str, &str); 5] = [
+const TARGETS: [(&str, &str, &str); 6] = [
     ("Stage", "Pódium", "/stage"),
     ("Camera", "Kamera", "/ui/camera"),
     ("Tablet", "Tablet", "/ui/tablet"),
     ("Timer", "Časovač", "/stream/timer"),
     ("Stream", "Stream", "/ui/stream"),
+    ("Study", "Študovanie Biblie", "/ui/study"),
 ];
 
 /// Links that open the other surfaces in a new browser tab. On a desktop they

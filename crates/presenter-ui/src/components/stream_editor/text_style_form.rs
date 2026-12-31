@@ -1,15 +1,19 @@
 //! How one text of an element looks (#714): its letters, their place in the
-//! frame and their shadow. A verse has three such texts, and each stands in a
+//! frame, their shadow and their outline. A verse has three such texts, and each stands in a
 //! part of its own; the names of the fields inside are the same in all.
 
 use leptos::prelude::*;
-use presenter_core::{Shadow, StreamElementProps, StreamFont, TextAlign, TextStyle};
+use presenter_core::{
+    Outline, Shadow, StreamElementProps, StreamFont, TextAlign, TextStyle, STREAM_OUTLINE_MAX_PX,
+};
 
 use super::fields::{
     alpha_to_percent, percent_to_alpha, range, value, Colour, Number, One, OneOf, Part, Tick, Value,
 };
 use super::font_faces::{family_options, has_italic_face, weight_options};
-use super::props_access::{default_shadow, join_color, read_ts, split_color, with_ts_mut, TsSlot};
+use super::props_access::{
+    default_outline, default_shadow, join_color, read_ts, split_color, with_ts_mut, TsSlot,
+};
 use crate::components::icon::{LEFT, MIDDLE, RIGHT};
 
 const ALIGNS: [TextAlign; 3] = [TextAlign::Left, TextAlign::Center, TextAlign::Right];
@@ -77,6 +81,21 @@ impl Style {
             },
         )
     }
+
+    fn outline(
+        self,
+        read: impl Fn(&Outline) -> f32 + Send + Sync + 'static,
+        write: impl Fn(&mut Outline, f32) + Send + Sync + 'static,
+    ) -> Value<Option<f32>> {
+        self.value(
+            move |style| style.outline.as_ref().map(&read),
+            move |style, new| {
+                if let (Some(outline), Some(new)) = (style.outline.as_mut(), new) {
+                    write(outline, new);
+                }
+            },
+        )
+    }
 }
 
 /// NOTE: `ts_slot`, not `slot`: Leptos has a meaning of its own for that name.
@@ -133,6 +152,10 @@ pub fn TextStyleForm(
         |ts| ts.shadow.is_some(),
         |ts, on| ts.shadow = on.then(default_shadow),
     );
+    let has_outline = style.value(
+        |ts| ts.outline.is_some(),
+        |ts, on| ts.outline = on.then(default_outline),
+    );
     view! {
         <Part name=label role=format!("stream-ts-{role}")>
             <div class="fields">
@@ -163,8 +186,12 @@ pub fn TextStyleForm(
             <div class="ticks">
                 <Italic style=style fonts=fonts />
                 <Tick label="VEĽKÉ" role="stream-ts-uppercase" value=capitals />
+                <Tick label="Obrys" role="stream-ts-outline-enable" value=has_outline />
                 <Tick label="Tieň" role="stream-ts-shadow-enable" value=has_shadow />
             </div>
+            <Show when=move || has_outline.now.get()>
+                <OutlineFields style=style />
+            </Show>
             <Show when=move || has_shadow.now.get()>
                 <ShadowFields style=style />
             </Show>
@@ -318,6 +345,44 @@ fn ShadowFields(style: Style) -> impl IntoView {
                 role="stream-ts-shadow-color"
                 value=colour
                 opacity=("stream-ts-shadow-alpha", opacity)
+            />
+        </div>
+    }
+}
+
+/// In pixels of a picture that is 1080 high, as the shadow.
+#[component]
+fn OutlineFields(style: Style) -> impl IntoView {
+    let width = style.outline(|o| o.width_px, |o, new| o.width_px = new);
+    let colour = style.value(
+        |ts| {
+            let outline = ts.outline.as_ref();
+            outline.map_or("#000000".to_string(), |o| split_color(&o.color).0)
+        },
+        |ts, rgb| {
+            if let Some(outline) = ts.outline.as_mut() {
+                outline.color = join_color(&rgb, split_color(&outline.color).1);
+            }
+        },
+    );
+    let opacity = style.outline(
+        |o| alpha_to_percent(split_color(&o.color).1),
+        |o, new| o.color = join_color(&split_color(&o.color).0, percent_to_alpha(new)),
+    );
+    view! {
+        <div class="fields" title="V bodoch obrazu vysokého 1080 bodov">
+            <Number
+                label="Hrúbka obrysu"
+                role="stream-ts-outline-width"
+                value=width
+                range=range(0.0, STREAM_OUTLINE_MAX_PX, 0.5)
+                class="wide"
+            />
+            <Colour
+                label="Farba obrysu"
+                role="stream-ts-outline-color"
+                value=colour
+                opacity=("stream-ts-outline-alpha", opacity)
             />
         </div>
     }

@@ -29,6 +29,13 @@ impl Section {
         Self::Settings,
     ];
 
+    /// What stands one beside the other, in the bar of a computer and of a phone.
+    /// Nastavenia have a place of their own.
+    pub fn in_a_row() -> impl Iterator<Item = Self> {
+        let sections = Self::ALL.into_iter();
+        sections.filter(|section| *section != Self::Settings)
+    }
+
     /// For the address, the styles and the tab's memory.
     pub fn word(self) -> &'static str {
         match self {
@@ -100,6 +107,12 @@ impl Section {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn all_sections_but_the_settings_stand_in_a_row() {
+        let names: Vec<_> = Section::in_a_row().map(Section::label).collect();
+        assert_eq!(names, ["Piesne", "Biblia", "Časovače", "AI", "Menovky"]);
+    }
 
     #[test]
     fn an_address_leads_back_to_its_section() {

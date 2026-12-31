@@ -314,10 +314,6 @@ body.framed[data-shell="phone"] {
 
 /* ── What is in a menu ── */
 
-.bar-menus .ws-button[data-active="true"] {
-  color: var(--text);
-}
-
 .ws-row > .icon {
   order: -1;
   margin: 0 10px 0 0;
@@ -449,8 +445,21 @@ body.framed[data-shell="phone"] {
   body.framed:not([data-shell="phone"]) .bar .ws-quiet {
     padding: 0 8px;
   }
-  /* The operator's bar has the search and the displays too. */
-  body[data-view]:not([data-shell="phone"]) .bar .ws-quiet > svg {
+}
+
+/* The operator's bar has five sections, the search and the displays too, so it
+   needs the room on a common notebook already. */
+@media (max-width: 1499px) {
+  body[data-view]:not([data-shell="phone"]) .bar {
+    padding: 0 8px 0 16px;
+  }
+  body[data-view]:not([data-shell="phone"]) .bar-sections button {
+    margin-right: 16px;
+  }
+  body[data-view]:not([data-shell="phone"]) .bar .ws-quiet {
+    padding: 0 8px;
+  }
+  .bar .pick.ws-quiet > svg {
     display: none;
   }
   .bar-modes {
@@ -462,6 +471,42 @@ body.framed[data-shell="phone"] {
   /* The sections with the count and Zmazať in the bar need the room. */
   .bar-find.ws-field {
     min-width: 80px;
+  }
+}
+
+/* What a choice is for is said by its title too. */
+@media (max-width: 1320px) {
+  .bar .pick .what {
+    display: none;
+  }
+}
+
+/* The arrow tells a menu from a section, so it goes late. */
+@media (max-width: 1240px) {
+  body[data-view]:not([data-shell="phone"]) .bar .ws-quiet > svg {
+    display: none;
+  }
+}
+
+/* Songs are looked for from Piesne and Biblia; the other sections have the count
+   and Zmazať in the bar. */
+@media (max-width: 1160px) {
+  body[data-view]:not([data-shell="phone"]) .bar-sections button {
+    margin-right: 12px;
+  }
+  body[data-view]:not([data-shell="phone"]) .bar .ws-quiet {
+    padding: 0 6px;
+  }
+  body[data-view]:not([data-view="worship"]):not([data-view="bible"]) .bar-find.ws-field {
+    display: none;
+  }
+  .bar .pick b {
+    display: inline-block;
+    max-width: 92px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+    white-space: nowrap;
   }
 }
 

@@ -492,11 +492,17 @@ test("after a dialog the page's own keys work again", async ({ browser }) => {
     await expect(field).toBeFocused();
   }
 
-  // The same after a menu of the bar.
-  const { toggle, panel } = headerMenu(page, "pages");
-  await toggle.click();
-  await panel.locator('[data-view="timers"]').click();
+  // The same after a menu of the bar, on a section that takes no letters itself.
+  await page.locator('[data-role="bar"] [data-view="timers"]').click();
   await expect(page.locator("body")).toHaveAttribute("data-view", "timers");
+  const { toggle, panel } = headerMenu(page, "screens");
+  await toggle.click();
+  const [tab] = await Promise.all([
+    page.context().waitForEvent("page"),
+    panel.locator('[data-target="Tablet"]').click(),
+  ]);
+  await tab.close();
+  await page.bringToFront();
   await page.waitForTimeout(100);
   await page.keyboard.press(" ");
   await expect(panel).toBeHidden();

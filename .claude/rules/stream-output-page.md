@@ -35,6 +35,8 @@ Each file says at its top what it draws and why. The server's side is in `stream
 - **The verse and the lyrics fade as one block (#863), never line by line:** a line that stayed jumped when
   the line above it was taken away.
 - A translucent bar or box is a colour with an alpha, never `opacity`, which would fade its text too.
+- The outline of a text (#1185) is a stroke of twice its width under the letter. `paint-order` for a text of HTML
+  needs Chromium 123; OBS 32.2 at both halls has 127.
 - **Which fade applies:** the scene's own, then the output's for its kind of scenes, then the output's
   (`resolve_transition_ms`). When only the kind is known (a scene that leaves): `kind_transition_ms`.
 - **The page may be hidden for hours** (OBS hides a source that no view shows, #868): the loop of photographs

@@ -118,6 +118,9 @@ test("output switcher: design the timer countdown and it reflects on /stream/tim
   await page.locator(`${tsCd}[data-role="stream-ts-letter-spacing"]`).fill("0.2");
   await page.locator(`${tsCd}[data-role="stream-ts-shadow-enable"]`).check();
   await page.locator(`${tsCd}[data-role="stream-ts-shadow-blur"]`).fill("8");
+  // #1185: an edge around the digits, for a countdown over a light photograph.
+  await page.locator(`${tsCd}[data-role="stream-ts-outline-enable"]`).check();
+  await page.locator(`${tsCd}[data-role="stream-ts-outline-width"]`).fill("5");
   await page.locator('[data-role="stream-prop-save"]').click();
 
   // The edit persists into the timer output's def.
@@ -125,7 +128,8 @@ test("output switcher: design the timer countdown and it reflects on /stream/tim
     .poll(async () => {
       const el = (await timerDef(page)).scenes[0].elements[0];
       const s = el.props.style as Record<string, any>;
-      return s.letterSpacingEm === 0.2 && s.sizePct === 10 && !!s.shadow;
+      const outlined = s.outline?.widthPx === 5 && s.outline?.color === "#000000";
+      return s.letterSpacingEm === 0.2 && s.sizePct === 10 && !!s.shadow && outlined;
     })
     .toBe(true);
 
@@ -136,6 +140,19 @@ test("output switcher: design the timer countdown and it reflects on /stream/tim
   const ratio = await letterSpacingRatio(page);
   expect(ratio).toBeGreaterThan(0.18);
   expect(ratio).toBeLessThan(0.22);
+
+  // The stroke is twice the edge, painted under the letter: 10 px of a picture 1080 high.
+  const edge = await page.locator(countdownContent).evaluate((el) => {
+    const cs = getComputedStyle(el);
+    return {
+      width: (parseFloat(cs.webkitTextStrokeWidth) / window.innerHeight) * 1080,
+      color: cs.webkitTextStrokeColor,
+      order: cs.paintOrder,
+    };
+  });
+  expect(edge.width).toBeCloseTo(10, 0);
+  expect(edge.color).toBe("rgb(0, 0, 0)");
+  expect(edge.order).toMatch(/^stroke/);
 
   expect(errors, "browser console must be clean").toEqual([]);
 });
