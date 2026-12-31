@@ -32,8 +32,8 @@ const PORT_DRIFT_PROBE_RANGE: u16 = 5;
 /// computer costs this much once, because all its ports are asked together.
 const PORT_DRIFT_PROBE_TIMEOUT: Duration = Duration::from_millis(500);
 /// #813: bound for the one host lookup at worker start / `RefreshConfig`
-/// (`learn_resolved_ip`), the same as the HTTP connect timeout.
-const RESOLVE_AT_CONFIG_TIMEOUT: Duration = super::CONNECT_TIMEOUT;
+/// (`learn_resolved_ip`).
+const RESOLVE_AT_CONFIG_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Candidate ports to probe, in order — the CONFIGURED port FIRST (so a
 /// cleanly-restarted Arena that re-bound its base port is re-adopted

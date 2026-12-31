@@ -76,7 +76,10 @@ pub(crate) use presenter_api::devices::walls::{
 use driver::{run_host_worker, HostCommand};
 use port_claims::{DroppedSeed, PortClaims};
 
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
+/// Shorter than `driver::ACTION_TIMEOUT`: only then a text that nobody took is
+/// known as such and starts the search for a moved Arena (#1209). Longer than
+/// the second after which a lost first packet is sent again.
+const CONNECT_TIMEOUT: Duration = Duration::from_millis(1500);
 const HOST_COMMAND_CAPACITY: usize = 16;
 /// Bounded buffer for per-push audit rows (#483). `try_send` drops rows when
 /// full so the push path never blocks on the DB writer.

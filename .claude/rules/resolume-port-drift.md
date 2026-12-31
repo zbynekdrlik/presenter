@@ -72,7 +72,8 @@ clips. Arena has no instance id (every Arena answers `{"name": "Arena"}`), so
 - **The probe starts when nobody took the connection** (`error_kind::nobody_took_the_connection`): refused, or
   a timeout while connecting. Both Resolume PCs at SNV drop what nobody listens to, PP's refuses (measured
   31.12.2026, #1209), so a timeout does not mean that the computer is off. An Arena that took the connection
-  and is slow starts no probe. All ports are asked at once: a silent computer holds the worker for 0.5 s.
+  and is slow starts no probe. `CONNECT_TIMEOUT` stays below `ACTION_TIMEOUT`, or a lost text looks like a
+  slow Arena and the search waits for the next look at the wall. All ports are asked at once: a silent computer holds the worker for 0.5 s.
 - **The probe** (`probe_port_drift`) scans `drift_candidates(configured,
   siblings)`: the #564 window minus sibling-owned ports. The host's own
   configured port is never dropped (heal-back must stay possible). The skip
