@@ -106,8 +106,11 @@ fn fault(
         Some(ResolumeErrorKind::ConnectRefused) => {
             format!("na počítači {name} nebeží Arena na porte {port}")
         }
-        Some(ResolumeErrorKind::Timeout | ResolumeErrorKind::ConnectOther) => {
-            format!("počítač {name} neodpovedá")
+        // A computer that runs without Arena may drop the connection instead
+        // of refusing it, so silence says nothing about the computer (#1208).
+        Some(ResolumeErrorKind::Timeout) => format!("Arena na {name}:{port} neodpovedá"),
+        Some(ResolumeErrorKind::ConnectOther) => {
+            format!("na počítač {name} sa nedá pripojiť")
         }
         _ => format!(
             "Arena na {name}:{port} odpovedá chybou: {}",
@@ -184,13 +187,14 @@ mod tests {
     #[test]
     fn a_wall_that_is_not_connected_says_why() {
         for (kind, reason) in [
+            // #1208: the computer may well run; only Arena's port is silent.
             (
                 ResolumeErrorKind::Timeout,
-                "počítač wall.invalid neodpovedá",
+                "Arena na wall.invalid:8090 neodpovedá",
             ),
             (
                 ResolumeErrorKind::ConnectOther,
-                "počítač wall.invalid neodpovedá",
+                "na počítač wall.invalid sa nedá pripojiť",
             ),
             (
                 ResolumeErrorKind::ConnectRefused,
@@ -225,7 +229,7 @@ mod tests {
             assert_eq!(
                 said(Some(lost), now),
                 [format!(
-                    "stena nie je pripojená: počítač wall.invalid neodpovedá (naposledy {text})"
+                    "stena nie je pripojená: Arena na wall.invalid:8090 neodpovedá (naposledy {text})"
                 )]
             );
         }

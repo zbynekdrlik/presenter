@@ -5,8 +5,8 @@
 //! HIGHER port. Presenter kept dialing the configured port → connection
 //! refused → nobody knew where Arena actually listened (#563 incident: a
 //! wrong `8090` vs the real `8091` cost minutes of blind debugging mid-event).
-//! This probes a small window around the CONFIGURED port on a
-//! connection-refused failure and adopts (or heals back to) whichever port
+//! This probes a small window around the CONFIGURED port when nobody took the
+//! connection (refused, or dropped by a firewall: #1209) and adopts (or heals back to) whichever port
 //! answers as a genuine Resolume instance.
 //!
 //! #813: never a port another Resolume host on the same machine owns
@@ -17,6 +17,7 @@
 use super::driver::{FetchReason, HostDriver};
 use super::port_claims::SiblingPorts;
 use super::{PortDriftEvent, ResolumeConnectionSnapshot};
+use futures_util::future::join_all;
 use presenter_kit::worth_a_line;
 use reqwest::Client;
 use std::{sync::Arc, time::Duration};
@@ -27,13 +28,12 @@ use tracing::{debug, info, warn};
 /// higher port is free) — bound the scan to a small window instead of an
 /// unbounded search.
 const PORT_DRIFT_PROBE_RANGE: u16 = 5;
-/// A probe only ever runs against a host that JUST refused a connection
-/// (i.e. is definitely up and reachable) — a slow/absent reply within half a
-/// second means "nothing Resolume-shaped is here", not "give it more time".
+/// An Arena in the same building answers well within half a second. A silent
+/// computer costs this much once, because all its ports are asked together.
 const PORT_DRIFT_PROBE_TIMEOUT: Duration = Duration::from_millis(500);
 /// #813: bound for the one host lookup at worker start / `RefreshConfig`
-/// (`learn_resolved_ip`), the same as the HTTP connect timeout.
-const RESOLVE_AT_CONFIG_TIMEOUT: Duration = super::CONNECT_TIMEOUT;
+/// (`learn_resolved_ip`).
+const RESOLVE_AT_CONFIG_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Candidate ports to probe, in order — the CONFIGURED port FIRST (so a
 /// cleanly-restarted Arena that re-bound its base port is re-adopted
@@ -120,12 +120,12 @@ async fn probe_resolume_product(client: &Client, host: &str, port: u16) -> bool 
 }
 
 impl HostDriver {
-    /// A CONNECT-REFUSED-class error on the currently-dialed port MAY mean
+    /// A connection that nobody took on the currently-dialed port MAY mean
     /// Arena rebound to a different port. Scan a small window around the
     /// CONFIGURED port (never the current dial port — healing back to the
     /// configured value must be possible even while currently dialing a
     /// stale discovered one) and adopt/heal `active_port` on the first
-    /// genuine Resolume hit. No-op when nothing in the window responds — an
+    /// genuine Resolume hit, the lowest port first. No-op when nothing in the window responds — an
     /// ordinary "host is down" failure, not a port drift.
     ///
     /// #813: ports owned by a sibling host on the same machine are never
@@ -144,8 +144,15 @@ impl HostDriver {
             let failures = status.read().await.consecutive_failures;
             self.log_sibling_owned_skip(&candidates.sibling_owned, failures);
         }
-        for candidate in candidates.probe {
-            if !probe_resolume_product(&self.client, &host, candidate).await {
+        let answers = join_all(
+            candidates
+                .probe
+                .iter()
+                .map(|port| probe_resolume_product(&self.client, &host, *port)),
+        )
+        .await;
+        for (candidate, is_arena) in candidates.probe.into_iter().zip(answers) {
+            if !is_arena {
                 continue;
             }
             let new_active = (candidate != configured).then_some(candidate);

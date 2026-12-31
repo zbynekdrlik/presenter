@@ -7,13 +7,16 @@
 //! is deterministic and controllable mid-test.
 
 use super::driver::HostDriver;
-use super::{ResolumeConnectionSnapshot, ResolumeConnectionState};
+use super::port_drift::probe_candidate_ports;
+use super::types::ClipTarget;
+use super::{resolume_http_client, ResolumeConnectionSnapshot, ResolumeConnectionState};
 use chrono::Utc;
 use presenter_core::{ResolumeHost, ResolumeHostId};
 use reqwest::Client;
 use std::net::TcpListener as StdTcpListener;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::sync::RwLock;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -98,6 +101,39 @@ async fn mount_unrelated_server(server: &MockServer) {
 
 /// No other test binds here: every mock server sits on 127.0.0.1.
 const ISOLATED_LOOPBACK: &str = "127.0.0.2";
+/// Nor here, except the ports that stay silent.
+const SILENT_LOOPBACK: &str = "127.0.0.3";
+
+/// A port that neither takes nor refuses a connection, as on a Windows
+/// computer whose firewall drops what nobody serves (#1209). Its queue holds
+/// one connection that nobody accepts, and Linux drops the next ones.
+struct SilentPort {
+    _listener: TcpListener,
+    _queued: TcpStream,
+}
+
+impl SilentPort {
+    /// `None`: somebody has the port.
+    async fn take(address: &str, port: u16) -> Option<Self> {
+        let at = format!("{address}:{port}").parse().expect("an address");
+        let socket = TcpSocket::new_v4().expect("a socket");
+        socket.bind(at).ok()?;
+        let listener = socket.listen(0).expect("listen");
+        let queued = TcpStream::connect(at).await.expect("the one in the queue");
+        Some(Self {
+            _listener: listener,
+            _queued: queued,
+        })
+    }
+}
+
+/// A client that gives up a silent port sooner than the one of the server.
+fn impatient_client() -> Client {
+    Client::builder()
+        .connect_timeout(Duration::from_millis(300))
+        .build()
+        .expect("a client")
+}
 
 fn host_config(port: u16) -> ResolumeHost {
     let now = Utc::now();
@@ -322,4 +358,103 @@ async fn adopting_a_drifted_port_forgets_the_old_product_identity() {
         !driver.product_verified,
         "the new dial target has not identified itself on /product yet"
     );
+}
+
+/// #1209: both Resolume computers at SNV drop a connection to a port where
+/// nobody listens, so a moved Arena shows as a timeout, never as a refusal.
+#[tokio::test]
+async fn driver_finds_the_moved_port_on_a_computer_that_stays_silent() {
+    let (configured_port, drifted_port) = free_port_pair();
+    let _silent = SilentPort::take("127.0.0.1", configured_port)
+        .await
+        .expect("the configured port");
+    let listener = StdTcpListener::bind(("127.0.0.1", drifted_port)).expect("bind drifted port");
+    let server = MockServer::builder().listener(listener).start().await;
+    mount_arena(&server).await;
+
+    let mut driver = HostDriver::new(impatient_client(), host_config(configured_port));
+    let status = fresh_snapshot();
+    drive_until_active_port(
+        &mut driver,
+        &status,
+        Some(drifted_port),
+        "the driver must look for Arena when nobody took the connection",
+    )
+    .await;
+
+    driver
+        .refresh_mapping()
+        .await
+        .expect("the next fetch dials the adopted port and succeeds");
+    assert_eq!(status.read().await.active_port, Some(drifted_port));
+}
+
+/// #1209: the first text that is lost starts the search, not the next look at
+/// the wall ten seconds later. So the client of the server has to give up the
+/// connection before the time for a text is over.
+#[tokio::test]
+async fn a_text_that_met_a_silent_port_starts_the_search() {
+    let (configured_port, drifted_port) = free_port_pair();
+    let _silent = SilentPort::take("127.0.0.1", configured_port)
+        .await
+        .expect("the configured port");
+    let listener = StdTcpListener::bind(("127.0.0.1", drifted_port)).expect("bind drifted port");
+    let server = MockServer::builder().listener(listener).start().await;
+    mount_arena(&server).await;
+
+    let client = resolume_http_client().expect("the client of the server");
+    let mut driver = HostDriver::new(client, host_config(configured_port));
+    let status = fresh_snapshot();
+    let clip = ClipTarget {
+        clip_id: 7,
+        text_param_id: None,
+        transforms: Vec::new(),
+        opacity: None,
+        fade: Duration::ZERO,
+        connected: false,
+        layer: 1,
+    };
+    let err = driver
+        .trigger_clips(&[clip])
+        .await
+        .expect_err("nobody takes the connection");
+    driver.record_error(err, &status).await;
+
+    assert_eq!(driver.active_port, Some(drifted_port));
+}
+
+/// #1209: the worker of a wall does nothing else while it searches.
+#[tokio::test]
+async fn a_silent_computer_holds_the_search_up_only_once() {
+    let (configured_port, _window) = silent_window().await;
+    let mut host = host_config(configured_port);
+    host.host = SILENT_LOOPBACK.to_string();
+    let mut driver = HostDriver::new(Client::new(), host);
+
+    let start = Instant::now();
+    driver.probe_port_drift(&fresh_snapshot()).await;
+    let took = start.elapsed();
+
+    assert_eq!(driver.active_port, None, "no Arena is there");
+    assert!(
+        took < Duration::from_secs(2),
+        "six silent ports were asked one after another: {took:?}"
+    );
+}
+
+/// Every port that a search from the first one asks, all of them silent.
+async fn silent_window() -> (u16, Vec<SilentPort>) {
+    for _ in 0..100 {
+        let listener = StdTcpListener::bind((SILENT_LOOPBACK, 0)).expect("a free port");
+        let base = listener.local_addr().expect("its address").port();
+        drop(listener);
+        let mut window = Vec::new();
+        for port in probe_candidate_ports(base) {
+            window.extend(SilentPort::take(SILENT_LOOPBACK, port).await);
+        }
+        if window.len() == 6 {
+            return (base, window);
+        }
+    }
+    panic!("could not find six free ports in a row after 100 attempts");
 }

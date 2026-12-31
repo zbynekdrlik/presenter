@@ -2,14 +2,14 @@ use super::batch::drain;
 use super::bible_clear::TrackedOpacities;
 use super::bible_clear_cover::{cover_fade_deadline, CoverState};
 use super::clip_map::{count_clips, ClipMapping};
-use super::error_kind::classify_error;
+use super::error_kind::{classify_error, nobody_took_the_connection};
 use super::mapping_refresh::{is_stale_id_error, Push, StaleIdError};
 use super::port_claims::PortClaims;
 use super::provisional_mapping::{follow_up_deadline, selected_deck_id, ProvisionalMapping};
 use super::types::{ClipTarget, ResolvedEndpoint, SlotState};
 use super::{
     BibleUpdate, MappingRefreshResult, PortDriftEvent, ResolumeConnectionSnapshot,
-    ResolumeConnectionState, ResolumeErrorKind, StageUpdate, StageWords, TimerFrame,
+    ResolumeConnectionState, StageUpdate, StageWords, TimerFrame,
 };
 use anyhow::{anyhow, Context};
 use chrono::Utc;
@@ -692,6 +692,7 @@ impl HostDriver {
         // ops (and #564's port-drift probe) know WHICH kind of failure this
         // is, not just that the composition fetch "failed".
         let kind = classify_error(&err);
+        let may_have_moved = nobody_took_the_connection(&err);
         // The alternate (`{:#}`) rendering is a single-line "top message:
         // cause: cause: ..." — unlike `.to_string()` (Display), which only
         // shows the outermost context ("failed to fetch composition from
@@ -774,11 +775,11 @@ impl HostDriver {
         // e.g. a flaky `.lan` name starts resolving again.
         self.endpoint = None;
 
-        // #564: a refused connection on the currently-dialed port may mean
-        // Arena rebound to a different port (its own restart racing ours, or
-        // a wrong port configured). Scan a small window and adopt/heal the
-        // active port before the next backoff-window attempt.
-        if kind == ResolumeErrorKind::ConnectRefused {
+        // #564: when nobody took the connection on the currently-dialed port,
+        // Arena may have rebound to a different one (its own restart racing
+        // ours, or a wrong port configured). Scan a small window and
+        // adopt/heal the active port before the next backoff-window attempt.
+        if may_have_moved {
             self.probe_port_drift(status).await;
         }
     }
