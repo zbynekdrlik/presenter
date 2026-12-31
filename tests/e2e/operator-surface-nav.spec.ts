@@ -62,6 +62,7 @@ const EXPECTED_TARGETS: ReadonlyArray<{ name: string; label: string; href: strin
   { name: "Tablet", label: "Tablet", href: "/ui/tablet" },
   { name: "Timer", label: "Časovač", href: "/stream/timer" },
   { name: "Stream", label: "Stream", href: "/ui/stream" },
+  { name: "Study", label: "Študovanie Biblie", href: "/ui/study" },
 ];
 
 /** Open the Obrazovky menu; its panel holds the surface links. */
@@ -77,7 +78,7 @@ async function waitForOperatorReady(page: Page): Promise<void> {
   await page.waitForSelector('body[data-wasm-ready="true"]', { timeout: 30_000 });
 }
 
-test("the Obrazovky menu on /ui/operator lists the 5 surfaces with Slovak labels", async ({ page }) => {
+test("the Obrazovky menu on /ui/operator lists the other pages with Slovak labels", async ({ page }) => {
   const consoleMessages = collectConsole(page);
 
   await page.goto(`${app.baseURL}/ui/operator`);

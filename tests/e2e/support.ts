@@ -20,18 +20,12 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { resolvePrebuiltCommand } from "./prebuilt-binary";
 
 /**
- * Open an operator section from the DESKTOP header (#875 H1): Piesne, Biblia
- * and ⚙ (settings) are direct buttons, Časovače / AI / Menovky sit in the
- * Stránky menu, which is opened first unless it already is. Every section
- * button keeps `data-role="view-toggle"` + `data-view`, wherever it lives.
+ * Open an operator section from the DESKTOP header: the sections stand one
+ * beside the other (#1211), the settings are the ⚙ at its end.
  * A phone context uses the tab bar (`[data-role="phone-tab"]`) instead.
  */
 export async function openView(page: Page, view: string): Promise<void> {
-  const toggle = page.locator(`[data-role="bar"] [data-role="view-toggle"][data-view="${view}"]`);
-  if (!(await toggle.isVisible())) {
-    await page.locator('[data-role="header-menu-toggle"][data-menu="pages"]').click();
-  }
-  await toggle.click();
+  await page.locator(`[data-role="bar"] [data-role="view-toggle"][data-view="${view}"]`).click();
 }
 
 /**
@@ -60,8 +54,8 @@ export async function answer(page: Page, yes: boolean): Promise<void> {
   await expect(question).toHaveAttribute("data-open", "false");
 }
 
-/** The desktop header menus (#875 H1): `pages` (Stránky), `screens` (Obrazovky), `connections` (Pripojenia). */
-export function headerMenu(page: Page, id: "pages" | "screens" | "connections") {
+/** The desktop header menus (#875 H1): `screens` (Obrazovky), `connections` (Pripojenia). */
+export function headerMenu(page: Page, id: "screens" | "connections") {
   return {
     toggle: page.locator(`[data-role="header-menu-toggle"][data-menu="${id}"]`),
     panel: page.locator(`[data-role="header-menu-panel"][data-menu="${id}"]`),

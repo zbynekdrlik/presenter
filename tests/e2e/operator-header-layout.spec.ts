@@ -1,10 +1,10 @@
 /**
- * Operator header layout E2E (#875 H1, mockup v3).
+ * Operator header layout E2E (#875 H1, mockup v3; #1211).
  *
- * The desktop header is ONE row, at most 44 px high, at every desktop width:
- * Piesne, Biblia, the Stránky / Obrazovky / Pripojenia menus, the search (not
- * on a desktop also on Biblia, mockup v3), Stage Output, Live/Edit and ⚙. No control lies over another, nothing runs
- * off the right edge. The menus overlay the page (the header never grows),
+ * The desktop header is ONE row at every desktop width: the sections one beside
+ * the other, the Obrazovky / Pripojenia menus, the search, the stage's layout and
+ * text, Live/Edit and ⚙. No control lies over another, nothing runs off the right
+ * edge. The menus overlay the page (the header never grows),
  * only one is open at a time, and Escape, a press outside and picking an item
  * close them. A Resolume host that is down turns the closed Pripojenia button
  * orange with its name.
@@ -25,7 +25,9 @@ test.describe.configure({ timeout: 180_000 });
 
 const app = useTestServer();
 
-const WIDTHS = [1024, 1280, 1366, 1440, 1600, 1920, 2560];
+// Also on both sides of each width where the bar changes (`frame.css`).
+const WIDTHS = [1024, 1160, 1161, 1260, 1261, 1280, 1366, 1440, 1499, 1500, 1600, 1920, 2560];
+const SECTIONS = ["Piesne", "Biblia", "Časovače", "AI", "Menovky"];
 
 /* The controls of the header ROW: visible ones (a closed menu panel has no
    box). On Timers & co. the stage counter and broom are row controls too. Each
@@ -85,7 +87,13 @@ async function openOperator(page: Page, path: string) {
   await expect(page.locator("body")).toHaveAttribute("data-shell", "desktop");
 }
 
-for (const path of ["/ui/operator", "/ui/bible", "/ui/operator/timers"]) {
+/** The layouts for outside programs have the choice of the text beside them. */
+async function stageLayout(page: Page, code: string) {
+  const set = await page.request.post(`${app.baseURL}/stage/layout`, { data: { code } });
+  expect(set.ok()).toBeTruthy();
+}
+
+for (const path of ["/ui/operator", "/ui/bible", "/ui/operator/timers", "/ui/operator/menovky"]) {
   test(`one header row of 56 px, nothing covered or cut off, on ${path}`, async ({ page }) => {
     const errors: string[] = [];
     attachConsoleErrorCollector(page, errors);
@@ -94,17 +102,27 @@ for (const path of ["/ui/operator", "/ui/bible", "/ui/operator/timers"]) {
     // The desktop song search is in the row on every section, Biblia too
     // (mockup v3); only a phone's Biblia drops it (#850 B2c).
     await expect(page.locator('[data-role="global-search-query"]')).toHaveCount(1);
+    await expect(page.locator('[data-role="bar"] nav.bar-sections button')).toHaveText(SECTIONS);
 
-    for (const width of WIDTHS) {
-      await page.setViewportSize({ width, height: 900 });
-      const where = `${path} at ${width} px`;
-      await expect.poll(() => overlappingControls(page), { message: where }).toEqual([]);
-      const facts = await rowFacts(page);
-      expect(facts.height, where).toBeLessThanOrEqual(56);
-      expect(facts.outside, where).toEqual([]);
-      // Piesne, Biblia, three menus, the search, a select, Live, Edit, ⚙.
-      expect(facts.controls, where).toBeGreaterThanOrEqual(10);
-      expect(facts.pageWidth, where).toBeLessThanOrEqual(width);
+    const textChoice = page.locator('[data-role="bar"] [data-role="stage-text-mode-select"]');
+    try {
+      for (const [layout, choices] of [["worship-snv", 0], ["api", 1]] as const) {
+        await stageLayout(page, layout);
+        await expect(textChoice).toHaveCount(choices);
+        for (const width of WIDTHS) {
+          await page.setViewportSize({ width, height: 900 });
+          const where = `${path} with ${layout} at ${width} px`;
+          await expect.poll(() => overlappingControls(page), { message: where }).toEqual([]);
+          const facts = await rowFacts(page);
+          expect(facts.height, where).toBeLessThanOrEqual(56);
+          expect(facts.outside, where).toEqual([]);
+          // Five sections, two menus, a select, Live, Edit, ⚙.
+          expect(facts.controls, where).toBeGreaterThanOrEqual(11);
+          expect(facts.pageWidth, where).toBeLessThanOrEqual(width);
+        }
+      }
+    } finally {
+      await stageLayout(page, "worship-snv");
     }
 
     expect(errors).toEqual([]);
@@ -119,10 +137,9 @@ test("menus open one at a time, overlay the page and close on Escape, outside pr
   await page.setViewportSize({ width: 1280, height: 800 });
   await openOperator(page, "/ui/operator");
   const header = page.locator('[data-role="bar"]');
-  const pages = headerMenu(page, "pages");
   const screens = headerMenu(page, "screens");
   const connections = headerMenu(page, "connections");
-  const menus = [pages, screens, connections];
+  const menus = [screens, connections];
 
   for (const menu of menus) {
     await expect(menu.panel).toBeHidden();
@@ -148,46 +165,44 @@ test("menus open one at a time, overlay the page and close on Escape, outside pr
   await expect(connections.panel).toBeHidden();
 
   // Escape closes and gives the focus back to the button.
-  await pages.toggle.click();
-  await expect(pages.panel).toBeVisible();
+  await screens.toggle.click();
+  await expect(screens.panel).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(pages.panel).toBeHidden();
-  await expect(pages.toggle).toBeFocused();
+  await expect(screens.panel).toBeHidden();
+  await expect(screens.toggle).toBeFocused();
 
   // Keyboard: Enter opens, Tab reaches the first item.
   await page.keyboard.press("Enter");
-  await expect(pages.panel).toBeVisible();
+  await expect(screens.panel).toBeVisible();
   await page.keyboard.press("Tab");
-  await expect(pages.panel.locator('[data-role="header-menu-study"]')).toBeFocused();
-  await expect(pages.panel.locator('[data-role="header-menu-study"]')).toHaveAttribute(
-    "href",
-    "/ui/study",
-  );
+  await expect(screens.panel.locator('[data-target="Stage"]')).toBeFocused();
 
   // A press outside every menu (here: the search field) closes it.
   await page.locator('[data-role="global-search-query"]').click();
-  await expect(pages.panel).toBeHidden();
+  await expect(screens.panel).toBeHidden();
 
-  // The Stránky items, in mockup order; picking one opens it and closes the menu.
-  await pages.toggle.click();
-  await expect(pages.panel.locator("a, button")).toHaveText([
-    "Študovanie Biblie",
-    "Časovače",
-    "AI",
-    "Menovky",
-  ]);
-  await pages.panel.locator('[data-role="view-toggle"][data-view="timers"]').click();
-  await expect(page.locator("body")).toHaveAttribute("data-view", "timers");
-  await expect(pages.panel).toBeHidden();
-  await expect(pages.toggle).toHaveAttribute("data-active", "true");
+  expect(errors).toEqual([]);
+});
 
-  // The helper the other specs use, through the menu and through ⚙.
+test("every section is one click away, and the bar says which one is shown", async ({ page }) => {
+  const errors: string[] = [];
+  attachConsoleErrorCollector(page, errors);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openOperator(page, "/ui/operator");
+  const sections = page.locator('[data-role="bar"] nav.bar-sections button');
+  const shown = page.locator('[data-role="bar"] nav.bar-sections [aria-current="page"]');
+  for (const name of [...SECTIONS].reverse()) {
+    await sections.filter({ hasText: name }).click();
+    await expect(shown).toHaveText([name]);
+  }
+
+  // The helper the other specs use, in the row and through ⚙.
   await openView(page, "menovky");
   await expect(page.locator("body")).toHaveAttribute("data-view", "menovky");
   await openView(page, "settings");
   await expect(page.locator("body")).toHaveAttribute("data-view", "settings");
   await expect(page.locator('[data-role="bar"] [data-role="view-toggle"][data-view="settings"]')).toHaveAttribute("data-active", "true");
-  await expect(pages.toggle).toHaveAttribute("data-active", "false");
+  await expect(shown).toHaveCount(0);
   expect(new URL(page.url()).pathname).toBe("/ui/operator/settings");
   await openView(page, "worship");
   await expect(page.locator("body")).toHaveAttribute("data-view", "worship");

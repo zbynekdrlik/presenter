@@ -1,7 +1,6 @@
-//! The three menus in a computer's bar (#875): Stránky (the sections without a
-//! button of their own, and the study page), Obrazovky (the other surfaces, each
-//! in a new tab) and Pripojenia (the server, Resolume and AI). How a menu opens
-//! and closes is wstack's.
+//! The two menus in a computer's bar (#875): Obrazovky (the other pages, each in
+//! a new tab) and Pripojenia (the server, Resolume and AI). How a menu opens and
+//! closes is wstack's.
 //!
 //! Mounted only on a desktop (`header.rs`): the phone shell keeps its tab bar
 //! and "Viac" sheet, and the chips must exist once, or their polls double
@@ -19,19 +18,7 @@ use crate::components::resolume_status::{HostLink, ResolumeStatusChips};
 use crate::components::surface_nav::SurfaceNav;
 use crate::components::talk::role_of;
 use crate::state::app_context::AppContext;
-use crate::state::section::Section;
-use crate::utils::dom_attr::bool_attr;
 use crate::utils::keyboard::let_go_of_the_pressed_button;
-
-/// The sections with a key of their own in the bar; Nastavenia has the ⚙.
-pub const IN_THE_BAR: [Section; 2] = [Section::Songs, Section::Bible];
-
-/// The sections in the menu Stránky: all the others.
-fn in_the_menu() -> impl Iterator<Item = Section> {
-    let others = |section: &Section| !IN_THE_BAR.contains(section);
-    let sections = Section::ALL.into_iter().filter(others);
-    sections.filter(|section| *section != Section::Settings)
-}
 
 /// What the Pripojenia button says without being opened.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,9 +82,6 @@ fn HeaderMenu(
     /// `data-state` of the button (Pripojenia: ok / checking / down).
     #[prop(default = Signal::stored("idle"), into)]
     state: Signal<&'static str>,
-    /// The section shown is one of this menu's items.
-    #[prop(default = Signal::stored(false), into)]
-    active: Signal<bool>,
     #[prop(optional, into)] title: Signal<String>,
     children: Children,
 ) -> impl IntoView {
@@ -105,7 +89,6 @@ fn HeaderMenu(
         role_of("header-menu-toggle"),
         custom_attribute("data-menu", id).into_any_attr(),
         custom_attribute("data-state", move || state.get()).into_any_attr(),
-        custom_attribute("data-active", move || bool_attr(active.get())).into_any_attr(),
         custom_attribute("title", move || title.get()).into_any_attr(),
     ];
     view! {
@@ -122,7 +105,7 @@ fn HeaderMenu(
     }
 }
 
-/// Stránky, Obrazovky and Pripojenia, in this order (after Piesne and Biblia).
+/// Obrazovky and Pripojenia, in this order (after the sections).
 #[component]
 pub fn HeaderMenus(version: RwSignal<String>) -> impl IntoView {
     let ctx = use_ctx!(AppContext);
@@ -137,39 +120,9 @@ pub fn HeaderMenus(version: RwSignal<String>) -> impl IntoView {
         hosts.with(|hosts| summarize(server_lost, hosts, ai_state.get()))
     });
     let health_text = Signal::derive(move || health.with(health_label));
-    let pages_active = Signal::derive(move || {
-        let shown = ctx.section.get();
-        in_the_menu().any(|section| section == shown)
-    });
-    let row = move |section: Section| {
-        let is_shown = move || ctx.section.get() == section;
-        view! {
-            <button
-                type="button"
-                class="ws-row"
-                data-role="view-toggle"
-                data-view=section.word()
-                data-active=move || bool_attr(is_shown())
-                aria-current=move || is_shown().then_some("page")
-                on:click=move |_| section.show_in(ctx.section)
-            >
-                <span>{section.label()}</span>
-            </button>
-        }
-    };
 
     view! {
         <div class="bar-menus" data-role="header-menus">
-            <HeaderMenu
-                id="pages"
-                active=pages_active
-                label=ViewFn::from(|| view! { <span>"Stránky"</span> })
-            >
-                <a class="ws-row" data-role="header-menu-study" href="/ui/study">
-                    <span>"Študovanie Biblie"</span>
-                </a>
-                {in_the_menu().map(row).collect_view()}
-            </HeaderMenu>
             <HeaderMenu
                 id="screens"
                 label=ViewFn::from(|| view! { <span>"Obrazovky"</span> })
@@ -204,12 +157,6 @@ mod tests {
             label: label.to_string(),
             state: Some(state),
         }
-    }
-
-    #[test]
-    fn the_pages_menu_lists_every_section_without_its_own_button_in_order() {
-        let sections: Vec<_> = in_the_menu().map(Section::label).collect();
-        assert_eq!(sections, ["Časovače", "AI", "Menovky"]);
     }
 
     #[test]

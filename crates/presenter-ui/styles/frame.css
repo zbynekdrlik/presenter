@@ -314,10 +314,6 @@ body.framed[data-shell="phone"] {
 
 /* ── What is in a menu ── */
 
-.bar-menus .ws-button[data-active="true"] {
-  color: var(--text);
-}
-
 .ws-row > .icon {
   order: -1;
   margin: 0 10px 0 0;
@@ -439,7 +435,7 @@ body.framed[data-shell="phone"] {
 
 /* ── A computer with little room: a small notebook or a tablet ── */
 
-@media (max-width: 1240px) {
+@media (max-width: 1499px) {
   body.framed:not([data-shell="phone"]) .bar {
     padding: 0 8px 0 16px;
   }
@@ -462,6 +458,35 @@ body.framed[data-shell="phone"] {
   /* The sections with the count and Zmazať in the bar need the room. */
   .bar-find.ws-field {
     min-width: 80px;
+  }
+}
+
+/* What a choice is for is said by its title too. */
+@media (max-width: 1260px) {
+  .bar .pick .what {
+    display: none;
+  }
+}
+
+/* Songs are looked for from Piesne and Biblia; the other sections have the count
+   and Zmazať in the bar. */
+@media (max-width: 1160px) {
+  body.framed:not([data-shell="phone"]) .bar-sections button {
+    margin-right: 12px;
+  }
+  body.framed:not([data-shell="phone"]) .bar .ws-quiet {
+    padding: 0 6px;
+  }
+  body[data-view]:not([data-view="worship"]):not([data-view="bible"]) .bar-find.ws-field {
+    display: none;
+  }
+  .bar .pick b {
+    display: inline-block;
+    max-width: 92px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+    white-space: nowrap;
   }
 }
 

@@ -56,8 +56,6 @@ test.describe("AI Tab Navigation", () => {
   test("AI tab button exists in header navigation", async ({ page }) => {
     await initPage(page);
 
-    // #875 H1: the AI section sits in the header's Stránky menu.
-    await page.locator('[data-role="header-menu-toggle"][data-menu="pages"]').click();
     const aiButton = page.locator('[data-role="view-toggle"][data-view="ai"]');
     await expect(aiButton).toBeVisible();
     await expect(aiButton).toHaveText("AI");

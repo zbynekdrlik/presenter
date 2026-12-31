@@ -367,7 +367,7 @@ test("#871 the Menovky tab lists the plates in Stream Deck order: add, rename, r
   const consoleErrors = collectConsole(page);
   await openOperator(page);
 
-  // The tab sits after AI, before Settings (in the Stránky menu, #875 H1), and opens the view.
+  // The tab sits after AI, before Settings and opens the view.
   const tab = page.locator('[data-role="view-toggle"][data-view="menovky"]');
   await expect(tab).toHaveText("Menovky");
   expect(
