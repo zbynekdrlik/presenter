@@ -69,6 +69,10 @@ clips. Arena has no instance id (every Arena answers `{"name": "Arena"}`), so
   is a `try_claim`, so whichever ran first would win. This also heals the
   pre-#813 PP value (bridge persisted on 8091) at the first `set_hosts` after
   the deploy.
+- **The probe starts when nobody took the connection** (`error_kind::nobody_took_the_connection`): refused, or
+  a timeout while connecting. Both Resolume PCs at SNV drop what nobody listens to, PP's refuses (measured
+  31.12.2026, #1209), so a timeout does not mean that the computer is off. An Arena that took the connection
+  and is slow starts no probe. All ports are asked at once: a silent computer holds the worker for 0.5 s.
 - **The probe** (`probe_port_drift`) scans `drift_candidates(configured,
   siblings)`: the #564 window minus sibling-owned ports. The host's own
   configured port is never dropped (heal-back must stay possible). The skip

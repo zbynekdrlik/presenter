@@ -106,8 +106,11 @@ fn fault(
         Some(ResolumeErrorKind::ConnectRefused) => {
             format!("na počítači {name} nebeží Arena na porte {port}")
         }
-        Some(ResolumeErrorKind::Timeout | ResolumeErrorKind::ConnectOther) => {
-            format!("počítač {name} neodpovedá")
+        // A computer that runs without Arena may drop the connection instead
+        // of refusing it, so silence says nothing about the computer (#1208).
+        Some(ResolumeErrorKind::Timeout) => format!("Arena na {name}:{port} neodpovedá"),
+        Some(ResolumeErrorKind::ConnectOther) => {
+            format!("na počítač {name} sa nedá pripojiť")
         }
         _ => format!(
             "Arena na {name}:{port} odpovedá chybou: {}",

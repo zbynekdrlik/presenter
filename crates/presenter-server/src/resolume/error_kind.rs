@@ -5,11 +5,7 @@
 //! chain — the incident's "failed to fetch composition", never "timed out"
 //! or "connection refused").
 //!
-//! Also the trigger classification for #564's port-drift probe: ONLY a
-//! `ConnectRefused` (Resolume's process is up but nothing is bound on the
-//! dialed port) should ever kick off a port scan — a `Timeout` or DNS
-//! failure means the host itself is unreachable, and probing a range of
-//! ports there would just be six more ways to time out.
+//! Also what starts #564's port-drift probe: [`nobody_took_the_connection`].
 
 use super::ResolumeErrorKind;
 
@@ -67,6 +63,18 @@ pub(super) fn classify_error(err: &anyhow::Error) -> ResolumeErrorKind {
     fallback.unwrap_or(ResolumeErrorKind::Other)
 }
 
+/// Nothing is bound on the dialed port: the computer refused the connection,
+/// or it dropped it, as a Windows firewall does (both Resolume computers at
+/// SNV, #1209). Only then Arena may be on another port. An Arena that took the
+/// connection and answers late has not moved.
+pub(super) fn nobody_took_the_connection(err: &anyhow::Error) -> bool {
+    classify_error(err) == ResolumeErrorKind::ConnectRefused
+        || err
+            .chain()
+            .filter_map(|cause| cause.downcast_ref::<reqwest::Error>())
+            .any(|cause| cause.is_connect() && cause.is_timeout())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -111,6 +119,34 @@ mod tests {
             .expect_err("the server never responds, so the client times out");
         let wrapped: anyhow::Error = anyhow::Error::new(err).context("failed to fetch composition");
         assert_eq!(classify_error(&wrapped), ResolumeErrorKind::Timeout);
+    }
+
+    #[tokio::test]
+    async fn an_arena_that_answers_late_has_taken_the_connection() {
+        let listener = TokioTcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let err = reqwest::Client::new()
+            .get(format!("http://{addr}/api/v1/composition"))
+            .timeout(Duration::from_millis(150))
+            .send()
+            .await
+            .expect_err("nobody answers");
+        let wrapped = anyhow::Error::new(err).context("failed to fetch composition");
+        assert_eq!(classify_error(&wrapped), ResolumeErrorKind::Timeout);
+        assert!(!nobody_took_the_connection(&wrapped));
+    }
+
+    #[tokio::test]
+    async fn a_refused_connection_was_taken_by_nobody() {
+        let closed = presenter_kit::ClosedPort::take().expect("a port");
+        let port = closed.number().expect("its number");
+        let err = reqwest::Client::new()
+            .get(format!("http://127.0.0.1:{port}/api/v1/product"))
+            .send()
+            .await
+            .expect_err("nobody listens there");
+        assert!(nobody_took_the_connection(&anyhow::Error::new(err)));
+        assert!(!nobody_took_the_connection(&anyhow::anyhow!("status 500")));
     }
 
     /// The Reset case is exercised against a synthetic `io::Error` — proving
