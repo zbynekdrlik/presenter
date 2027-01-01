@@ -89,18 +89,17 @@ struct Wanted {
 }
 
 impl Wanted {
-    /// The names the chapter may have among recordings of these voices, the best
-    /// first: always `key`. The owner may choose another default voice and Soniox bring another
-    /// model: what is paid plays on (#1213).
-    fn names(&self, mut voices: BTreeSet<Speaker>) -> Vec<String> {
+    /// The names beside `key` that the chapter may have among recordings of these
+    /// voices, the best first. The owner may choose another default voice and
+    /// Soniox bring another model: what is paid plays on (#1213).
+    fn others(&self, mut voices: BTreeSet<Speaker>) -> Vec<String> {
         voices.remove(&self.speaker);
         let (same, others): (Vec<_>, Vec<_>) = voices
             .into_iter()
             .partition(|by| by.voice == self.speaker.voice);
         let others = if self.is_chosen { Vec::new() } else { others };
         let name = |by: &Speaker| chapter_key(&self.source, &by.model, &by.voice, &self.verses);
-        let others = same.iter().chain(&others).map(name);
-        std::iter::once(self.key.clone()).chain(others).collect()
+        same.iter().chain(&others).map(name).collect()
     }
 }
 
@@ -345,7 +344,7 @@ impl Recordings {
         if let Some(found) = self.cached(&wanted.key).await? {
             return Ok(Some(found));
         }
-        for key in wanted.names(self.voices().await?) {
+        for key in wanted.others(self.voices().await?) {
             if let Some(found) = self.cached(&key).await? {
                 return Ok(Some(found));
             }
@@ -385,11 +384,17 @@ impl Recordings {
         let peer = self.config.peer.as_ref()?;
         let source = &wanted.source;
         let started = Instant::now();
-        let answer = peer::fetch(peer, |voices| wanted.names(voices)).await;
+        let within = if source.is_place() {
+            peer::PLACE_WITHIN
+        } else {
+            peer::CHAPTER_WITHIN
+        };
+        let others = |voices| wanted.others(voices);
+        let answer = peer::copy_of(peer, within, &wanted.key, others).await;
         let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        let (key, bytes, timing) = match answer {
-            peer::PeerAnswer::Hit { key, bytes, timing } => (key, bytes, timing),
-            peer::PeerAnswer::Miss => {
+        let peer::PeerCopy { key, bytes, timing } = match answer {
+            Ok(Some(copy)) => copy,
+            Ok(None) => {
                 tracing::info!(
                     target: LOG_TARGET,
                     peer = %peer.base(),
@@ -402,7 +407,7 @@ impl Recordings {
                 );
                 return None;
             }
-            peer::PeerAnswer::Failed(error) => {
+            Err(error) => {
                 tracing::warn!(
                     target: LOG_TARGET,
                     peer = %peer.base(),

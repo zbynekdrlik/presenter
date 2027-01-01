@@ -35,15 +35,15 @@ credit), voice **Adrian** for every translation (owner pick).
   uvahu").** On 10.12. a change of `spoken_text` renamed the chapters with a verse that ends open, and they were paid a
   second time. So the key stays what it is (`the_name_of_a_paid_recording_never_changes` holds the names of known verses;
   another way to SAY something belongs into `read_verse`, after the key), and before a synthesis the chapter is looked for
-  in every voice and model that stored recordings have (`Wanted::names`), here and then at the peer, which says itself
+  in every voice and model that stored recordings have (`Wanted::others`), here and then at the peer, which says itself
   which those are. Only a voice the reader chose is that voice. After a change of the default voice the stored chapters
   therefore go on in the old one, and so does the sentence with their place.
 - **No recordings ahead:** nothing records a chapter before somebody plays it, also no script. In December 2026 a script did
   (776 000 characters).
 - **Shared between sites (owner 08.12):** before any synthesis the site asks its sync peer
   (`PRESENTER_SYNC_PEER_URL`, the song sync's link, plain HTTP over the tailnet like the library sync)
-  `GET /bible/study/audio/voices`, then `…/timing/<key>` for each name that will do (4 s for all of it together),
-  then `…/file/<key>.mp3` (30 s); a copy is kept only when
+  `GET /bible/study/audio/timing/<key>` + `…/file/<key>.mp3` (30 s) for the wanted voice, then `…/voices` and the same
+  for each other name that will do (4 s for all but the files together, 1 s for a place); a copy is kept only when
   its frames last what its timing says and its starts are in order (`peer::check_copy`). A peer
   404 / timeout / broken copy is logged (`peer-miss` INFO, `peer-failed` WARN) and the site
   synthesises. The peer routes read ONLY the cache, never synthesise. A peer
