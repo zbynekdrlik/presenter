@@ -34,6 +34,13 @@ classification and no `requiresClaudeAuth`.
   `journalctl -u presenter.service | grep presenter::ai::spend` answers "what went the credit on". The same call is a
   row of `ai_calls` (#1137, `GET /ai/spend`, Settings → „Náklady AI"). A new
   structured schema name needs its Slovak word in `presenter-ui` `pages/settings/ai_spend.rs`. The OpenRouter account is shared with other projects; one key shows only its own part (#1136).
+- **OpenRouter hears what each call is for (#1213):** the purpose goes out as `user` (and, for the chat, as `session_id`,
+  which keeps its calls at one provider and so at that provider's discount). A fixed word, never a name or a text.
+- **What nobody waits for goes by the model's cheapest line:** `ask` and `check` name the model `…:floor`, the chat
+  (`complete`) does not. On 1.1.2027 `google/gemini-3.8-flash` went from 0.75 / 3.75 to 1.50 / 7.50 USD a million, and
+  Google's `flex` tier kept the old price at the same speed. `service_tier: "flex"` was not taken: with no room there it
+  fails, `:floor` goes on to the ordinary line. The log says `tier` and `cached_tokens`, so look there first when the
+  spending grows.
 - **Soniox names no price in its answers (#1187).** Each request carries `Account::call_name(purpose)`; once an hour
   the hall reads Soniox's usage log and writes its own requests into `ai_calls`, each once by `provider_id`. Each site
   has its own key and Soniox project (#1200), so a log holds one site's requests. The development keeps only its month's sum in memory.

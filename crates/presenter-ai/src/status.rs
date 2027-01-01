@@ -6,7 +6,9 @@ use std::time::Duration;
 use anyhow::Context;
 use reqwest::{Client, Method};
 use serde::Deserialize;
+use serde_json::json;
 
+use crate::call::{Completion, Limits};
 use crate::health::Health;
 use crate::record::{FAILURE_COUNTS_FOR, SPEND_LOG};
 use crate::Ai;
@@ -19,6 +21,15 @@ static FREE_READS: LazyLock<Client> = LazyLock::new(|| {
         .build()
         .unwrap_or_default()
 });
+
+/// What a check is paid under.
+const CHECK: &str = "deploy_check";
+
+/// An answer cut off here is an answer too: it was paid.
+const CHECK_LIMITS: Limits = Limits {
+    max_tokens: 16,
+    timeout: Duration::from_secs(30),
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Status {
@@ -50,6 +61,21 @@ impl Ai {
             self.model(),
             self.record.failure(FAILURE_COUNTS_FOR),
         )
+    }
+
+    /// The status after one question of a few tokens: what is free to read does
+    /// not say that the account is empty (#764). A whole chat was asked here, for
+    /// forty times the price (#1213).
+    pub async fn check(&self) -> Status {
+        let question = [json!({ "role": "user", "content": "OK?" })];
+        let completion = Completion {
+            can_wait: true,
+            ..Completion::of(&question, CHECK_LIMITS)
+        };
+        let asked = self.clone().only_for(CHECK).complete(completion).await;
+        // A refusal is logged and remembered: the status tells it.
+        drop(asked);
+        self.status().await
     }
 
     /// The same for `/healthz`.

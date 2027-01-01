@@ -18,8 +18,10 @@ slides of the other person's presentation.
 - **Every AI call names its conversation.** `POST /ai/chat` + `POST /ai/clear` carry
   `conversationId` in the JSON body, `GET /ai/conversation` as `?conversationId=`. Missing or not
   8–64 of `[A-Za-z0-9_-]` = **422**. There is NO shared fallback: a caller that forgets the id
-  gets an error, never someone else's history. A new caller (a deploy gate, a spec, a tool) sends
-  its own fixed id (the deploy gates use `deploy-ai-check`).
+  gets an error, never someone else's history. A new caller (a spec, a tool) sends its own fixed id.
+- **The prompt's beginning never changes (#1213):** the lists of what the church has stand at its end
+  (`agent.rs::format_system_prompt`), because the provider gives an unchanged beginning for a tenth of the price. A new
+  live value goes there too, never into `INSTRUCTIONS`.
 - **The browser's id** = `api::ai::conversation_id()`: a UUID v4 in `localStorage`
   (`presenter:aiConversationId`, through the non-throwing `state/session.rs`), else one per page
   load. A Playwright `page` is a fresh context = a fresh id, so specs never need a reset.

@@ -298,10 +298,19 @@ impl Recordings {
         if let Some(found) = self.cached(&key).await? {
             return Ok(Found::Ready(found));
         }
-        // A synthesis already running here: the peer was asked when it began.
-        // Before deciding: a slow peer never holds up other chapters.
+        // A synthesis already running here: all of this was looked for when it
+        // began. Before deciding: a slow peer never holds up other chapters.
         if !self.jobs(&source).is_live(&key) {
-            if let Some(found) = self.copy_from_peer(&source, &key).await {
+            let mut keys = vec![key.clone()];
+            for (voice, model) in self.paid_voices(&voice, asked_voice.is_some()).await? {
+                keys.push(chapter_key(&source, &model, &voice, &verses));
+            }
+            for paid in &keys[1..] {
+                if let Some(found) = self.cached(paid).await? {
+                    return Ok(Found::Ready(found));
+                }
+            }
+            if let Some(found) = self.copy_from_peer(&source, &keys).await {
                 return Ok(Found::Ready(found));
             }
         }
@@ -311,6 +320,25 @@ impl Recordings {
             verses,
             key,
         }))
+    }
+
+    /// The other voices and models that stored recordings were made with, the
+    /// wanted voice first. The owner may choose another default voice and Soniox
+    /// bring another model: what is paid plays on (#1213). Somebody who chose a
+    /// voice hears that one, of whatever model.
+    async fn paid_voices(
+        &self,
+        wanted: &str,
+        is_chosen: bool,
+    ) -> Result<Vec<(String, String)>, Refusal> {
+        let cache = self.cache.clone();
+        let paid = blocking(move || cache.voices()).await?;
+        let (same, others): (Vec<_>, Vec<_>) = paid
+            .into_iter()
+            .filter(|(voice, model)| voice != wanted || *model != self.config.model)
+            .partition(|(voice, _)| voice == wanted);
+        let others = if is_chosen { Vec::new() } else { others };
+        Ok(same.into_iter().chain(others).collect())
     }
 
     /// The job. The cache is read again now that its turn came: the job before
@@ -331,12 +359,21 @@ impl Recordings {
         self.synthesize(client, &source, &voice, verses, key).await
     }
 
-    /// The sync peer's copy of this recording, stored here; `None` = synthesise
-    /// (the peer has none, is unreachable or sent a broken copy — logged).
-    async fn copy_from_peer(&self, source: &ChapterSource, key: &str) -> Option<Made> {
+    /// The sync peer's copy of the chapter, stored here: the first of `keys` it
+    /// has. `None` = synthesise (the peer has none, is unreachable or sent a
+    /// broken copy — logged).
+    async fn copy_from_peer(&self, source: &ChapterSource, keys: &[String]) -> Option<Made> {
         let peer = self.config.peer.as_ref()?;
         let started = Instant::now();
-        let answer = peer::fetch(peer, key).await;
+        let mut answer = peer::PeerAnswer::Miss;
+        let mut key = "";
+        for asked in keys {
+            key = asked;
+            answer = peer::fetch(peer, key).await;
+            if answer != peer::PeerAnswer::Miss {
+                break;
+            }
+        }
         let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let (bytes, timing) = match answer {
             peer::PeerAnswer::Hit(bytes, timing) => (bytes, timing),
@@ -481,7 +518,8 @@ fn log_evicted(evicted: &[String]) {
 
 /// The cache key: everything the recording depends on, so a corrected text or
 /// another voice or model is another file. The SAME on every site for the same
-/// stored text: the peer is asked by it.
+/// stored text: the peer is asked by it. It never changes: under another name
+/// every stored chapter would be paid again (#1213).
 pub(super) fn chapter_key(
     source: &ChapterSource,
     model: &str,
@@ -520,7 +558,8 @@ const CLOSING_QUOTES: [char; 6] = ['"', '\'', '\u{201C}', '\u{2019}', '\u{00BB}'
 /// What the voice is given for a verse's `text` (#1067): a verse that ends
 /// open is spoken as a finished sentence (its last open mark becomes a full
 /// stop, any closing quotes kept after it). Every other verse is passed
-/// through unchanged, so its recording and chapter key stay the same.
+/// through unchanged. It is a part of [`chapter_key`], so it stays as it is:
+/// `read_verse` is the place for another way to say something.
 pub(super) fn spoken_text(text: &str) -> Cow<'_, str> {
     let trimmed = text.trim_end();
     let body = trimmed.trim_end_matches(CLOSING_QUOTES);

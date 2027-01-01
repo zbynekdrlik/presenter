@@ -5,7 +5,8 @@ use crate::state::AppState;
 use axum::extract::State;
 use axum::response::sse::{Event, Sse};
 use axum::response::IntoResponse;
-use presenter_ai::{told, Health};
+use axum::Json;
+use presenter_ai::{told, Health, Status};
 use presenter_api::assistant::{
     self, AiStatus, ChangeAiSettings, ClearConversation, Message, ReadAiSettings, ReadAiStatus,
     ReadConversation, Say, Speaker, Step, ToolAction,
@@ -13,11 +14,6 @@ use presenter_api::assistant::{
 use std::convert::Infallible;
 use std::time::{Duration, SystemTime};
 use tracing::{error, info_span, instrument, warn, Instrument};
-
-/// The conversation of the deploy workflows' own check of the AI, and the
-/// purpose its price is kept under.
-const DEPLOY_CHECK_CONVERSATION: &str = "deploy-ai-check";
-const DEPLOY_CHECK: &str = "deploy_check";
 
 /// Pure decision function: given when the AI conversation was last touched
 /// and "now", should it be cleared before appending the new message?
@@ -47,11 +43,7 @@ pub(super) async fn chat(
         return Err(AppError::bad_request("Napíš, čo má AI urobiť"));
     }
 
-    let mut ai = state.ai().await?;
-    if id.as_str() == DEPLOY_CHECK_CONVERSATION {
-        ai = ai.only_for(DEPLOY_CHECK);
-    }
-
+    let ai = state.ai().await?;
     let conversation = state.ai_conversations().get_or_create(&id).await;
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Step>();
 
@@ -236,13 +228,23 @@ pub(super) async fn check_status(
     State(state): State<AppState>,
     _: Call<ReadAiStatus>,
 ) -> Result<AiStatus, AppError> {
-    let status = state.ai().await?.status().await;
-    Ok(AiStatus {
+    Ok(as_told(state.ai().await?.status().await))
+}
+
+/// `POST /ai/check`, asked by the deploys: the status after one tiny paid
+/// question, which finds an empty account (#1213).
+#[instrument(skip_all)]
+pub(super) async fn check(State(state): State<AppState>) -> Result<Json<AiStatus>, AppError> {
+    Ok(Json(as_told(state.ai().await?.check().await)))
+}
+
+fn as_told(status: Status) -> AiStatus {
+    AiStatus {
         connected: status.connected,
         error: status.error,
         last_call_failed: status.last_call_failed,
         model_valid: status.model_valid,
-    })
+    }
 }
 
 /// The AI in `/healthz` (#760). A server started only to try the migrations

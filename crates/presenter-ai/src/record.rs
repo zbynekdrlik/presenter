@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 
-use crate::call::Usage;
+use crate::call::Reply;
 
 /// Target of the one line every answered call leaves: `grep` it for the
 /// spending.
@@ -70,13 +70,10 @@ impl CallRecord {
     }
 
     /// A row that cannot be written never fails the answer that was paid for.
-    pub(crate) async fn charge(
-        &self,
-        purpose: &str,
-        model: &str,
-        usage: Option<&Usage>,
-        (took, finish): (Duration, Option<&str>),
-    ) {
+    pub(crate) async fn charge(&self, purpose: &str, model: &str, took: Duration, reply: &Reply) {
+        let usage = reply.usage.as_ref();
+        let details = usage.and_then(|usage| usage.prompt_tokens_details.as_ref());
+        let first = reply.choices.first();
         let paid = Paid {
             purpose: purpose.to_string(),
             model: model.to_string(),
@@ -89,10 +86,12 @@ impl CallRecord {
             purpose = %purpose,
             model,
             prompt_tokens = paid.prompt_tokens,
+            cached_tokens = details.and_then(|details| details.cached_tokens),
             completion_tokens = paid.completion_tokens,
             cost_usd = paid.cost_usd,
+            tier = reply.service_tier.as_deref(),
             ms = u64::try_from(took.as_millis()).unwrap_or(u64::MAX),
-            finish,
+            finish = first.and_then(|choice| choice.finish_reason.as_deref()),
             "AI call answered"
         );
         let Some(book) = &self.book else {

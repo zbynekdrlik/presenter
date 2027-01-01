@@ -903,21 +903,12 @@ jobs:
         run: |
           ssh deploy-target << 'REMOTE_SCRIPT'
           set -e
-          # #764: /models (the /ai/status probe) 200s on a metered backend even
-          # with an exhausted budget / revoked key, while completions 403. Fire
-          # ONE cheap real completion so that failure is recorded server-side;
-          # the /ai/status read below then reports connected:false via the
-          # AI's own status. Best-effort (|| true keeps set -e happy),
-          # never fails the deploy on its own. Its own conversation id (#1076):
-          # never one of the operators' conversations.
-          curl -s -m 30 -X POST http://localhost:${{ env.HTTP_PORT }}/ai/chat \
-            -H 'content-type: application/json' \
-            -d '{"message":"Odpovedz iba: OK","conversationId":"deploy-ai-check"}' >/dev/null 2>&1 || true
-          curl -s -m 10 -X POST http://localhost:${{ env.HTTP_PORT }}/ai/clear \
-            -H 'content-type: application/json' \
-            -d '{"conversationId":"deploy-ai-check"}' >/dev/null 2>&1 || true
-          if ! AI_STATUS=$(curl -sf http://localhost:${{ env.HTTP_PORT }}/ai/status); then
-            echo "::error::Post-deploy AI check — /ai/status did not respond; the AI assistant may be DOWN and needs owner attention (non-blocking: this alone does not fail a production deploy)"
+          # The list of models answers also with an empty account (#764), so
+          # /ai/check first asks the model one question of a few tokens
+          # (0.0001 USD, #1213) and then answers like /ai/status. Never a chat:
+          # that one cost forty times more at each deploy.
+          if ! AI_STATUS=$(curl -sf -m 45 -X POST http://localhost:${{ env.HTTP_PORT }}/ai/check); then
+            echo "::error::Post-deploy AI check — /ai/check did not respond; the AI assistant may be DOWN and needs owner attention (non-blocking: this alone does not fail a production deploy)"
           else
             if printf '%s' "$AI_STATUS" | grep -q '"modelValid":false'; then
               echo "::error::Post-deploy AI check FAILED — configured AI model is not in the backend's model catalog: $AI_STATUS"

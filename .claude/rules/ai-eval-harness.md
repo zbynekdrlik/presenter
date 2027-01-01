@@ -124,6 +124,10 @@ is unaffected.
 
 ## Running the harness on dev2 from the CI-built binary
 
+**A run against OpenRouter costs money, so say its price before it starts** (#1213, `CLAUDE.md`): one case is two to
+five calls of 5 000 to 10 000 tokens, so the 30 cases are about a million tokens in, for each model and each repeat.
+Its calls carry `user: ai_eval`. Try three cases first.
+
 The harness RUNS on dev2 — against a local llama.cpp endpoint or a hosted OpenAI-compatible
 endpoint (OpenRouter). `.github/workflows/ai-eval-build.yml` (workflow_dispatch only — never wired into
 the push-triggered `dev`/`main` pipelines, since the whole point of the `ai-eval` feature gate is

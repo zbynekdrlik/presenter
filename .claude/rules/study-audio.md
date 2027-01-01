@@ -28,10 +28,17 @@ credit), voice **Adrian** for every translation (owner pick).
   browser read the whole chapter as one verse long), the verse start = frames × samples ÷ rate, exact.
 - **Cache** `study-audio/` next to the DB (`PRESENTER_STUDY_TTS_DIR`): `<sha256>.mp3` + `.json`
   (voice, duration, characters, verse starts), key = translation + book + chapter + MODEL + voice +
-  every verse's text, so a re-import, another voice or model is another file — and the SAME key on
-  every site for the same stored text. **Durable (owner 08.12: a chapter is never paid twice):** no
-  eviction by default; `PRESENTER_STUDY_TTS_CACHE_MB` is an opt-in LRU cap whose every eviction is a
+  every verse's `spoken_text` — and the SAME key on every site for the same stored text. **Durable (owner
+  08.12: a chapter is never paid twice):** no eviction by default; `PRESENTER_STUDY_TTS_CACHE_MB` is an opt-in LRU cap whose every eviction is a
   WARN. `usage.json` = characters this calendar month, never evicted.
+- **What is stored is never paid again (#1213; owner 1.1.2027: "nekontrolovane platim automaticky neprichadza v
+  uvahu").** On 10.12. a change of `spoken_text` renamed the chapters with a verse that ends open, and they were paid a
+  second time. So the key stays what it is (`the_name_of_a_paid_recording_never_changes` holds the names of known verses;
+  another way to SAY something belongs into `read_verse`, after the key), and before a synthesis `paid_voices` looks for
+  the chapter in every voice and model that stored recordings have, here and then at the peer. Only a voice the reader
+  chose is that voice. After a change of the default voice the stored chapters therefore go on in the old one.
+- **No recordings ahead:** nothing records a chapter before somebody plays it, also no script. In December 2026 a script did
+  (776 000 characters).
 - **Shared between sites (owner 08.12):** before any synthesis the site asks its sync peer
   (`PRESENTER_SYNC_PEER_URL`, the song sync's link, plain HTTP over the tailnet like the library sync)
   `GET /bible/study/audio/timing/<key>` (4 s) + `…/file/<key>.mp3` (30 s); a copy is kept only when
@@ -40,7 +47,8 @@ credit), voice **Adrian** for every translation (owner pick).
   synthesises. The peer routes read ONLY the cache, never synthesise. A peer that predates #1051 (PP
   until its next release) answers 404: a miss.
 - **Money:** one synthesis at a time (tokio mutex, cache re-read under it: two phones pay once); the
-  monthly cap (`PRESENTER_STUDY_TTS_MONTHLY_CHARS`, characters) is checked BEFORE any request → 429
+  monthly cap (`PRESENTER_STUDY_TTS_MONTHLY_CHARS`, characters; 100 000 = about 1.5 USD, no site sets
+  another) is checked BEFORE any request → 429
   "Mesačný limit čítania nahlas je vyčerpaný …"; every verse Soniox answered is counted even when
   the chapter fails later. Logs `presenter::study::audio`: one INFO per synthesis (characters, ms,
   outcome), WARN on cap / failure with Soniox's `error_message (error_type)`. Never the key, never

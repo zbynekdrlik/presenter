@@ -64,7 +64,8 @@ impl Recordings {
             .collect();
         let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let silence = source.silence_after;
-        let (file, timing) = match finish(&verses, voice, characters, results, silence) {
+        let speaker = (voice, self.config.model.as_str());
+        let (file, timing) = match finish(&verses, speaker, characters, results, silence) {
             Ok(done) => done,
             Err(message) => {
                 tracing::warn!(
@@ -144,7 +145,9 @@ impl Recordings {
     }
 
     /// One verse, part by part: a part paid before is read back, a new one is
-    /// asked and stored at once.
+    /// asked and stored at once. What the voice should say in another way belongs
+    /// here and not into [`spoken_text`], which the names of the paid recordings
+    /// are made of (#1213).
     async fn read_verse(
         &self,
         client: &TtsClient,
@@ -192,7 +195,7 @@ impl Recordings {
 /// The joined, seekable file and its timing, or the first verse's failure.
 fn finish(
     verses: &[VerseText],
-    voice: &str,
+    (voice, model): (&str, &str),
     characters: u64,
     results: Vec<VerseOutcome>,
     silence_after: Duration,
@@ -205,6 +208,7 @@ fn finish(
     let joined = mp3::then_silence(joined, silence_after);
     let timing = ChapterTiming {
         voice: voice.to_string(),
+        model: model.to_string(),
         duration: joined.seconds(),
         characters,
         verses: verses

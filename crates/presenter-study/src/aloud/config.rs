@@ -8,7 +8,7 @@
 //!   Soniox voice speaks every language; the owner picks one per language).
 //! - `PRESENTER_STUDY_TTS_MODEL`: the Soniox TTS model (`tts-rt-v2`).
 //! - `PRESENTER_STUDY_TTS_MONTHLY_CHARS`: the monthly character cap (default
-//!   1 000 000 ≈ 20 h of speech ≈ $14 at Soniox's ≈ $0.70 an hour).
+//!   100 000 ≈ 2 h of speech ≈ $1.5: what a month of listening needs, #1213).
 //! - `PRESENTER_STUDY_TTS_DIR`: the cache folder (default `study-audio` next
 //!   to the sqlite file); `PRESENTER_STUDY_TTS_CACHE_MB`: a size cap, unset =
 //!   none (owner 08.12: a recording is paid once and kept).
@@ -29,7 +29,7 @@ use crate::Given;
 
 const DEFAULT_API_URL: &str = "https://tts-rt.soniox.com";
 const DEFAULT_MODEL: &str = "tts-rt-v2";
-const DEFAULT_MONTHLY_CHARS: u64 = 1_000_000;
+const DEFAULT_MONTHLY_CHARS: u64 = 100_000;
 /// No size cap: every paid recording is kept.
 const DEFAULT_CACHE_MB: u64 = 0;
 const DEFAULT_VOICES: &str = "sk:Adrian;en:Adrian;cs:Adrian";

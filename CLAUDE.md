@@ -78,6 +78,9 @@ repo's scripts refuse to compile locally unless `PRESENTER_ALLOW_LOCAL_CARGO=1` 
   Restoring a backup loses edits, so ask the owner.
 - **Paid AI and transcription are switched on per site** through deploy inputs and secrets. Talk summaries
   never run on PP.
+- **A trial or a bulk job with a paid AI or voice says its price first** (owner, 1.1.2027). Count it from the
+  tokens or characters; above about 1 USD airuleset hears it (`peer_send`) before it runs. Nothing is made ahead,
+  and what was paid once is never paid again.
 - **NDI must not use the Dante network** (`NSTACK_KEEP_OFF`).
 - **A feature that needs hardware** (NDI, cameras, audio) is not done on green CI alone. Test the real
   pipeline, and ask the owner first whether the hardware is available.

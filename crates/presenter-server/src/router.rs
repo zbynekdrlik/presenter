@@ -161,6 +161,7 @@ pub fn build_router(state: AppState) -> Router {
         .serve(ReadAiSettings, ai::get_settings)
         .serve(ChangeAiSettings, ai::update_settings)
         .serve(ReadAiStatus, ai::check_status)
+        .route("/ai/check", post(ai::check))
         .route(ReadSpend::PATH, get(ai_spend::read_spend))
         .serve(ReadNetwork, network_mode::network)
         // Everything the study page asks for (#1114: also served alone, at its own address).
