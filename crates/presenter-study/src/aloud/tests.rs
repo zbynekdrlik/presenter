@@ -506,10 +506,24 @@ async fn a_rate_limit_is_asked_again() {
     assert_eq!(soniox.received_requests().await.unwrap().len(), 2);
 }
 
-/// A fake sync peer holding `held` (or nothing): what `timing/<key>` and
-/// `file/<key>.mp3` answer.
-async fn peer_with(held: Option<(String, cache::ChapterTiming, Vec<u8>)>) -> MockServer {
+/// What a peer with recordings of these voices answers for `voices`.
+async fn peer_of(voices: &[&str]) -> MockServer {
     let peer = MockServer::start().await;
+    let speaker = |voice: &&str| json!({ "voice": voice, "model": "tts-rt-v2" });
+    let voices: Vec<_> = voices.iter().map(speaker).collect();
+    Mock::given(method("GET"))
+        .and(path("/bible/study/audio/voices"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(voices))
+        .mount(&peer)
+        .await;
+    peer
+}
+
+/// A fake sync peer holding `held` (or nothing): what `voices`, `timing/<key>`
+/// and `file/<key>.mp3` answer.
+async fn peer_with(held: Option<(String, cache::ChapterTiming, Vec<u8>)>) -> MockServer {
+    let voice = held.as_ref().map(|(_, timing, _)| timing.voice.as_str());
+    let peer = peer_of(voice.as_slice()).await;
     if let Some((key, timing, bytes)) = held {
         Mock::given(method("GET"))
             .and(path(format!("/bible/study/audio/timing/{key}")))
@@ -576,7 +590,7 @@ async fn a_chapter_the_peer_holds_is_copied_and_never_paid() {
     assert_eq!(peer.received_requests().await.unwrap().len(), peer_asks);
 }
 
-// #1213
+// #1213: also by a hall that never had anything in the old voice.
 #[tokio::test]
 async fn the_peers_recording_in_the_old_voice_is_copied_before_anything_is_paid() {
     let soniox = soniox().await;
@@ -588,19 +602,78 @@ async fn the_peers_recording_in_the_old_voice_is_copied_before_anything_is_paid(
     let bytes = theirs.recording(&made.key).await.unwrap().unwrap();
     let peer = peer_with(Some((made.key.clone(), made.timing, bytes))).await;
 
-    // This hall has another chapter in the old voice, so it knows that voice.
     let dir = tempfile::tempdir().unwrap();
     let mut here = config(dir.path(), &soniox.uri(), key_credential(), 1_000);
     here.peer = Peer::at(&peer.uri());
-    let before = Recordings::shared(here.clone());
-    let another = chapter(&[(1, "xyz")]);
-    before.chapter(another, None).await.unwrap();
-    let paid = soniox_calls(&soniox).await;
-
-    let later = changed(here, &["Iris"], "tts-rt-v3");
-    let copied = later.chapter(source, None).await.unwrap();
+    let here = changed(here, &["Iris", VOICE], "tts-rt-v3");
+    let copied = here.chapter(source.clone(), None).await.unwrap();
     assert_eq!((copied.cached, copied.key), (true, made.key));
-    assert_eq!(soniox_calls(&soniox).await, paid);
+    assert_eq!(soniox_calls(&soniox).await, 1, "only theirs was paid");
+    // A chosen voice is that one: nobody has it.
+    let chosen = here.chapter(source, Some("Iris")).await.unwrap();
+    assert_eq!(
+        (chosen.cached, chosen.timing.voice.as_str()),
+        (false, "Iris")
+    );
+}
+
+/// How often this peer was asked before a chapter was paid here.
+async fn asks_before_paying(peer: &MockServer) -> usize {
+    let soniox = soniox().await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut here = config(dir.path(), &soniox.uri(), key_credential(), 1_000);
+    here.peer = Peer::at(&peer.uri());
+    let made = Recordings::shared(here).chapter(chapter(&[(1, "abc")]), None);
+    assert!(!made.await.unwrap().cached);
+    soniox_calls(peer).await
+}
+
+// However many voices it has: the chapter waits for a peer that fails, or that
+// needs 1.5 s for each answer, no longer than for a dead one (4 s).
+#[tokio::test]
+async fn a_failing_or_slow_peer_holds_a_chapter_up_only_once() {
+    let voices = ["A", "B", "C", "D", "E"];
+    let failing = peer_of(&voices).await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(500))
+        .with_priority(10)
+        .mount(&failing)
+        .await;
+    let slow = peer_of(&voices).await;
+    let nothing = ResponseTemplate::new(404).set_delay(Duration::from_millis(1_500));
+    Mock::given(method("GET"))
+        .respond_with(nothing)
+        .with_priority(10)
+        .mount(&slow)
+        .await;
+    let (failing, slow) = tokio::join!(asks_before_paying(&failing), asks_before_paying(&slow));
+    assert_eq!((failing, slow), (1 + 1, 1 + 3));
+}
+
+// Somebody chose Adrian, and the chapter was being made when somebody else asked
+// for it in no voice.
+#[tokio::test]
+async fn a_chapter_made_in_another_voice_meanwhile_is_not_paid_again() {
+    let soniox = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(|request: &Request| answer(request).set_delay(Duration::from_millis(500)))
+        .mount(&soniox)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let here = config(dir.path(), &soniox.uri(), key_credential(), 1_000);
+    let here = changed(here, &["Iris", VOICE], "tts-rt-v2");
+    let source = chapter(&[(1, "abc")]);
+    let chosen = tokio::spawn({
+        let (here, source) = (here.clone(), source.clone());
+        async move { here.chapter(source, Some(VOICE)).await }
+    });
+    while soniox_calls(&soniox).await == 0 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let any = here.chapter(source, None).await.unwrap();
+    assert_eq!((any.cached, any.timing.voice.as_str()), (true, VOICE));
+    assert_eq!(chosen.await.unwrap().unwrap().key, any.key);
+    assert_eq!(soniox_calls(&soniox).await, 1);
 }
 
 #[tokio::test]

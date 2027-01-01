@@ -50,7 +50,8 @@ impl Served {
     async fn keeping(book: Book) -> Self {
         let server = MockServer::start().await;
         let book = Arc::new(book);
-        let provider = Provider::new(server.uri(), Some("sk-or-test".into()), "test/model".into());
+        let address = format!("http://openrouter.ai:{}", server.address().port());
+        let provider = Provider::new(address, Some("sk-or-test".into()), "test/model".into());
         let ai = Ai::new(provider, Arc::new(CallRecord::kept_in(book.clone())));
         Self { server, book, ai }
     }
@@ -155,7 +156,13 @@ async fn a_chat_turn_sends_only_what_it_was_given() {
     assert_eq!(answered.choices[0].finish_reason.as_deref(), Some("stop"));
     assert_eq!(
         served.sent().await,
-        json!({ "model": "test/model", "messages": said(), "max_tokens": 4321, "user": "chat" })
+        json!({
+            "model": "test/model",
+            "messages": said(),
+            "max_tokens": 4321,
+            "user": "chat",
+            "session_id": "chat",
+        })
     );
     let request = &served.requests().await[0];
     assert_eq!(header(request, "authorization"), "Bearer sk-or-test");
@@ -188,6 +195,7 @@ async fn tools_and_the_shape_go_out_as_they_are() {
             "response_format": shape(),
             "chat_template_kwargs": kwargs,
             "user": "bible_person",
+            "session_id": "bible_person",
         })
     );
 }
@@ -219,6 +227,14 @@ fn what_can_wait_asks_for_the_cheapest_line_of_the_owners_model() {
     }
 }
 
+// Mistral refuses a request with a field it does not know.
+#[test]
+fn only_openrouter_hears_what_a_call_is_for() {
+    let user = |address| leaves(address, "m", true).get("user").cloned();
+    assert_eq!(user(Provider::DEFAULT_ADDRESS), Some(json!("chat")));
+    assert_eq!(user("https://api.mistral.ai/v1"), None);
+}
+
 #[test]
 fn the_turns_of_a_chat_stay_where_their_beginning_is_remembered() {
     let openrouter = Provider::DEFAULT_ADDRESS;
@@ -242,7 +258,10 @@ async fn the_check_asks_a_few_tokens_and_tells_the_status() {
     assert_eq!(
         asked,
         json!({
-            "model": "test/model", "messages": question, "max_tokens": 16, "user": "deploy_check"
+            "model": "test/model:floor",
+            "messages": question,
+            "max_tokens": 16,
+            "user": "deploy_check",
         })
     );
     assert_eq!(served.paid()[0].purpose, "deploy_check");
@@ -507,7 +526,7 @@ async fn a_question_may_search_the_web_and_brings_what_it_cites() {
     assert_eq!(
         served.sent().await,
         json!({
-            "model": "test/model",
+            "model": "test/model:floor",
             "messages": said(),
             "tools": [{
                 "type": "openrouter:web_search",

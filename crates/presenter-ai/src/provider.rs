@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::net::IpAddr;
 
 use presenter_kit::{ApiKey, Env};
-use reqwest::{Client, Method, RequestBuilder};
+use reqwest::{Client, ClientBuilder, Method, RequestBuilder};
 
 /// OpenRouter shows what was used under these two.
 const OUR_PAGE: &str = "https://github.com/zbynekdrlik/presenter";
@@ -12,6 +12,15 @@ const OUR_NAME: &str = "Presenter";
 
 const NO_KEY: &str =
     "AI nie je nakonfigurované: chýba API kľúč (PRESENTER_AI_API_KEY alebo Nastavenia → AI)";
+
+/// What every request goes out with. In the tests of this crate OpenRouter is the
+/// test's own server, so they see what the real one would get.
+pub(crate) fn http() -> ClientBuilder {
+    let http = Client::builder();
+    #[cfg(test)]
+    let http = http.resolve("openrouter.ai", ([127, 0, 0, 1], 0).into());
+    http
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Provider {

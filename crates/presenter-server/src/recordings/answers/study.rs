@@ -27,6 +27,7 @@ async fn study_reading() {
         "/bible/study/plans/nothing",
         "/bible/study/audio",
         "/bible/study/audio/timing/unknown",
+        "/bible/study/audio/voices",
         "/study/talk-summaries",
         "/study/talk-summaries/1",
         "/study/talk-summaries/99",

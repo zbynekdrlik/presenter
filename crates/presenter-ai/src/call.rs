@@ -5,10 +5,11 @@ use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
-use reqwest::{Client, Method, StatusCode};
+use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::provider::http;
 use crate::redact::without_credentials;
 use crate::Ai;
 
@@ -286,7 +287,11 @@ impl Ai {
         // connection the provider has just closed.
         let response = self
             .provider
-            .request(&Client::new(), Method::POST, "chat/completions")
+            .request(
+                &http().build().unwrap_or_default(),
+                Method::POST,
+                "chat/completions",
+            )
             .json(&self.request(completion))
             .timeout(completion.limits.timeout)
             .send()
