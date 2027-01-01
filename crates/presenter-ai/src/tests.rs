@@ -155,7 +155,7 @@ async fn a_chat_turn_sends_only_what_it_was_given() {
     assert_eq!(answered.choices[0].finish_reason.as_deref(), Some("stop"));
     assert_eq!(
         served.sent().await,
-        json!({ "model": "test/model", "messages": said(), "max_tokens": 4321 })
+        json!({ "model": "test/model", "messages": said(), "max_tokens": 4321, "user": "chat" })
     );
     let request = &served.requests().await[0];
     assert_eq!(header(request, "authorization"), "Bearer sk-or-test");
@@ -187,8 +187,71 @@ async fn tools_and_the_shape_go_out_as_they_are() {
             "max_tokens": 4321,
             "response_format": shape(),
             "chat_template_kwargs": kwargs,
+            "user": "bible_person",
         })
     );
+}
+
+/// What leaves for a provider at `address`, without asking it.
+fn leaves(address: &str, model: &str, can_wait: bool) -> Value {
+    let provider = Provider::new(address.into(), Some("sk-or-test".into()), model.into());
+    let messages = said();
+    let completion = Completion {
+        can_wait,
+        ..Completion::of(&messages, LIMITS)
+    };
+    serde_json::to_value(Ai::new(provider, Arc::default()).request(&completion)).unwrap()
+}
+
+// #1213: the cheap line of the same model costs half. Somebody waits for a chat.
+#[test]
+fn what_can_wait_asks_for_the_cheapest_line_of_the_owners_model() {
+    let openrouter = Provider::DEFAULT_ADDRESS;
+    for (address, model, can_wait, asked) in [
+        (openrouter, "google/gemini", true, "google/gemini:floor"),
+        (openrouter, "google/gemini", false, "google/gemini"),
+        // The owner chose a line himself.
+        (openrouter, "google/gemini:free", true, "google/gemini:free"),
+        ("http://127.0.0.1:8080/v1", "gemma", true, "gemma"),
+        ("https://notopenrouter.ai/v1", "gemma", true, "gemma"),
+    ] {
+        assert_eq!(leaves(address, model, can_wait)["model"], asked, "{model}");
+    }
+}
+
+#[test]
+fn the_turns_of_a_chat_stay_where_their_beginning_is_remembered() {
+    let openrouter = Provider::DEFAULT_ADDRESS;
+    assert_eq!(leaves(openrouter, "m", false)["session_id"], "chat");
+    for (address, can_wait) in [(openrouter, true), ("http://127.0.0.1:8080/v1", false)] {
+        assert_eq!(leaves(address, "m", can_wait).get("session_id"), None);
+    }
+}
+
+// #1213: the check of each deploy was a chat of 4 800 tokens.
+#[tokio::test]
+async fn the_check_asks_a_few_tokens_and_tells_the_status() {
+    let served = Served::new().await;
+    served.serves("test/model").await;
+    served.replies(200, reply("OK")).await;
+    let status = served.ai.check().await;
+    assert!(status.connected, "{status:?}");
+    let requests = served.requests().await;
+    let asked: Value = serde_json::from_slice(&requests[0].body).unwrap();
+    let question = [json!({ "role": "user", "content": "OK?" })];
+    assert_eq!(
+        asked,
+        json!({
+            "model": "test/model", "messages": question, "max_tokens": 16, "user": "deploy_check"
+        })
+    );
+    assert_eq!(served.paid()[0].purpose, "deploy_check");
+
+    served.serves("test/model").await;
+    served.replies(402, refusal("Insufficient credits")).await;
+    let status = served.ai.check().await;
+    assert!(status.last_call_failed && status.model_valid);
+    assert!(status.error.unwrap().contains("Insufficient credits"));
 }
 
 #[tokio::test]
@@ -238,7 +301,11 @@ async fn every_answered_call_is_kept_and_logged_with_its_purpose_and_price() {
     let capture = Capture::install();
     let served = Served::new().await;
     let mut body = reply("ok");
-    body["usage"] = json!({ "prompt_tokens": 11, "completion_tokens": 7, "cost": 0.0342 });
+    body["usage"] = json!({
+        "prompt_tokens": 11, "completion_tokens": 7, "cost": 0.0342,
+        "prompt_tokens_details": { "cached_tokens": 5 }
+    });
+    body["service_tier"] = json!("flex");
     for _ in 0..3 {
         served.replies(200, body.clone()).await;
     }
@@ -264,6 +331,8 @@ async fn every_answered_call_is_kept_and_logged_with_its_purpose_and_price() {
     let logged: Vec<_> = lines.iter().filter_map(|l| l.field("purpose")).collect();
     assert_eq!(logged, purposes);
     assert_eq!(lines[0].field("cost_usd"), Some("0.0342"));
+    assert_eq!(lines[0].field("cached_tokens"), Some("5"));
+    assert_eq!(lines[0].field("tier"), Some("\"flex\""));
     assert!(lines[0].field("ms").is_some());
 }
 
@@ -447,6 +516,7 @@ async fn a_question_may_search_the_web_and_brings_what_it_cites() {
             "tool_choice": "auto",
             "max_tokens": 4321,
             "response_format": shape(),
+            "user": "bible_person",
         })
     );
 }

@@ -1260,6 +1260,29 @@ mod tests {
         assert_eq!(messages[4]["content"], "done");
     }
 
+    // #1213: the provider gives the beginning it has just read for a tenth of the
+    // price, and only up to the first character that changed. The lists change with
+    // each presentation the assistant makes.
+    #[test]
+    fn what_changes_stands_at_the_end_of_the_prompt() {
+        let prompt = format_system_prompt("- Songs", "- Jericho (4 slides)", "SEB", 320);
+        let later = format_system_prompt("- Songs", "- Jericho (5 slides)", "SEB, MIL", 280);
+        let same = prompt
+            .bytes()
+            .zip(later.bytes())
+            .take_while(|(a, b)| a == b);
+        let same = same.count();
+        let (rules, lists) = prompt.split_once("\n## Live context\n").unwrap();
+        assert!(same > rules.len(), "{same} of {}", rules.len());
+        for told in ["- Songs", "- Jericho (4 slides)", "SEB", "320"] {
+            assert!(lists.contains(told), "{told}");
+        }
+        assert!(rules.contains("## Response format"));
+        for away in ["listed above", "the list above"] {
+            assert!(!prompt.contains(away), "the lists stand below");
+        }
+    }
+
     #[tokio::test]
     async fn the_prompt_is_the_real_one_with_the_stored_limit() {
         let state = AppState::in_memory().await.unwrap();

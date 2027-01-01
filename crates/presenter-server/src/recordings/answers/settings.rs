@@ -160,6 +160,7 @@ async fn ai() {
     on.put("/ai/settings", json!({ "model": 7 })).await;
     on.get("/ai/settings").await;
     on.get("/ai/status").await;
+    on.post("/ai/check", Value::Null).await;
     on.get("/ai/conversation?conversationId=a-conversation")
         .await;
     on.get("/ai/conversation?conversationId=x").await;

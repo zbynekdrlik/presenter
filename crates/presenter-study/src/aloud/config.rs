@@ -171,7 +171,7 @@ mod tests {
         assert_eq!(config.account, Some(account()));
         assert_eq!(config.peer.unwrap().base(), "http://pp.lan");
         assert_eq!(config.model, "tts-rt-v2");
-        assert_eq!(config.monthly_chars, 1_000_000);
+        assert_eq!(config.monthly_chars, 100_000, "a month of listening");
         assert_eq!(config.cache_bytes, 0, "no cap: paid recordings stay");
         assert_eq!(config.dir, PathBuf::from("/opt/presenter/study-audio"));
         assert_eq!(config.api_url, DEFAULT_API_URL);

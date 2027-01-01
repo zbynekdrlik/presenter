@@ -262,6 +262,7 @@ mod tests {
 
     fn timing() -> ChapterTiming {
         ChapterTiming {
+            model: "tts-rt-v2".to_string(),
             voice: "Adrian".to_string(),
             duration: 1.5,
             characters: 42,
