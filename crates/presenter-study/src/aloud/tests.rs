@@ -634,8 +634,9 @@ async fn asks_before_paying(peer: &MockServer) -> usize {
     let dir = tempfile::tempdir().unwrap();
     let mut here = config(dir.path(), &soniox.uri(), key_credential(), 1_000);
     here.peer = Peer::at(&peer.uri());
-    let made = Recordings::shared(here).chapter(chapter(&[(1, "abc")]), None);
-    assert!(!made.await.unwrap().cached);
+    let here = Recordings::shared(here);
+    let made = here.chapter(chapter(&[(1, "abc")]), None).await.unwrap();
+    assert!(!made.cached);
     soniox_calls(peer).await
 }
 
