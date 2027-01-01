@@ -77,38 +77,63 @@ fn km_between(from: [f64; 2], to: [f64; 2]) -> f64 {
     2.0 * EARTH_KM * half.sqrt().asin()
 }
 
-/// The whole km of each leg of a route. The map, the list and the legend all
-/// say these, and a total is their sum: nobody adds up 38 + 38 = 75.
-fn leg_kms(route: &SceneRoute) -> Vec<u32> {
+/// Each leg of a route in tenths of a km, rounded as it is said: a short way
+/// to a tenth, from 10 km on to a whole one. The map, the list and the legend
+/// all take it from here, and a total is the sum of what is said: nobody adds
+/// up 38 + 38 = 75.
+fn leg_tenths(route: &SceneRoute) -> Vec<u32> {
     route
         .stops
         .windows(2)
-        .map(|leg| km_between(leg[0].lonlat, leg[1].lonlat).round() as u32)
+        .map(|leg| {
+            let km = km_between(leg[0].lonlat, leg[1].lonlat);
+            let tenths = (km * 10.0).round() as u32;
+            if tenths < 100 {
+                tenths
+            } else {
+                km.round() as u32 * 10
+            }
+        })
         .collect()
 }
 
-fn km_label(km: u32) -> String {
-    match km {
+fn km_label(tenths: u32) -> String {
+    match tenths {
+        // Two places our table has on one spot.
         0 => "do 1 km".to_string(),
-        km => format!("{km} km"),
+        short if short < 100 && short % 10 != 0 => format!("{},{} km", short / 10, short % 10),
+        long => format!("{} km", (long + 5) / 10),
     }
 }
 
-/// The number of each stop on the map. A place the route returns to keeps its
-/// first one: two numbers on one spot cannot be read.
-fn stop_numbers(route: &SceneRoute) -> Vec<usize> {
-    let mut spots: Vec<[f64; 2]> = Vec::new();
-    route
-        .stops
-        .iter()
-        .map(|stop| {
-            let known = spots.iter().position(|spot| *spot == stop.lonlat);
-            known.unwrap_or_else(|| {
-                spots.push(stop.lonlat);
-                spots.len() - 1
-            }) + 1
-        })
-        .collect()
+/// A numbered dot of the map. A place the route returns to has one, and so have
+/// places our table knows at the same spot: two dots there hide each other.
+struct Spot {
+    lonlat: [f64; 2],
+    names: Vec<String>,
+}
+
+/// The dots of a route, and for each stop the number of its dot.
+fn spots(route: &SceneRoute) -> (Vec<Spot>, Vec<usize>) {
+    let mut spots: Vec<Spot> = Vec::new();
+    let mut numbers = Vec::new();
+    for stop in &route.stops {
+        let at = spots
+            .iter()
+            .position(|spot| spot.lonlat == stop.lonlat)
+            .unwrap_or(spots.len());
+        if at == spots.len() {
+            spots.push(Spot {
+                lonlat: stop.lonlat,
+                names: Vec::new(),
+            });
+        }
+        if !spots[at].names.contains(&stop.name) {
+            spots[at].names.push(stop.name.clone());
+        }
+        numbers.push(at + 1);
+    }
+    (spots, numbers)
 }
 
 /// A stop as the list under the map names it.
@@ -129,19 +154,20 @@ pub struct ListedRoute {
 }
 
 pub fn listed_route(route: &SceneRoute) -> ListedRoute {
-    let kms = leg_kms(route);
+    let legs = leg_tenths(route);
+    let (_, numbers) = spots(route);
     ListedRoute {
         name: route.name.clone(),
-        total: km_label(kms.iter().sum()),
+        total: km_label(legs.iter().sum()),
         stops: route
             .stops
             .iter()
-            .zip(stop_numbers(route))
+            .zip(numbers)
             .enumerate()
             .map(|(at, (stop, number))| ListedStop {
                 number,
                 name: stop.name.clone(),
-                km: kms.get(at).copied().map(km_label),
+                km: legs.get(at).copied().map(km_label),
             })
             .collect(),
     }
@@ -183,22 +209,21 @@ pub fn scene_data(scene: &PlaceScene) -> SceneData {
             "properties": { "name": route.name },
             "geometry": { "type": "LineString", "coordinates": line }
         }));
-        for (leg, km) in route.stops.windows(2).zip(leg_kms(route)) {
+        for (leg, tenths) in route.stops.windows(2).zip(leg_tenths(route)) {
+            if tenths == 0 {
+                continue; // No line to write it on.
+            }
             let ([a, b], [c, d]) = (leg[0].lonlat, leg[1].lonlat);
             legs.push(point(
                 [(a + c) / 2.0, (b + d) / 2.0],
-                json!({ "km": km_label(km) }),
+                json!({ "km": km_label(tenths) }),
             ));
         }
-        let mut drawn = 0;
-        for (stop, number) in route.stops.iter().zip(stop_numbers(route)) {
-            if number <= drawn {
-                continue; // The route is back at a place it has drawn.
-            }
-            drawn = number;
+        let (dots, _) = spots(route);
+        for (at, dot) in dots.iter().enumerate() {
             stops.push(point(
-                stop.lonlat,
-                json!({ "n": number.to_string(), "name": stop.name }),
+                dot.lonlat,
+                json!({ "n": (at + 1).to_string(), "name": dot.names.join(", ") }),
             ));
         }
     }
