@@ -80,6 +80,20 @@ test("a double press on the mark of a scene leaves the scene on", async ({ page 
   await expect(sceneRow(page, scene)).toHaveAttribute("data-active", "false");
 });
 
+// #1214: „Žiadna“ went on the stream from its name, where the others only open.
+test("only the mark of a scene changes the stream, never its name", async ({ page }) => {
+  await open(page, "scenes");
+  await sceneRow(page, scene).locator('[data-role="stream-activate"]').click();
+  await expect(sceneRow(page, scene)).toHaveAttribute("data-active", "true");
+  sent.length = 0;
+  for (const name of ["Dvojklik základná", "Žiadna (priehľadné)"]) {
+    await role(page, "stream-base-section").getByText(name, { exact: true }).click();
+  }
+  await role(page, "stream-clear-base").click();
+  await expect(sceneRow(page, scene)).toHaveAttribute("data-active", "false");
+  expect(sent.length, sent.join("\n")).toBe(1);
+});
+
 test("a double press on „Zobraziť“ over the picture leaves the scene on", async ({ page }) => {
   await open(page, "scenes");
   await openScene(page, scene);
