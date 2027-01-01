@@ -5,13 +5,16 @@
 //! name, road or border; a shaded relief, no 3D terrain: its depth read-backs
 //! put "GPU stall due to ReadPixels" warnings in the console). Once the AI's scene of the chapter is stored, its
 //! areas (translucent, a blurred edge: the borders are approximate), routes
-//! (dashed, numbered stops) and points are drawn over it and the map flies to
-//! them; the tapped place is a pulsing pin. Every text is a GeoJSON property
+//! (dashed, numbered stops, the km of each leg) and points are drawn over it and
+//! the map flies to them; the tapped place is a pulsing pin. Every text is a GeoJSON property
 //! (data), never HTML.
 //!
 //! Under the scene is a satellite picture (#1129, owner: it opens first) or the
 //! drawing; `MapLook` is kept per device. The drawing stays loaded beneath, so
 //! a tile that fails leaves no hole. `data-look` says which one shows.
+//!
+//! The map opens from straight above, north up (#1217): at the 45° it once had,
+//! a north-south way measured by the scale bar came out a third shorter.
 //!
 //! The container's `data-map-state` (`loading|ready|error|unsupported`) and
 //! `data-scene-drawn` are the spec's settle markers.
@@ -37,7 +40,7 @@ const KEY_LOOK: &str = "study.mapLook";
 const STYLE: &str = "/ui/study/map/era-style.json";
 /// The region the map opens on when the place has no location.
 const REGION: ([f64; 2], f64) = ([35.45, 32.55], 6.6);
-const SOURCES: [&str; 5] = ["areas", "labels", "routes", "stops", "points"];
+const SOURCES: [&str; 6] = ["areas", "labels", "routes", "legs", "stops", "points"];
 
 #[wasm_bindgen]
 extern "C" {
@@ -85,6 +88,8 @@ extern "C" {
     fn new_navigation(options: &JsValue) -> MlControl;
     #[wasm_bindgen(constructor, js_namespace = maplibregl, js_class = "AttributionControl")]
     fn new_attribution(options: &JsValue) -> MlControl;
+    #[wasm_bindgen(constructor, js_namespace = maplibregl, js_class = "ScaleControl")]
+    fn new_scale(options: &JsValue) -> MlControl;
     #[wasm_bindgen(constructor, js_namespace = maplibregl, js_class = "Marker")]
     fn new_marker(options: &JsValue) -> MlMarker;
     #[wasm_bindgen(method, js_name = setLngLat)]
@@ -195,6 +200,10 @@ fn overlay_layers() -> Vec<Value> {
                 "layout": { "text-field": ["get", "name"], "text-font": ["Noto Sans Italic"], "text-size": 12,
                             "text-offset": [0, 0.9], "text-anchor": "top" },
                 "paint": { "text-color": "#2b1d0c", "text-halo-color": halo, "text-halo-width": 1.6 } }),
+        // Under the names of the stops: where there is no room, a name stays.
+        json!({ "id": "era-leg-km", "type": "symbol", "source": "era-legs",
+                "layout": { "text-field": ["get", "km"], "text-font": ["Noto Sans Bold"], "text-size": 12.5 },
+                "paint": { "text-color": "#7c2d12", "text-halo-color": halo, "text-halo-width": 3 } }),
         json!({ "id": "era-stop-n", "type": "symbol", "source": "era-stops",
                 "layout": { "text-field": ["get", "n"], "text-font": ["Noto Sans Bold"], "text-size": 11, "text-allow-overlap": true },
                 "paint": { "text-color": "#fff7ed" } }),
@@ -273,8 +282,15 @@ fn look_paint(look: MapLook) -> Vec<(&'static str, &'static str, Value)> {
         ("era-point-name", "#2b1d0c", "rgba(244,234,210,0.95)"),
         ("era-stop-name", "#2b1d0c", "rgba(244,234,210,0.95)"),
         ("era-place-name", "#7c2d12", "rgba(255,247,237,0.95)"),
+        ("era-leg-km", "#7c2d12", "rgba(244,234,210,0.95)"),
     ] {
-        paint.push((layer, "text-color", either(json!("#ffffff"), json!(ink))));
+        // The km are in the colour of their line.
+        let light = if layer == "era-leg-km" {
+            "#ffd08a"
+        } else {
+            "#ffffff"
+        };
+        paint.push((layer, "text-color", either(json!(light), json!(ink))));
         paint.push((layer, "text-halo-color", either(dark.clone(), json!(halo))));
     }
     paint
@@ -300,6 +316,7 @@ fn data_of(data: &SceneData, name: &str) -> Value {
         "areas" => data.areas.clone(),
         "labels" => data.labels.clone(),
         "routes" => data.routes.clone(),
+        "legs" => data.legs.clone(),
         "stops" => data.stops.clone(),
         _ => data.points.clone(),
     }
@@ -373,9 +390,11 @@ fn show_scene(
         if scene.is_some() { "true" } else { "false" },
     );
     if let Some(bounds) = scene_bounds(scene, place) {
+        // Room for what lies over the map: the title above, the keys below.
+        let room = json!({ "top": 76, "right": 32, "bottom": 50, "left": 32 });
         map.fit_bounds(
             &js(&json!(bounds)),
-            &js(&json!({ "padding": 32, "pitch": 45, "bearing": -10, "maxZoom": 9, "duration": 1800 })),
+            &js(&json!({ "padding": room, "pitch": 0, "bearing": 0, "maxZoom": 9, "duration": 1800 })),
         );
     }
 }
@@ -443,6 +462,10 @@ pub(super) fn EraMap(
             );
             map.add_control(
                 &MlControl::new_attribution(&js(&json!({ "compact": true }))),
+                "bottom-left",
+            );
+            map.add_control(
+                &MlControl::new_scale(&js(&json!({ "maxWidth": 110, "unit": "metric" }))),
                 "bottom-left",
             );
             let on_load = {

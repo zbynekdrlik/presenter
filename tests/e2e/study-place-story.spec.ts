@@ -107,6 +107,7 @@ function scene(): unknown {
     routes: [{ name: "Dávidove výpravy", who: "Dávid", stops: [
       { placeId: METEG, name: "", lon: 0, lat: 0 },
       { placeId: DAMASK, name: "", lon: 0, lat: 0 },
+      { placeId: METEG, name: "", lon: 0, lat: 0 },
     ] }],
     points: [{ name: "Veľké more", lon: 34.5, lat: 32.5, note: "" }],
     focus: [],
@@ -251,7 +252,27 @@ test("phone: the first tap gathers the article and the era map, a second open sh
   await expect(role(page, "place-era-summary")).toHaveText("Dávid porazil susedov.");
   await role(page, "place-map-legend").tap();
   await expect(role(page, "place-map-legend-panel")).toContainText("Izrael · Dávid");
-  await expect(role(page, "place-map-legend-panel")).toContainText("Dávidove výpravy");
+  await expect(role(page, "place-map-legend-panel")).toContainText("Dávidove výpravy · 486 km");
+  // #1217: how far the route goes.
+  await expect(role(page, "place-route-name")).toHaveText("Dávidove výpravy · spolu 486 km");
+  await expect(role(page, "place-route-stops")).toHaveText("1 Meteg-Amma – 243 km – 2 Damask – 243 km – 1 Meteg-Amma");
+  // The map has flown to the scene: 31.0 – 33.51 north on the 214 px between the title and the keys.
+  // 100 km are then 76.7 px wide.
+  const scale = map.locator(".maplibregl-ctrl-scale");
+  await expect(scale).toHaveText(/^100\skm$/);
+  await expect
+    .poll(async () => Math.abs(((await scale.boundingBox())?.width ?? 0) - 76.7), { message: "how long 100 km are" })
+    .toBeLessThan(2);
+  // From straight above: on a tilted map the same bar would be wrong to the north.
+  await expect(map.locator(".maplibregl-ctrl-compass .maplibregl-ctrl-icon")).toHaveAttribute(
+    "style",
+    /rotateX\(0deg\) rotateZ\(-?0deg\)/,
+  );
+  const uncovered = await scale.evaluate((bar) => {
+    const r = bar.getBoundingClientRect();
+    return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === bar;
+  });
+  expect(uncovered, "nothing lies over the scale bar").toBe(true);
   await expect(role(page, "place-stored")).toContainText("Uložené ");
   expect(calls).toEqual({ article: 1, scene: 1 });
 

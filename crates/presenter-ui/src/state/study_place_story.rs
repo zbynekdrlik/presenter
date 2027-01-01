@@ -1,8 +1,9 @@
 //! The place sheet's stories (#1089), the pure half: the era scene as the
-//! map's GeoJSON, the view the map opens on, the area palette, the stored
-//! line and the poll pace. Host-tested with `cargo test --lib`.
+//! map's GeoJSON, the km of its routes (#1217), the view the map opens on, the
+//! area palette, the stored line and the poll pace. Host-tested with
+//! `cargo test --lib`.
 
-use presenter_core::bible::place_story::{AreaColour, PlaceScene};
+use presenter_core::bible::place_story::{AreaColour, PlaceScene, SceneRoute};
 use serde_json::{json, Value};
 
 /// The hex of an area's palette name (mockup `study-places-v2.html`).
@@ -40,6 +41,8 @@ pub struct SceneData {
     pub areas: Value,
     pub labels: Value,
     pub routes: Value,
+    /// The km of each leg, a point in the middle of its line.
+    pub legs: Value,
     pub stops: Value,
     pub points: Value,
 }
@@ -58,8 +61,89 @@ pub fn empty_scene_data() -> SceneData {
         areas: collection(Vec::new()),
         labels: collection(Vec::new()),
         routes: collection(Vec::new()),
+        legs: collection(Vec::new()),
         stops: collection(Vec::new()),
         points: collection(Vec::new()),
+    }
+}
+
+/// Kilometres between two `[lon, lat]` as the crow flies.
+fn km_between(from: [f64; 2], to: [f64; 2]) -> f64 {
+    const EARTH_KM: f64 = 6371.0;
+    let [lon_a, lat_a] = from.map(f64::to_radians);
+    let [lon_b, lat_b] = to.map(f64::to_radians);
+    let half = ((lat_b - lat_a) / 2.0).sin().powi(2)
+        + lat_a.cos() * lat_b.cos() * ((lon_b - lon_a) / 2.0).sin().powi(2);
+    2.0 * EARTH_KM * half.sqrt().asin()
+}
+
+/// The whole km of each leg of a route. The map, the list and the legend all
+/// say these, and a total is their sum: nobody adds up 38 + 38 = 75.
+fn leg_kms(route: &SceneRoute) -> Vec<u32> {
+    route
+        .stops
+        .windows(2)
+        .map(|leg| km_between(leg[0].lonlat, leg[1].lonlat).round() as u32)
+        .collect()
+}
+
+fn km_label(km: u32) -> String {
+    match km {
+        0 => "do 1 km".to_string(),
+        km => format!("{km} km"),
+    }
+}
+
+/// The number of each stop on the map. A place the route returns to keeps its
+/// first one: two numbers on one spot cannot be read.
+fn stop_numbers(route: &SceneRoute) -> Vec<usize> {
+    let mut spots: Vec<[f64; 2]> = Vec::new();
+    route
+        .stops
+        .iter()
+        .map(|stop| {
+            let known = spots.iter().position(|spot| *spot == stop.lonlat);
+            known.unwrap_or_else(|| {
+                spots.push(stop.lonlat);
+                spots.len() - 1
+            }) + 1
+        })
+        .collect()
+}
+
+/// A stop as the list under the map names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListedStop {
+    pub number: usize,
+    pub name: String,
+    /// The way to the next stop; none after the last one.
+    pub km: Option<String>,
+}
+
+/// A route as the list under the map says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListedRoute {
+    pub name: String,
+    pub total: String,
+    pub stops: Vec<ListedStop>,
+}
+
+pub fn listed_route(route: &SceneRoute) -> ListedRoute {
+    let kms = leg_kms(route);
+    ListedRoute {
+        name: route.name.clone(),
+        total: km_label(kms.iter().sum()),
+        stops: route
+            .stops
+            .iter()
+            .zip(stop_numbers(route))
+            .enumerate()
+            .map(|(at, (stop, number))| ListedStop {
+                number,
+                name: stop.name.clone(),
+                km: kms.get(at).copied().map(km_label),
+            })
+            .collect(),
     }
 }
 
@@ -90,6 +174,7 @@ pub fn scene_data(scene: &PlaceScene) -> SceneData {
         ));
     }
     let mut routes = Vec::new();
+    let mut legs = Vec::new();
     let mut stops = Vec::new();
     for route in &scene.routes {
         let line: Vec<[f64; 2]> = route.stops.iter().map(|stop| stop.lonlat).collect();
@@ -98,10 +183,22 @@ pub fn scene_data(scene: &PlaceScene) -> SceneData {
             "properties": { "name": route.name },
             "geometry": { "type": "LineString", "coordinates": line }
         }));
-        for (at, stop) in route.stops.iter().enumerate() {
+        for (leg, km) in route.stops.windows(2).zip(leg_kms(route)) {
+            let ([a, b], [c, d]) = (leg[0].lonlat, leg[1].lonlat);
+            legs.push(point(
+                [(a + c) / 2.0, (b + d) / 2.0],
+                json!({ "km": km_label(km) }),
+            ));
+        }
+        let mut drawn = 0;
+        for (stop, number) in route.stops.iter().zip(stop_numbers(route)) {
+            if number <= drawn {
+                continue; // The route is back at a place it has drawn.
+            }
+            drawn = number;
             stops.push(point(
                 stop.lonlat,
-                json!({ "n": (at + 1).to_string(), "name": stop.name }),
+                json!({ "n": number.to_string(), "name": stop.name }),
             ));
         }
     }
@@ -114,6 +211,7 @@ pub fn scene_data(scene: &PlaceScene) -> SceneData {
         areas: collection(areas),
         labels: collection(labels),
         routes: collection(routes),
+        legs: collection(legs),
         stops: collection(stops),
         points: collection(points),
     }
@@ -262,6 +360,89 @@ mod tests {
                 .map(Vec::len),
             Some(0)
         );
+    }
+
+    fn route(stops: &[(&str, [f64; 2])]) -> SceneRoute {
+        SceneRoute {
+            name: "Cesta".into(),
+            who: None,
+            stops: stops
+                .iter()
+                .map(|(name, lonlat)| RouteStop {
+                    place_id: None,
+                    name: (*name).into(),
+                    lonlat: *lonlat,
+                })
+                .collect(),
+        }
+    }
+
+    const JERUSALEM: (&str, [f64; 2]) = ("Jeruzalem", [35.2345, 31.7767]);
+    const GATH: (&str, [f64; 2]) = ("Gát", [34.84694, 31.69972]);
+    const DAMASCUS: (&str, [f64; 2]) = ("Damask", [36.30641, 33.51114]);
+
+    #[test]
+    fn a_degree_of_latitude_is_111_km_and_one_of_longitude_shrinks_to_the_north() {
+        assert!((km_between([35.0, 31.0], [35.0, 32.0]) - 111.19).abs() < 0.01);
+        assert!((km_between([35.0, 60.0], [36.0, 60.0]) - 55.6).abs() < 0.1);
+        assert_eq!(km_between([35.0, 31.0], [35.0, 31.0]), 0.0);
+    }
+
+    #[test]
+    fn a_route_is_listed_with_the_km_of_its_legs_and_their_sum() {
+        let there_and_back = listed_route(&route(&[JERUSALEM, GATH, JERUSALEM, DAMASCUS]));
+
+        let said: Vec<(usize, &str, Option<&str>)> = there_and_back
+            .stops
+            .iter()
+            .map(|stop| (stop.number, stop.name.as_str(), stop.km.as_deref()))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                (1, "Jeruzalem", Some("38 km")),
+                (2, "Gát", Some("38 km")),
+                (1, "Jeruzalem", Some("217 km")),
+                (3, "Damask", None),
+            ]
+        );
+        assert_eq!(there_and_back.total, "293 km");
+        assert_eq!(there_and_back.name, "Cesta");
+    }
+
+    #[test]
+    fn a_leg_shorter_than_half_a_km_is_never_zero() {
+        let gihon = ("Gichón", [35.2364, 31.7729]);
+
+        let listed = listed_route(&route(&[JERUSALEM, gihon]));
+
+        assert_eq!(listed.stops[0].km.as_deref(), Some("do 1 km"));
+        assert_eq!(listed.total, "do 1 km");
+    }
+
+    #[test]
+    fn the_map_has_the_km_in_the_middle_of_each_leg_and_one_number_on_a_place() {
+        let mut scene = scene(None);
+        scene.routes = vec![route(&[JERUSALEM, GATH, JERUSALEM, DAMASCUS])];
+
+        let data = scene_data(&scene);
+
+        let of = |value: &Value, name: &str| -> Vec<String> {
+            value["features"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|feature| Some(feature["properties"][name].as_str()?.to_string()))
+                .collect()
+        };
+        assert_eq!(of(&data.legs, "km"), ["38 km", "38 km", "217 km"]);
+        let middle = &data.legs["features"][0]["geometry"]["coordinates"];
+        assert!((middle[0].as_f64().unwrap() - 35.04072).abs() < 1e-9);
+        assert!((middle[1].as_f64().unwrap() - 31.73821).abs() < 1e-9);
+        assert_eq!(of(&data.stops, "n"), ["1", "2", "3"]);
+        assert_eq!(of(&data.stops, "name"), ["Jeruzalem", "Gát", "Damask"]);
+        let line = &data.routes["features"][0]["geometry"]["coordinates"];
+        assert_eq!(line.as_array().map(Vec::len), Some(4), "the line goes back");
     }
 
     #[test]
