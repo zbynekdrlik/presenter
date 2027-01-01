@@ -23,17 +23,18 @@ fn answer(request: &MockRequest) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_bytes(silent_frames(text.len()))
 }
 
-/// How long an ask waits for a synthesis, and for a place (#1171); `None` = as
-/// in service.
+/// How long an ask waits for a synthesis, and for a place (#1171), and who reads;
+/// `None` = as in service.
 #[derive(Default)]
-struct Waits {
+struct Changed {
     answer: Option<std::time::Duration>,
     place: Option<std::time::Duration>,
+    voice: Option<&'static str>,
 }
 
 /// KJV Matthew 1:1-2; the read-aloud on (a fake Soniox) or off.
 async fn site(soniox: Option<&MockServer>, dir: &std::path::Path, cap: u64) -> AppState {
-    site_with(soniox, dir, cap, Waits::default(), None).await
+    site_with(soniox, dir, cap, Changed::default(), None).await
 }
 
 /// `site`, whose chapter asks wait only `within` for a synthesis (#1067).
@@ -43,18 +44,18 @@ async fn site_answering_within(
     cap: u64,
     within: std::time::Duration,
 ) -> AppState {
-    let waits = Waits {
+    let changed = Changed {
         answer: Some(within),
-        ..Waits::default()
+        ..Changed::default()
     };
-    site_with(soniox, dir, cap, waits, None).await
+    site_with(soniox, dir, cap, changed, None).await
 }
 
 async fn site_with(
     soniox: Option<&MockServer>,
     dir: &std::path::Path,
     cap: u64,
-    waits: Waits,
+    changed: Changed,
     peer: Option<Peer>,
 ) -> AppState {
     let mut state = AppState::in_memory().await.expect("state");
@@ -79,15 +80,16 @@ async fn site_with(
         key: ApiKey("test-key-not-real".to_string()),
         holder: "presenter snv".to_string(),
     });
-    study.aloud.voices = BTreeMap::from([("en".to_string(), vec!["Adrian".to_string()])]);
+    let voice = changed.voice.unwrap_or("Adrian").to_string();
+    study.aloud.voices = BTreeMap::from([("en".to_string(), vec![voice])]);
     study.aloud.monthly_chars = cap;
     study.aloud.dir = dir.to_path_buf();
     study.aloud.api_url = soniox.map_or_else(|| "http://127.0.0.1:9".to_string(), |g| g.uri());
     study.aloud.peer = peer;
-    if let Some(within) = waits.answer {
+    if let Some(within) = changed.answer {
         study.aloud.answer_within = within;
     }
-    if let Some(within) = waits.place {
+    if let Some(within) = changed.place {
         study.aloud.place_within = within;
     }
     state.set_test_study(study);
@@ -200,7 +202,8 @@ async fn refusals_carry_the_pages_sentence() {
     }
 }
 
-/// The real peer contract: this site's own router serves as the other site.
+/// The real peer contract: this site's own router serves as the other site, and
+/// what it has in a voice unknown here is copied too (#1213).
 #[tokio::test]
 async fn the_other_site_copies_a_chapter_from_this_router_for_nothing() {
     let soniox = MockServer::start().await;
@@ -222,14 +225,11 @@ async fn the_other_site_copies_a_chapter_from_this_router_for_nothing() {
 
     let here_dir = tempfile::tempdir().unwrap();
     let peer = Peer::at(&peer_url);
-    let state = site_with(
-        Some(&soniox),
-        here_dir.path(),
-        1_000,
-        Waits::default(),
-        peer,
-    )
-    .await;
+    let changed = Changed {
+        voice: Some("Iris"),
+        ..Changed::default()
+    };
+    let state = site_with(Some(&soniox), here_dir.path(), 1_000, changed, peer).await;
     let (status, audio) = raw(&state, Method::POST, CHAPTER, Some(matthew_1())).await;
     assert_eq!(status, StatusCode::OK, "{audio}");
     assert_eq!(
@@ -353,6 +353,38 @@ async fn a_range_is_served_after_its_place() {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
+/// #1213: the stored chapter goes on in the old voice, which is no longer on offer,
+/// and so does the sentence in front of it.
+#[tokio::test]
+async fn a_place_is_said_by_who_reads_its_verses() {
+    let soniox = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(answer)
+        .mount(&soniox)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let before = site(Some(&soniox), dir.path(), 1_000).await;
+    let (status, _) = raw(&before, Method::POST, CHAPTER, Some(matthew_1())).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let changed = Changed {
+        voice: Some("Iris"),
+        ..Changed::default()
+    };
+    let now = site_with(Some(&soniox), dir.path(), 1_000, changed, None).await;
+    let ask = matthew_1_saying(json!([{"from": 2, "to": 2}]));
+    let (status, audio) = raw(&now, Method::POST, CHAPTER, Some(ask)).await;
+    assert_eq!(status, StatusCode::OK, "{audio}");
+    assert!(audio["place"]["key"].is_string(), "{audio}");
+    let asked = soniox.received_requests().await.unwrap();
+    let voices = asked.iter().map(|request| {
+        let body: Value = serde_json::from_slice(&request.body).unwrap();
+        body["voice"].as_str().unwrap().to_string()
+    });
+    // Two verses, then only the sentence.
+    assert_eq!(voices.collect::<Vec<_>>(), ["Adrian"; 3]);
+}
+
 /// #1171: a day never stops because a place could not be recorded.
 #[tokio::test]
 async fn the_verses_are_read_without_a_place_that_cannot_be_recorded() {
@@ -398,11 +430,11 @@ async fn a_chapter_that_is_there_does_not_wait_for_a_slow_or_failing_place() {
         .mount(&soniox)
         .await;
     let dir = tempfile::tempdir().unwrap();
-    let waits = Waits {
+    let changed = Changed {
         place: Some(std::time::Duration::from_millis(200)),
-        ..Waits::default()
+        ..Changed::default()
     };
-    let state = site_with(Some(&soniox), dir.path(), 1_000, waits, None).await;
+    let state = site_with(Some(&soniox), dir.path(), 1_000, changed, None).await;
     let (status, _) = raw(&state, Method::POST, CHAPTER, Some(matthew_1())).await;
     assert_eq!(status, StatusCode::OK);
     for verse in [1, 2] {

@@ -617,6 +617,17 @@ async fn the_peers_recording_in_the_old_voice_is_copied_before_anything_is_paid(
     );
 }
 
+// Until the other hall has this version too.
+#[tokio::test]
+async fn a_peer_that_cannot_name_its_voices_is_asked_for_the_wanted_one() {
+    let source = chapter(&[(1, "abc")]);
+    let key = chapter_key(&source, "tts-rt-v2", VOICE, &source.verses);
+    let older = MockServer::start().await;
+    assert_eq!(asks_before_paying(&older).await, 1 + 1);
+    let asked = older.received_requests().await.unwrap();
+    assert!(asked[1].url.path().ends_with(&key));
+}
+
 /// How often this peer was asked before a chapter was paid here.
 async fn asks_before_paying(peer: &MockServer) -> usize {
     let soniox = soniox().await;
