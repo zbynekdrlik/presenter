@@ -377,6 +377,16 @@ mod tests {
         }
     }
 
+    /// A property of every feature of a source.
+    fn of(source: &Value, name: &str) -> Vec<String> {
+        source["features"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|feature| Some(feature["properties"][name].as_str()?.to_string()))
+            .collect()
+    }
+
     const JERUSALEM: (&str, [f64; 2]) = ("Jeruzalem", [35.2345, 31.7767]);
     const GATH: (&str, [f64; 2]) = ("Gát", [34.84694, 31.69972]);
     const DAMASCUS: (&str, [f64; 2]) = ("Damask", [36.30641, 33.51114]);
@@ -410,14 +420,41 @@ mod tests {
         assert_eq!(there_and_back.name, "Cesta");
     }
 
+    /// Short ways are told to a tenth, or four of them would add up to nothing.
     #[test]
-    fn a_leg_shorter_than_half_a_km_is_never_zero() {
+    fn short_legs_add_up_to_what_they_say() {
         let gihon = ("Gichón", [35.2364, 31.7729]);
+        let gibeon = ("Gibeón", [35.18335, 31.84745]);
 
-        let listed = listed_route(&route(&[JERUSALEM, gihon]));
+        let in_the_city = listed_route(&route(&[JERUSALEM, gihon, JERUSALEM, gihon, JERUSALEM]));
+        let to_gibeon = listed_route(&route(&[JERUSALEM, gibeon, JERUSALEM]));
 
-        assert_eq!(listed.stops[0].km.as_deref(), Some("do 1 km"));
-        assert_eq!(listed.total, "do 1 km");
+        assert_eq!(in_the_city.stops[0].km.as_deref(), Some("0,5 km"));
+        assert_eq!(in_the_city.total, "2 km");
+        assert_eq!(to_gibeon.stops[0].km.as_deref(), Some("9,2 km"));
+        assert_eq!(to_gibeon.total, "18 km");
+    }
+
+    /// Our table has one spot for some places (Tabéra and Kibrót-Hattaava, Meteg-Amma and Gát).
+    #[test]
+    fn two_places_on_one_spot_are_both_named_on_the_map() {
+        let meteg = ("Meteg-Amma", GATH.1);
+        let mut scene = scene(None);
+        scene.routes = vec![route(&[JERUSALEM, GATH, meteg, GATH, DAMASCUS])];
+
+        let data = scene_data(&scene);
+        let listed = listed_route(&scene.routes[0]);
+
+        assert_eq!(of(&data.stops, "n"), ["1", "2", "3"]);
+        assert_eq!(
+            of(&data.stops, "name"),
+            ["Jeruzalem", "Gát, Meteg-Amma", "Damask"]
+        );
+        assert_eq!(of(&data.legs, "km"), ["38 km", "243 km"]);
+        let numbers: Vec<usize> = listed.stops.iter().map(|stop| stop.number).collect();
+        assert_eq!(numbers, [1, 2, 2, 2, 3]);
+        assert_eq!(listed.stops[1].km.as_deref(), Some("do 1 km"));
+        assert_eq!(listed.total, "281 km");
     }
 
     #[test]
@@ -427,14 +464,6 @@ mod tests {
 
         let data = scene_data(&scene);
 
-        let of = |value: &Value, name: &str| -> Vec<String> {
-            value["features"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|feature| Some(feature["properties"][name].as_str()?.to_string()))
-                .collect()
-        };
         assert_eq!(of(&data.legs, "km"), ["38 km", "38 km", "217 km"]);
         let middle = &data.legs["features"][0]["geometry"]["coordinates"];
         assert!((middle[0].as_f64().unwrap() - 35.04072).abs() < 1e-9);
