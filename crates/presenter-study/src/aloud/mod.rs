@@ -14,6 +14,7 @@ mod recordings;
 #[cfg(test)]
 mod tests;
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,7 +30,7 @@ use presenter_scripture::Scripture;
 use tokio::task::JoinHandle;
 use tracing::Instrument;
 
-pub use self::cache::ChapterTiming;
+pub use self::cache::{ChapterTiming, Speaker};
 pub use self::config::AloudConfig;
 
 use self::cache::range_times;
@@ -50,6 +51,27 @@ pub struct Aloud {
 
 fn no_recording() -> Refusal {
     Refusal::not_there("Nahrávka neexistuje")
+}
+
+/// The place of the verses (#1171): a chapter of one sentence, recorded like one.
+/// `None` = no words for it in this language.
+fn place_before(
+    text: &Chapter,
+    language: &str,
+    ask: &PlaceAsk,
+) -> Result<Option<ChapterSource>, Refusal> {
+    let sentence = place::said(language, text, ask)?;
+    Ok(sentence.map(|sentence| ChapterSource {
+        translation: text.translation.clone(),
+        language: language.to_string(),
+        book_code: text.book_code.clone(),
+        chapter: text.chapter,
+        verses: vec![VerseText {
+            verse: ask.verses.first().map_or(1, |span| span.from),
+            text: sentence,
+        }],
+        silence_after: place::SILENCE_AFTER,
+    }))
 }
 
 impl Aloud {
@@ -85,7 +107,7 @@ impl Aloud {
         let voice = voice.filter(|voice| !voice.is_empty());
         let place = match &ask.place {
             None => None,
-            Some(place) => self.place(&text, &translation.language, place, voice)?,
+            Some(place) => place_before(&text, &translation.language, place)?,
         };
         let verses = text.verses.into_iter();
         let source = ChapterSource {
@@ -105,46 +127,25 @@ impl Aloud {
             return Ok(preparing());
         };
         let place = match place {
-            Some(place) => self.in_time(place).await,
+            Some(place) => self.in_time(self.say(place, &made.timing.voice)).await,
             None => None,
         };
         Ok(Recording::Ready(playable(made, place)))
     }
 
-    /// The place of the verses said (#1171): a recording like a chapter's, with
-    /// one sentence, made beside the chapter in a task of its own.
-    fn place(
-        &self,
-        text: &Chapter,
-        language: &str,
-        ask: &PlaceAsk,
-        voice: Option<&str>,
-    ) -> Result<Option<JoinHandle<Option<Made>>>, Refusal> {
-        let Some(sentence) = place::said(language, text, ask)? else {
-            return Ok(None);
-        };
-        let source = ChapterSource {
-            translation: text.translation.clone(),
-            language: language.to_string(),
-            book_code: text.book_code.clone(),
-            chapter: text.chapter,
-            verses: vec![VerseText {
-                verse: ask.verses.first().map_or(1, |span| span.from),
-                text: sentence.clone(),
-            }],
-            silence_after: place::SILENCE_AFTER,
-        };
+    /// The place recorded in a task of its own, by the voice that reads its verses.
+    fn say(&self, place: ChapterSource, voice: &str) -> JoinHandle<Option<Made>> {
         let recordings = Arc::clone(&self.recordings);
-        let voice = voice.map(str::to_string);
+        let voice = voice.to_string();
         let made = async move {
             loop {
-                match recordings.ask(source.clone(), voice.as_deref()).await {
+                match recordings.ask(place.clone(), Some(&voice)).await {
                     Ok(Outcome::Ready(made)) => return Some(made),
                     Ok(Outcome::Preparing) => tokio::time::sleep(PLACE_POLL).await,
                     Err(refusal) => {
                         tracing::warn!(
                             target: LOG_TARGET,
-                            place = %sentence, error = %refusal,
+                            place = ?place.verses, error = %refusal,
                             "the place is not recorded: the verses are read without it"
                         );
                         return None;
@@ -152,7 +153,7 @@ impl Aloud {
                 }
             }
         };
-        Ok(Some(tokio::spawn(made.in_current_span())))
+        tokio::spawn(made.in_current_span())
     }
 
     /// The place, when it is there soon: verses that can be read never wait
@@ -175,7 +176,7 @@ impl Aloud {
         }
     }
 
-    /// A stored recording's file. Like the two below it reads what there is:
+    /// A stored recording's file. Like the three below it reads what there is:
     /// nothing is ever paid for it.
     pub async fn file(&self, key: &str) -> anyhow::Result<PathBuf> {
         let path = self.recordings.recording_path(key).await?;
@@ -186,6 +187,11 @@ impl Aloud {
     pub async fn timing(&self, key: &str) -> anyhow::Result<ChapterTiming> {
         let timing = self.recordings.stored_timing(key).await?;
         Ok(timing.ok_or_else(no_recording)?)
+    }
+
+    /// In which voices there are recordings here, for the other hall.
+    pub async fn voices(&self) -> anyhow::Result<BTreeSet<Speaker>> {
+        Ok(self.recordings.voices().await?)
     }
 
     /// The verses `from..=to` of a stored recording as their own file, cut at

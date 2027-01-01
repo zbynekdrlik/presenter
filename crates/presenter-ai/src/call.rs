@@ -97,8 +97,10 @@ pub(crate) struct Request<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     chat_template_kwargs: Option<&'a Value>,
     /// What the call is for: OpenRouter's accounting groups by it (#1213).
-    /// A fixed word, never who asks or what.
-    user: &'a str,
+    /// A fixed word, never who asks or what. Another provider may refuse a
+    /// field it does not know.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    user: Option<&'a str>,
     /// OpenRouter asks one provider for all calls with the same word. Another
     /// one would read the beginning of a chat at the full price.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -267,7 +269,7 @@ impl Ai {
 
     pub(crate) fn request<'a>(&'a self, completion: &'a Completion<'_>) -> Request<'a> {
         let purpose = self.purpose(completion);
-        let is_chat = !completion.can_wait && self.provider.is_openrouter();
+        let for_openrouter = self.provider.is_openrouter().then_some(purpose);
         Request {
             model: self.provider.line(completion.can_wait),
             messages: completion.messages,
@@ -276,8 +278,8 @@ impl Ai {
             max_tokens: completion.limits.max_tokens,
             response_format: completion.response_format.as_ref(),
             chat_template_kwargs: completion.chat_template_kwargs.as_ref(),
-            user: purpose,
-            session_id: is_chat.then_some(purpose),
+            user: for_openrouter,
+            session_id: for_openrouter.filter(|_| !completion.can_wait),
         }
     }
 

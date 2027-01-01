@@ -20,6 +20,13 @@ fn first_model() -> String {
     "tts-rt-v2".to_string()
 }
 
+/// Who speaks in a recording.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Speaker {
+    pub voice: String,
+    pub model: String,
+}
+
 /// What `<key>.json` holds, and what the other hall reads before the file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -116,8 +123,8 @@ impl AudioCache {
         Ok(Some(timing))
     }
 
-    /// The voices that stand in the stored recordings, each with its model.
-    pub(super) fn voices(&self) -> io::Result<BTreeSet<(String, String)>> {
+    /// Who speaks in the stored recordings.
+    pub(super) fn voices(&self) -> io::Result<BTreeSet<Speaker>> {
         let mut voices = BTreeSet::new();
         let files = match fs::read_dir(&self.dir) {
             Ok(files) => files,
@@ -136,7 +143,10 @@ impl AudioCache {
             // One that cannot be read says nothing, and the others still do.
             let text = fs::read(&path).unwrap_or_default();
             if let Ok(timing) = serde_json::from_slice::<ChapterTiming>(&text) {
-                voices.insert((timing.voice, timing.model));
+                voices.insert(Speaker {
+                    voice: timing.voice,
+                    model: timing.model,
+                });
             }
         }
         Ok(voices)

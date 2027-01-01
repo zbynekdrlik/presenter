@@ -34,18 +34,20 @@ credit), voice **Adrian** for every translation (owner pick).
 - **What is stored is never paid again (#1213; owner 1.1.2027: "nekontrolovane platim automaticky neprichadza v
   uvahu").** On 10.12. a change of `spoken_text` renamed the chapters with a verse that ends open, and they were paid a
   second time. So the key stays what it is (`the_name_of_a_paid_recording_never_changes` holds the names of known verses;
-  another way to SAY something belongs into `read_verse`, after the key), and before a synthesis `paid_voices` looks for
-  the chapter in every voice and model that stored recordings have, here and then at the peer. Only a voice the reader
-  chose is that voice. After a change of the default voice the stored chapters therefore go on in the old one.
+  another way to SAY something belongs into `read_verse`, after the key), and before a synthesis the chapter is looked for
+  in every voice and model that stored recordings have (`Wanted::names`), here and then at the peer, which says itself
+  which those are. Only a voice the reader chose is that voice. After a change of the default voice the stored chapters
+  therefore go on in the old one, and so does the sentence with their place.
 - **No recordings ahead:** nothing records a chapter before somebody plays it, also no script. In December 2026 a script did
   (776 000 characters).
 - **Shared between sites (owner 08.12):** before any synthesis the site asks its sync peer
   (`PRESENTER_SYNC_PEER_URL`, the song sync's link, plain HTTP over the tailnet like the library sync)
-  `GET /bible/study/audio/timing/<key>` (4 s) + `…/file/<key>.mp3` (30 s); a copy is kept only when
+  `GET /bible/study/audio/voices`, then `…/timing/<key>` for each name that will do (4 s for all of it together),
+  then `…/file/<key>.mp3` (30 s); a copy is kept only when
   its frames last what its timing says and its starts are in order (`peer::check_copy`). A peer
   404 / timeout / broken copy is logged (`peer-miss` INFO, `peer-failed` WARN) and the site
-  synthesises. The peer routes read ONLY the cache, never synthesise. A peer that predates #1051 (PP
-  until its next release) answers 404: a miss.
+  synthesises. The peer routes read ONLY the cache, never synthesise. A peer
+  that predates 1.24.2 has no `voices` (404) and is asked for the wanted voice only.
 - **Money:** one synthesis at a time (tokio mutex, cache re-read under it: two phones pay once); the
   monthly cap (`PRESENTER_STUDY_TTS_MONTHLY_CHARS`, characters; 100 000 = about 1.5 USD, no site sets
   another) is checked BEFORE any request → 429

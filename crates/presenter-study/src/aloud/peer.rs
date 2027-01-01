@@ -1,42 +1,55 @@
 //! The sync peer's recordings (#1051, owner 08.12: a chapter is never paid
 //! twice, also not by the other site). Before a synthesis the site asks its
-//! sync peer (`PRESENTER_SYNC_PEER_URL`, the song sync's SNV ↔ PP link) for the
-//! same cache key: `GET /bible/study/audio/timing/<key>` then
+//! sync peer (`PRESENTER_SYNC_PEER_URL`, the song sync's SNV ↔ PP link) in which
+//! voices it has recordings (`GET /bible/study/audio/voices`, #1213), then for the
+//! chapter in those that will do: `GET /bible/study/audio/timing/<key>` and
 //! `GET /bible/study/audio/file/<key>.mp3`. The peer answers only from its
 //! cache (404 when it has none) and never synthesises for it. Any failure
 //! (unreachable, slow, a broken copy) is logged and the site synthesises.
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use presenter_kit::Peer;
 
-use super::cache::ChapterTiming;
+use super::cache::{ChapterTiming, Speaker};
 use super::mp3;
 
-/// The peer is on the tailnet: a slow answer is a dead one.
-const TIMING_TIMEOUT: Duration = Duration::from_secs(4);
+/// The peer is on the tailnet: a slow answer is a dead one. For all that is asked
+/// before the file together.
+const SEARCH_TIMEOUT: Duration = Duration::from_secs(4);
 /// A chapter's file is a few hundred kB to a few MB.
 const FILE_TIMEOUT: Duration = Duration::from_secs(30);
 /// No chapter comes near this (Psalm 119 is a few MB): a bigger answer is no copy.
 const MAX_ANSWER_BYTES: u64 = 64 * 1024 * 1024;
 
+const AT: &str = "/bible/study/audio";
+
 #[derive(Debug, PartialEq)]
 pub(super) enum PeerAnswer {
-    Hit(Vec<u8>, ChapterTiming),
+    Hit {
+        key: String,
+        bytes: Vec<u8>,
+        timing: ChapterTiming,
+    },
     /// The peer has no such recording.
     Miss,
     Failed(String),
 }
 
-/// What the peer holds under `key`.
-pub(super) async fn fetch(peer: &Peer, key: &str) -> PeerAnswer {
-    let timing = match get(peer, &format!("timing/{key}"), TIMING_TIMEOUT).await {
-        Ok(Some(bytes)) => bytes,
-        Ok(None) => return PeerAnswer::Miss,
-        Err(err) => return PeerAnswer::Failed(err),
-    };
-    let Ok(timing) = serde_json::from_slice::<ChapterTiming>(&timing) else {
-        return PeerAnswer::Failed("the peer's timing is no timing".to_string());
+/// The peer's copy of a chapter. `names` says under which keys it may be there,
+/// the best first, when the peer has recordings of these voices. A peer older
+/// than #1213 does not say which it has.
+pub(super) async fn fetch(
+    peer: &Peer,
+    names: impl FnOnce(BTreeSet<Speaker>) -> Vec<String>,
+) -> PeerAnswer {
+    let found = tokio::time::timeout(SEARCH_TIMEOUT, search(peer, names)).await;
+    let (key, timing) = match found {
+        Ok(Ok(Some(found))) => found,
+        Ok(Ok(None)) => return PeerAnswer::Miss,
+        Ok(Err(err)) => return PeerAnswer::Failed(err),
+        Err(_) => return PeerAnswer::Failed("the peer is too slow".to_string()),
     };
     let bytes = match get(peer, &format!("file/{key}.mp3"), FILE_TIMEOUT).await {
         Ok(Some(bytes)) => bytes,
@@ -44,13 +57,28 @@ pub(super) async fn fetch(peer: &Peer, key: &str) -> PeerAnswer {
         Err(err) => return PeerAnswer::Failed(err),
     };
     match check_copy(&bytes, &timing) {
-        Ok(()) => PeerAnswer::Hit(bytes, timing),
+        Ok(()) => PeerAnswer::Hit { key, bytes, timing },
         Err(err) => PeerAnswer::Failed(err),
     }
 }
 
+async fn search(
+    peer: &Peer,
+    names: impl FnOnce(BTreeSet<Speaker>) -> Vec<String>,
+) -> Result<Option<(String, ChapterTiming)>, String> {
+    let voices = format!("{AT}/voices");
+    let voices = peer.read(&voices, SEARCH_TIMEOUT).await?;
+    for key in names(voices.unwrap_or_default()) {
+        let timing = format!("{AT}/timing/{key}");
+        if let Some(timing) = peer.read(&timing, SEARCH_TIMEOUT).await? {
+            return Ok(Some((key, timing)));
+        }
+    }
+    Ok(None)
+}
+
 async fn get(peer: &Peer, path: &str, within: Duration) -> Result<Option<Vec<u8>>, String> {
-    let path = format!("/bible/study/audio/{path}");
+    let path = format!("{AT}/{path}");
     let Some(response) = peer.get(&path, within).await? else {
         return Ok(None);
     };

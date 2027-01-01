@@ -26,7 +26,7 @@ use presenter_kit::{Account, Env, Peer};
 use presenter_persistence::Repository;
 use presenter_scripture::Scripture;
 
-pub use aloud::{Aloud, AloudConfig, ChapterTiming};
+pub use aloud::{Aloud, AloudConfig, ChapterTiming, Speaker};
 pub use bookmarks::Bookmarks;
 pub use reader::Reader;
 pub use stories::{About, Stories, StoriesConfig};

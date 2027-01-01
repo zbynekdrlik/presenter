@@ -1,5 +1,5 @@
 //! The Bible read aloud (#1051). Asking for a chapter's recording may cost
-//! money, so it is a write and no prefetch ever triggers it. Two reads are not
+//! money, so it is a write and no prefetch ever triggers it. Three reads are not
 //! requests of the contract:
 //!
 //! - `GET /bible/study/audio/file/{key}.mp3` — the recording, Range aware
@@ -7,6 +7,8 @@
 //! - `GET /bible/study/audio/timing/{key}` — a stored recording's verse starts,
 //!   for the other hall (with the file above it copies a recording). Both read
 //!   only what is stored: 404 when there is none, never a synthesis.
+//! - `GET /bible/study/audio/voices` — in which voices there are recordings, so
+//!   that the other hall knows under which keys to ask (#1213).
 
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap};
@@ -14,8 +16,9 @@ use axum::response::Response;
 use axum::routing::get;
 use axum::{Json, Router};
 use presenter_api::study::audio::{Audio, ReadAloud, ReadAudio, Recording};
-use presenter_study::ChapterTiming;
+use presenter_study::{ChapterTiming, Speaker};
 use serde::Deserialize;
+use std::collections::BTreeSet;
 use std::time::Duration;
 use tracing::instrument;
 
@@ -32,6 +35,7 @@ pub(super) fn routes() -> Router<AppState> {
         .serve(ReadAloud, chapter)
         .route("/bible/study/audio/file/{name}", get(file))
         .route("/bible/study/audio/timing/{key}", get(timing))
+        .route("/bible/study/audio/voices", get(voices))
 }
 
 #[instrument(skip_all)]
@@ -86,4 +90,9 @@ async fn timing(
     Path(key): Path<String>,
 ) -> Result<Json<ChapterTiming>, AppError> {
     Ok(Json(state.study().aloud.timing(&key).await?))
+}
+
+#[instrument(skip_all)]
+async fn voices(State(state): State<AppState>) -> Result<Json<BTreeSet<Speaker>>, AppError> {
+    Ok(Json(state.study().aloud.voices().await?))
 }

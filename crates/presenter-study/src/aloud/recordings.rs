@@ -14,7 +14,7 @@
 mod synth;
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -23,7 +23,7 @@ use presenter_api::study::audio::{Audio, Voice, NOT_CONFIGURED, NO_VOICE};
 use presenter_kit::{Refusal, Why};
 use sha2::{Digest, Sha256};
 
-use super::cache::{is_key, AudioCache, ChapterTiming};
+use super::cache::{is_key, AudioCache, ChapterTiming, Speaker};
 use super::client::TtsClient;
 use super::config::AloudConfig;
 use super::{peer, LOG_TARGET};
@@ -77,18 +77,37 @@ pub(super) enum Outcome {
     Preparing,
 }
 
-/// A chapter past the cache and the peer: what a synthesis needs.
-struct Pending {
+/// A chapter as it was asked for.
+struct Wanted {
     source: ChapterSource,
-    voice: String,
     verses: Vec<VerseText>,
+    speaker: Speaker,
+    /// Somebody chose the voice, so no other one will do.
+    is_chosen: bool,
+    /// The name of its recording by `speaker`.
     key: String,
+}
+
+impl Wanted {
+    /// The names the chapter may have among recordings of these voices, the best
+    /// first: always `key`. The owner may choose another default voice and Soniox bring another
+    /// model: what is paid plays on (#1213).
+    fn names(&self, mut voices: BTreeSet<Speaker>) -> Vec<String> {
+        voices.remove(&self.speaker);
+        let (same, others): (Vec<_>, Vec<_>) = voices
+            .into_iter()
+            .partition(|by| by.voice == self.speaker.voice);
+        let others = if self.is_chosen { Vec::new() } else { others };
+        let name = |by: &Speaker| chapter_key(&self.source, &by.model, &by.voice, &self.verses);
+        let others = same.iter().chain(&others).map(name);
+        std::iter::once(self.key.clone()).chain(others).collect()
+    }
 }
 
 /// The cache or the peer had it, or it must be synthesised.
 enum Found {
     Ready(Made),
-    Pending(Pending),
+    Pending(Wanted),
 }
 
 pub(super) struct Recordings {
@@ -183,16 +202,19 @@ impl Recordings {
         }
     }
 
-    /// The asked voice if it is on offer, else the language's first.
-    fn voice(&self, language: &str, asked: Option<&str>) -> Result<String, Refusal> {
-        let voices = self.config.voices.get(language);
+    /// The asked voice if it is on offer, else the language's first. A place is
+    /// said by who reads its verses, who may be on offer no more (#1213).
+    fn voice(&self, source: &ChapterSource, asked: Option<&str>) -> Result<String, Refusal> {
+        let voices = self.config.voices.get(&source.language);
         let first = voices.and_then(|voices| voices.first());
         let (Some(voices), Some(first)) = (voices, first) else {
             return Err(Refusal::unfit(NO_VOICE));
         };
         match asked {
             None => Ok(first.clone()),
-            Some(name) if voices.iter().any(|voice| voice == name) => Ok(name.to_string()),
+            Some(name) if source.is_place() || voices.iter().any(|voice| voice == name) => {
+                Ok(name.to_string())
+            }
             Some(_) => Err(Refusal::unfit("Tento hlas tu nie je")),
         }
     }
@@ -284,7 +306,7 @@ impl Recordings {
         if self.client.is_none() {
             return Err(not_configured());
         }
-        let voice = self.voice(&source.language, asked_voice)?;
+        let voice = self.voice(&source, asked_voice)?;
         let verses: Vec<VerseText> = source
             .verses
             .iter()
@@ -294,89 +316,79 @@ impl Recordings {
         if verses.is_empty() {
             return Err(Refusal::unfit("Kapitola nemá text na čítanie"));
         }
-        let key = chapter_key(&source, &self.config.model, &voice, &verses);
-        if let Some(found) = self.cached(&key).await? {
+        let speaker = Speaker {
+            voice,
+            model: self.config.model.clone(),
+        };
+        let wanted = Wanted {
+            key: chapter_key(&source, &speaker.model, &speaker.voice, &verses),
+            is_chosen: asked_voice.is_some(),
+            source,
+            verses,
+            speaker,
+        };
+        if let Some(found) = self.stored(&wanted).await? {
             return Ok(Found::Ready(found));
         }
-        // A synthesis already running here: all of this was looked for when it
-        // began. Before deciding: a slow peer never holds up other chapters.
-        if !self.jobs(&source).is_live(&key) {
-            let mut keys = vec![key.clone()];
-            for (voice, model) in self.paid_voices(&voice, asked_voice.is_some()).await? {
-                keys.push(chapter_key(&source, &model, &voice, &verses));
-            }
-            for paid in &keys[1..] {
-                if let Some(found) = self.cached(paid).await? {
-                    return Ok(Found::Ready(found));
-                }
-            }
-            if let Some(found) = self.copy_from_peer(&source, &keys).await {
+        // A synthesis already running here: the peer was asked when it began.
+        // Before deciding: a slow peer never holds up other chapters.
+        if !self.jobs(&wanted.source).is_live(&wanted.key) {
+            if let Some(found) = self.copy_from_peer(&wanted).await {
                 return Ok(Found::Ready(found));
             }
         }
-        Ok(Found::Pending(Pending {
-            source,
-            voice,
-            verses,
-            key,
-        }))
+        Ok(Found::Pending(wanted))
     }
 
-    /// The other voices and models that stored recordings were made with, the
-    /// wanted voice first. The owner may choose another default voice and Soniox
-    /// bring another model: what is paid plays on (#1213). Somebody who chose a
-    /// voice hears that one, of whatever model.
-    async fn paid_voices(
-        &self,
-        wanted: &str,
-        is_chosen: bool,
-    ) -> Result<Vec<(String, String)>, Refusal> {
+    /// The recording that is here, in the wanted voice or in one that will do.
+    async fn stored(&self, wanted: &Wanted) -> Result<Option<Made>, Refusal> {
+        if let Some(found) = self.cached(&wanted.key).await? {
+            return Ok(Some(found));
+        }
+        for key in wanted.names(self.voices().await?) {
+            if let Some(found) = self.cached(&key).await? {
+                return Ok(Some(found));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The voices that recordings are stored in here, each with its model.
+    pub(super) async fn voices(&self) -> Result<BTreeSet<Speaker>, Refusal> {
         let cache = self.cache.clone();
-        let paid = blocking(move || cache.voices()).await?;
-        let (same, others): (Vec<_>, Vec<_>) = paid
-            .into_iter()
-            .filter(|(voice, model)| voice != wanted || *model != self.config.model)
-            .partition(|(voice, _)| voice == wanted);
-        let others = if is_chosen { Vec::new() } else { others };
-        Ok(same.into_iter().chain(others).collect())
+        blocking(move || cache.voices()).await
     }
 
-    /// The job. The cache is read again now that its turn came: the job before
-    /// it may have been the same chapter, and then nothing is paid.
-    async fn fill(&self, pending: Pending) -> Result<Made, Refusal> {
-        let Pending {
-            source,
-            voice,
-            verses,
-            key,
-        } = pending;
-        if let Some(found) = self.cached(&key).await? {
+    /// The job. What is stored is looked for again now that its turn came: the
+    /// job before it may have been the same chapter, and then nothing is paid.
+    async fn fill(&self, wanted: Wanted) -> Result<Made, Refusal> {
+        if let Some(found) = self.stored(&wanted).await? {
             return Ok(found);
         }
         let Some(client) = self.client.as_ref() else {
             return Err(not_configured());
         };
-        self.synthesize(client, &source, &voice, verses, key).await
+        let Wanted {
+            source,
+            verses,
+            speaker,
+            key,
+            ..
+        } = wanted;
+        self.synthesize(client, &source, &speaker.voice, verses, key)
+            .await
     }
 
-    /// The sync peer's copy of the chapter, stored here: the first of `keys` it
-    /// has. `None` = synthesise (the peer has none, is unreachable or sent a
-    /// broken copy — logged).
-    async fn copy_from_peer(&self, source: &ChapterSource, keys: &[String]) -> Option<Made> {
+    /// The sync peer's copy of the chapter, stored here. `None` = synthesise
+    /// (the peer has none, is unreachable or sent a broken copy — logged).
+    async fn copy_from_peer(&self, wanted: &Wanted) -> Option<Made> {
         let peer = self.config.peer.as_ref()?;
+        let source = &wanted.source;
         let started = Instant::now();
-        let mut answer = peer::PeerAnswer::Miss;
-        let mut key = "";
-        for asked in keys {
-            key = asked;
-            answer = peer::fetch(peer, key).await;
-            if answer != peer::PeerAnswer::Miss {
-                break;
-            }
-        }
+        let answer = peer::fetch(peer, |voices| wanted.names(voices)).await;
         let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        let (bytes, timing) = match answer {
-            peer::PeerAnswer::Hit(bytes, timing) => (bytes, timing),
+        let (key, bytes, timing) = match answer {
+            peer::PeerAnswer::Hit { key, bytes, timing } => (key, bytes, timing),
             peer::PeerAnswer::Miss => {
                 tracing::info!(
                     target: LOG_TARGET,
@@ -406,7 +418,7 @@ impl Recordings {
             }
         };
         let cache = self.cache.clone();
-        let stored_key = key.to_string();
+        let stored_key = key.clone();
         let stored_timing = timing.clone();
         let stored = blocking(move || cache.store(&stored_key, &bytes, &stored_timing)).await;
         if let Err(err) = &stored {
