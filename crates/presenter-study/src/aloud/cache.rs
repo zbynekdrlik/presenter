@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
 use presenter_api::study::audio::VerseStart;
@@ -18,6 +19,13 @@ const USAGE_FILE: &str = "usage.json";
 /// The model of the recordings made before the file named it (#1213).
 fn first_model() -> String {
     "tts-rt-v2".to_string()
+}
+
+/// Who speaks in a recording.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Speaker {
+    pub voice: String,
+    pub model: String,
 }
 
 /// What `<key>.json` holds, and what the other hall reads before the file.
@@ -116,8 +124,8 @@ impl AudioCache {
         Ok(Some(timing))
     }
 
-    /// The voices that stand in the stored recordings, each with its model.
-    pub(super) fn voices(&self) -> io::Result<BTreeSet<(String, String)>> {
+    /// Who speaks in the stored recordings.
+    pub(super) fn voices(&self) -> io::Result<BTreeSet<Speaker>> {
         let mut voices = BTreeSet::new();
         let files = match fs::read_dir(&self.dir) {
             Ok(files) => files,
@@ -136,7 +144,10 @@ impl AudioCache {
             // One that cannot be read says nothing, and the others still do.
             let text = fs::read(&path).unwrap_or_default();
             if let Ok(timing) = serde_json::from_slice::<ChapterTiming>(&text) {
-                voices.insert((timing.voice, timing.model));
+                voices.insert(Speaker {
+                    voice: timing.voice,
+                    model: timing.model,
+                });
             }
         }
         Ok(voices)
@@ -263,8 +274,12 @@ impl AudioCache {
     }
 }
 
+/// Written beside `path` under a name nobody else writes to, then renamed: two
+/// may store the same chapter at once.
 fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let partial = path.with_extension("part");
+    static WRITTEN: AtomicU64 = AtomicU64::new(0);
+    let nth = WRITTEN.fetch_add(1, Ordering::Relaxed);
+    let partial = path.with_extension(format!("{nth}.part"));
     let mut file = fs::File::create(&partial)?;
     file.write_all(bytes)?;
     file.sync_all()?;
@@ -334,6 +349,24 @@ mod tests {
         assert_eq!(cache.timing(&key(1)).unwrap(), Some(timing()));
         assert_eq!(cache.recording(&key(1)).unwrap().unwrap(), b"mp3 bytes");
         assert_eq!(cache.recording(&key(2)).unwrap(), None);
+    }
+
+    /// Two asks may copy one chapter from the other hall at the same moment.
+    #[test]
+    fn a_chapter_stored_twice_at_once_is_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = AudioCache::new(dir.path().to_path_buf(), 0);
+        let mp3 = vec![7; 200_000];
+        for n in 0..20 {
+            std::thread::scope(|scope| {
+                for _ in 0..4 {
+                    scope.spawn(|| cache.store(&key(n), &mp3, &timing()).unwrap());
+                }
+            });
+            assert_eq!(cache.timing(&key(n)).unwrap(), Some(timing()));
+            assert!(cache.recording(&key(n)).unwrap().unwrap() == mp3, "{n}");
+        }
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 40);
     }
 
     #[test]

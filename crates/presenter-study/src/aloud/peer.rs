@@ -2,56 +2,100 @@
 //! twice, also not by the other site). Before a synthesis the site asks its
 //! sync peer (`PRESENTER_SYNC_PEER_URL`, the song sync's SNV ↔ PP link) for the
 //! same cache key: `GET /bible/study/audio/timing/<key>` then
-//! `GET /bible/study/audio/file/<key>.mp3`. The peer answers only from its
+//! `GET /bible/study/audio/file/<key>.mp3`. When the peer has no such one, it says
+//! in which voices it has recordings (`GET /bible/study/audio/voices`, #1213) and is
+//! asked for the chapter in those that will do. The peer answers only from its
 //! cache (404 when it has none) and never synthesises for it. Any failure
 //! (unreachable, slow, a broken copy) is logged and the site synthesises.
 
-use std::time::Duration;
+use std::collections::BTreeSet;
+use std::time::{Duration, Instant};
 
 use presenter_kit::Peer;
+use serde::de::DeserializeOwned;
 
-use super::cache::ChapterTiming;
-use super::mp3;
+use super::cache::{ChapterTiming, Speaker};
+use super::{mp3, LOG_TARGET};
 
-/// The peer is on the tailnet: a slow answer is a dead one.
-const TIMING_TIMEOUT: Duration = Duration::from_secs(4);
+/// The peer is on the tailnet: a slow answer is a dead one. For all that is asked
+/// before the file together.
+pub(super) const CHAPTER_WITHIN: Duration = Duration::from_secs(4);
+/// The verses wait for their place, and one sentence costs next to nothing.
+pub(super) const PLACE_WITHIN: Duration = Duration::from_secs(1);
 /// A chapter's file is a few hundred kB to a few MB.
 const FILE_TIMEOUT: Duration = Duration::from_secs(30);
 /// No chapter comes near this (Psalm 119 is a few MB): a bigger answer is no copy.
 const MAX_ANSWER_BYTES: u64 = 64 * 1024 * 1024;
+const AT: &str = "/bible/study/audio";
 
 #[derive(Debug, PartialEq)]
-pub(super) enum PeerAnswer {
-    Hit(Vec<u8>, ChapterTiming),
-    /// The peer has no such recording.
-    Miss,
-    Failed(String),
+pub(super) struct PeerCopy {
+    pub(super) key: String,
+    pub(super) bytes: Vec<u8>,
+    pub(super) timing: ChapterTiming,
 }
 
-/// What the peer holds under `key`.
-pub(super) async fn fetch(peer: &Peer, key: &str) -> PeerAnswer {
-    let timing = match get(peer, &format!("timing/{key}"), TIMING_TIMEOUT).await {
-        Ok(Some(bytes)) => bytes,
-        Ok(None) => return PeerAnswer::Miss,
-        Err(err) => return PeerAnswer::Failed(err),
-    };
-    let Ok(timing) = serde_json::from_slice::<ChapterTiming>(&timing) else {
-        return PeerAnswer::Failed("the peer's timing is no timing".to_string());
-    };
-    let bytes = match get(peer, &format!("file/{key}.mp3"), FILE_TIMEOUT).await {
-        Ok(Some(bytes)) => bytes,
-        Ok(None) => return PeerAnswer::Miss,
-        Err(err) => return PeerAnswer::Failed(err),
-    };
-    match check_copy(&bytes, &timing) {
-        Ok(()) => PeerAnswer::Hit(bytes, timing),
-        Err(err) => PeerAnswer::Failed(err),
+/// The peer's copy of the chapter under the name `wanted`, else under one of the
+/// names that `others` gives for the voices the peer has (a peer older than
+/// #1213 does not say which). `within` is for all that is asked before a file.
+/// `Err`: the peer did not answer.
+pub(super) async fn copy_of(
+    peer: &Peer,
+    within: Duration,
+    wanted: &str,
+    others: impl FnOnce(BTreeSet<Speaker>) -> Vec<String>,
+) -> Result<Option<PeerCopy>, String> {
+    let mut asked = Asked { peer, left: within };
+    if let Some(copy) = asked.copy(wanted).await? {
+        return Ok(Some(copy));
+    }
+    let voices = asked.read("voices").await?;
+    for key in others(voices.unwrap_or_default()) {
+        if let Some(copy) = asked.copy(&key).await? {
+            return Ok(Some(copy));
+        }
+    }
+    Ok(None)
+}
+
+struct Asked<'a> {
+    peer: &'a Peer,
+    /// The time left for the small questions.
+    left: Duration,
+}
+
+impl Asked<'_> {
+    async fn read<T: DeserializeOwned>(&mut self, path: &str) -> Result<Option<T>, String> {
+        let began = Instant::now();
+        let read = self.peer.read(&format!("{AT}/{path}"), self.left).await;
+        self.left = self.left.saturating_sub(began.elapsed());
+        Ok(read?)
+    }
+
+    /// What the peer has under `key`. A broken copy is none: another may be good.
+    async fn copy(&mut self, key: &str) -> Result<Option<PeerCopy>, String> {
+        let Some(timing) = self.read(&format!("timing/{key}")).await? else {
+            return Ok(None);
+        };
+        let Some(bytes) = file(self.peer, key).await? else {
+            return Ok(None);
+        };
+        if let Err(err) = check_copy(&bytes, &timing) {
+            tracing::warn!(
+                target: LOG_TARGET,
+                peer = %self.peer.base(), key, error = %err,
+                "the peer's copy is broken"
+            );
+            return Ok(None);
+        }
+        let key = key.to_string();
+        Ok(Some(PeerCopy { key, bytes, timing }))
     }
 }
 
-async fn get(peer: &Peer, path: &str, within: Duration) -> Result<Option<Vec<u8>>, String> {
-    let path = format!("/bible/study/audio/{path}");
-    let Some(response) = peer.get(&path, within).await? else {
+async fn file(peer: &Peer, key: &str) -> Result<Option<Vec<u8>>, String> {
+    let path = format!("{AT}/file/{key}.mp3");
+    let Some(response) = peer.get(&path, FILE_TIMEOUT).await? else {
         return Ok(None);
     };
     if response

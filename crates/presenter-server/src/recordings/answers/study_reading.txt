@@ -299,6 +299,10 @@
 < 404
 {"message":"Nahrávka neexistuje"}
 
+== GET /bible/study/audio/voices
+< 200
+[]
+
 == GET /study/talk-summaries
 < 200
 {

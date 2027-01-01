@@ -1098,7 +1098,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-api"
-version = "1.24.1"
+version = "1.24.2"
 dependencies = [
  "chrono",
  "percent-encoding",
@@ -1110,7 +1110,7 @@ dependencies = [
 
 [[package]]
 name = "presenter-core"
-version = "1.24.1"
+version = "1.24.2"
 dependencies = [
  "chrono",
  "serde",

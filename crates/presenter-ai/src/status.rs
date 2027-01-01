@@ -10,13 +10,14 @@ use serde_json::json;
 
 use crate::call::{Completion, Limits};
 use crate::health::Health;
+use crate::provider::http;
 use crate::record::{FAILURE_COUNTS_FOR, SPEND_LOG};
 use crate::Ai;
 
 /// For what costs nothing and is asked again and again: the list of models
 /// (every open page of the operator, each 5 s), the key's sum.
 static FREE_READS: LazyLock<Client> = LazyLock::new(|| {
-    Client::builder()
+    http()
         .timeout(Duration::from_secs(3))
         .build()
         .unwrap_or_default()
