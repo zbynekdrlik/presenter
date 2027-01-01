@@ -252,7 +252,7 @@ env vars; the transcription ships OFF.
 | `PRESENTER_TALK_STT_URL` | `https://api.soniox.com` | #1080: the Soniox async API base (tests use a fake; the E2E default is a dead loopback). Its usage log, read once an hour for the prices, is asked at the same address (#1187). |
 | `PRESENTER_STUDY_TTS_VOICES` | `sk:Adrian;en:Adrian;cs:Adrian` | #1051: the study read-aloud's Soniox voice per translation language (first = default). The key is `PRESENTER_LISTEN_SONIOX_API_KEY` above; unset = the study page says "Čítanie nahlas nie je nastavené". |
 | `PRESENTER_STUDY_TTS_MODEL` | `tts-rt-v2` | #1051: the Soniox TTS model. |
-| `PRESENTER_STUDY_TTS_MONTHLY_CHARS` | `1000000` | #1051: characters synthesised per calendar month at most (≈ 20 h of speech); past it the page shows the Slovak limit message, cached chapters still play. |
+| `PRESENTER_STUDY_TTS_MONTHLY_CHARS` | `100000` | #1051, #1213: characters synthesised per calendar month at most (≈ 2 h of speech, 1.5 USD); past it the page shows the Slovak limit message, cached chapters still play. |
 | `PRESENTER_STUDY_TTS_DIR` / `PRESENTER_STUDY_TTS_CACHE_MB` | `study-audio` next to the sqlite file / unset | #1051: the chapter recordings (`<sha256>.mp3` + `.json`, `usage.json`), kept for good (paid once); a set size is an opt-in LRU cap, each eviction a WARN. Before any synthesis the site asks its `PRESENTER_SYNC_PEER_URL` for the same recording. |
 | `PRESENTER_STUDY_TTS_URL` | `https://tts-rt.soniox.com` | #1051: the Soniox TTS base (tests: a fake). |
 | `PRESENTER_STUDY_TTS_ANSWER_WITHIN_MS` | `20000` | #1051: how long a tap on play waits for a piece of a chapter; after that the page is told that it is being prepared and asks again, the synthesis goes on. |

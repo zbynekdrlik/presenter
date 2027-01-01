@@ -1,5 +1,6 @@
 //! Who is asked: the address, the key and the model.
 
+use std::borrow::Cow;
 use std::net::IpAddr;
 
 use presenter_kit::{ApiKey, Env};
@@ -32,6 +33,22 @@ impl Provider {
             key: key.filter(|key| !key.is_empty()).map(ApiKey),
             model,
         }
+    }
+
+    /// The model as a request names it. What `can_wait` asks OpenRouter for the
+    /// cheapest line of the SAME model (#1213): Google sells `flex` at half the
+    /// price, and with no room there OpenRouter takes the ordinary line itself.
+    pub(crate) fn line(&self, can_wait: bool) -> Cow<'_, str> {
+        // A model with a colon names its line already (`:free`).
+        if can_wait && self.is_openrouter() && !self.model.contains(':') {
+            Cow::Owned(format!("{}:floor", self.model))
+        } else {
+            Cow::Borrowed(&self.model)
+        }
+    }
+
+    pub(crate) fn is_openrouter(&self) -> bool {
+        host(&self.address).is_some_and(|host| host == "openrouter.ai")
     }
 
     pub(crate) fn url(&self, path: &str) -> String {
@@ -70,14 +87,17 @@ impl Default for Provider {
     }
 }
 
+/// In small letters, an IPv6 address without its brackets.
+fn host(address: &str) -> Option<String> {
+    let url = reqwest::Url::parse(address).ok()?;
+    let host = url.host_str()?.to_ascii_lowercase();
+    Some(host.trim_matches(['[', ']']).to_string())
+}
+
 fn is_this_computer(address: &str) -> bool {
-    let Ok(url) = reqwest::Url::parse(address) else {
-        return false;
-    };
-    let host = url.host_str().unwrap_or_default();
-    let host = host.trim_start_matches('[').trim_end_matches(']');
-    host.eq_ignore_ascii_case("localhost")
-        || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+    host(address).is_some_and(|host| {
+        host == "localhost" || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+    })
 }
 
 /// What the environment says (the deploy writes `/etc/presenter/ai.env`): it

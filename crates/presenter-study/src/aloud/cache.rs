@@ -4,6 +4,7 @@
 //! and `usage.json`, the characters sent to Soniox this month (never
 //! evicted). Plain `std::fs`: the caller runs it on a blocking thread.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -14,11 +15,18 @@ use serde::{Deserialize, Serialize};
 
 const USAGE_FILE: &str = "usage.json";
 
+/// The model of the recordings made before the file named it (#1213).
+fn first_model() -> String {
+    "tts-rt-v2".to_string()
+}
+
 /// What `<key>.json` holds, and what the other hall reads before the file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChapterTiming {
     pub voice: String,
+    #[serde(default = "first_model")]
+    pub model: String,
     pub duration: f64,
     pub characters: u64,
     pub verses: Vec<VerseStart>,
@@ -106,6 +114,32 @@ impl AudioCache {
         };
         touch(&mp3)?;
         Ok(Some(timing))
+    }
+
+    /// The voices that stand in the stored recordings, each with its model.
+    pub(super) fn voices(&self) -> io::Result<BTreeSet<(String, String)>> {
+        let mut voices = BTreeSet::new();
+        let files = match fs::read_dir(&self.dir) {
+            Ok(files) => files,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(voices),
+            Err(err) => return Err(err),
+        };
+        for file in files {
+            let path = file?.path();
+            let is_json = path
+                .extension()
+                .is_some_and(|extension| extension == "json");
+            let named = path.file_stem().and_then(|name| name.to_str());
+            if !is_json || !named.is_some_and(is_key) {
+                continue;
+            }
+            // One that cannot be read says nothing, and the others still do.
+            let text = fs::read(&path).unwrap_or_default();
+            if let Ok(timing) = serde_json::from_slice::<ChapterTiming>(&text) {
+                voices.insert((timing.voice, timing.model));
+            }
+        }
+        Ok(voices)
     }
 
     /// A stored recording's file, marked as used.
@@ -262,6 +296,7 @@ mod tests {
 
     fn timing() -> ChapterTiming {
         ChapterTiming {
+            model: "tts-rt-v2".to_string(),
             voice: "Adrian".to_string(),
             duration: 1.5,
             characters: 42,

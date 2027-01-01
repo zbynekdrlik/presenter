@@ -49,7 +49,8 @@ pub struct Cited {
 }
 
 impl Ai {
-    /// The answer as `read` understands it.
+    /// The answer as `read` understands it. It is written in the background, so
+    /// it goes by the model's cheapest line.
     ///
     /// Of the failures only an empty account is remembered for the status, and
     /// an answer makes it forgotten: one slow web search is not an AI that does
@@ -63,6 +64,7 @@ impl Ai {
         let completion = Completion {
             tools: tools.as_ref().map(|tools| &tools[..]),
             response_format: Some(question.shape),
+            can_wait: true,
             ..Completion::of(question.messages, question.limits)
         };
         let reply = self.send(&completion).await;

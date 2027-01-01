@@ -21,13 +21,14 @@ The AI at SNV was dead for 14 days and nothing outside the PC said so. `/healthz
   still lists its models and refuses every question. So `CallRecord` remembers how the last call ended: a failure
   counts for 15 minutes or until a call is answered, and only when the list itself is all right. Every failed
   call of the chat counts, of the stories only the refusal for money (`Ai::ask`).
-- **Deploy gates read `/ai/status` (not `/healthz`), right after deploy.** `modelValid:false`
+- **Deploy gates ask `POST /ai/check` (not `/healthz`), right after deploy.** It answers like `/ai/status` after one real
+  question of a few tokens (`Ai::check`, about 0.00005 USD, purpose `deploy_check`), so an empty account is found at the
+  deploy. Until #1213 that question was a chat with its prompt and tools, 4 800 tokens each time. Nothing free says the
+  same: OpenRouter's `GET /key` has no balance and `GET /credits` wants a management key. `modelValid:false`
   is a HARD-fail (`exit 1`); `connected:false` is an owner-visible `::error::` that does
   NOT fail the job (a dead AI login must not block unrelated deploys) — never a
   `::warning::` nobody reads. The three workflows (deploy/pipeline/release) must stay
   consistent. The `::error::`-without-`exit 1` is intentionally non-blocking and is NOT a
   `continue-on-error` violation (the else-branch is a bare `echo`, exit 0 under `set -e`).
-- **The deploys ask one real question before they read the status** (`POST /ai/chat` + `/ai/clear`, conversation
-  `deploy-ai-check`, never an operator's one, #1076), so an empty account is found at the deploy.
 - The operator's chip (`presenter-ui/src/components/ai_status.rs`) is yellow, not red, when the AI answers and only its last
   call failed: `/ai/status` says so by `lastCallFailed` (#784). `error` is for people; nothing decides by its words.

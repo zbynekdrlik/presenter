@@ -99,6 +99,7 @@ mod tests {
 
     fn timing(duration: f64, starts: &[(u16, f64)]) -> ChapterTiming {
         ChapterTiming {
+            model: "tts-rt-v2".to_string(),
             voice: "Adrian".to_string(),
             duration,
             characters: 3,

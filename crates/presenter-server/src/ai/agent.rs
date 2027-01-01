@@ -301,70 +301,12 @@ pub async fn build_system_prompt(state: &AppState) -> (String, u32) {
     (prompt, char_limit)
 }
 
-/// The system prompt's tail with no live values: the correction rule (#939),
-/// the general rules and the response format. A plain constant (no `format!`
-/// escapes) so `format_system_prompt` stays under the 120-line cap.
-const PROMPT_RULES: &str = r#"10. Corrections: when the user asks to fix, change or redo a Bible
-    presentation you made (in this conversation or listed above), call
-    update_bible_presentation(presentation_id, items, name?) on THAT
-    presentation with the complete corrected items[]. It keeps the
-    presentation and replaces its slides. NEVER create another
-    presentation to correct one, and NEVER create test, trial or
-    experiment presentations (no "test-…" names) — every presentation you
-    create appears in the operator's list. update_bible_presentation
-    REPLACES every slide, so use it only on a presentation you created in
-    this conversation or one the user explicitly names to be changed —
-    never on another presentation the operator prepared by hand.
-
-## Rules
-
-1. For Bible content (verses, passages, sermon slides) use bible_* tools.
-   Bible presentations are a SEPARATE concept from worship libraries and
-   live in their own dedicated storage. Never create a worship library
-   named "Bible".
-2. For songs, hymns, band content use worship tools (create_presentation,
-   add_slide, etc.) targeting a worship library from the list above.
-3. If you need detailed secondary reference material (Slovak book name
-   abbreviations, translation code mapping table), call get_style_guide
-   once — the bible slide creation rules above are authoritative, this
-   is just a lookup aid.
-4. Destructive operations (delete_*) require explicit user intent. If
-   the user hasn't said "delete", "remove", "vymazať", "odstrániť",
-   "zmazať", or equivalent in their most recent message, ask them to
-   confirm before calling any delete tool. The server will block delete
-   calls that lack explicit user intent.
-
-## Response format
-
-Respond in the user's language (typically Slovak). Keep responses
-concise. Summarize what you actually did based on tool results. Do not
-claim success for tools that errored."#;
-
-/// Format the static system-prompt template, interpolating the live-context
-/// strings and the character limit. Pure (no DB / async) so it is unit-tested
-/// directly. Extracted from `build_system_prompt` to keep that function under
-/// the 120-line cap and to give the prompt's wording a direct test target.
-/// Named `format_*` (not `render_*`) deliberately so the function-length gate
-/// still applies — `render_*` is the Leptos-UI exemption prefix.
-fn format_system_prompt(
-    libraries: &str,
-    bibles: &str,
-    translations: &str,
-    char_limit: u32,
-) -> String {
-    format!(
-        r#"You are a presentation assistant for a church worship app.
-
-## Live context
-
-Worship libraries (for songs, hymns, band content):
-{libraries}
-
-Bible presentations (user-curated bible slide collections):
-{bibles}
-
-Bible translations available: {translations}
-Slide character limit: {char_limit}
+/// The system prompt without the live values, which [`format_system_prompt`] puts
+/// after it: the provider gives a beginning it has read a while ago for a tenth of
+/// the price, up to the first character that changed (#1213).
+const INSTRUCTIONS: &str = r#"You are a presentation assistant for a church worship app. What the church
+has now (its worship libraries, Bible presentations and translations) and the
+slide character limit stand at the end, under "Live context".
 
 ## Creating Bible slides
 
@@ -378,7 +320,7 @@ how many slides they become.
 
 2. For each passage: call load_bible_verses(book, chapter, verse_start,
    verse_end, translation) to get the raw DB verses as an array of
-   {{number, text, reference}} objects. This is the source of truth for
+   {number, text, reference} objects. This is the source of truth for
    verse text. Never invent verses from memory.
 
 3. For each loaded verse, compare its text to the sermon's wording.
@@ -393,27 +335,27 @@ how many slides they become.
 
 5. Extract ##phrase## markers that appear as standalone emphasis (not a
    reference, not inside a verse): emit a separate
-   {{"kind": "emphasis", "text": "PHRASE"}} item at the position where
+   {"kind": "emphasis", "text": "PHRASE"} item at the position where
    the phrase appears in the sermon. Phrase text goes uppercase.
 
 6. Assemble an items[] array in sermon order:
 
        [
-         {{"kind": "verse", "number": 1, "text": "Na počiatku bolo Slovo.",
-          "book": "Ján", "chapter": 1, "translation": "SEB"}},
-         {{"kind": "verse", "number": 2, "text": "Ono bolo na počiatku.",
-          "book": "Ján", "chapter": 1, "translation": "SEB"}},
-         {{"kind": "emphasis", "text": "NOVÁ ZMLUVA"}},
-         {{"kind": "verse", "number": 3, "text": "Všetko vzniklo.",
-          "book": "Ján", "chapter": 1, "translation": "SEB"}}
+         {"kind": "verse", "number": 1, "text": "Na počiatku bolo Slovo.",
+          "book": "Ján", "chapter": 1, "translation": "SEB"},
+         {"kind": "verse", "number": 2, "text": "Ono bolo na počiatku.",
+          "book": "Ján", "chapter": 1, "translation": "SEB"},
+         {"kind": "emphasis", "text": "NOVÁ ZMLUVA"},
+         {"kind": "verse", "number": 3, "text": "Všetko vzniklo.",
+          "book": "Ján", "chapter": 1, "translation": "SEB"}
        ]
 
    Verse items MUST include number, text, book, chapter, and translation
    (short code like SEB, MIL, ROH). Emphasis items need only kind and text.
 
 7. Call create_bible_presentation(name, items). The server greedy-packs
-   consecutive verse items into slides until the character limit ({char_limit}
-   chars) would overflow, then flushes. Emphasis items and a new passage
+   consecutive verse items into slides until the slide character limit
+   would overflow, then flushes. Emphasis items and a new passage
    force slide breaks. A new passage = another translation, book or
    chapter, OR a gap in the verse numbers: 1Sa 4:1-11 followed by
    1Sa 4:20-22 are TWO passages with two references ("1. Samuelova 4:1-11
@@ -438,12 +380,63 @@ how many slides they become.
    reference_format_requires_parens, missing_verse_number_prefix).
    Read the rule and expected fields, fix the item, and retry.
 
-{rules}"#,
-        rules = PROMPT_RULES,
-        libraries = libraries,
-        bibles = bibles,
-        translations = translations,
-        char_limit = char_limit,
+10. Corrections: when the user asks to fix, change or redo a Bible
+    presentation you made (in this conversation or listed below), call
+    update_bible_presentation(presentation_id, items, name?) on THAT
+    presentation with the complete corrected items[]. It keeps the
+    presentation and replaces its slides. NEVER create another
+    presentation to correct one, and NEVER create test, trial or
+    experiment presentations (no "test-…" names) — every presentation you
+    create appears in the operator's list. update_bible_presentation
+    REPLACES every slide, so use it only on a presentation you created in
+    this conversation or one the user explicitly names to be changed —
+    never on another presentation the operator prepared by hand.
+
+## Rules
+
+1. For Bible content (verses, passages, sermon slides) use bible_* tools.
+   Bible presentations are a SEPARATE concept from worship libraries and
+   live in their own dedicated storage. Never create a worship library
+   named "Bible".
+2. For songs, hymns, band content use worship tools (create_presentation,
+   add_slide, etc.) targeting a worship library from the list below.
+3. If you need detailed secondary reference material (Slovak book name
+   abbreviations, translation code mapping table), call get_style_guide
+   once — the bible slide creation rules above are authoritative, this
+   is just a lookup aid.
+4. Destructive operations (delete_*) require explicit user intent. If
+   the user hasn't said "delete", "remove", "vymazať", "odstrániť",
+   "zmazať", or equivalent in their most recent message, ask them to
+   confirm before calling any delete tool. The server will block delete
+   calls that lack explicit user intent.
+
+## Response format
+
+Respond in the user's language (typically Slovak). Keep responses
+concise. Summarize what you actually did based on tool results. Do not
+claim success for tools that errored."#;
+
+/// The instructions, then what the church has now. Pure, so its words are tested
+/// directly.
+fn format_system_prompt(
+    libraries: &str,
+    bibles: &str,
+    translations: &str,
+    char_limit: u32,
+) -> String {
+    format!(
+        "{INSTRUCTIONS}
+
+## Live context
+
+Worship libraries (for songs, hymns, band content):
+{libraries}
+
+Bible presentations (user-curated bible slide collections):
+{bibles}
+
+Bible translations available: {translations}
+Slide character limit: {char_limit}"
     )
 }
 
@@ -1258,6 +1251,29 @@ mod tests {
         assert_eq!(messages[3]["content"], "{\"ok\":true}");
 
         assert_eq!(messages[4]["content"], "done");
+    }
+
+    // #1213: the provider gives the beginning it has just read for a tenth of the
+    // price, and only up to the first character that changed. The lists change with
+    // each presentation the assistant makes.
+    #[test]
+    fn what_changes_stands_at_the_end_of_the_prompt() {
+        let prompt = format_system_prompt("- Songs", "- Jericho (4 slides)", "SEB", 320);
+        let later = format_system_prompt("- Songs", "- Jericho (5 slides)", "SEB, MIL", 280);
+        let same = prompt
+            .bytes()
+            .zip(later.bytes())
+            .take_while(|(a, b)| a == b);
+        let same = same.count();
+        let (rules, lists) = prompt.split_once("\n## Live context\n").unwrap();
+        assert!(same > rules.len(), "{same} of {}", rules.len());
+        for told in ["- Songs", "- Jericho (4 slides)", "SEB", "320"] {
+            assert!(lists.contains(told), "{told}");
+        }
+        assert!(rules.contains("## Response format"));
+        for away in ["listed above", "the list above"] {
+            assert!(!prompt.contains(away), "the lists stand below");
+        }
     }
 
     #[tokio::test]

@@ -22,7 +22,7 @@ const ANSWER_TIMEOUT: Duration = Duration::from_secs(120);
 fn candidate(url: &str, model: &str, env: &Env) -> Ai {
     let key = candidate_api_key(env);
     let provider = Provider::new(url.to_string(), key, model.to_string());
-    Ai::new(provider, Arc::default())
+    Ai::new(provider, Arc::default()).only_for("ai_eval")
 }
 
 /// Drive one case through the real agent loop and capture its trace. Never

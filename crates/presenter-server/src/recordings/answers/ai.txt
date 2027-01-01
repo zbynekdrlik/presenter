@@ -35,6 +35,15 @@
   "modelValid": true
 }
 
+== POST /ai/check
+< 200
+{
+  "connected": false,
+  "error": "AI neodpovedá: error sending request for url (http://127.0.0.1:9/v1/models): client error (Connect): tcp connect error: Connection refused (os error 111)",
+  "lastCallFailed": false,
+  "modelValid": true
+}
+
 == GET /ai/conversation?conversationId=a-conversation
 < 200
 {"messages":[]}

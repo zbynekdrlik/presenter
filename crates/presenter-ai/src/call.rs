@@ -1,6 +1,7 @@
 //! One call: OpenAI's `chat/completions` as OpenRouter and a local server
 //! speak it.
 
+use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
@@ -54,6 +55,8 @@ pub struct Completion<'a> {
     /// For a local model only, e.g. `{"enable_thinking": false}`: with thinking
     /// on, llama.cpp does not hold the shape (its #20345).
     pub chat_template_kwargs: Option<Value>,
+    /// Nobody looks at the clock: it may go by the model's cheapest line (#1213).
+    pub can_wait: bool,
     pub limits: Limits,
 }
 
@@ -64,6 +67,7 @@ impl<'a> Completion<'a> {
             tools: None,
             response_format: None,
             chat_template_kwargs: None,
+            can_wait: false,
             limits,
         }
     }
@@ -78,8 +82,8 @@ impl<'a> Completion<'a> {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
-struct Request<'a> {
-    model: &'a str,
+pub(crate) struct Request<'a> {
+    model: Cow<'a, str>,
     messages: &'a [Value],
     #[serde(skip_serializing_if = "Option::is_none")]
     tools: Option<&'a [Value]>,
@@ -91,6 +95,13 @@ struct Request<'a> {
     response_format: Option<&'a Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     chat_template_kwargs: Option<&'a Value>,
+    /// What the call is for: OpenRouter's accounting groups by it (#1213).
+    /// A fixed word, never who asks or what.
+    user: &'a str,
+    /// OpenRouter asks one provider for all calls with the same word. Another
+    /// one would read the beginning of a chat at the full price.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    session_id: Option<&'a str>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -99,6 +110,9 @@ pub struct Reply {
     /// `None` = the provider did not say, which is not zero.
     #[serde(default)]
     pub usage: Option<Usage>,
+    /// Which of the model's lines answered: `flex` costs half of `default`.
+    #[serde(default)]
+    pub(crate) service_tier: Option<String>,
 }
 
 /// Each count on its own may be missing.
@@ -110,6 +124,14 @@ pub struct Usage {
     pub total_tokens: Option<u32>,
     /// In USD, when the provider says (OpenRouter does).
     pub cost: Option<f64>,
+    pub(crate) prompt_tokens_details: Option<PromptTokens>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct PromptTokens {
+    /// Of a beginning read a while ago, paid at a tenth.
+    pub(crate) cached_tokens: Option<u32>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -229,10 +251,8 @@ impl Ai {
         let took = started.elapsed();
         match reply {
             Ok(reply) => {
-                let first = reply.choices.first();
-                let finish = first.and_then(|choice| choice.finish_reason.as_deref());
                 self.record
-                    .charge(purpose, self.model(), reply.usage.as_ref(), (took, finish))
+                    .charge(purpose, self.model(), took, &reply)
                     .await;
                 Ok(reply)
             }
@@ -244,23 +264,30 @@ impl Ai {
         }
     }
 
-    async fn exchange(&self, completion: &Completion<'_>) -> anyhow::Result<Reply> {
-        self.provider.check_key()?;
-        let request = Request {
-            model: &self.provider.model,
+    pub(crate) fn request<'a>(&'a self, completion: &'a Completion<'_>) -> Request<'a> {
+        let purpose = self.purpose(completion);
+        let is_chat = !completion.can_wait && self.provider.is_openrouter();
+        Request {
+            model: self.provider.line(completion.can_wait),
             messages: completion.messages,
             tools: completion.tools,
             tool_choice: completion.tools.map(|_| "auto"),
             max_tokens: completion.limits.max_tokens,
             response_format: completion.response_format.as_ref(),
             chat_template_kwargs: completion.chat_template_kwargs.as_ref(),
-        };
+            user: purpose,
+            session_id: is_chat.then_some(purpose),
+        }
+    }
+
+    async fn exchange(&self, completion: &Completion<'_>) -> anyhow::Result<Reply> {
+        self.provider.check_key()?;
         // A client of its own: a paid question must not go out on a kept
         // connection the provider has just closed.
         let response = self
             .provider
             .request(&Client::new(), Method::POST, "chat/completions")
-            .json(&request)
+            .json(&self.request(completion))
             .timeout(completion.limits.timeout)
             .send()
             .await

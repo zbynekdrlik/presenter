@@ -96,7 +96,13 @@ pub(super) fn an_answer(answer: &Value, names: &mut Names) -> Value {
                     _ if key == "defaultServiceDate" => Some("<the next Sunday>"),
                     _ => None,
                 };
-                let value = known.map_or_else(|| an_answer(value, names), Value::from);
+                let value = match known {
+                    Some(known) => Value::from(known),
+                    // A day of a plan or of a text stays itself also when it comes:
+                    // on 1.1.2027 the reading plan said "<today>" here.
+                    None if key == "date" => value.clone(),
+                    None => an_answer(value, names),
+                };
                 (names.replace_in(key), value)
             };
             Value::Object(fields.iter().map(field).collect())
@@ -301,6 +307,16 @@ mod tests {
             .map(|(key, value)| (key.to_string(), value.to_string()))
             .collect();
         assert_eq!(values_of(&message, &mut names), expected);
+    }
+
+    #[test]
+    fn a_day_of_a_plan_stays_itself_when_it_comes() {
+        let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+        let answer = json!({ "days": [{ "date": today }], "serviceDate": today });
+        assert_eq!(
+            an_answer(&answer, &mut Names::default()),
+            json!({ "days": [{ "date": today }], "serviceDate": "<today>" })
+        );
     }
 
     #[test]

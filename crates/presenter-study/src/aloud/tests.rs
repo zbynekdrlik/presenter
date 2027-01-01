@@ -372,6 +372,106 @@ async fn another_voice_or_text_is_another_recording() {
     assert_eq!(base, chapter_key(&source, "tts-rt-v2", VOICE, &verses));
 }
 
+// #1213: on 10.12.2026 `spoken_text` changed, so each stored chapter with a
+// verse that ends open got another name and was paid again. The keys below are
+// of paid recordings: a change that fails here belongs after the key, in
+// `read_verse`, where only what is recorded anew hears it.
+#[test]
+fn the_name_of_a_paid_recording_never_changes() {
+    let key = |source: &ChapterSource| chapter_key(source, "tts-rt-v2", VOICE, &source.verses);
+    assert_eq!(
+        key(&chapter(&[(1, "abc.")])),
+        "f576ce3e947667d759dec5823fff4b827feb3179f7f21505d264f5277738c283"
+    );
+    assert_eq!(
+        key(&chapter(&[
+            (1, "kde bolo napísané:"),
+            (2, "„Poďte,“"),
+            (3, "Poďte!")
+        ])),
+        "03549c5c868027da3d99fb1fb41e1733e59aaaef246ca01df500726d37a6dc87"
+    );
+    let mut place = chapter(&[(1, "Genezis, kapitola 1.")]);
+    place.silence_after = Duration::from_millis(500);
+    assert_eq!(
+        key(&place),
+        "4ae0caaba3a609e6acc84d1b10c6849e6a05beef46a1b83fac82d2b794deefa4"
+    );
+}
+
+/// A Soniox that reads anything.
+async fn soniox() -> MockServer {
+    let soniox = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(answer)
+        .mount(&soniox)
+        .await;
+    soniox
+}
+
+/// The same hall after the owner chose `voices` and Soniox has a new model.
+fn changed(mut config: AloudConfig, voices: &[&str], model: &str) -> Arc<Recordings> {
+    let voices = voices.iter().map(ToString::to_string).collect();
+    config.voices.insert("sk".to_string(), voices);
+    config.model = model.to_string();
+    Recordings::shared(config)
+}
+
+// #1213: another default voice or the provider's next model would have paid for
+// every stored chapter again.
+#[tokio::test]
+async fn a_stored_chapter_is_played_whatever_voice_and_model_made_it() {
+    let soniox = soniox().await;
+    let dir = tempfile::tempdir().unwrap();
+    let here = || config(dir.path(), &soniox.uri(), key_credential(), 1_000);
+    let source = chapter(&[(1, "abc")]);
+    let first = Recordings::shared(here());
+    let first = first.chapter(source.clone(), None).await.unwrap();
+    assert_eq!(soniox_calls(&soniox).await, 1);
+
+    let later = changed(here(), &["Iris", VOICE], "tts-rt-v3");
+    for asked in [None, Some(VOICE)] {
+        let played = later.chapter(source.clone(), asked).await.unwrap();
+        assert!(played.cached);
+        assert_eq!(
+            (played.key, played.timing),
+            (first.key.clone(), first.timing.clone())
+        );
+    }
+    assert_eq!(soniox_calls(&soniox).await, 1, "nothing paid again");
+
+    // A voice somebody chose is that voice, and then it is the nearest one.
+    let chosen = later.chapter(source.clone(), Some("Iris")).await.unwrap();
+    assert!(!chosen.cached);
+    let played = later.chapter(source, None).await.unwrap();
+    assert_eq!(played.timing.voice, "Iris");
+    // Another text is another chapter.
+    let other = later.chapter(chapter(&[(1, "abd")]), None).await.unwrap();
+    assert!(!other.cached);
+    assert_eq!(other.timing.voice, "Iris");
+}
+
+/// The recordings made before the files named the model.
+#[tokio::test]
+async fn a_recording_that_does_not_say_its_model_is_of_the_first_one() {
+    let soniox = soniox().await;
+    let dir = tempfile::tempdir().unwrap();
+    let here = || config(dir.path(), &soniox.uri(), key_credential(), 1_000);
+    let source = chapter(&[(1, "abc")]);
+    let first = Recordings::shared(here());
+    let first = first.chapter(source.clone(), None).await.unwrap();
+    let file = dir.path().join(format!("{}.json", first.key));
+    let mut stored: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let model = stored.as_object_mut().unwrap().remove("model");
+    assert_eq!(model, Some(json!("tts-rt-v2")));
+    std::fs::write(&file, stored.to_string()).unwrap();
+
+    let later = changed(here(), &[VOICE], "tts-rt-v3");
+    let played = later.chapter(source, None).await.unwrap();
+    assert_eq!((played.cached, played.key), (true, first.key));
+}
+
 #[test]
 fn a_long_verse_is_split_at_spaces() {
     assert_eq!(request_parts("a  bb ccc", 4), vec!["a bb", "ccc"]);
@@ -476,6 +576,33 @@ async fn a_chapter_the_peer_holds_is_copied_and_never_paid() {
     assert_eq!(peer.received_requests().await.unwrap().len(), peer_asks);
 }
 
+// #1213
+#[tokio::test]
+async fn the_peers_recording_in_the_old_voice_is_copied_before_anything_is_paid() {
+    let soniox = soniox().await;
+    let there = tempfile::tempdir().unwrap();
+    let theirs = config(there.path(), &soniox.uri(), key_credential(), 1_000);
+    let theirs = Recordings::shared(theirs);
+    let source = chapter(&[(1, "abcde")]);
+    let made = theirs.chapter(source.clone(), None).await.unwrap();
+    let bytes = theirs.recording(&made.key).await.unwrap().unwrap();
+    let peer = peer_with(Some((made.key.clone(), made.timing, bytes))).await;
+
+    // This hall has another chapter in the old voice, so it knows that voice.
+    let dir = tempfile::tempdir().unwrap();
+    let mut here = config(dir.path(), &soniox.uri(), key_credential(), 1_000);
+    here.peer = Peer::at(&peer.uri());
+    let before = Recordings::shared(here.clone());
+    let another = chapter(&[(1, "xyz")]);
+    before.chapter(another, None).await.unwrap();
+    let paid = soniox_calls(&soniox).await;
+
+    let later = changed(here, &["Iris"], "tts-rt-v3");
+    let copied = later.chapter(source, None).await.unwrap();
+    assert_eq!((copied.cached, copied.key), (true, made.key));
+    assert_eq!(soniox_calls(&soniox).await, paid);
+}
+
 #[tokio::test]
 async fn a_chapter_the_peer_lacks_is_synthesised_once() {
     let peer = peer_with(None).await;
@@ -522,6 +649,7 @@ async fn an_unreachable_or_broken_peer_falls_back_to_synthesis() {
     let key = chapter_key(&source, "tts-rt-v2", VOICE, &source.verses);
     let lying = cache::ChapterTiming {
         voice: VOICE.to_string(),
+        model: "tts-rt-v2".to_string(),
         duration: 9.0,
         characters: 3,
         verses: vec![VerseStart {
@@ -580,8 +708,7 @@ async fn a_request_dropped_half_way_still_counts_and_stores_what_was_paid() {
 /// #1067 owner 10.12.2026: Luke 4:17 (MIL) ends "…kde bolo napísané:" and the
 /// voice went on with ~1 s of invented speech after the colon. A verse that
 /// ends open (`:` `;` `,` a dash) is spoken as a finished sentence; the text
-/// on screen is untouched, and a chapter without such a verse keeps its key
-/// (its recording is never paid again).
+/// on screen is untouched.
 #[tokio::test]
 async fn a_verse_ending_open_is_spoken_as_a_finished_sentence() {
     let soniox = MockServer::start().await;
@@ -625,11 +752,5 @@ async fn a_verse_ending_open_is_spoken_as_a_finished_sentence() {
     assert_eq!(
         spoken_text("Poďte, už je všetko pripravené."),
         "Poďte, už je všetko pripravené."
-    );
-    let clean = chapter(&[(1, "abc.")]);
-    let raw = clean.verses.clone();
-    assert_eq!(
-        chapter_key(&clean, "tts-rt-v2", VOICE, &raw),
-        "f576ce3e947667d759dec5823fff4b827feb3179f7f21505d264f5277738c283"
     );
 }

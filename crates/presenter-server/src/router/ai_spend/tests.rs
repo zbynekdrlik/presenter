@@ -61,7 +61,8 @@ async fn every_paid_call_is_kept_with_its_purpose_and_price() {
     let state = state(&ai, Setup::default()).await;
     chat(&state, "the-operator-1").await;
     chat(&state, "the-operator-1").await;
-    chat(&state, "deploy-ai-check").await;
+    let (status, checked) = raw(&state, Method::POST, "/ai/check", None).await;
+    assert_eq!(status, StatusCode::OK, "{checked}");
     let article = "/bible/study/things/cedar/article";
     raw(&state, Method::POST, article, Some(json!({}))).await;
     let deadline = Instant::now() + Duration::from_secs(10);

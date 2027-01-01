@@ -1,7 +1,7 @@
 //! The AI's state over HTTP, through the real chat: how the parts of the
 //! verdict add up is tested in `presenter-ai`.
 
-use axum::http::Method;
+use axum::http::{Method, StatusCode};
 use presenter_ai::Provider;
 use presenter_kit::Env;
 use serde_json::{json, Value};
@@ -70,6 +70,39 @@ async fn a_chat_refused_for_money_is_in_the_status_until_one_is_answered() {
         read(&state, "/ai/status").await,
         json!({ "connected": true, "error": null, "lastCallFailed": false, "modelValid": true })
     );
+}
+
+// #1213: what the deploys ask, a few tokens instead of a whole chat.
+#[tokio::test]
+async fn the_check_finds_an_empty_account_and_is_no_conversation() {
+    let provider = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/models"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "data": [{ "id": MODEL }] })),
+        )
+        .mount(&provider)
+        .await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(402).set_body_string("Insufficient credits"))
+        .mount(&provider)
+        .await;
+    let state = AppState::in_memory().await.unwrap();
+    use_ai_at(&state, provider.uri()).await;
+
+    let (status, checked) = raw(&state, Method::POST, "/ai/check", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let error = "posledné AI volanie zlyhalo: AI odpovedala chybou 402 Payment Required: \
+                 Insufficient credits";
+    let empty =
+        json!({ "connected": false, "error": error, "lastCallFailed": true, "modelValid": true });
+    assert_eq!(checked, empty);
+    assert_eq!(read(&state, "/ai/status").await, empty);
+    let asked = provider.received_requests().await.unwrap();
+    let asked = asked.iter().find(|one| one.method.as_str() == "POST");
+    let asked: Value = serde_json::from_slice(&asked.unwrap().body).unwrap();
+    assert_eq!(asked["messages"].as_array().unwrap().len(), 1, "no prompt");
+    assert_eq!(asked.get("tools"), None);
 }
 
 // #679: a save on the settings page must not write the environment down.
