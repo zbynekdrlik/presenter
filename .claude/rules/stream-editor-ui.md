@@ -19,7 +19,7 @@ that OBS shows (`/stream/{slug}`) is `components/stream/` (`stream-output-page.m
 ## What the owner decided
 
 - A tap on a scene's **name opens it**; the **mark** before the name puts it on the stream or takes it
-  off. What is on the stream is always seen at the lower left, whatever is being edited.
+  off. So in the row „Žiadna (priehľadné)“ only the mark is a key (#1214). What is on the stream is always seen at the lower left, whatever is being edited.
 - #777: an element is moved and resized on the picture and every change is seen at once, before it is
   stored. #787: a press moves nothing until 4 px; Escape while dragging gives the frame back, Escape
   otherwise lets the element go; unsaved values are asked about before they are lost.

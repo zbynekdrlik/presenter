@@ -228,21 +228,14 @@
   box-shadow: 0 0 0 3px var(--live-soft);
 }
 
-button.scene {
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
+/* Under „Žiadna“ there is nothing to open: its name is no key. */
+.scene.is-none {
   background: none;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-button.scene:disabled {
+  color: var(--soft);
   cursor: default;
 }
 
-.scene.is-none[aria-pressed="true"] .mark::before {
+.scene.is-none .mark[aria-pressed="true"]::before {
   background: var(--muted);
   box-shadow: none;
 }

@@ -102,23 +102,28 @@ fn kind_name(kind: SceneKind) -> &'static str {
     }
 }
 
-/// No base scene is on the stream: what OBS has under it is seen.
+/// No base scene is on the stream: what OBS has under it is seen. Only the mark
+/// does something, as in every row: under this name there is nothing to open.
 #[component]
 fn NoBase(ctx: StreamEditorCtx) -> impl IntoView {
+    const NAME: &str = "Žiadna (priehľadné)";
     let is_on = move || ctx.active.with(|active| active.active_scene_id.is_none());
     view! {
-        <button
-            type="button"
+        <div
             class="scene is-none"
-            data-role="stream-clear-base"
-            aria-pressed=move || is_on().to_string()
             title=move || if ctx.editing_live() { "Vidno, čo je v OBS pod ňou" } else { NOT_LIVE }
-            prop:disabled=move || !ctx.editing_live()
-            on:click=move |_| ctx.activate_base(None)
         >
-            <span class="mark" aria-hidden="true"></span>
-            <span class="scene-name">"Žiadna (priehľadné)"</span>
-        </button>
+            <button
+                type="button"
+                class="mark"
+                data-role="stream-clear-base"
+                aria-pressed=move || is_on().to_string()
+                aria-label=format!("{NAME} naživo")
+                prop:disabled=move || !ctx.editing_live()
+                on:click=move |_| ctx.activate_base(None)
+            ></button>
+            <span class="scene-name"><span>{NAME}</span></span>
+        </div>
     }
 }
 
