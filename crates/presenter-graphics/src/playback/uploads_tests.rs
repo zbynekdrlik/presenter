@@ -128,8 +128,10 @@ impl Site {
         read_manifest(&self.uploads()).await.expect("a list")
     }
 
-    /// Nobody has named this file for so long.
+    /// Nobody has named this file for so long. Under the list's lock, as the server
+    /// writes it: a copy that is done in that moment would put the old list back.
     async fn unused_for(&self, id: &str, time: TimeDelta) {
+        let _list = self.graphics.playback.uploads.lock_list().await;
         let mut list = self.list_on_disk().await;
         let item = list.items.iter_mut().find(|item| item.file_id == id);
         item.expect("the file").unused_since = Some(Utc::now() - time);
