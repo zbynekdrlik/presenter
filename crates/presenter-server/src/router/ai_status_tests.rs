@@ -1,7 +1,7 @@
 //! The AI's state over HTTP, through the real chat: how the parts of the
 //! verdict add up is tested in `presenter-ai`.
 
-use axum::http::Method;
+use axum::http::{Method, StatusCode};
 use presenter_ai::Provider;
 use presenter_kit::Env;
 use serde_json::{json, Value};
