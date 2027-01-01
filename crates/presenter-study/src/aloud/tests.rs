@@ -506,6 +506,25 @@ async fn a_rate_limit_is_asked_again() {
     assert_eq!(soniox.received_requests().await.unwrap().len(), 2);
 }
 
+async fn holds(peer: &MockServer, key: &str, timing: &cache::ChapterTiming, bytes: &[u8]) {
+    for (at, answer) in [
+        (
+            format!("timing/{key}"),
+            ResponseTemplate::new(200).set_body_json(timing),
+        ),
+        (
+            format!("file/{key}.mp3"),
+            ResponseTemplate::new(200).set_body_bytes(bytes),
+        ),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(format!("/bible/study/audio/{at}")))
+            .respond_with(answer)
+            .mount(peer)
+            .await;
+    }
+}
+
 /// What a peer with recordings of these voices answers for `voices`.
 async fn peer_of(voices: &[&str]) -> MockServer {
     let peer = MockServer::start().await;
@@ -525,16 +544,7 @@ async fn peer_with(held: Option<(String, cache::ChapterTiming, Vec<u8>)>) -> Moc
     let voice = held.as_ref().map(|(_, timing, _)| timing.voice.as_str());
     let peer = peer_of(voice.as_slice()).await;
     if let Some((key, timing, bytes)) = held {
-        Mock::given(method("GET"))
-            .and(path(format!("/bible/study/audio/timing/{key}")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(&timing))
-            .mount(&peer)
-            .await;
-        Mock::given(method("GET"))
-            .and(path(format!("/bible/study/audio/file/{key}.mp3")))
-            .respond_with(ResponseTemplate::new(200).set_body_bytes(bytes))
-            .mount(&peer)
-            .await;
+        holds(&peer, &key, &timing, &bytes).await;
     }
     Mock::given(method("GET"))
         .respond_with(ResponseTemplate::new(404))
@@ -625,7 +635,86 @@ async fn a_peer_that_cannot_name_its_voices_is_asked_for_the_wanted_one() {
     let older = MockServer::start().await;
     assert_eq!(asks_before_paying(&older).await, 1 + 1);
     let asked = older.received_requests().await.unwrap();
-    assert!(asked[1].url.path().ends_with(&key));
+    assert!(asked[0].url.path().ends_with(&key));
+}
+
+/// The peer's chapter "abc" by `voice`.
+fn theirs(voice: &str) -> (String, cache::ChapterTiming) {
+    let source = chapter(&[(1, "abc")]);
+    let timing = cache::ChapterTiming {
+        voice: voice.to_string(),
+        model: "tts-rt-v2".to_string(),
+        duration: 0.072,
+        characters: 3,
+        verses: vec![VerseStart {
+            verse: 1,
+            start: 0.0,
+        }],
+    };
+    let key = chapter_key(&source, "tts-rt-v2", voice, &source.verses);
+    (key, timing)
+}
+
+/// "abc" asked for here with this peer: whether the peer's recording was played.
+async fn is_copied(peer: &MockServer) -> bool {
+    let soniox = soniox().await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut here = config(dir.path(), &soniox.uri(), key_credential(), 1_000);
+    here.peer = Peer::at(&peer.uri());
+    let here = Recordings::shared(here);
+    let made = here.chapter(chapter(&[(1, "abc")]), None).await.unwrap();
+    assert_eq!(made.cached, soniox_calls(&soniox).await == 0);
+    made.cached
+}
+
+#[tokio::test]
+async fn the_wanted_recording_is_copied_though_the_peer_cannot_name_its_voices() {
+    let peer = MockServer::start().await;
+    let (key, timing) = theirs(VOICE);
+    holds(&peer, &key, &timing, &silent_frames(3)).await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(500))
+        .with_priority(10)
+        .mount(&peer)
+        .await;
+    assert!(is_copied(&peer).await);
+}
+
+#[tokio::test]
+async fn a_broken_copy_in_one_voice_does_not_hide_a_good_one_in_another() {
+    let peer = peer_of(&["Iris", "Nina", VOICE]).await;
+    for (voice, bytes) in [(VOICE, b"{}".to_vec()), ("Nina", silent_frames(3))] {
+        let (key, timing) = theirs(voice);
+        holds(&peer, &key, &timing, &bytes).await;
+    }
+    // Of this one the file is gone.
+    let (key, timing) = theirs("Iris");
+    Mock::given(method("GET"))
+        .and(path(format!("/bible/study/audio/timing/{key}")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(timing))
+        .mount(&peer)
+        .await;
+    assert!(is_copied(&peer).await);
+}
+
+// The verses wait 4 s for their place, and a sentence costs next to nothing.
+#[tokio::test]
+async fn a_place_does_not_wait_long_for_a_silent_peer() {
+    let peer = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(404).set_delay(Duration::from_secs(10)))
+        .mount(&peer)
+        .await;
+    let soniox = soniox().await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut here = config(dir.path(), &soniox.uri(), key_credential(), 1_000);
+    here.peer = Peer::at(&peer.uri());
+    let mut place = chapter(&[(1, "a place")]);
+    place.silence_after = Duration::from_millis(500);
+    let started = std::time::Instant::now();
+    let here = Recordings::shared(here);
+    here.chapter(place, None).await.unwrap();
+    assert!(started.elapsed() < PLACE_WITHIN / 2);
 }
 
 /// How often this peer was asked before a chapter was paid here.
@@ -659,7 +748,7 @@ async fn a_failing_or_slow_peer_holds_a_chapter_up_only_once() {
         .mount(&slow)
         .await;
     let (failing, slow) = tokio::join!(asks_before_paying(&failing), asks_before_paying(&slow));
-    assert_eq!((failing, slow), (1 + 1, 1 + 3));
+    assert_eq!((failing, slow), (1, 1 + 3));
 }
 
 // Somebody chose Adrian, and the chapter was being made when somebody else asked

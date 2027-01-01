@@ -346,6 +346,24 @@ mod tests {
         assert_eq!(cache.recording(&key(2)).unwrap(), None);
     }
 
+    /// Two asks may copy one chapter from the other hall at the same moment.
+    #[test]
+    fn a_chapter_stored_twice_at_once_is_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = AudioCache::new(dir.path().to_path_buf(), 0);
+        let mp3 = vec![7; 200_000];
+        for n in 0..20 {
+            std::thread::scope(|scope| {
+                for _ in 0..4 {
+                    scope.spawn(|| cache.store(&key(n), &mp3, &timing()).unwrap());
+                }
+            });
+            assert_eq!(cache.timing(&key(n)).unwrap(), Some(timing()));
+            assert!(cache.recording(&key(n)).unwrap().unwrap() == mp3, "{n}");
+        }
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 40);
+    }
+
     #[test]
     fn a_timing_without_its_file_is_no_hit() {
         let dir = tempfile::tempdir().unwrap();
