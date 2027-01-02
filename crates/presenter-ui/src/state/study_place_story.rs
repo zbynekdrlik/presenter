@@ -660,20 +660,121 @@ mod tests {
         assert!(side(35.4).abs() < 1e-9, "the stop is far enough");
     }
 
-    /// The arc is a part of the picture: the map leaves room for it.
-    #[test]
-    fn the_map_fits_an_arc_too() {
-        let north = ("Sever", [35.0, 33.0]);
-        let middle = ("Stred", [35.0, 32.0]);
-        let south = ("Juh", [35.0, 31.0]);
+    /// The numbers of the map that stand on, or nearly on, the line of another way.
+    fn on_another_line(data: &SceneData) -> Vec<String> {
+        let apart = |[a, b]: [f64; 2], [c, d]: [f64; 2]| (a - c).hypot(b - d);
+        let from_line = |point: [f64; 2], line: &[[f64; 2]]| {
+            line.windows(2)
+                .flat_map(|part| (0..=50).map(move |at| (part, f64::from(at) / 50.0)))
+                .map(|(part, at)| {
+                    let on = [0, 1].map(|i| part[0][i] + (part[1][i] - part[0][i]) * at);
+                    apart(point, on)
+                })
+                .fold(f64::INFINITY, f64::min)
+        };
+        let lines = lines(data);
+        data.legs["features"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|leg| {
+                let number =
+                    serde_json::from_value(leg["geometry"]["coordinates"].clone()).unwrap();
+                let mut near: Vec<(f64, f64)> = lines
+                    .iter()
+                    .map(|line| {
+                        (
+                            from_line(number, line),
+                            apart(line[0], line[line.len() - 1]),
+                        )
+                    })
+                    .collect();
+                near.sort_by(|a, b| a.0.total_cmp(&b.0));
+                near.len() > 1 && near[1].0 < near[0].1 * 0.05
+            })
+            .map(|leg| leg["properties"]["km"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    fn drawn(routes: &[&[[f64; 2]]]) -> SceneData {
         let mut scene = scene(None);
-        scene.areas.clear();
-        scene.points.clear();
-        scene.routes = vec![route(&[north, middle, south, north])];
+        scene.routes = routes
+            .iter()
+            .map(|stops| {
+                route(
+                    &stops
+                        .iter()
+                        .map(|stop| ("Miesto", *stop))
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .collect();
+        scene_data(&scene)
+    }
 
-        let [[west, _], [east, _]] = scene_bounds(Some(&scene), None).unwrap();
+    /// Two long ways that end side by side run together all the way.
+    #[test]
+    fn ways_to_neighbouring_places_keep_their_numbers_apart() {
+        let (babylon, bethlehem) = ([44.42, 32.54], [35.2, 31.705]);
+        let (dan, gibeon) = ([35.652, 33.249], [35.183, 31.847]);
 
-        assert!(east - west > 0.2, "only {west} to {east}");
+        let magi = drawn(&[&[babylon, JERUSALEM.1, bethlehem, babylon]]);
+        let north = drawn(&[&[JERUSALEM.1, dan, gibeon]]);
+
+        assert_eq!(of(&magi.legs, "km"), ["869 km", "8,6 km", "873 km"]);
+        assert_eq!(on_another_line(&magi), [""; 0]);
+        assert_eq!(of(&north.legs, "km"), ["168 km", "162 km"]);
+        assert_eq!(on_another_line(&north), [""; 0]);
+    }
+
+    /// An arc is taken only where it is better than what it replaces.
+    #[test]
+    fn an_arc_never_lands_on_another_stop() {
+        let data = drawn(&[&[
+            [35.0, 33.0],
+            [35.0, 31.0],
+            [35.42, 32.01],
+            [34.58, 32.01],
+            [35.26, 32.01],
+        ]]);
+
+        assert_eq!(of(&data.legs, "km"), ["222 km", "119 km", "79 km", "64 km"]);
+        assert_eq!(on_another_line(&data), [""; 0]);
+    }
+
+    /// No number is better than one on the line of another way; the list has it.
+    #[test]
+    fn a_number_without_a_free_place_is_left_to_the_list() {
+        let crossing = [[35.0, 33.0], [35.0, 31.0], [34.0, 32.01], [36.0, 32.01]];
+
+        let data = drawn(&[&crossing]);
+
+        assert_eq!(of(&data.legs, "km"), ["147 km", "189 km"]);
+        assert_eq!(on_another_line(&data), [""; 0]);
+        assert_eq!(lines(&data).len(), 3, "the way itself is drawn");
+    }
+
+    #[test]
+    fn a_way_taken_again_or_by_two_routes_is_drawn_once() {
+        let again = drawn(&[&[JERUSALEM.1, GATH.1, JERUSALEM.1, GATH.1]]);
+        let shared = drawn(&[&[JERUSALEM.1, GATH.1], &[GATH.1, JERUSALEM.1, DAMASCUS.1]]);
+
+        assert_eq!(of(&again.legs, "km"), ["38 km"]);
+        assert_eq!(lines(&again).len(), 1);
+        assert_eq!(of(&shared.legs, "km"), ["38 km", "217 km"]);
+        assert_eq!(lines(&shared).len(), 2);
+    }
+
+    #[test]
+    fn a_short_hop_leaves_the_long_way_straight_and_a_few_steps_have_no_number() {
+        let (gate, hill) = ([35.2349, 31.7767], [35.26, 31.83]);
+
+        let steps = drawn(&[&[JERUSALEM.1, gate]]);
+        let hop = drawn(&[&[JERUSALEM.1, hill, JERUSALEM.1, DAMASCUS.1]]);
+
+        assert_eq!(lines(&steps), [vec![JERUSALEM.1, gate]]);
+        assert_eq!(of(&steps.legs, "km"), [""; 0]);
+        assert_eq!(lines(&hop)[1], [JERUSALEM.1, DAMASCUS.1]);
     }
 
     #[test]
