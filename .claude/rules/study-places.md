@@ -18,6 +18,7 @@ paths:
   - "crates/presenter-ui/src/state/study_place_story.rs"
   - "crates/presenter-ui/src/state/study_ways.rs"
   - "crates/presenter-ui/src/state/study_arrow.rs"
+  - "crates/presenter-ui/src/state/study_names.rs"
   - "crates/presenter-core/src/bible/place_story.rs"
   - "crates/presenter-core/src/bible/text_refs*.rs"
   - "crates/presenter-core/src/bible/chronology*.rs"
@@ -166,8 +167,14 @@ unchanged; the v1 Leaflet map, confidence chip and facts list are gone (see "Pla
   The ways are quieter than the places (owner: "trosku viacej prehliadne"): 0.7 is right, at 0.55 they are lost on
   the satellite's picture. Each has a tint of its own (`WAY_TINTS`), its km the same one.
   - The order of `overlay_layers` is the order of who gets room: MapLibre places the topmost layer first. Numbers,
-    arrows, names, km. With the km above the arrows a short way lost its only arrow.
-  - The source of the ways has `maxzoom: 4`: arrows start anew at each tile, and two stood on each other at a seam.
+    names, arrows, km, names of lands. With the arrows above the names, Aphek itself had no name on a phone. A name
+    goes to the side its ways do not take, the km of a slope stand by their corner (`state/study_names.rs`).
+  - **The ways have three sources (`WAYS` in `era_map.rs`), one for each part of the zoom.** MapLibre lays arrows out
+    anew on each tile (two stand on each other at a seam) and rounds them to 1/8192 of it. From one source with
+    `maxzoom: 4` the row was torn from zoom 10 on, and 2 Samuel 24 blocked the page for 12 s at zoom 16.
+  - A point of the scene is left out when it is a stop or the tapped place again: the same name, or within 100 m.
+    At 1 km the Mount of Olives and Golgotha were lost beside Jerusalem.
+  - The pin is a ring where no route goes to the tapped place: Kidron's pin hid the number of Jerusalem.
   - Look at a change on the stored scenes (`place_stories`, keys `scene:%`), also at 358 px: 2 Samuel 24 has ten
     stops, 1 Kings 11 two routes, 1 Kings 20 a third way between there and back.
 - **Tap order in `VerseBody`:** a place name wins over a Strong's word (with Čísla on, a KJV place

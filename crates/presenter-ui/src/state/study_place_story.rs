@@ -3,7 +3,8 @@
 //! area palette, the stored line and the poll pace. Host-tested with
 //! `cargo test --lib`.
 
-use super::study_ways::{ways, Beside};
+use super::study_names::{km_sides, name_sides};
+use super::study_ways::ways;
 use presenter_core::bible::place_story::{AreaColour, PlaceScene, SceneRoute};
 use serde_json::{json, Value};
 
@@ -57,9 +58,29 @@ pub struct SceneData {
     pub legs: Value,
     pub stops: Value,
     pub points: Value,
+    /// The name of the tapped place.
+    pub place: Value,
     /// The numbers of the tapped place on the routes; empty when no route goes there.
     pub pin: String,
+    /// Such a pin may lie over the dot of a stop near by, whose number is then
+    /// to be seen through it.
+    pub ring: bool,
 }
+
+/// The tapped place: its name and its spot.
+pub type Tapped<'a> = (&'a str, [f64; 2]);
+
+/// Half the width and the height of the pin without a number, in points of the
+/// screen (`.study-era-pin`).
+const PIN: [f64; 2] = [14.0, 14.0];
+/// What the pin is wider than the dot of the same numbers, on each side.
+const PIN_MORE: f64 = 4.0;
+/// The sizes of the names, as the layers of the map have them.
+pub const STOP_TEXT: f64 = 12.5;
+pub const PLACE_TEXT: f64 = 15.0;
+/// Two places nearer than this are one written twice. The Mount of Olives is
+/// 0.96 km from Jerusalem, Golgotha 0.46.
+const SAME_SPOT_KM: f64 = 0.1;
 
 fn collection(features: Vec<Value>) -> Value {
     json!({ "type": "FeatureCollection", "features": features })
@@ -69,8 +90,17 @@ fn point(lonlat: [f64; 2], properties: Value) -> Value {
     json!({ "type": "Feature", "properties": properties, "geometry": { "type": "Point", "coordinates": lonlat } })
 }
 
-/// The empty sources (before a scene is stored).
-pub fn empty_scene_data() -> SceneData {
+/// The name of the tapped place, beside a pin that `ways` start from.
+fn place_data(tapped: Option<Tapped>, half: [f64; 2], ways: &[[f64; 2]]) -> Value {
+    let named = tapped.map(|(name, lonlat)| {
+        let sides = name_sides(name, PLACE_TEXT, half, ways);
+        point(lonlat, json!({ "name": name, "sides": sides }))
+    });
+    collection(named.into_iter().collect())
+}
+
+/// The sources before a scene is stored: the tapped place alone.
+pub fn empty_scene_data(tapped: Option<Tapped>) -> SceneData {
     SceneData {
         areas: collection(Vec::new()),
         labels: collection(Vec::new()),
@@ -78,7 +108,9 @@ pub fn empty_scene_data() -> SceneData {
         legs: collection(Vec::new()),
         stops: collection(Vec::new()),
         points: collection(Vec::new()),
+        place: place_data(tapped, PIN, &[]),
         pin: String::new(),
+        ring: false,
     }
 }
 
@@ -162,28 +194,36 @@ fn dot_radius(numbers: &str) -> f64 {
     (wide / 2.0 + 4.0).max(9.0)
 }
 
-/// MapLibre's names for the side a text stands on, from "right of it" on, each
-/// an eighth of a turn further down.
-const ANCHORS: [&str; 8] = [
-    "left",
-    "top-left",
-    "top",
-    "top-right",
-    "right",
-    "bottom-right",
-    "bottom",
-    "bottom-left",
-];
+/// A dot as the map draws it. The pin of the tapped place is its dot, and has
+/// the tapped name; the other names of the spot stay.
+struct DrawnDot {
+    lonlat: [f64; 2],
+    numbers: String,
+    name: String,
+    /// Half its width and height, in points of the screen.
+    half: [f64; 2],
+    pinned: bool,
+}
 
-/// The sides of a way as `text-variable-anchor-offset` takes them, one letter
-/// from the way.
-fn anchors(beside: &Beside) -> Value {
-    let sides = beside.sides.iter().flat_map(|[right, down]| {
-        let eighth = (down.atan2(*right) / std::f64::consts::FRAC_PI_4).round();
-        let anchor = ANCHORS[eighth.rem_euclid(8.0) as usize % ANCHORS.len()];
-        [json!(anchor), json!([right, down])]
-    });
-    Value::Array(sides.collect())
+impl DrawnDot {
+    fn new(spot: &Spot, tapped: Option<Tapped>) -> Self {
+        let tapped = tapped.filter(|(_, lonlat)| *lonlat == spot.lonlat);
+        let names = spot.names.iter().map(String::as_str);
+        let others = names.filter(|name| tapped.is_none_or(|(tapped, _)| tapped != *name));
+        let numbers = spot.visits.join("·");
+        let radius = dot_radius(&numbers);
+        Self {
+            lonlat: spot.lonlat,
+            name: others.collect::<Vec<_>>().join(", "),
+            half: if tapped.is_some() {
+                [(radius + PIN_MORE).max(PIN[0]), PIN[1]]
+            } else {
+                [radius; 2]
+            },
+            pinned: tapped.is_some(),
+            numbers,
+        }
+    }
 }
 
 /// A stop as the list under the map names it.
@@ -224,9 +264,9 @@ pub fn listed_routes(routes: &[SceneRoute]) -> Vec<ListedRoute> {
     listed.collect()
 }
 
-/// The scene around the tapped `place`. Every text goes in as a GeoJSON property
+/// The scene around the tapped place. Every text goes in as a GeoJSON property
 /// (data, never HTML).
-pub fn scene_data(scene: &PlaceScene, place: Option<[f64; 2]>) -> SceneData {
+pub fn scene_data(scene: &PlaceScene, tapped: Option<Tapped>) -> SceneData {
     let mut areas = Vec::new();
     let mut labels = Vec::new();
     for area in &scene.areas {
@@ -259,20 +299,21 @@ pub fn scene_data(scene: &PlaceScene, place: Option<[f64; 2]>) -> SceneData {
         .map(|route| route.stops.iter().map(|stop| stop.lonlat).collect())
         .collect();
     let tints = WAY_TINTS.iter().cycle();
-    for (way, (colour, light)) in ways(&stops_of_routes).into_iter().zip(tints) {
+    let ways = ways(&stops_of_routes);
+    for (way, (colour, light)) in ways.iter().zip(tints) {
         routes.push(json!({
             "type": "Feature",
             "properties": { "colour": colour, "light": light },
-            "geometry": { "type": "LineString", "coordinates": way.line }
+            "geometry": { "type": "LineString", "coordinates": &way.line }
         }));
         // Two places a few steps apart have no way to write on.
         let tenths = tenths_between(way.ends[0], way.ends[1]);
-        if let Some(beside) = way.km.filter(|_| tenths > 0) {
+        if let Some(beside) = way.km.as_ref().filter(|_| tenths > 0) {
             legs.push(point(
                 beside.at,
                 json!({
                     "km": km_label(tenths),
-                    "sides": anchors(&beside),
+                    "sides": km_sides(&beside.sides),
                     "colour": colour,
                     "light": light
                 }),
@@ -280,31 +321,39 @@ pub fn scene_data(scene: &PlaceScene, place: Option<[f64; 2]>) -> SceneData {
         }
     }
     let dots = spots(&scene.routes);
+    let ways_from = |spot| ways.iter().filter_map(|way| way.from(spot)).collect();
+    let mut place = place_data(tapped, PIN, &[]);
     let mut pin = String::new();
     let mut stops = Vec::new();
-    for dot in &dots {
-        let numbers = dot.visits.join("·");
-        // The pin of the tapped place is its dot, and its name is there already.
-        let pinned = place == Some(dot.lonlat);
-        if pinned {
-            pin.clone_from(&numbers);
+    for dot in dots.iter().map(|dot| DrawnDot::new(dot, tapped)) {
+        let ways: Vec<_> = ways_from(dot.lonlat);
+        if dot.pinned {
+            place = place_data(tapped, dot.half, &ways);
+            pin.clone_from(&dot.numbers);
         }
         stops.push(point(
             dot.lonlat,
-            json!({ "n": numbers, "name": dot.names.join(", "), "radius": dot_radius(&numbers), "pinned": pinned }),
+            json!({
+                "sides": name_sides(&dot.name, STOP_TEXT, dot.half, &ways),
+                "n": dot.numbers,
+                "name": dot.name,
+                "radius": dot.half[0],
+                "pinned": dot.pinned
+            }),
         ));
     }
     // The AI often gives a stop, or the place itself, as a point too.
-    let named_already = |name: &str, lonlat: [f64; 2]| {
-        place.is_some_and(|place| km_between(place, lonlat) < 1.0)
-            || dots.iter().any(|dot| {
-                km_between(dot.lonlat, lonlat) < 1.0 || dot.names.iter().any(|known| known == name)
-            })
+    let drawn = |name: &str, lonlat: [f64; 2]| {
+        let stops = dots
+            .iter()
+            .flat_map(|dot| dot.names.iter().map(|name| (name.as_str(), dot.lonlat)));
+        let mut known = stops.chain(tapped);
+        known.any(|(known, spot)| known == name || km_between(spot, lonlat) < SAME_SPOT_KM)
     };
     let points = scene
         .points
         .iter()
-        .filter(|p| !named_already(&p.name, p.lonlat))
+        .filter(|p| !drawn(&p.name, p.lonlat))
         .map(|p| point(p.lonlat, json!({ "name": p.name })))
         .collect();
     SceneData {
@@ -314,6 +363,8 @@ pub fn scene_data(scene: &PlaceScene, place: Option<[f64; 2]>) -> SceneData {
         legs: collection(legs),
         stops: collection(stops),
         points: collection(points),
+        place,
+        ring: pin.is_empty() && !dots.is_empty(),
         pin,
     }
 }
@@ -456,7 +507,7 @@ mod tests {
         );
         assert_eq!(data.points["features"][0]["properties"]["name"], "Hermon");
         assert_eq!(
-            empty_scene_data().areas["features"]
+            empty_scene_data(None).areas["features"]
                 .as_array()
                 .map(Vec::len),
             Some(0)
@@ -569,12 +620,12 @@ mod tests {
         assert_eq!(listed.total, "281 km");
     }
 
-    fn drawn_of(routes: Vec<SceneRoute>, place: Option<[f64; 2]>) -> SceneData {
+    fn drawn_of(routes: Vec<SceneRoute>, tapped: Option<Tapped>) -> SceneData {
         let scene = PlaceScene {
             routes,
             ..scene(None)
         };
-        scene_data(&scene, place)
+        scene_data(&scene, tapped)
     }
 
     /// There on one side, back on the other (#1221): as one line nobody saw that
@@ -603,8 +654,13 @@ mod tests {
         assert_eq!(lines[2].len(), 2, "a way without one back is straight");
         assert_eq!(of(&data.legs, "km"), ["38 km", "38 km", "217 km"]);
         let sides = |at: usize| data.legs["features"][at]["properties"]["sides"].clone();
-        assert_eq!(sides(0)[0], "bottom", "the km stand above the way there");
-        assert_eq!(sides(1)[0], "top", "and below the way back");
+        // By a corner: the ways slope.
+        assert_eq!(
+            sides(0)[0],
+            "bottom-right",
+            "the km are above the way there"
+        );
+        assert_eq!(sides(1)[0], "top-left", "and below the way back");
         assert_eq!(sides(0).as_array().map(Vec::len), Some(2), "only outside");
     }
 
@@ -660,8 +716,8 @@ mod tests {
     fn the_tapped_place_has_its_numbers_on_the_pin() {
         let to_gath = || vec![route(&[JERUSALEM, GATH, JERUSALEM])];
 
-        let data = drawn_of(to_gath(), Some(JERUSALEM.1));
-        let elsewhere = drawn_of(to_gath(), Some(DAMASCUS.1));
+        let data = drawn_of(to_gath(), Some(JERUSALEM));
+        let elsewhere = drawn_of(to_gath(), Some(DAMASCUS));
 
         assert_eq!(data.pin, "1·3");
         let pinned = |at: usize| data.stops["features"][at]["properties"]["pinned"].as_bool();
@@ -682,13 +738,68 @@ mod tests {
         scene.points = vec![
             named("Damask", [36.3064, 33.5111]),
             named("Gát", [34.9, 31.75]),
-            named("Mesto Dávidovo", [35.2346, 31.777]),
             named("Jezreel", [35.328, 32.5579]),
+            // The same spot, and a place of its own half a km from Jerusalem.
+            named("Sion", [JERUSALEM.1[0] + 0.0005, JERUSALEM.1[1]]),
+            named("Golgota", [JERUSALEM.1[0] - 0.0049, JERUSALEM.1[1]]),
         ];
 
-        let points = scene_data(&scene, Some(JERUSALEM.1)).points;
+        let points = scene_data(&scene, Some(JERUSALEM)).points;
 
-        assert_eq!(of(&points, "name"), ["Jezreel"]);
+        assert_eq!(of(&points, "name"), ["Jezreel", "Golgota"]);
+    }
+
+    /// 1 Kings 20: Syria is in our table on the spot of Damascus.
+    #[test]
+    fn a_stop_keeps_its_name_when_another_name_of_its_spot_is_tapped() {
+        let routes = || vec![route(&[DAMASCUS, GATH])];
+        let names = |tapped| {
+            let data = drawn_of(routes(), Some(tapped));
+            (of(&data.place, "name"), of(&data.stops, "name"), data.pin)
+        };
+
+        let to_strings = |names: [&str; 2]| names.map(String::from).to_vec();
+        assert_eq!(
+            names(("Sýria", DAMASCUS.1)),
+            (
+                vec!["Sýria".into()],
+                to_strings([DAMASCUS.0, GATH.0]),
+                "1".into()
+            )
+        );
+        assert_eq!(
+            names(DAMASCUS),
+            (
+                vec![DAMASCUS.0.into()],
+                to_strings(["", GATH.0]),
+                "1".into()
+            )
+        );
+    }
+
+    /// 1 Kings 2: Kidron is 0.7 km from Jerusalem, and its pin hid the "1·3".
+    #[test]
+    fn a_pin_beside_the_routes_lets_the_dots_be_seen() {
+        let kidron = ("Kidrón", [JERUSALEM.1[0] + 0.007, JERUSALEM.1[1]]);
+        let routes = || vec![route(&[JERUSALEM, GATH, JERUSALEM])];
+
+        assert!(drawn_of(routes(), Some(kidron)).ring);
+        assert!(!drawn_of(routes(), Some(GATH)).ring, "it has its number");
+        assert!(!drawn_of(Vec::new(), Some(kidron)).ring, "nothing to hide");
+        assert!(!empty_scene_data(Some(kidron)).ring);
+        assert_eq!(
+            of(&empty_scene_data(Some(kidron)).place, "name"),
+            ["Kidrón"]
+        );
+    }
+
+    #[test]
+    fn a_name_stands_on_the_side_its_ways_do_not_go() {
+        let data = drawn_of(vec![route(&[DAMASCUS, GATH])], Some(GATH));
+
+        let first = |source: &Value| source["features"][0]["properties"]["sides"][0].clone();
+        assert_eq!(first(&data.stops), "bottom", "Gath is south of Damascus");
+        assert_eq!(first(&data.place), "top");
     }
 
     #[test]

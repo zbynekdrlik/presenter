@@ -203,8 +203,8 @@
   font: 600 var(--text-tiny)/1.5 var(--ui);
 }
 
-/* The dot of the tapped place, with its numbers on the routes. */
-/* A circle; a pill when the place has more numbers ("1·3"). */
+/* The dot of the tapped place, with its numbers on the routes: a circle, a pill
+   when there are more of them ("1·3"). */
 .study-era-pin {
   box-sizing: border-box;
   min-width: 28px;
@@ -218,6 +218,13 @@
   text-align: center;
   white-space: nowrap;
   animation: study-era-pulse 2s infinite;
+}
+
+/* No route goes to the tapped place: a stop near by shows through. */
+.study-era-pin--ring {
+  border: 4px solid var(--pin);
+  background: none;
+  outline: 1px solid var(--pin-edge);
 }
 
 @keyframes study-era-pulse {

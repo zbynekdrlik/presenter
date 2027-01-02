@@ -6,7 +6,8 @@
 /// of the screen.
 pub const SIDE: u32 = 22;
 /// How far from the edge of the shape the field tells, and where the edge is:
-/// MapLibre's own numbers.
+/// MapLibre's own numbers. A halo counts in these points too: one of 0.8 is 0.4
+/// on the screen.
 const REACH: f64 = 8.0;
 const EDGE: f64 = 0.75;
 /// It points to the right, the way MapLibre turns a picture along a line.

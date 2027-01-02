@@ -34,6 +34,23 @@ pub struct Beside {
     pub sides: Vec<[f64; 2]>,
 }
 
+impl Way {
+    /// Where the way goes from one of its ends: a direction on the screen,
+    /// `[right, down]`, 1 long.
+    pub fn from(&self, stop: Point) -> Option<[f64; 2]> {
+        // An arc leaves its end a little aside.
+        let near = (self.line.len() / 4).max(1);
+        let next = match self.ends {
+            [from, _] if from == stop => self.line[near],
+            [_, to] if to == stop => self.line[self.line.len() - 1 - near],
+            _ => return None,
+        };
+        let ([x, y], [to_x, to_y]) = (on_screen(stop), on_screen(next));
+        let far = apart([x, y], [to_x, to_y]);
+        Some([(to_x - x) / far, (y - to_y) / far])
+    }
+}
+
 /// The ways of all routes of a map, each route given by its stops. A way is
 /// straight, unless it runs over another one or a stop or there is one back:
 /// then it is an arc.
