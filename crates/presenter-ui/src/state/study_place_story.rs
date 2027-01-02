@@ -36,6 +36,15 @@ pub fn area_colour_light(colour: AreaColour) -> &'static str {
     }
 }
 
+/// The tints of the ways, on the drawing and on the satellite's picture (owner,
+/// 2.1.2027): a way and the next one never have the same.
+const WAY_TINTS: [(&str, &str); 4] = [
+    ("#7c2d12", "#ffd27f"),
+    ("#1e4f8a", "#a9dcff"),
+    ("#86285f", "#ffb3c7"),
+    ("#2f6b2f", "#b8f0c0"),
+];
+
 /// The scene's GeoJSON sources, one per layer group.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SceneData {
@@ -249,10 +258,11 @@ pub fn scene_data(scene: &PlaceScene, place: Option<[f64; 2]>) -> SceneData {
         .iter()
         .map(|route| route.stops.iter().map(|stop| stop.lonlat).collect())
         .collect();
-    for way in ways(&stops_of_routes) {
+    let tints = WAY_TINTS.iter().cycle();
+    for (way, (colour, light)) in ways(&stops_of_routes).into_iter().zip(tints) {
         routes.push(json!({
             "type": "Feature",
-            "properties": {},
+            "properties": { "colour": colour, "light": light },
             "geometry": { "type": "LineString", "coordinates": way.line }
         }));
         // Two places a few steps apart have no way to write on.
@@ -260,7 +270,12 @@ pub fn scene_data(scene: &PlaceScene, place: Option<[f64; 2]>) -> SceneData {
         if let Some(beside) = way.km.filter(|_| tenths > 0) {
             legs.push(point(
                 beside.at,
-                json!({ "km": km_label(tenths), "sides": anchors(&beside) }),
+                json!({
+                    "km": km_label(tenths),
+                    "sides": anchors(&beside),
+                    "colour": colour,
+                    "light": light
+                }),
             ));
         }
     }
@@ -591,6 +606,26 @@ mod tests {
         assert_eq!(sides(0)[0], "bottom", "the km stand above the way there");
         assert_eq!(sides(1)[0], "top", "and below the way back");
         assert_eq!(sides(0).as_array().map(Vec::len), Some(2), "only outside");
+    }
+
+    /// The owner, 2.1.2027: with more ways on a map each has a tint of its own.
+    #[test]
+    fn each_way_has_its_tint_and_its_km_the_same_one() {
+        let stops = [JERUSALEM, GATH, JERUSALEM, DAMASCUS, GATH, DAMASCUS];
+        let data = drawn_of(vec![route(&stops)], None);
+
+        for tint in ["colour", "light"] {
+            let ways = of(&data.routes, tint);
+            assert_eq!(ways.len(), 5);
+            assert!(ways.windows(2).all(|next| next[0] != next[1]), "{ways:?}");
+            let first: std::collections::BTreeSet<_> = ways[..4].iter().collect();
+            assert_eq!(first.len(), 4, "{ways:?}");
+        }
+        let there_and_back = drawn_of(vec![route(&[JERUSALEM, GATH, JERUSALEM])], None);
+        assert_eq!(
+            of(&there_and_back.legs, "colour"),
+            of(&there_and_back.routes, "colour")
+        );
     }
 
     #[test]

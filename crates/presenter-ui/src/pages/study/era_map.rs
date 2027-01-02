@@ -221,7 +221,7 @@ fn overlay_layers() -> Vec<Value> {
         json!({ "id": "era-leg-km", "type": "symbol", "source": "era-legs",
                 "layout": { "text-field": ["get", "km"], "text-font": ["Noto Sans Bold"], "text-size": 12.5, "text-padding": 1,
                             "text-variable-anchor-offset": ["get", "sides"], "text-justify": "auto" },
-                "paint": { "text-color": "#7c2d12", "text-halo-color": halo, "text-halo-width": 2 } }),
+                "paint": { "text-color": ["get", "colour"], "text-halo-color": halo, "text-halo-width": 2 } }),
         json!({ "id": "era-stop-name", "type": "symbol", "source": "era-stops", "filter": ["!", ["get", "pinned"]],
                 "layout": { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": 12.5, "text-padding": 1,
                             "text-variable-anchor": around, "text-justify": "auto",
@@ -231,11 +231,12 @@ fn overlay_layers() -> Vec<Value> {
                 "layout": { "text-field": ["get", "name"], "text-font": ["Noto Sans Bold"], "text-size": 15,
                             "text-variable-anchor": around, "text-justify": "auto", "text-radial-offset": 1.05 },
                 "paint": { "text-color": "#7c2d12", "text-halo-color": "rgba(255,247,237,0.95)", "text-halo-width": 2 } }),
-        // The ways of the routes: from where to where (#1221).
+        // The ways of the routes: from where to where (#1221), quieter than the
+        // places they join.
         json!({ "id": "era-route", "type": "symbol", "source": "era-routes",
-                "layout": { "symbol-placement": "line", "symbol-spacing": 11, "icon-image": ARROW, "icon-padding": 0,
-                            "icon-allow-overlap": true },
-                "paint": { "icon-color": "#7c2d12", "icon-halo-color": halo, "icon-halo-width": 1.2 } }),
+                "layout": { "symbol-placement": "line", "symbol-spacing": 11, "icon-image": ARROW, "icon-size": 0.9,
+                            "icon-padding": 0, "icon-allow-overlap": true },
+                "paint": { "icon-color": ["get", "colour"], "icon-opacity": 0.7, "icon-halo-color": halo, "icon-halo-width": 0.8 } }),
         json!({ "id": "era-stop-dot", "type": "circle", "source": "era-stops", "filter": ["!", ["get", "pinned"]],
                 "paint": { "circle-radius": ["get", "radius"], "circle-color": "#7c2d12", "circle-stroke-color": "#fff7ed", "circle-stroke-width": 2 } }),
         json!({ "id": "era-stop-n", "type": "symbol", "source": "era-stops",
@@ -288,11 +289,6 @@ fn look_paint(look: MapLook) -> Vec<(&'static str, &'static str, Value)> {
         ),
         (
             "era-route",
-            "icon-color",
-            either(json!("#ffd08a"), json!("#7c2d12")),
-        ),
-        (
-            "era-route",
             "icon-halo-color",
             either(dark.clone(), json!("rgba(244,234,210,0.95)")),
         ),
@@ -301,28 +297,28 @@ fn look_paint(look: MapLook) -> Vec<(&'static str, &'static str, Value)> {
             "text-halo-color",
             either(dark.clone(), json!("rgba(240,230,205,0.9)")),
         ),
+        (
+            "era-leg-km",
+            "text-halo-color",
+            either(dark.clone(), json!("rgba(244,234,210,0.95)")),
+        ),
     ];
-    let area = either(json!(["get", "light"]), json!(["get", "colour"]));
+    let own = either(json!(["get", "light"]), json!(["get", "colour"]));
     for (layer, name) in [
         ("era-area-fill", "fill-color"),
         ("era-area-glow", "line-color"),
         ("era-area-name", "text-color"),
+        ("era-route", "icon-color"),
+        ("era-leg-km", "text-color"),
     ] {
-        paint.push((layer, name, area.clone()));
+        paint.push((layer, name, own.clone()));
     }
     for (layer, ink, halo) in [
         ("era-point-name", "#2b1d0c", "rgba(244,234,210,0.95)"),
         ("era-stop-name", "#2b1d0c", "rgba(244,234,210,0.95)"),
         ("era-place-name", "#7c2d12", "rgba(255,247,237,0.95)"),
-        ("era-leg-km", "#7c2d12", "rgba(244,234,210,0.95)"),
     ] {
-        // The km are in the colour of their way.
-        let light = if layer == "era-leg-km" {
-            "#ffd08a"
-        } else {
-            "#ffffff"
-        };
-        paint.push((layer, "text-color", either(json!(light), json!(ink))));
+        paint.push((layer, "text-color", either(json!("#ffffff"), json!(ink))));
         paint.push((layer, "text-halo-color", either(dark.clone(), json!(halo))));
     }
     paint
@@ -707,6 +703,8 @@ mod tests {
         assert_eq!(way["layout"]["symbol-placement"], "line");
         assert_eq!(way["layout"]["icon-image"], ARROW);
         assert_eq!(way["layout"]["icon-allow-overlap"], true);
+        let opacity = way["paint"]["icon-opacity"].as_f64().unwrap();
+        assert!(opacity < 0.8, "quieter than the places: {opacity}");
         for under in [
             "era-stop-name",
             "era-place-name",

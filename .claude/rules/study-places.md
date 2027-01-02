@@ -163,6 +163,8 @@ unchanged; the v1 Leaflet map, confidence chip and facts list are gone (see "Pla
   A way that would run over a stop or another way is an arc (`state/study_ways.rs`, pure geometry). Every visit has
   its number, counted on over all routes of the map, so a dot says "1·3", and the pin of the tapped place has its
   number too. The km stand beside their way; where there is no room they are only in the list.
+  The ways are quieter than the places (owner: "trosku viacej prehliadne"): 0.7 is right, at 0.55 they are lost on
+  the satellite's picture. Each has a tint of its own (`WAY_TINTS`), its km the same one.
   - The order of `overlay_layers` is the order of who gets room: MapLibre places the topmost layer first. Numbers,
     arrows, names, km. With the km above the arrows a short way lost its only arrow.
   - The source of the ways has `maxzoom: 4`: arrows start anew at each tile, and two stood on each other at a seam.
