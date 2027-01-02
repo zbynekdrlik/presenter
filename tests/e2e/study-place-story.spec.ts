@@ -92,6 +92,12 @@ function answer(): unknown {
   };
 }
 
+/** The compass of a map seen from straight above. */
+const NORTH_UP = /rotateX\(0deg\) rotateZ\(-?0deg\)/;
+
+/** The map has fitted its scene by then, if it does when full screen turns: 60 ms and a flight of 600 ms. */
+const FITTED_BY = 1000;
+
 function scene(): unknown {
   const content = {
     era: { title: "Dávidovo kráľovstvo", years: "okolo 1000 pred Kr.", summary: "Dávid porazil susedov." },
@@ -107,6 +113,7 @@ function scene(): unknown {
     routes: [{ name: "Dávidove výpravy", who: "Dávid", stops: [
       { placeId: METEG, name: "", lon: 0, lat: 0 },
       { placeId: DAMASK, name: "", lon: 0, lat: 0 },
+      { placeId: METEG, name: "", lon: 0, lat: 0 },
     ] }],
     points: [{ name: "Veľké more", lon: 34.5, lat: 32.5, note: "" }],
     focus: [],
@@ -251,7 +258,42 @@ test("phone: the first tap gathers the article and the era map, a second open sh
   await expect(role(page, "place-era-summary")).toHaveText("Dávid porazil susedov.");
   await role(page, "place-map-legend").tap();
   await expect(role(page, "place-map-legend-panel")).toContainText("Izrael · Dávid");
-  await expect(role(page, "place-map-legend-panel")).toContainText("Dávidove výpravy");
+  await expect(role(page, "place-map-legend-panel")).toContainText("Dávidove výpravy · 486 km");
+  // #1217: how far the route goes.
+  await expect(role(page, "place-route-name")).toHaveText("Dávidove výpravy · spolu 486 km");
+  await expect(role(page, "place-route-stops")).toHaveText("1 Meteg-Amma – 243 km – 2 Damask – 243 km – 1 Meteg-Amma");
+  // The map has flown to the scene: 31.0 – 33.51 north on the 214 px between the title and the keys.
+  // 100 km are then 76.7 px wide.
+  const scale = map.locator(".maplibregl-ctrl-scale");
+  await expect(scale).toHaveText(/^100\skm$/);
+  await expect
+    .poll(async () => Math.abs(((await scale.boundingBox())?.width ?? 0) - 76.7), { message: "how long 100 km are" })
+    .toBeLessThan(2);
+  // From straight above: on a tilted map the same bar would be wrong to the north.
+  const needle = map.locator(".maplibregl-ctrl-compass .maplibregl-ctrl-icon");
+  await expect(needle).toHaveAttribute("style", NORTH_UP);
+  const uncovered = await scale.evaluate((bar) => {
+    const r = bar.getBoundingClientRect();
+    return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === bar;
+  });
+  expect(uncovered, "nothing lies over the scale bar").toBe(true);
+  // In full screen the route gets the whole of it, and goes back with it.
+  const whole = role(page, "place-map-full");
+  await whole.tap();
+  await expect(scale).toHaveText(/^50\skm$/);
+  await whole.tap();
+  await expect(scale).toHaveText(/^100\skm$/);
+  // A map that the reader has moved stays as it is.
+  await whole.tap();
+  await expect(scale).toHaveText(/^50\skm$/);
+  await page.mouse.move(200, 500);
+  await page.mouse.down();
+  await page.mouse.move(230, 560, { steps: 5 });
+  await page.mouse.up();
+  await whole.tap();
+  await expect(map).not.toHaveClass(/study-era-map--full/);
+  await page.waitForTimeout(FITTED_BY);
+  await expect(scale).toHaveText(/^50\skm$/);
   await expect(role(page, "place-stored")).toContainText("Uložené ");
   expect(calls).toEqual({ article: 1, scene: 1 });
 
@@ -262,6 +304,22 @@ test("phone: the first tap gathers the article and the era map, a second open sh
   await expect(role(page, "place-article")).toHaveAttribute("data-article-state", "ready");
   await expect(role(page, "place-map")).toHaveAttribute("data-scene-state", "ready");
   expect(calls).toEqual({ article: 1, scene: 1 });
+
+  // Nor is a map that the reader has turned by the compass put back.
+  await expect(scale).toHaveText(/^100\skm$/);
+  await expect(needle).toHaveAttribute("style", NORTH_UP);
+  const at = (await needle.boundingBox())!;
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(at.x + at.width / 2 - 60, at.y + at.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect(needle).not.toHaveAttribute("style", NORTH_UP);
+  const turned = (await needle.getAttribute("style"))!;
+  await whole.tap();
+  await expect(map).toHaveClass(/study-era-map--full/);
+  await page.waitForTimeout(FITTED_BY);
+  await expect(needle).toHaveAttribute("style", turned);
+  await whole.tap();
   await expectChapter(page, "slk-seb:2SA.8");
   await finish(opened);
 });

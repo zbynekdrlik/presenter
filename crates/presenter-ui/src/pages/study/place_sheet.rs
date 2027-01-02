@@ -32,7 +32,7 @@ use crate::api::call::call;
 use crate::components::icon::{self, icon};
 use crate::state::read::Read;
 use crate::state::study::{place_id, place_number, StudySheet};
-use crate::state::study_place_story::area_colour;
+use crate::state::study_place_story::{area_colour, listed_route};
 use crate::state::study_places::{
     hidden_place_verses, place_subtitle, place_verse_spot, FIRST_PLACE_VERSES,
 };
@@ -306,7 +306,8 @@ fn map_block(s: Study, detail: &Place, scene: SceneSignal) -> impl IntoView {
             let routes = scene
                 .routes
                 .iter()
-                .map(|route| view! { <div>"– – " {route.name.clone()}</div> })
+                .map(listed_route)
+                .map(|route| view! { <div>"– – " {route.name} " · " {route.total}</div> })
                 .collect_view();
             view! { {areas} {routes} }
         })
@@ -351,8 +352,55 @@ fn map_block(s: Study, detail: &Place, scene: SceneSignal) -> impl IntoView {
         </div>
         {move || stored.get().map(|scene| view! {
             <p class="study-place__era-summary" data-role="place-era-summary">{scene.era.summary.clone()}</p>
+            {routes_view(&scene)}
         })}
     }
+}
+
+/// The routes of the map in words (#1217): on a phone the km of a long one do
+/// not all fit on the map.
+fn routes_view(scene: &PlaceScene) -> Option<impl IntoView> {
+    let routes = scene
+        .routes
+        .iter()
+        .map(listed_route)
+        .map(|route| {
+            // With one leg the total is the leg.
+            let total = (route.stops.len() > 2).then(|| format!(" · spolu {}", route.total));
+            let stops = route
+                .stops
+                .into_iter()
+                .map(|stop| {
+                    // No line ends with a number or begins with a dash.
+                    let km = stop.km.map(
+                        |km| view! { "\u{a0}– " <b class="study-place__km">{km}</b> "\u{a0}– " },
+                    );
+                    view! {
+                        <span class="study-place__stop">
+                            <i>{stop.number}</i>
+                            "\u{a0}"
+                            {stop.name}
+                        </span>
+                        {km}
+                    }
+                })
+                .collect_view();
+            view! {
+                <h4 data-role="place-route-name">{route.name} <span>{total}</span></h4>
+                <p class="study-place__way" data-role="place-route-stops">{stops}</p>
+            }
+        })
+        .collect_view();
+    (!scene.routes.is_empty()).then(|| {
+        view! {
+            <div class="study-place__routes" data-role="place-routes">
+                {routes}
+                <p class="study-place__source">
+                    "Kilometre sú približné, vzdušnou čiarou. Po ceste to bolo viac."
+                </p>
+            </div>
+        }
+    })
 }
 
 /// When and with what the article was made, the update and the credits.

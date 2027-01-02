@@ -146,11 +146,15 @@ unchanged; the v1 Leaflet map, confidence chip and facts list are gone (see "Pla
   on demand (`script[data-role=maplibre-js]`). Driven from Rust (`pages/study/era_map.rs`,
   `wasm_bindgen` externs with `js_namespace = maplibregl`), NEVER a hand-written JS helper (house
   stack). GeoJSON + bounds are pure (`state/study_place_story.rs`). **No 3D terrain:** `setTerrain`
-  made Chrome log "GPU stall due to ReadPixels" console warnings (zero-console rule); hillshade +
-  pitch 45 instead. A map `error` listener logs to `console.log` (without one MapLibre writes every
+  made Chrome log "GPU stall due to ReadPixels" console warnings (zero-console rule); hillshade instead. A map `error` listener logs to `console.log` (without one MapLibre writes every
   failed tile as a console error). Settle markers: `[data-role=place-map-canvas][data-map-state=
   loading|ready|error|unsupported]` (set on the element, not a Leptos attribute), `data-scene-drawn`,
   and `[data-role=place-map][data-scene-state]`.
+- **Distances and the scale (#1217):** the km of a route are counted on the page from the scene's stops
+  (`leg_tenths`, as the crow flies), never asked from the AI, so an old scene has them too. The map's labels, the
+  list under the map and the legend take them from there. The map opens from straight above, north up, because of
+  the scale bar: at the 45° of before a north-south way of 153 km measured 110. Our
+  table has 583 places on a spot they share (Tabéra and Kibrót-Hattaava), so a dot is a spot with all its names.
 - **Tap order in `VerseBody`:** a place name wins over a Strong's word (with Čísla on, a KJV place
   word opens the place, not the word sheet) and never also counts as a text tap.
 - **E2E:** `study-places.spec.ts` (AI off, the default server) and `study-place-story.spec.ts` (AI on,
