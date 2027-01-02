@@ -309,9 +309,10 @@ test("phone: the first tap gathers the article and the era map, a second open sh
   await expect(scale).toHaveText(/^100\skm$/);
   await expect(needle).toHaveAttribute("style", NORTH_UP);
   const at = (await needle.boundingBox())!;
-  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  // By its edge: a drag from the very middle has no angle and turns nothing.
+  await page.mouse.move(at.x + at.width / 2, at.y + 4);
   await page.mouse.down();
-  await page.mouse.move(at.x + at.width / 2 - 60, at.y + at.height / 2, { steps: 5 });
+  await page.mouse.move(at.x + at.width / 2 - 60, at.y + 4, { steps: 5 });
   await page.mouse.up();
   await expect(needle).not.toHaveAttribute("style", NORTH_UP);
   const turned = (await needle.getAttribute("style"))!;
