@@ -412,6 +412,16 @@ mod tests {
             .collect()
     }
 
+    /// The lines of the map.
+    fn lines(data: &SceneData) -> Vec<Vec<[f64; 2]>> {
+        data.routes["features"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|way| serde_json::from_value(way["geometry"]["coordinates"].clone()).unwrap())
+            .collect()
+    }
+
     const JERUSALEM: (&str, [f64; 2]) = ("Jeruzalem", [35.2345, 31.7767]);
     const GATH: (&str, [f64; 2]) = ("Gát", [34.84694, 31.69972]);
     const DAMASCUS: (&str, [f64; 2]) = ("Damask", [36.30641, 33.51114]);
@@ -483,20 +493,77 @@ mod tests {
     }
 
     #[test]
-    fn the_map_has_the_km_in_the_middle_of_each_leg_and_one_number_on_a_place() {
+    fn the_map_has_the_km_in_the_middle_of_each_way_and_one_number_on_a_place() {
         let mut scene = scene(None);
         scene.routes = vec![route(&[JERUSALEM, GATH, JERUSALEM, DAMASCUS])];
 
         let data = scene_data(&scene);
 
-        assert_eq!(of(&data.legs, "km"), ["38 km", "38 km", "217 km"]);
+        assert_eq!(
+            of(&data.legs, "km"),
+            ["38 km", "217 km"],
+            "there and back is one way"
+        );
         let middle = &data.legs["features"][0]["geometry"]["coordinates"];
         assert!((middle[0].as_f64().unwrap() - 35.04072).abs() < 1e-9);
         assert!((middle[1].as_f64().unwrap() - 31.73821).abs() < 1e-9);
         assert_eq!(of(&data.stops, "n"), ["1", "2", "3"]);
         assert_eq!(of(&data.stops, "name"), ["Jeruzalem", "Gát", "Damask"]);
-        let line = &data.routes["features"][0]["geometry"]["coordinates"];
-        assert_eq!(line.as_array().map(Vec::len), Some(4), "the line goes back");
+        let lines = lines(&data);
+        assert_eq!(
+            lines,
+            [vec![JERUSALEM.1, GATH.1], vec![JERUSALEM.1, DAMASCUS.1]]
+        );
+    }
+
+    /// 1 Kings 20 (#1219): Aphek lies on the line from Damascus to Samaria, so
+    /// "172 km" stood between Damascus and Aphek.
+    #[test]
+    fn a_way_that_passes_another_stop_goes_round_it_with_its_km() {
+        let samaria = ("Samária", [35.195, 32.27611]);
+        let aphek = ("Afék", [35.63729, 32.78368]);
+        let mut scene = scene(None);
+        scene.routes = vec![route(&[DAMASCUS, samaria, DAMASCUS, aphek])];
+
+        let data = scene_data(&scene);
+
+        assert_eq!(of(&data.legs, "km"), ["172 km", "102 km"]);
+        let lines = lines(&data);
+        assert_eq!(lines[1], [DAMASCUS.1, aphek.1], "a free way is straight");
+        let round = &lines[0];
+        assert_eq!(round.first(), Some(&DAMASCUS.1));
+        assert_eq!(round.last(), Some(&samaria.1));
+        let number: [f64; 2] =
+            serde_json::from_value(data.legs["features"][0]["geometry"]["coordinates"].clone())
+                .unwrap();
+        assert!(round.contains(&number), "the number stands on its own line");
+        for stop in round {
+            assert!(km_between(*stop, aphek.1) > 20.0, "{stop:?} is at Aphek");
+        }
+        let straight = [
+            (DAMASCUS.1[0] + aphek.1[0]) / 2.0,
+            (DAMASCUS.1[1] + aphek.1[1]) / 2.0,
+        ];
+        assert!(
+            km_between(number, straight) > 30.0,
+            "the two numbers are apart"
+        );
+    }
+
+    /// The arc is a part of the picture: the map leaves room for it.
+    #[test]
+    fn the_map_fits_an_arc_too() {
+        let north = ("Sever", [35.0, 33.0]);
+        let middle = ("Stred", [35.0, 32.0]);
+        let south = ("Juh", [35.0, 31.0]);
+        let mut scene = scene(None);
+        scene.areas.clear();
+        scene.points.clear();
+        scene.routes = vec![route(&[north, middle, south, north])];
+
+        let [[west, _], [east, _]] = scene_bounds(Some(&scene), None).unwrap();
+
+        assert!(east - west > 0.2, "only {west} to {east}");
     }
 
     #[test]
