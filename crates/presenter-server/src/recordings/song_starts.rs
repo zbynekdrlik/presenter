@@ -90,6 +90,32 @@ impl<'a> Event<'a> {
     }
 }
 
+/// When the things of a start are due.
+struct Timetable {
+    began: Instant,
+}
+
+impl Timetable {
+    /// Waits for what comes `at` seconds after the first thing. A busy machine
+    /// wakes late, and then everything after it comes as much later: a note must
+    /// not stand nearer to the change before it than it did in the hall.
+    async fn reach(&mut self, at: f64) {
+        let due = self.began + Duration::from_secs_f64(at);
+        tokio::time::sleep_until(due).await;
+        self.began += due.elapsed();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_follows_a_late_change_comes_as_much_later() {
+    let began = Instant::now();
+    let mut times = Timetable { began };
+    tokio::time::advance(Duration::from_millis(500)).await;
+    times.reach(0.0).await;
+    times.reach(2.1).await;
+    assert!(began.elapsed() >= Duration::from_millis(2600));
+}
+
 const TVS: &str = "TVs: ";
 const WAITS: &str = "waits";
 
@@ -122,11 +148,13 @@ async fn play(happened: Vec<String>, recorded: String) -> String {
         }
     }
     let first = events[0].0;
-    let mut began = Instant::now() + Duration::from_millis(200);
+    let mut times = Timetable {
+        began: Instant::now() + Duration::from_millis(200),
+    };
     let mut is_silent = false;
     let mut notes = Vec::new();
     for (index, (at, event)) in events.iter().enumerate() {
-        tokio::time::sleep_until(began + Duration::from_secs_f64(at - first)).await;
+        times.reach(at - first).await;
         match event {
             Event::Plays(song) => {
                 ableset.answers_again();
@@ -139,7 +167,7 @@ async fn play(happened: Vec<String>, recorded: String) -> String {
                 let unread =
                     matches!(events.get(index + 1), Some((next, Event::Silent)) if next == at);
                 if !std::mem::take(&mut is_silent) && !unread {
-                    began += service.learns(*song).await.saturating_sub(READ_WITHIN);
+                    times.began += service.learns(*song).await.saturating_sub(READ_WITHIN);
                 }
             }
             Event::Silent => {

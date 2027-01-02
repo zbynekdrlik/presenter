@@ -66,6 +66,7 @@ pub mod study_search;
 pub mod study_sheet;
 pub mod study_text_size;
 pub mod study_video;
+pub mod study_ways;
 pub mod study_word;
 pub mod tablet;
 pub mod tap_shield;
