@@ -20,7 +20,8 @@ const ARC_STEPS: usize = 24;
 pub struct Way {
     pub ends: [Point; 2],
     pub line: Vec<Point>,
-    /// The place of its km; none where they would stand on another line.
+    /// The place of its km, the middle of the line; none where they would
+    /// stand on another line.
     pub number: Option<Point>,
 }
 

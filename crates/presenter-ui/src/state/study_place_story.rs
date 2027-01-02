@@ -654,6 +654,21 @@ mod tests {
         assert_eq!(on_another_line(&data), [""; 0]);
     }
 
+    /// A line through a stop of another way would look like two ways.
+    #[test]
+    fn a_line_never_runs_through_a_stop_of_another_way() {
+        let stop = [35.0, 32.6];
+
+        let data = drawn(&[&[[35.0, 33.0], [35.0, 31.0], [37.0, 31.0], stop]]);
+
+        let round = &lines(&data)[0];
+        assert!(round.len() > 2, "an arc");
+        for on in round {
+            assert!(km_between(*on, stop) > 10.0, "{on:?} is at the stop");
+        }
+        assert_eq!(of(&data.legs, "km").len(), 3);
+    }
+
     /// No number is better than one on the line of another way; the list has it.
     #[test]
     fn a_number_without_a_free_place_is_left_to_the_list() {

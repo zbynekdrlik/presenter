@@ -154,11 +154,11 @@ unchanged; the v1 Leaflet map, confidence chip and facts list are gone (see "Pla
 - **Distances and the scale (#1217):** the km of a route are counted on the page from the scene's stops
   (`leg_tenths`, as the crow flies), never asked from the AI, so an old scene has them too. The map's labels,
   the list under the map and the legend take them from there. Two neighbouring stops are one way with one
-  number, there and back too. A way that would run over a stop or another way is an arc, and a number with no
-  free place is only in the list (`state/study_ways.rs`, #1219): with Damascus – Samaria – Damascus – Aphek two
-  numbers stood on one line. The map opens from straight above, north up, because of the scale bar: at the 45°
-  of before a north-south way of 153 km measured 110. Our table has 583 places on a spot they share (Tabéra and
-  Kibrót-Hattaava), so a dot is a spot with all its names.
+  number, there and back too. A way that would run over a stop or another way is an arc, and a number whose line
+  has another one over its middle is only in the list (`state/study_ways.rs`, #1219): with Damascus – Samaria –
+  Damascus – Aphek two numbers stood on one line. The map opens from straight above, north up, because of the
+  scale bar: at the 45° of before a north-south way of 153 km measured 110. Our table has 583 places on a spot
+  they share (Tabéra and Kibrót-Hattaava), so a dot is a spot with all its names.
 - **Tap order in `VerseBody`:** a place name wins over a Strong's word (with Čísla on, a KJV place
   word opens the place, not the word sheet) and never also counts as a text tap.
 - **E2E:** `study-places.spec.ts` (AI off, the default server) and `study-place-story.spec.ts` (AI on,
