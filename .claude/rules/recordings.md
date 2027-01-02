@@ -33,8 +33,8 @@ paths:
   service is added with its `>` lines; the test writes what the TVs showed. Keep a change of the song at
   least 0.15 s away from the limits in `osc/song_start.rs`, 0.6 s from the one before the note
   (`CHANGE_BEFORE_NOTE`), and at least 0.6 s before the next change or silence: AbleSet is read every
-  0.25 s, and otherwise the result depends on the machine. When the server reads a change later than that,
-  the replay moves what follows by as much.
+  0.25 s, and otherwise the result depends on the machine. When a busy machine plays
+  something late, or the server reads a change later than that, the replay moves what follows by as much.
   A picture in brackets lasted less than 0.1 s: a TV may skip it, because it takes the newest one.
 - A screen is a page that opens the socket of the live events, so its first lines are everything the server
   tells a page that opens: the program's picture, and beside it what is read from the database. A "message to the screens" is one that brings no picture of its own.
