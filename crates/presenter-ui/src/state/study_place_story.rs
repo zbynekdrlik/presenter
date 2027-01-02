@@ -38,7 +38,7 @@ pub fn area_colour_light(colour: AreaColour) -> &'static str {
 }
 
 /// The tints of the ways, on the drawing and on the satellite's picture (owner,
-/// 2.1.2027): a way and the next one never have the same.
+/// 2.1.2027), taken in turn.
 const WAY_TINTS: [(&str, &str); 4] = [
     ("#7c2d12", "#ffd27f"),
     ("#1e4f8a", "#a9dcff"),
@@ -81,6 +81,9 @@ pub const PLACE_TEXT: f64 = 15.0;
 /// Two places nearer than this are one written twice. The Mount of Olives is
 /// 0.96 km from Jerusalem, Golgotha 0.46.
 const SAME_SPOT_KM: f64 = 0.1;
+/// Within this the same name is the same place, put down by the AI a little
+/// aside. The two Antiochs of Acts 13 are 500 km apart.
+const SAME_NAME_KM: f64 = 50.0;
 
 fn collection(features: Vec<Value>) -> Value {
     json!({ "type": "FeatureCollection", "features": features })
@@ -348,7 +351,10 @@ pub fn scene_data(scene: &PlaceScene, tapped: Option<Tapped>) -> SceneData {
             .iter()
             .flat_map(|dot| dot.names.iter().map(|name| (name.as_str(), dot.lonlat)));
         let mut known = stops.chain(tapped);
-        known.any(|(known, spot)| known == name || km_between(spot, lonlat) < SAME_SPOT_KM)
+        known.any(|(known, spot)| {
+            let km = km_between(spot, lonlat);
+            km < SAME_SPOT_KM || (known == name && km < SAME_NAME_KM)
+        })
     };
     let points = scene
         .points
@@ -742,11 +748,13 @@ mod tests {
             // The same spot, and a place of its own half a km from Jerusalem.
             named("Sion", [JERUSALEM.1[0] + 0.0005, JERUSALEM.1[1]]),
             named("Golgota", [JERUSALEM.1[0] - 0.0049, JERUSALEM.1[1]]),
+            // Another town of the same name.
+            named("Gát", [35.6, 32.9]),
         ];
 
         let points = scene_data(&scene, Some(JERUSALEM)).points;
 
-        assert_eq!(of(&points, "name"), ["Jezreel", "Golgota"]);
+        assert_eq!(of(&points, "name"), ["Jezreel", "Golgota", "Gát"]);
     }
 
     /// 1 Kings 20: Syria is in our table on the spot of Damascus.
