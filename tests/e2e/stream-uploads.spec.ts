@@ -394,6 +394,8 @@ test("the line with the name never lies over the chosen file", async ({ browser 
     await page.waitForTimeout(100);
     await drag(rows.nth(0), rows.nth(1));
     await expect(rows.nth(1)).toHaveAttribute("title", first!);
+    // It gets the focus a frame after it was let go, and the page scrolls to it once more.
+    await expect(rows.nth(1)).toBeFocused();
     await expect.poll(() => isSeen(rows.nth(1)), { message: part }).toBe(true);
   }
 
