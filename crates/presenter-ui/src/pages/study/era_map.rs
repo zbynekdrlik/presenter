@@ -22,7 +22,7 @@
 //! The container's `data-map-state` (`loading|ready|error|unsupported`) and
 //! `data-scene-drawn` are the spec's settle markers.
 
-use js_sys::{Function, Object, Promise, Reflect, JSON};
+use js_sys::{Function, Object, Promise, Reflect, Uint8Array, JSON};
 use leptos::html::Div;
 use leptos::prelude::*;
 use presenter_core::bible::place_story::PlaceScene;
@@ -32,6 +32,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 
 use crate::state::session;
+use crate::state::study_arrow;
 use crate::state::study_place_story::{empty_scene_data, scene_bounds, scene_data, SceneData};
 use crate::utils::window::window;
 
@@ -39,6 +40,8 @@ const MAPLIBRE_JS: &str = "/ui/study/map/maplibre-gl.js";
 const MAPLIBRE_CSS: &str = "/ui/study/map/maplibre-gl.css";
 /// The satellite's layers in the style: hidden for the drawing.
 const SATELLITE: [&str; 2] = ["satellite", "satellite-hill"];
+/// The picture the ways of the routes are made of.
+const ARROW: &str = "era-arrow";
 const KEY_LOOK: &str = "study.mapLook";
 const STYLE: &str = "/ui/study/map/era-style.json";
 /// The region the map opens on when the place has no location.
@@ -62,6 +65,9 @@ extern "C" {
     fn add_source(this: &MlMap, id: &str, source: &JsValue) -> Result<(), JsValue>;
     #[wasm_bindgen(catch, method, js_name = addLayer)]
     fn add_layer(this: &MlMap, layer: &JsValue) -> Result<(), JsValue>;
+    #[wasm_bindgen(catch, method, js_name = addImage)]
+    fn add_image(this: &MlMap, id: &str, image: &JsValue, options: &JsValue)
+        -> Result<(), JsValue>;
     #[wasm_bindgen(method, js_name = getSource)]
     fn get_source(this: &MlMap, id: &str) -> Option<MlSource>;
     #[wasm_bindgen(method, js_name = setData)]
@@ -179,20 +185,29 @@ async fn load_maplibre() -> Result<(), String> {
     }
 }
 
-/// The overlay's layers over the base style (mockup values).
+/// The overlay's layers over the base style (mockup values), from the lowest. The
+/// topmost takes its room first: the numbers, the arrows, then the names around
+/// them, the km last.
 fn overlay_layers() -> Vec<Value> {
     let halo = "rgba(244,234,210,0.95)";
+    // A name stands where its dot has a free side.
+    let around = json!([
+        "top",
+        "bottom",
+        "left",
+        "right",
+        "top-left",
+        "top-right",
+        "bottom-left",
+        "bottom-right"
+    ]);
     vec![
         json!({ "id": "era-area-fill", "type": "fill", "source": "era-areas",
                 "paint": { "fill-color": ["get", "colour"], "fill-opacity": 0.2 } }),
         json!({ "id": "era-area-glow", "type": "line", "source": "era-areas",
                 "paint": { "line-color": ["get", "colour"], "line-width": 10, "line-blur": 9, "line-opacity": 0.55 } }),
-        json!({ "id": "era-route", "type": "line", "source": "era-routes", "layout": { "line-cap": "round" },
-                "paint": { "line-color": "#7c2d12", "line-width": 3, "line-dasharray": [2, 2] } }),
         json!({ "id": "era-point-dot", "type": "circle", "source": "era-points",
                 "paint": { "circle-radius": 4, "circle-color": "#3b2a14", "circle-stroke-color": "#f4ead2", "circle-stroke-width": 1.5 } }),
-        json!({ "id": "era-stop-dot", "type": "circle", "source": "era-stops",
-                "paint": { "circle-radius": 9, "circle-color": "#7c2d12", "circle-stroke-color": "#fff7ed", "circle-stroke-width": 2 } }),
         json!({ "id": "era-area-name", "type": "symbol", "source": "era-labels",
                 "layout": { "text-field": ["format", ["get", "name"], {}, "\n", {}, ["get", "sub"],
                                            { "font-scale": 0.8, "text-font": ["literal", ["Noto Sans Regular"]] }],
@@ -203,21 +218,30 @@ fn overlay_layers() -> Vec<Value> {
                 "layout": { "text-field": ["get", "name"], "text-font": ["Noto Sans Italic"], "text-size": 12,
                             "text-offset": [0, 0.9], "text-anchor": "top" },
                 "paint": { "text-color": "#2b1d0c", "text-halo-color": halo, "text-halo-width": 1.6 } }),
-        // Under the names of the stops: where there is no room, a name stays.
         json!({ "id": "era-leg-km", "type": "symbol", "source": "era-legs",
-                "layout": { "text-field": ["get", "km"], "text-font": ["Noto Sans Bold"], "text-size": 12.5 },
-                "paint": { "text-color": "#7c2d12", "text-halo-color": halo, "text-halo-width": 3 } }),
-        json!({ "id": "era-stop-n", "type": "symbol", "source": "era-stops",
-                "layout": { "text-field": ["get", "n"], "text-font": ["Noto Sans Bold"], "text-size": 11, "text-allow-overlap": true },
-                "paint": { "text-color": "#fff7ed" } }),
-        json!({ "id": "era-stop-name", "type": "symbol", "source": "era-stops",
-                "layout": { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": 12.5,
-                            "text-offset": [0, 1.2], "text-anchor": "top" },
+                "layout": { "text-field": ["get", "km"], "text-font": ["Noto Sans Bold"], "text-size": 12.5, "text-padding": 1,
+                            "text-variable-anchor-offset": ["get", "sides"], "text-justify": "auto" },
+                "paint": { "text-color": "#7c2d12", "text-halo-color": halo, "text-halo-width": 2 } }),
+        json!({ "id": "era-stop-name", "type": "symbol", "source": "era-stops", "filter": ["!", ["get", "pinned"]],
+                "layout": { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": 12.5, "text-padding": 1,
+                            "text-variable-anchor": around, "text-justify": "auto",
+                            "text-radial-offset": ["/", ["+", ["get", "radius"], 4.5], 12.5] },
                 "paint": { "text-color": "#2b1d0c", "text-halo-color": halo, "text-halo-width": 1.6 } }),
         json!({ "id": "era-place-name", "type": "symbol", "source": "era-place",
                 "layout": { "text-field": ["get", "name"], "text-font": ["Noto Sans Bold"], "text-size": 15,
-                            "text-offset": [0, 1.3], "text-anchor": "top", "text-allow-overlap": true },
+                            "text-variable-anchor": around, "text-justify": "auto", "text-radial-offset": 1.05 },
                 "paint": { "text-color": "#7c2d12", "text-halo-color": "rgba(255,247,237,0.95)", "text-halo-width": 2 } }),
+        // The ways of the routes: from where to where (#1221).
+        json!({ "id": "era-route", "type": "symbol", "source": "era-routes",
+                "layout": { "symbol-placement": "line", "symbol-spacing": 11, "icon-image": ARROW, "icon-padding": 0,
+                            "icon-allow-overlap": true },
+                "paint": { "icon-color": "#7c2d12", "icon-halo-color": halo, "icon-halo-width": 1.2 } }),
+        json!({ "id": "era-stop-dot", "type": "circle", "source": "era-stops", "filter": ["!", ["get", "pinned"]],
+                "paint": { "circle-radius": ["get", "radius"], "circle-color": "#7c2d12", "circle-stroke-color": "#fff7ed", "circle-stroke-width": 2 } }),
+        json!({ "id": "era-stop-n", "type": "symbol", "source": "era-stops",
+                "layout": { "text-field": ["get", "n"], "text-font": ["Noto Sans Bold"], "text-size": 11, "text-allow-overlap": true,
+                            "text-padding": 4 },
+                "paint": { "text-color": "#fff7ed" } }),
     ]
 }
 
@@ -264,8 +288,13 @@ fn look_paint(look: MapLook) -> Vec<(&'static str, &'static str, Value)> {
         ),
         (
             "era-route",
-            "line-color",
+            "icon-color",
             either(json!("#ffd08a"), json!("#7c2d12")),
+        ),
+        (
+            "era-route",
+            "icon-halo-color",
+            either(dark.clone(), json!("rgba(244,234,210,0.95)")),
         ),
         (
             "era-area-name",
@@ -287,7 +316,7 @@ fn look_paint(look: MapLook) -> Vec<(&'static str, &'static str, Value)> {
         ("era-place-name", "#7c2d12", "rgba(255,247,237,0.95)"),
         ("era-leg-km", "#7c2d12", "rgba(244,234,210,0.95)"),
     ] {
-        // The km are in the colour of their line.
+        // The km are in the colour of their way.
         let light = if layer == "era-leg-km" {
             "#ffd08a"
         } else {
@@ -339,11 +368,15 @@ pub(super) struct EraPlace {
 fn add_overlay(map: &MlMap, place: &EraPlace) -> Result<(), JsValue> {
     let empty = empty_scene_data();
     for name in SOURCES {
-        map.add_source(
-            &format!("era-{name}"),
-            &js(&json!({ "type": "geojson", "data": data_of(&empty, name) })),
-        )?;
+        let mut source = json!({ "type": "geojson", "data": data_of(&empty, name) });
+        if name == "routes" {
+            // The arrows start anew on each tile; one of zoom 4 holds all the
+            // lands of the Bible from Greece to Babylon.
+            source["maxzoom"] = json!(4);
+        }
+        map.add_source(&format!("era-{name}"), &js(&source))?;
     }
+    add_arrow(map)?;
     let pinned: Vec<Value> = place
         .lonlat
         .map(|lonlat| {
@@ -375,6 +408,14 @@ fn add_overlay(map: &MlMap, place: &EraPlace) -> Result<(), JsValue> {
     Ok(())
 }
 
+/// The picture of `ARROW`, in the colours of its layer.
+fn add_arrow(map: &MlMap) -> Result<(), JsValue> {
+    let image = js(&json!({ "width": study_arrow::SIDE, "height": study_arrow::SIDE }));
+    let data = Uint8Array::from(study_arrow::picture().as_slice());
+    Reflect::set(&image, &JsValue::from_str("data"), &data)?;
+    map.add_image(ARROW, &image, &js(&json!({ "pixelRatio": 2, "sdf": true })))
+}
+
 /// Draw `scene` (or none) and fly to it.
 fn show_scene(
     map: &MlMap,
@@ -382,11 +423,14 @@ fn show_scene(
     scene: Option<&PlaceScene>,
     place: Option<[f64; 2]>,
 ) {
-    let data = scene.map_or_else(empty_scene_data, scene_data);
+    let data = scene.map_or_else(empty_scene_data, |scene| scene_data(scene, place));
     for name in SOURCES {
         if let Some(source) = map.get_source(&format!("era-{name}")) {
             source.set_data(&js(&data_of(&data, name)));
         }
+    }
+    if let Ok(Some(pin)) = element.query_selector(".study-era-pin") {
+        pin.set_text_content(Some(&data.pin));
     }
     let _ = element.set_attribute(
         "data-scene-drawn",
@@ -651,6 +695,27 @@ mod tests {
             assert_eq!((layer, name), (other, same));
             assert_ne!(on, off, "{layer} {name}");
         }
+    }
+
+    /// The owner, 2.1.2027: the map has to say from where to where (#1221).
+    #[test]
+    fn a_way_is_a_row_of_arrows_and_no_name_or_km_takes_their_room() {
+        let layers = overlay_layers();
+        let at = |id: &str| layers.iter().position(|layer| layer["id"] == id);
+        let way = &layers[at("era-route").unwrap()];
+
+        assert_eq!(way["layout"]["symbol-placement"], "line");
+        assert_eq!(way["layout"]["icon-image"], ARROW);
+        assert_eq!(way["layout"]["icon-allow-overlap"], true);
+        for under in [
+            "era-stop-name",
+            "era-place-name",
+            "era-leg-km",
+            "era-area-name",
+        ] {
+            assert!(at(under) < at("era-route"), "{under}");
+        }
+        assert!(at("era-stop-n") > at("era-route"), "a number stays too");
     }
 
     /// The drawing's values are the overlay's own.

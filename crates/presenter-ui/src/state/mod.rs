@@ -50,6 +50,7 @@ pub mod slide_saves;
 pub mod song_load;
 pub mod stage;
 pub mod study;
+pub mod study_arrow;
 pub mod study_audio;
 pub mod study_bookmarks;
 pub mod study_chapters;

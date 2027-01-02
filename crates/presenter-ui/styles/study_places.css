@@ -69,6 +69,7 @@
   --over-map: rgba(12, 18, 32, 0.86);
   --pin: #fb923c;
   --pin-edge: #fff7ed;
+  --on-pin: #2b1205;
   --pin-glow: rgba(251, 146, 60, 0.6);
   --land: #e7dcc4;
   position: relative;
@@ -202,12 +203,19 @@
   font: 600 var(--text-tiny)/1.5 var(--ui);
 }
 
+/* The dot of the tapped place, with its numbers on the routes. */
 .study-era-pin {
-  width: 22px;
-  height: 22px;
+  box-sizing: border-box;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 5px;
   border: 3px solid var(--pin-edge);
-  border-radius: 50%;
+  border-radius: 14px;
   background: var(--pin);
+  color: var(--on-pin);
+  font: 700 var(--text-tiny)/22px var(--ui);
+  text-align: center;
+  white-space: nowrap;
   animation: study-era-pulse 2s infinite;
 }
 
