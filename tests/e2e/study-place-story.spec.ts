@@ -273,6 +273,22 @@ test("phone: the first tap gathers the article and the era map, a second open sh
     return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === bar;
   });
   expect(uncovered, "nothing lies over the scale bar").toBe(true);
+  // In full screen the route gets the whole of it, and goes back with it.
+  const whole = role(page, "place-map-full");
+  await whole.tap();
+  await expect(scale).toHaveText(/^50\skm$/);
+  await whole.tap();
+  await expect(scale).toHaveText(/^100\skm$/);
+  // A map that the reader has moved stays as it is.
+  await whole.tap();
+  await expect(scale).toHaveText(/^50\skm$/);
+  await page.mouse.move(200, 500);
+  await page.mouse.down();
+  await page.mouse.move(230, 560, { steps: 5 });
+  await page.mouse.up();
+  await whole.tap();
+  await expect(map).not.toHaveClass(/study-era-map--full/);
+  await expect(scale).toHaveText(/^50\skm$/);
   await expect(role(page, "place-stored")).toContainText("Uložené ");
   expect(calls).toEqual({ article: 1, scene: 1 });
 

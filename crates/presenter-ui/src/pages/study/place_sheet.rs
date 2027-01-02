@@ -371,13 +371,14 @@ fn routes_view(scene: &PlaceScene) -> Option<impl IntoView> {
                 .stops
                 .into_iter()
                 .map(|stop| {
-                    let km = stop
-                        .km
-                        .map(|km| view! { " – " <b class="study-place__km">{km}</b> " – " });
+                    // No line ends with a number or begins with a dash.
+                    let km = stop.km.map(
+                        |km| view! { "\u{a0}– " <b class="study-place__km">{km}</b> "\u{a0}– " },
+                    );
                     view! {
                         <span class="study-place__stop">
                             <i>{stop.number}</i>
-                            " "
+                            "\u{a0}"
                             {stop.name}
                         </span>
                         {km}

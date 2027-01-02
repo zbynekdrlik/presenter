@@ -16,6 +16,9 @@
 //! The map opens from straight above, north up (#1217): at the 45° it once had,
 //! a north-south way measured by the scale bar came out a third shorter.
 //!
+//! In full screen the scene is fitted again, so a phone has room for the km of
+//! every leg; a map the reader has moved stays where it is.
+//!
 //! The container's `data-map-state` (`loading|ready|error|unsupported`) and
 //! `data-scene-drawn` are the spec's settle markers.
 
@@ -389,12 +392,17 @@ fn show_scene(
         "data-scene-drawn",
         if scene.is_some() { "true" } else { "false" },
     );
+    fit(map, scene, place, 1800);
+}
+
+/// Show the whole scene with the place, within `duration` ms.
+fn fit(map: &MlMap, scene: Option<&PlaceScene>, place: Option<[f64; 2]>, duration: u32) {
     if let Some(bounds) = scene_bounds(scene, place) {
         // Room for what lies over the map: the title above, the keys below.
         let room = json!({ "top": 76, "right": 32, "bottom": 50, "left": 32 });
         map.fit_bounds(
             &js(&json!(bounds)),
-            &js(&json!({ "padding": room, "pitch": 0, "bearing": 0, "maxZoom": 9, "duration": 1800 })),
+            &js(&json!({ "padding": room, "pitch": 0, "bearing": 0, "maxZoom": 9, "duration": duration })),
         );
     }
 }
@@ -414,6 +422,9 @@ pub(super) fn EraMap(
     let message = RwSignal::new(None::<&'static str>);
     let listener: Held<Closure<dyn FnMut()>> = StoredValue::new_local(None);
     let errors: Held<Closure<dyn FnMut(JsValue)>> = StoredValue::new_local(None);
+    let moves: Held<Closure<dyn FnMut(JsValue)>> = StoredValue::new_local(None);
+    // By a finger, the wheel or the compass; not by a flight to the scene.
+    let moved_by_reader = StoredValue::new(false);
     let lonlat = place.lonlat;
     Effect::new(move |done: Option<bool>| {
         if done == Some(true) {
@@ -515,6 +526,14 @@ pub(super) fn EraMap(
                 leptos::logging::log!("study era map: {detail}");
             });
             map.on("error", on_error.as_ref().unchecked_ref());
+            let on_move = Closure::<dyn FnMut(JsValue)>::new(move |event: JsValue| {
+                let cause = Reflect::get(&event, &JsValue::from_str("originalEvent"));
+                if cause.is_ok_and(|cause| !cause.is_undefined()) {
+                    let _ = moved_by_reader.try_set_value(true);
+                }
+            });
+            map.on("movestart", on_move.as_ref().unchecked_ref());
+            let _ = moves.try_set_value(Some(on_move));
             let _ = errors.try_set_value(Some(on_error));
             let _ = listener.try_set_value(Some(on_load));
             let _ = held.try_set_value(Some(map));
@@ -533,6 +552,7 @@ pub(super) fn EraMap(
         held.with_value(|map| {
             if let Some(map) = map {
                 show_scene(map, &element, scene.as_ref(), lonlat);
+                moved_by_reader.set_value(false);
             }
         });
     });
@@ -572,6 +592,9 @@ pub(super) fn EraMap(
             let _ = held.try_with_value(|map| {
                 if let Some(map) = map {
                     map.resize();
+                    if !moved_by_reader.get_value() {
+                        fit(map, scene.get_untracked().as_ref(), lonlat, 600);
+                    }
                 }
             });
         });
@@ -582,6 +605,7 @@ pub(super) fn EraMap(
         }
         let _ = listener.try_update_value(Option::take);
         let _ = errors.try_update_value(Option::take);
+        let _ = moves.try_update_value(Option::take);
     });
     view! {
         <div
