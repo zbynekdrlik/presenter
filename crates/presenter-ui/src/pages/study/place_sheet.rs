@@ -32,7 +32,7 @@ use crate::api::call::call;
 use crate::components::icon::{self, icon};
 use crate::state::read::Read;
 use crate::state::study::{place_id, place_number, StudySheet};
-use crate::state::study_place_story::{area_colour, listed_route};
+use crate::state::study_place_story::{area_colour, listed_routes};
 use crate::state::study_places::{
     hidden_place_verses, place_subtitle, place_verse_spot, FIRST_PLACE_VERSES,
 };
@@ -303,11 +303,9 @@ fn map_block(s: Study, detail: &Place, scene: SceneSignal) -> impl IntoView {
                     view! { <div><i style=swatch></i>{area.name.clone()}{ruler}</div> }
                 })
                 .collect_view();
-            let routes = scene
-                .routes
-                .iter()
-                .map(listed_route)
-                .map(|route| view! { <div>"– – " {route.name} " · " {route.total}</div> })
+            let routes = listed_routes(&scene.routes)
+                .into_iter()
+                .map(|route| view! { <div>"→ " {route.name} " · " {route.total}</div> })
                 .collect_view();
             view! { {areas} {routes} }
         })
@@ -360,10 +358,8 @@ fn map_block(s: Study, detail: &Place, scene: SceneSignal) -> impl IntoView {
 /// The routes of the map in words (#1217): on a phone the km of a long one do
 /// not all fit on the map.
 fn routes_view(scene: &PlaceScene) -> Option<impl IntoView> {
-    let routes = scene
-        .routes
-        .iter()
-        .map(listed_route)
+    let routes = listed_routes(&scene.routes)
+        .into_iter()
         .map(|route| {
             // With one leg the total is the leg.
             let total = (route.stops.len() > 2).then(|| format!(" · spolu {}", route.total));
@@ -371,9 +367,9 @@ fn routes_view(scene: &PlaceScene) -> Option<impl IntoView> {
                 .stops
                 .into_iter()
                 .map(|stop| {
-                    // No line ends with a number or begins with a dash.
+                    // No line ends with a number or begins with an arrow.
                     let km = stop.km.map(
-                        |km| view! { "\u{a0}– " <b class="study-place__km">{km}</b> "\u{a0}– " },
+                        |km| view! { "\u{a0}– " <b class="study-place__km">{km}</b> "\u{a0}→ " },
                     );
                     view! {
                         <span class="study-place__stop">

@@ -261,7 +261,9 @@ test("phone: the first tap gathers the article and the era map, a second open sh
   await expect(role(page, "place-map-legend-panel")).toContainText("Dávidove výpravy · 486 km");
   // #1217: how far the route goes.
   await expect(role(page, "place-route-name")).toHaveText("Dávidove výpravy · spolu 486 km");
-  await expect(role(page, "place-route-stops")).toHaveText("1 Meteg-Amma – 243 km – 2 Damask – 243 km – 1 Meteg-Amma");
+  // #1221: from where to where, and each visit with its number, on the pin of the tapped place too.
+  await expect(role(page, "place-route-stops")).toHaveText("1 Meteg-Amma – 243 km → 2 Damask – 243 km → 3 Meteg-Amma");
+  await expect(map.locator(".study-era-pin")).toHaveText("1·3");
   // The map has flown to the scene: 31.0 – 33.51 north on the 214 px between the title and the keys.
   // 100 km are then 76.7 px wide.
   const scale = map.locator(".maplibregl-ctrl-scale");

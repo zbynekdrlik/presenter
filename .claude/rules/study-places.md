@@ -17,6 +17,8 @@ paths:
   - "crates/presenter-ui/src/state/study_places.rs"
   - "crates/presenter-ui/src/state/study_place_story.rs"
   - "crates/presenter-ui/src/state/study_ways.rs"
+  - "crates/presenter-ui/src/state/study_arrow.rs"
+  - "crates/presenter-ui/src/state/study_names.rs"
   - "crates/presenter-core/src/bible/place_story.rs"
   - "crates/presenter-core/src/bible/text_refs*.rs"
   - "crates/presenter-core/src/bible/chronology*.rs"
@@ -153,12 +155,28 @@ unchanged; the v1 Leaflet map, confidence chip and facts list are gone (see "Pla
   and `[data-role=place-map][data-scene-state]`.
 - **Distances and the scale (#1217):** the km of a route are counted on the page from the scene's stops
   (`leg_tenths`, as the crow flies), never asked from the AI, so an old scene has them too. The map's labels,
-  the list under the map and the legend take them from there. Two neighbouring stops are one way with one
-  number, there and back too. A way that would run over a stop or another way is an arc, and a number whose line
-  has another one over its middle is only in the list (`state/study_ways.rs`, #1219): with Damascus – Samaria –
-  Damascus – Aphek two numbers stood on one line. The map opens from straight above, north up, because of the
+  the list under the map and the legend take them from there. The map opens from straight above, north up, because of the
   scale bar: at the 45° of before a north-south way of 153 km measured 110. Our table has 583 places on a spot
   they share (Tabéra and Kibrót-Hattaava), so a dot is a spot with all its names.
+- **A route says from where to where (#1221, owner 2.1.2027: "male sipocky namiesto ciar").** A way is a row of
+  arrows (`era-route`, a symbol layer along a line, no line under it) from one stop to the next. There and back are
+  two ways, each on the right of who goes; never join them again, that is what #1219 did and nobody saw the way back.
+  A way that would run over a stop or another way is an arc (`state/study_ways.rs`, pure geometry). Every visit has
+  its number, counted on over all routes of the map, so a dot says "1·3", and the pin of the tapped place has its
+  number too. The km stand beside their way; where there is no room they are only in the list.
+  The ways are quieter than the places (owner: "trosku viacej prehliadne"): 0.7 is right, at 0.55 they are lost on
+  the satellite's picture. They take the four tints of `WAY_TINTS` in turn, the km of a way have its tint.
+  - The order of `overlay_layers` is the order of who gets room: MapLibre places the topmost layer first. Numbers,
+    names, arrows, km, names of lands. With the arrows above the names, Aphek itself had no name on a phone. A name
+    goes to the side its ways do not take, the km of a slope stand by their corner (`state/study_names.rs`).
+  - **The ways have three sources (`WAYS` in `era_map.rs`), one for each part of the zoom.** MapLibre lays arrows out
+    anew on each tile (two stand on each other at a seam) and rounds them to 1/8192 of it. From one source with
+    `maxzoom: 4` the row was torn from zoom 10 on, and 2 Samuel 24 blocked the page for 12 s at zoom 16.
+  - A point of the scene is left out when it is a stop or the tapped place again: the same name within 50 km,
+    or any name within 100 m. At 1 km the Mount of Olives was lost beside Jerusalem, and there are two Antiochs.
+  - The pin is a ring where no route goes to the tapped place: Kidron's pin hid the number of Jerusalem.
+  - Look at a change on the stored scenes (`place_stories`, keys `scene:%`), also at 358 px: 2 Samuel 24 has ten
+    stops, 1 Kings 11 two routes, 1 Kings 20 a third way between there and back.
 - **Tap order in `VerseBody`:** a place name wins over a Strong's word (with Čísla on, a KJV place
   word opens the place, not the word sheet) and never also counts as a text tap.
 - **E2E:** `study-places.spec.ts` (AI off, the default server) and `study-place-story.spec.ts` (AI on,

@@ -5,7 +5,7 @@
 //! name, road or border; a shaded relief, no 3D terrain: its depth read-backs
 //! put "GPU stall due to ReadPixels" warnings in the console). Once the AI's scene of the chapter is stored, its
 //! areas (translucent, a blurred edge: the borders are approximate), routes
-//! (dashed, numbered stops, the km of each leg) and points are drawn over it and
+//! (rows of arrows, numbered stops, the km of each leg) and points are drawn over it and
 //! the map flies to them; the tapped place is a pulsing pin. Every text is a GeoJSON property
 //! (data), never HTML.
 //!
@@ -22,7 +22,7 @@
 //! The container's `data-map-state` (`loading|ready|error|unsupported`) and
 //! `data-scene-drawn` are the spec's settle markers.
 
-use js_sys::{Function, Object, Promise, Reflect, JSON};
+use js_sys::{Function, Object, Promise, Reflect, Uint8Array, JSON};
 use leptos::html::Div;
 use leptos::prelude::*;
 use presenter_core::bible::place_story::PlaceScene;
@@ -32,18 +32,37 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 
 use crate::state::session;
-use crate::state::study_place_story::{empty_scene_data, scene_bounds, scene_data, SceneData};
+use crate::state::study_arrow;
+use crate::state::study_place_story::{
+    empty_scene_data, scene_bounds, scene_data, SceneData, Tapped, PLACE_TEXT, STOP_TEXT,
+};
 use crate::utils::window::window;
 
 const MAPLIBRE_JS: &str = "/ui/study/map/maplibre-gl.js";
 const MAPLIBRE_CSS: &str = "/ui/study/map/maplibre-gl.css";
 /// The satellite's layers in the style: hidden for the drawing.
 const SATELLITE: [&str; 2] = ["satellite", "satellite-hill"];
+/// The picture the ways of the routes are made of.
+const ARROW: &str = "era-arrow";
 const KEY_LOOK: &str = "study.mapLook";
 const STYLE: &str = "/ui/study/map/era-style.json";
 /// The region the map opens on when the place has no location.
 const REGION: ([f64; 2], f64) = ([35.45, 32.55], 6.6);
-const SOURCES: [&str; 6] = ["areas", "labels", "routes", "legs", "stops", "points"];
+const SOURCES: [&str; 7] = [
+    "areas", "labels", "routes", "legs", "stops", "points", "place",
+];
+/// The ways of the routes, for each part of the zoom a source and a layer of
+/// this name: the zoom of its tiles, and the zoom from which it is seen.
+/// MapLibre lays the arrows out anew on each tile, so a tile has to be much
+/// larger than the screen; and it rounds them to an 8192th of it, so not too
+/// large. One of zoom 2 holds all lands of the Bible, from Rome to Persia.
+const WAYS: [(&str, u32, u32); 3] = [
+    ("era-route", 2, 0),
+    ("era-route-near", 6, 7),
+    ("era-route-close", 10, 11),
+];
+/// Nearer there is nothing to see: a point of the satellite's picture is 10 m.
+const NEAREST: u32 = 15;
 
 #[wasm_bindgen]
 extern "C" {
@@ -62,6 +81,9 @@ extern "C" {
     fn add_source(this: &MlMap, id: &str, source: &JsValue) -> Result<(), JsValue>;
     #[wasm_bindgen(catch, method, js_name = addLayer)]
     fn add_layer(this: &MlMap, layer: &JsValue) -> Result<(), JsValue>;
+    #[wasm_bindgen(catch, method, js_name = addImage)]
+    fn add_image(this: &MlMap, id: &str, image: &JsValue, options: &JsValue)
+        -> Result<(), JsValue>;
     #[wasm_bindgen(method, js_name = getSource)]
     fn get_source(this: &MlMap, id: &str) -> Option<MlSource>;
     #[wasm_bindgen(method, js_name = setData)]
@@ -179,46 +201,59 @@ async fn load_maplibre() -> Result<(), String> {
     }
 }
 
-/// The overlay's layers over the base style (mockup values).
+/// The overlay's layers over the base style (mockup values), from the lowest. The
+/// topmost takes its room first: the numbers, the names, then the arrows, and
+/// only what is left is for the km and the names of the lands.
 fn overlay_layers() -> Vec<Value> {
     let halo = "rgba(244,234,210,0.95)";
-    vec![
+    let mut layers = vec![
         json!({ "id": "era-area-fill", "type": "fill", "source": "era-areas",
                 "paint": { "fill-color": ["get", "colour"], "fill-opacity": 0.2 } }),
         json!({ "id": "era-area-glow", "type": "line", "source": "era-areas",
                 "paint": { "line-color": ["get", "colour"], "line-width": 10, "line-blur": 9, "line-opacity": 0.55 } }),
-        json!({ "id": "era-route", "type": "line", "source": "era-routes", "layout": { "line-cap": "round" },
-                "paint": { "line-color": "#7c2d12", "line-width": 3, "line-dasharray": [2, 2] } }),
         json!({ "id": "era-point-dot", "type": "circle", "source": "era-points",
                 "paint": { "circle-radius": 4, "circle-color": "#3b2a14", "circle-stroke-color": "#f4ead2", "circle-stroke-width": 1.5 } }),
-        json!({ "id": "era-stop-dot", "type": "circle", "source": "era-stops",
-                "paint": { "circle-radius": 9, "circle-color": "#7c2d12", "circle-stroke-color": "#fff7ed", "circle-stroke-width": 2 } }),
         json!({ "id": "era-area-name", "type": "symbol", "source": "era-labels",
                 "layout": { "text-field": ["format", ["get", "name"], {}, "\n", {}, ["get", "sub"],
                                            { "font-scale": 0.8, "text-font": ["literal", ["Noto Sans Regular"]] }],
                             "text-font": ["Noto Sans Italic"], "text-size": 12.5, "text-letter-spacing": 0.12,
                             "text-max-width": 9, "text-line-height": 1.25 },
                 "paint": { "text-color": ["get", "colour"], "text-halo-color": "rgba(240,230,205,0.9)", "text-halo-width": 1.6 } }),
+        json!({ "id": "era-leg-km", "type": "symbol", "source": "era-legs",
+                "layout": { "text-field": ["get", "km"], "text-font": ["Noto Sans Bold"], "text-size": 12.5, "text-padding": 1,
+                            "text-variable-anchor-offset": ["get", "sides"], "text-justify": "auto" },
+                "paint": { "text-color": ["get", "colour"], "text-halo-color": halo, "text-halo-width": 2 } }),
+    ];
+    layers.extend(WAYS.iter().enumerate().map(|(at, (id, _, from))| {
+        // The ways of the routes: from where to where (#1221), quieter than the
+        // places they join.
+        let to = WAYS.get(at + 1).map_or(24, |(_, _, next)| *next);
+        json!({ "id": id, "type": "symbol", "source": id, "minzoom": from, "maxzoom": to,
+                "layout": { "symbol-placement": "line", "symbol-spacing": 11, "icon-image": ARROW, "icon-size": 0.9,
+                            "icon-padding": 0, "icon-allow-overlap": true },
+                "paint": { "icon-color": ["get", "colour"], "icon-opacity": 0.7, "icon-halo-color": halo, "icon-halo-width": 0.8 } })
+    }));
+    layers.extend([
         json!({ "id": "era-point-name", "type": "symbol", "source": "era-points",
                 "layout": { "text-field": ["get", "name"], "text-font": ["Noto Sans Italic"], "text-size": 12,
                             "text-offset": [0, 0.9], "text-anchor": "top" },
                 "paint": { "text-color": "#2b1d0c", "text-halo-color": halo, "text-halo-width": 1.6 } }),
-        // Under the names of the stops: where there is no room, a name stays.
-        json!({ "id": "era-leg-km", "type": "symbol", "source": "era-legs",
-                "layout": { "text-field": ["get", "km"], "text-font": ["Noto Sans Bold"], "text-size": 12.5 },
-                "paint": { "text-color": "#7c2d12", "text-halo-color": halo, "text-halo-width": 3 } }),
-        json!({ "id": "era-stop-n", "type": "symbol", "source": "era-stops",
-                "layout": { "text-field": ["get", "n"], "text-font": ["Noto Sans Bold"], "text-size": 11, "text-allow-overlap": true },
-                "paint": { "text-color": "#fff7ed" } }),
-        json!({ "id": "era-stop-name", "type": "symbol", "source": "era-stops",
-                "layout": { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": 12.5,
-                            "text-offset": [0, 1.2], "text-anchor": "top" },
+        json!({ "id": "era-stop-name", "type": "symbol", "source": "era-stops", "filter": ["!=", ["get", "name"], ""],
+                "layout": { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": STOP_TEXT, "text-padding": 1,
+                            "text-variable-anchor-offset": ["get", "sides"], "text-justify": "auto" },
                 "paint": { "text-color": "#2b1d0c", "text-halo-color": halo, "text-halo-width": 1.6 } }),
         json!({ "id": "era-place-name", "type": "symbol", "source": "era-place",
-                "layout": { "text-field": ["get", "name"], "text-font": ["Noto Sans Bold"], "text-size": 15,
-                            "text-offset": [0, 1.3], "text-anchor": "top", "text-allow-overlap": true },
+                "layout": { "text-field": ["get", "name"], "text-font": ["Noto Sans Bold"], "text-size": PLACE_TEXT,
+                            "text-variable-anchor-offset": ["get", "sides"], "text-justify": "auto" },
                 "paint": { "text-color": "#7c2d12", "text-halo-color": "rgba(255,247,237,0.95)", "text-halo-width": 2 } }),
-    ]
+        json!({ "id": "era-stop-dot", "type": "circle", "source": "era-stops", "filter": ["!", ["get", "pinned"]],
+                "paint": { "circle-radius": ["get", "radius"], "circle-color": "#7c2d12", "circle-stroke-color": "#fff7ed", "circle-stroke-width": 2 } }),
+        json!({ "id": "era-stop-n", "type": "symbol", "source": "era-stops",
+                "layout": { "text-field": ["get", "n"], "text-font": ["Noto Sans Bold"], "text-size": 11, "text-allow-overlap": true,
+                            "text-padding": 4 },
+                "paint": { "text-color": "#fff7ed" } }),
+    ]);
+    layers
 }
 
 /// What lies under the scene.
@@ -263,37 +298,36 @@ fn look_paint(look: MapLook) -> Vec<(&'static str, &'static str, Value)> {
             either(json!(0.85), json!(0.55)),
         ),
         (
-            "era-route",
-            "line-color",
-            either(json!("#ffd08a"), json!("#7c2d12")),
-        ),
-        (
             "era-area-name",
             "text-halo-color",
             either(dark.clone(), json!("rgba(240,230,205,0.9)")),
         ),
+        (
+            "era-leg-km",
+            "text-halo-color",
+            either(dark.clone(), json!("rgba(244,234,210,0.95)")),
+        ),
     ];
-    let area = either(json!(["get", "light"]), json!(["get", "colour"]));
+    let own = either(json!(["get", "light"]), json!(["get", "colour"]));
     for (layer, name) in [
         ("era-area-fill", "fill-color"),
         ("era-area-glow", "line-color"),
         ("era-area-name", "text-color"),
+        ("era-leg-km", "text-color"),
     ] {
-        paint.push((layer, name, area.clone()));
+        paint.push((layer, name, own.clone()));
+    }
+    for (layer, ..) in WAYS {
+        let halo = either(dark.clone(), json!("rgba(244,234,210,0.95)"));
+        paint.push((layer, "icon-color", own.clone()));
+        paint.push((layer, "icon-halo-color", halo));
     }
     for (layer, ink, halo) in [
         ("era-point-name", "#2b1d0c", "rgba(244,234,210,0.95)"),
         ("era-stop-name", "#2b1d0c", "rgba(244,234,210,0.95)"),
         ("era-place-name", "#7c2d12", "rgba(255,247,237,0.95)"),
-        ("era-leg-km", "#7c2d12", "rgba(244,234,210,0.95)"),
     ] {
-        // The km are in the colour of their line.
-        let light = if layer == "era-leg-km" {
-            "#ffd08a"
-        } else {
-            "#ffffff"
-        };
-        paint.push((layer, "text-color", either(json!(light), json!(ink))));
+        paint.push((layer, "text-color", either(json!("#ffffff"), json!(ink))));
         paint.push((layer, "text-halo-color", either(dark.clone(), json!(halo))));
     }
     paint
@@ -321,7 +355,20 @@ fn data_of(data: &SceneData, name: &str) -> Value {
         "routes" => data.routes.clone(),
         "legs" => data.legs.clone(),
         "stops" => data.stops.clone(),
+        "place" => data.place.clone(),
         _ => data.points.clone(),
+    }
+}
+
+/// The map's sources of one kind of data, each with the zoom of its tiles when
+/// it is not MapLibre's own.
+fn sources_of(name: &str) -> Vec<(String, Option<u32>)> {
+    match name {
+        "routes" => WAYS
+            .iter()
+            .map(|(id, tiles, _)| ((*id).to_string(), Some(*tiles)))
+            .collect(),
+        _ => vec![(format!("era-{name}"), None)],
     }
 }
 
@@ -335,27 +382,25 @@ pub(super) struct EraPlace {
     pub lonlat: Option<[f64; 2]>,
 }
 
+impl EraPlace {
+    fn tapped(&self) -> Option<Tapped<'_>> {
+        self.lonlat.map(|lonlat| (self.name.as_str(), lonlat))
+    }
+}
+
 /// The overlay on a loaded map: the sources, the layers, the pin.
 fn add_overlay(map: &MlMap, place: &EraPlace) -> Result<(), JsValue> {
-    let empty = empty_scene_data();
+    let empty = empty_scene_data(place.tapped());
     for name in SOURCES {
-        map.add_source(
-            &format!("era-{name}"),
-            &js(&json!({ "type": "geojson", "data": data_of(&empty, name) })),
-        )?;
+        for (id, tiles) in sources_of(name) {
+            let mut source = json!({ "type": "geojson", "data": data_of(&empty, name) });
+            if let Some(tiles) = tiles {
+                source["maxzoom"] = json!(tiles);
+            }
+            map.add_source(&id, &js(&source))?;
+        }
     }
-    let pinned: Vec<Value> = place
-        .lonlat
-        .map(|lonlat| {
-            json!({ "type": "Feature", "properties": { "name": place.name },
-                    "geometry": { "type": "Point", "coordinates": lonlat } })
-        })
-        .into_iter()
-        .collect();
-    map.add_source(
-        "era-place",
-        &js(&json!({ "type": "geojson", "data": { "type": "FeatureCollection", "features": pinned } })),
-    )?;
+    add_arrow(map)?;
     for layer in overlay_layers() {
         map.add_layer(&js(&layer))?;
     }
@@ -375,24 +420,44 @@ fn add_overlay(map: &MlMap, place: &EraPlace) -> Result<(), JsValue> {
     Ok(())
 }
 
+/// The picture of `ARROW`, in the colours of its layer.
+fn add_arrow(map: &MlMap) -> Result<(), JsValue> {
+    let image = js(&json!({ "width": study_arrow::SIDE, "height": study_arrow::SIDE }));
+    let data = Uint8Array::from(study_arrow::picture().as_slice());
+    Reflect::set(&image, &JsValue::from_str("data"), &data)?;
+    map.add_image(ARROW, &image, &js(&json!({ "pixelRatio": 2, "sdf": true })))
+}
+
 /// Draw `scene` (or none) and fly to it.
 fn show_scene(
     map: &MlMap,
     element: &web_sys::HtmlElement,
     scene: Option<&PlaceScene>,
-    place: Option<[f64; 2]>,
+    place: &EraPlace,
 ) {
-    let data = scene.map_or_else(empty_scene_data, scene_data);
+    let tapped = place.tapped();
+    let data = scene.map_or_else(
+        || empty_scene_data(tapped),
+        |scene| scene_data(scene, tapped),
+    );
     for name in SOURCES {
-        if let Some(source) = map.get_source(&format!("era-{name}")) {
-            source.set_data(&js(&data_of(&data, name)));
+        for (id, _) in sources_of(name) {
+            if let Some(source) = map.get_source(&id) {
+                source.set_data(&js(&data_of(&data, name)));
+            }
         }
+    }
+    if let Ok(Some(pin)) = element.query_selector(".study-era-pin") {
+        pin.set_text_content(Some(&data.pin));
+        let _ = pin
+            .class_list()
+            .toggle_with_force("study-era-pin--ring", data.ring);
     }
     let _ = element.set_attribute(
         "data-scene-drawn",
         if scene.is_some() { "true" } else { "false" },
     );
-    fit(map, scene, place, 1800);
+    fit(map, scene, place.lonlat, 1800);
 }
 
 /// Show the whole scene with the place, within `duration` ms.
@@ -426,6 +491,7 @@ pub(super) fn EraMap(
     // By a finger, the wheel or the compass; not by a flight to the scene or a resize.
     let moved_by_reader = StoredValue::new(false);
     let lonlat = place.lonlat;
+    let shown = place.clone();
     Effect::new(move |done: Option<bool>| {
         if done == Some(true) {
             return true;
@@ -452,7 +518,7 @@ pub(super) fn EraMap(
             let (center, zoom) = place.lonlat.map_or(REGION, |lonlat| (lonlat, 8.0));
             let options = json!({
                 "container": Value::Null, "style": STYLE, "center": center, "zoom": zoom,
-                "attributionControl": false, "maxPitch": 70
+                "attributionControl": false, "maxPitch": 70, "maxZoom": NEAREST
             });
             let options = js(&options);
             let _ = Reflect::set(&options, &JsValue::from_str("container"), &element);
@@ -557,7 +623,7 @@ pub(super) fn EraMap(
         };
         held.with_value(|map| {
             if let Some(map) = map {
-                show_scene(map, &element, scene.as_ref(), lonlat);
+                show_scene(map, &element, scene.as_ref(), &shown);
                 moved_by_reader.set_value(false);
             }
         });
@@ -650,6 +716,55 @@ mod tests {
             assert!(ids.iter().any(|id| id == layer), "{layer}");
             assert_eq!((layer, name), (other, same));
             assert_ne!(on, off, "{layer} {name}");
+        }
+    }
+
+    /// The owner, 2.1.2027: the map has to say from where to where (#1221).
+    #[test]
+    fn a_way_is_a_row_of_quiet_arrows_that_push_no_name_away() {
+        let layers = overlay_layers();
+        let at = |id: &str| layers.iter().position(|layer| layer["id"] == id).unwrap();
+
+        for (id, ..) in WAYS {
+            let way = &layers[at(id)];
+            assert_eq!(way["source"], id);
+            assert_eq!(way["layout"]["symbol-placement"], "line");
+            assert_eq!(way["layout"]["icon-image"], ARROW);
+            assert_eq!(way["layout"]["icon-allow-overlap"], true);
+            let opacity = way["paint"]["icon-opacity"].as_f64().unwrap();
+            assert!(opacity < 0.8, "quieter than the places: {opacity}");
+            // The topmost layer takes its room first.
+            assert!(at("era-leg-km") < at(id), "no km on the arrows");
+            for over in ["era-stop-name", "era-place-name", "era-stop-n"] {
+                assert!(at(over) > at(id), "{over}");
+            }
+        }
+    }
+
+    /// From one source the arrows were torn apart near by, and the map stood
+    /// still: a tile was up to 4096 times as wide as on its own zoom.
+    #[test]
+    fn at_each_zoom_one_layer_has_the_ways_on_a_tile_of_a_fitting_size() {
+        let layers = overlay_layers();
+        for zoom in 0..=NEAREST {
+            let seen: Vec<&str> = WAYS
+                .iter()
+                .filter(|(id, ..)| {
+                    let layer = layers.iter().find(|layer| layer["id"] == *id).unwrap();
+                    let part = |name: &str| layer[name].as_u64().unwrap() as u32;
+                    (part("minzoom")..part("maxzoom")).contains(&zoom)
+                })
+                .map(|(id, ..)| *id)
+                .collect();
+            assert_eq!(seen.len(), 1, "zoom {zoom}: {seen:?}");
+            let (_, tiles, _) = WAYS.iter().find(|(id, ..)| *id == seen[0]).unwrap();
+            assert!(zoom.saturating_sub(*tiles) <= 5, "zoom {zoom}: torn");
+            assert!(
+                zoom < 7 || zoom > *tiles,
+                "zoom {zoom}: a seam on each screen"
+            );
+            let sources = sources_of("routes");
+            assert!(sources.contains(&(seen[0].to_string(), Some(*tiles))));
         }
     }
 
