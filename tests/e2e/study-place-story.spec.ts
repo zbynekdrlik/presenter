@@ -92,6 +92,12 @@ function answer(): unknown {
   };
 }
 
+/** The compass of a map seen from straight above. */
+const NORTH_UP = /rotateX\(0deg\) rotateZ\(-?0deg\)/;
+
+/** The map has fitted its scene by then, if it does when full screen turns: 60 ms and a flight of 600 ms. */
+const FITTED_BY = 1000;
+
 function scene(): unknown {
   const content = {
     era: { title: "Dávidovo kráľovstvo", years: "okolo 1000 pred Kr.", summary: "Dávid porazil susedov." },
@@ -264,10 +270,8 @@ test("phone: the first tap gathers the article and the era map, a second open sh
     .poll(async () => Math.abs(((await scale.boundingBox())?.width ?? 0) - 76.7), { message: "how long 100 km are" })
     .toBeLessThan(2);
   // From straight above: on a tilted map the same bar would be wrong to the north.
-  await expect(map.locator(".maplibregl-ctrl-compass .maplibregl-ctrl-icon")).toHaveAttribute(
-    "style",
-    /rotateX\(0deg\) rotateZ\(-?0deg\)/,
-  );
+  const needle = map.locator(".maplibregl-ctrl-compass .maplibregl-ctrl-icon");
+  await expect(needle).toHaveAttribute("style", NORTH_UP);
   const uncovered = await scale.evaluate((bar) => {
     const r = bar.getBoundingClientRect();
     return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === bar;
@@ -288,6 +292,7 @@ test("phone: the first tap gathers the article and the era map, a second open sh
   await page.mouse.up();
   await whole.tap();
   await expect(map).not.toHaveClass(/study-era-map--full/);
+  await page.waitForTimeout(FITTED_BY);
   await expect(scale).toHaveText(/^50\skm$/);
   await expect(role(page, "place-stored")).toContainText("Uložené ");
   expect(calls).toEqual({ article: 1, scene: 1 });
@@ -299,6 +304,22 @@ test("phone: the first tap gathers the article and the era map, a second open sh
   await expect(role(page, "place-article")).toHaveAttribute("data-article-state", "ready");
   await expect(role(page, "place-map")).toHaveAttribute("data-scene-state", "ready");
   expect(calls).toEqual({ article: 1, scene: 1 });
+
+  // Nor is a map that the reader has turned by the compass put back.
+  await expect(scale).toHaveText(/^100\skm$/);
+  await expect(needle).toHaveAttribute("style", NORTH_UP);
+  const at = (await needle.boundingBox())!;
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(at.x + at.width / 2 - 60, at.y + at.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect(needle).not.toHaveAttribute("style", NORTH_UP);
+  const turned = (await needle.getAttribute("style"))!;
+  await whole.tap();
+  await expect(map).toHaveClass(/study-era-map--full/);
+  await page.waitForTimeout(FITTED_BY);
+  await expect(needle).toHaveAttribute("style", turned);
+  await whole.tap();
   await expectChapter(page, "slk-seb:2SA.8");
   await finish(opened);
 });
