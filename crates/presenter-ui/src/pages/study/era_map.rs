@@ -423,7 +423,7 @@ pub(super) fn EraMap(
     let listener: Held<Closure<dyn FnMut()>> = StoredValue::new_local(None);
     let errors: Held<Closure<dyn FnMut(JsValue)>> = StoredValue::new_local(None);
     let moves: Held<Closure<dyn FnMut(JsValue)>> = StoredValue::new_local(None);
-    // By a finger, the wheel or the compass; not by a flight to the scene.
+    // By a finger, the wheel or the compass; not by a flight to the scene or a resize.
     let moved_by_reader = StoredValue::new(false);
     let lonlat = place.lonlat;
     Effect::new(move |done: Option<bool>| {
@@ -526,13 +526,19 @@ pub(super) fn EraMap(
                 leptos::logging::log!("study era map: {detail}");
             });
             map.on("error", on_error.as_ref().unchecked_ref());
+            // A drag of the compass says nothing of a pointer, so every turn counts.
+            // `show_scene` also turns, and the mark is taken back right after it.
             let on_move = Closure::<dyn FnMut(JsValue)>::new(move |event: JsValue| {
-                let cause = Reflect::get(&event, &JsValue::from_str("originalEvent"));
-                if cause.is_ok_and(|cause| !cause.is_undefined()) {
+                let told = |key: &str| Reflect::get(&event, &JsValue::from_str(key)).ok();
+                let is_turn = told("type").is_some_and(|kind| kind != "movestart");
+                let by_pointer = told("originalEvent").is_some_and(|cause| !cause.is_undefined());
+                if is_turn || by_pointer {
                     let _ = moved_by_reader.try_set_value(true);
                 }
             });
-            map.on("movestart", on_move.as_ref().unchecked_ref());
+            for event in ["movestart", "rotatestart", "pitchstart"] {
+                map.on(event, on_move.as_ref().unchecked_ref());
+            }
             let _ = moves.try_set_value(Some(on_move));
             let _ = errors.try_set_value(Some(on_error));
             let _ = listener.try_set_value(Some(on_load));
