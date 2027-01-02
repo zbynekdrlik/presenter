@@ -3,6 +3,7 @@
 //! area palette, the stored line and the poll pace. Host-tested with
 //! `cargo test --lib`.
 
+use super::study_ways::ways;
 use presenter_core::bible::place_story::{AreaColour, PlaceScene, SceneRoute};
 use serde_json::{json, Value};
 
@@ -42,7 +43,7 @@ pub struct SceneData {
     pub labels: Value,
     /// One line for each way between two stops.
     pub routes: Value,
-    /// The km of each way, a point in the middle of its line.
+    /// The km of the ways, a point in the middle of its line.
     pub legs: Value,
     pub stops: Value,
     pub points: Value,
@@ -78,23 +79,23 @@ fn km_between(from: [f64; 2], to: [f64; 2]) -> f64 {
     2.0 * EARTH_KM * half.sqrt().asin()
 }
 
-/// Each leg of a route in tenths of a km, rounded as it is said: a short way
-/// to a tenth, from 10 km on to a whole one. The map, the list and the legend
-/// all take it from here, and a total is the sum of what is said: nobody adds
-/// up 38 + 38 = 75.
+/// The way between two stops in tenths of a km, rounded as it is said: a short
+/// one to a tenth, from 10 km on to a whole one. The map, the list and the
+/// legend all take it from here, and a total is the sum of what is said: nobody
+/// adds up 38 + 38 = 75.
+fn tenths_between(from: [f64; 2], to: [f64; 2]) -> u32 {
+    let km = km_between(from, to);
+    let tenths = (km * 10.0).round() as u32;
+    if tenths < 100 {
+        tenths
+    } else {
+        km.round() as u32 * 10
+    }
+}
+
 fn leg_tenths(route: &SceneRoute) -> Vec<u32> {
-    route
-        .stops
-        .windows(2)
-        .map(|leg| {
-            let km = km_between(leg[0].lonlat, leg[1].lonlat);
-            let tenths = (km * 10.0).round() as u32;
-            if tenths < 100 {
-                tenths
-            } else {
-                km.round() as u32 * 10
-            }
-        })
+    let legs = route.stops.windows(2);
+    legs.map(|leg| tenths_between(leg[0].lonlat, leg[1].lonlat))
         .collect()
 }
 
@@ -174,103 +175,6 @@ pub fn listed_route(route: &SceneRoute) -> ListedRoute {
     }
 }
 
-/// A stop nearer to a line than this part of its length would stand on it, and
-/// so would the line to that stop.
-const CLEAR: f64 = 0.12;
-/// How far the middle of an arc is from the straight line, as a part of it.
-const BOW: f64 = 0.18;
-const ARC_STEPS: usize = 24;
-
-/// The line between two neighbouring stops. There, back and there again is one
-/// way with one number (#1219).
-struct Way {
-    line: Vec<[f64; 2]>,
-    middle: [f64; 2],
-    tenths: u32,
-}
-
-fn ways(scene: &PlaceScene) -> Vec<Way> {
-    let stops: Vec<[f64; 2]> = scene
-        .routes
-        .iter()
-        .flat_map(|route| route.stops.iter().map(|stop| stop.lonlat))
-        .collect();
-    let mut taken: Vec<[[f64; 2]; 2]> = Vec::new();
-    let mut ways = Vec::new();
-    for route in &scene.routes {
-        for (leg, tenths) in route.stops.windows(2).zip(leg_tenths(route)) {
-            let (from, to) = (leg[0].lonlat, leg[1].lonlat);
-            if from == to || taken.contains(&[from, to]) || taken.contains(&[to, from]) {
-                continue;
-            }
-            taken.push([from, to]);
-            ways.push(way(from, to, &stops, tenths));
-        }
-    }
-    ways
-}
-
-/// A straight line, or an arc round the stops it would pass, on the side with
-/// more room.
-fn way(from: [f64; 2], to: [f64; 2], stops: &[[f64; 2]], tenths: u32) -> Way {
-    // As the map lies on the screen: a straight line there is straight here.
-    let (start, end) = (on_screen(from), on_screen(to));
-    let (dx, dy) = (end[0] - start[0], end[1] - start[1]);
-    let square = dx * dx + dy * dy;
-    let height = |along: f64, bow: f64| 4.0 * along * (1.0 - along) * bow;
-    let passed: Vec<(f64, f64)> = stops
-        .iter()
-        .map(|stop| {
-            let [x, y] = on_screen(*stop);
-            let (x, y) = (x - start[0], y - start[1]);
-            ((x * dx + y * dy) / square, (y * dx - x * dy) / square)
-        })
-        .filter(|(along, _)| (0.05..0.95).contains(along))
-        .collect();
-    let room = |bow: f64| {
-        passed
-            .iter()
-            .map(|(along, side)| (side - height(*along, bow)).abs())
-            .fold(f64::INFINITY, f64::min)
-    };
-    let bow = if room(0.0) >= CLEAR {
-        0.0
-    } else if room(BOW) >= room(-BOW) {
-        BOW
-    } else {
-        -BOW
-    };
-    let at = |along: f64| {
-        let off = height(along, bow);
-        on_earth([
-            start[0] + dx * along - dy * off,
-            start[1] + dy * along + dx * off,
-        ])
-    };
-    let line = if bow == 0.0 {
-        vec![from, to]
-    } else {
-        let between = (1..ARC_STEPS).map(|step| at(step as f64 / ARC_STEPS as f64));
-        std::iter::once(from).chain(between).chain([to]).collect()
-    };
-    Way {
-        line,
-        middle: at(0.5),
-        tenths,
-    }
-}
-
-/// `[lon, lat]` in the Mercator projection of the map, both in degrees.
-fn on_screen([lon, lat]: [f64; 2]) -> [f64; 2] {
-    let half = std::f64::consts::FRAC_PI_4 + lat.to_radians() / 2.0;
-    [lon, half.tan().ln().to_degrees()]
-}
-
-fn on_earth([x, y]: [f64; 2]) -> [f64; 2] {
-    let half = y.to_radians().exp().atan();
-    [x, (2.0 * half - std::f64::consts::FRAC_PI_2).to_degrees()]
-}
-
 /// Every text goes in as a GeoJSON property (data, never HTML).
 pub fn scene_data(scene: &PlaceScene) -> SceneData {
     let mut areas = Vec::new();
@@ -299,15 +203,21 @@ pub fn scene_data(scene: &PlaceScene) -> SceneData {
     }
     let mut routes = Vec::new();
     let mut legs = Vec::new();
-    for way in ways(scene) {
+    let stops_of_routes: Vec<Vec<[f64; 2]>> = scene
+        .routes
+        .iter()
+        .map(|route| route.stops.iter().map(|stop| stop.lonlat).collect())
+        .collect();
+    for way in ways(&stops_of_routes) {
         routes.push(json!({
             "type": "Feature",
             "properties": {},
             "geometry": { "type": "LineString", "coordinates": way.line }
         }));
         // Two places a few steps apart have no line to write on.
-        if way.tenths > 0 {
-            legs.push(point(way.middle, json!({ "km": km_label(way.tenths) })));
+        let tenths = tenths_between(way.ends[0], way.ends[1]);
+        if let Some(number) = way.number.filter(|_| tenths > 0) {
+            legs.push(point(number, json!({ "km": km_label(tenths) })));
         }
     }
     let mut stops = Vec::new();
@@ -354,7 +264,6 @@ pub fn scene_bounds(scene: Option<&PlaceScene>, place: Option<[f64; 2]>) -> Opti
                         .iter()
                         .flat_map(|r| r.stops.iter().map(|s| s.lonlat)),
                 );
-                points.extend(ways(scene).into_iter().flat_map(|way| way.line));
                 points.extend(scene.points.iter().map(|p| p.lonlat));
             }
         }
@@ -657,7 +566,10 @@ mod tests {
 
         assert!(side(35.1) < -0.2, "the stop is in the east");
         assert!(side(34.9) > 0.2, "the stop is in the west");
-        assert!(side(35.4).abs() < 1e-9, "the stop is far enough");
+        assert!(
+            side(35.7).abs() < 1e-9,
+            "the stop and its number are far enough"
+        );
     }
 
     /// The numbers of the map that stand on, or nearly on, the line of another way.
